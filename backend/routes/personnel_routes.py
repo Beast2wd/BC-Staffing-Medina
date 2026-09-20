@@ -302,7 +302,23 @@ async def delete_personnel(
         user_query["tenant_id"] = tenant_id
     await db.users.update_one(user_query, {"$set": {"is_active": False}})
     
-    return {"message": "Personnel deactivated"}
+    # Remove upcoming overtime availability/assignments and resync the worksheet
+    from datetime import datetime, timezone
+    from routes.overtime_routes import sync_worksheet_overtime
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    ot_query = {"personnel_id": personnel_id, "date": {"$gte": today}}
+    if tenant_id:
+        ot_query["tenant_id"] = tenant_id
+    upcoming = await db.overtime_records.find(ot_query, {"_id": 0, "date": 1, "station_id": 1, "status": 1, "hours": 1}).to_list(500)
+    if upcoming:
+        assigned_hours = sum(o.get("hours", 0) for o in upcoming if o.get("status") == "assigned")
+        await db.overtime_records.delete_many(ot_query)
+        if assigned_hours:
+            await db.personnel.update_one(query, {"$inc": {"overtime_hours_worked": -assigned_hours}})
+        for date, station_id in {(o.get("date"), o.get("station_id")) for o in upcoming if o.get("status") == "assigned"}:
+            await sync_worksheet_overtime(tenant_id, date, station_id)
+    
+    return {"message": "Personnel deactivated", "overtime_records_removed": len(upcoming)}
 
 
 @router.get("/import/template")

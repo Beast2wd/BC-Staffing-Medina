@@ -16,8 +16,44 @@ from websocket_manager import manager
 from routes.user_notifications_routes import create_notification_for_personnel
 from tenant_utils import get_tenant_id, add_tenant_to_query, add_tenant_to_doc
 from services.webhook_service import webhook_service
+from auth import get_shift_for_date
 
 router = APIRouter(tags=["Overtime & Leave"])
+
+
+async def sync_worksheet_overtime(tenant_id: Optional[str], date: str, station_id: str, battalion_id: str = ""):
+    """Recount assigned overtime for a date/station and write it to the worksheet's overtime cell."""
+    if not date or not station_id:
+        return
+    scope = {"tenant_id": tenant_id} if tenant_id else {}
+    count = await db.overtime_records.count_documents({**scope, "date": date, "station_id": station_id, "status": "assigned"})
+    existing = await db.staffing_records.find_one({**scope, "date": date, "station_id": station_id}, {"_id": 0})
+    now = datetime.now(timezone.utc).isoformat()
+    
+    if existing:
+        if (existing.get("categories") or {}).get("overtime", 0) == count:
+            return
+        await db.staffing_records.update_one(
+            {**scope, "id": existing["id"]},
+            {"$set": {"categories.overtime": count, "updated_at": now}}
+        )
+        record_id = existing["id"]
+    elif count > 0:
+        if not battalion_id:
+            station = await db.stations.find_one({**scope, "id": station_id}, {"_id": 0, "battalion_id": 1})
+            battalion_id = station.get("battalion_id", "") if station else ""
+        record_id = str(uuid.uuid4())
+        await db.staffing_records.insert_one({
+            **scope, "id": record_id, "date": date, "station_id": station_id, "battalion_id": battalion_id,
+            "shift": get_shift_for_date(date), "personnel_assigned": [], "categories": {"overtime": count},
+            "remarks": "", "created_at": now, "updated_at": now
+        })
+    else:
+        return
+    
+    await manager.broadcast_staffing_update(
+        "updated", {"id": record_id, "categories": {"overtime": count}}, date, station_id, tenant_id, "system"
+    )
 
 
 # ===================== OVERTIME ROUTES =====================
@@ -86,6 +122,8 @@ async def create_overtime_record(
     
     # Broadcast WebSocket update (tenant-scoped)
     tenant_id = get_tenant_id(current_user)
+    if data.status == "assigned":
+        await sync_worksheet_overtime(tenant_id, data.date, data.station_id, data.battalion_id)
     background_tasks.add_task(
         manager.broadcast_overtime_update,
         "created",
@@ -118,7 +156,12 @@ async def remove_duplicate_overtime(
             to_delete.extend(r["id"] for r in recs[1:])
     
     if to_delete:
+        affected = await db.overtime_records.find(
+            {**query, "id": {"$in": to_delete}, "status": "assigned"}, {"_id": 0, "date": 1, "station_id": 1}
+        ).to_list(len(to_delete))
         await db.overtime_records.delete_many({**query, "id": {"$in": to_delete}})
+        for date, station_id in {(a.get("date"), a.get("station_id")) for a in affected}:
+            await sync_worksheet_overtime(get_tenant_id(current_user), date, station_id)
     
     return {"removed": len(to_delete), "groups_affected": sum(1 for g in groups.values() if len(g) > 1)}
 
@@ -211,6 +254,11 @@ async def update_overtime_record(
         raise HTTPException(status_code=404, detail="Overtime record not found")
     del result["_id"]
     
+    # Keep the daily worksheet overtime cell in sync (old and new date/station)
+    await sync_worksheet_overtime(tenant_id, existing.get("date"), existing.get("station_id"), existing.get("battalion_id", ""))
+    if (data.date, data.station_id) != (existing.get("date"), existing.get("station_id")):
+        await sync_worksheet_overtime(tenant_id, data.date, data.station_id, data.battalion_id)
+    
     # Broadcast WebSocket update (tenant-scoped)
     background_tasks.add_task(
         manager.broadcast_overtime_update,
@@ -274,6 +322,8 @@ async def delete_overtime_record(
     result = await db.overtime_records.delete_one(query)
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Overtime record not found")
+    
+    await sync_worksheet_overtime(tenant_id, record.get("date"), record.get("station_id"), record.get("battalion_id", ""))
     
     # Broadcast WebSocket update (tenant-scoped)
     background_tasks.add_task(

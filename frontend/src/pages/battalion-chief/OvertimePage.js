@@ -171,7 +171,6 @@ export const OvertimePage = () => {
   const applyStatusUpdate = async (record, newStatus, extra = {}) => {
     try {
       const recordId = record.id;
-      const prevStatus = record.status;
       
       // Update the overtime record
       await api.put(`/overtime/${recordId}`, {
@@ -180,15 +179,7 @@ export const OvertimePage = () => {
         status: newStatus
       });
       
-      // Sync with daily worksheet
-      if (newStatus === 'assigned' && prevStatus !== 'assigned') {
-        // Add to daily worksheet overtime cell
-        await syncOvertimeToWorksheet(record.station_id, 1);
-      } else if (newStatus === 'declined' && prevStatus === 'assigned') {
-        // Remove from daily worksheet overtime cell
-        await syncOvertimeToWorksheet(record.station_id, -1);
-      }
-      
+      // Worksheet overtime cell is recounted server-side on every change
       toast.success('Status updated');
       fetchOvertimeRecords();
       fetchStaffingRecords();
@@ -202,13 +193,6 @@ export const OvertimePage = () => {
     if (!confirm('Are you sure you want to delete this overtime record?')) return;
     
     try {
-      const record = overtimeRecords.find(r => r.id === recordId);
-      
-      // If it was assigned, also update the worksheet
-      if (record?.status === 'assigned') {
-        await syncOvertimeToWorksheet(record.station_id, -1);
-      }
-      
       await api.delete(`/overtime/${recordId}`);
       toast.success('Overtime record deleted');
       fetchOvertimeRecords();
@@ -224,54 +208,17 @@ export const OvertimePage = () => {
       const record = overtimeRecords.find(r => r.id === recordId);
       if (!record) return;
       
-      const oldStationId = record.station_id;
-      
-      // Update the overtime record with new station
+      // Update the overtime record with new station (worksheet is resynced server-side)
       await api.put(`/overtime/${recordId}`, {
         ...record,
         station_id: newStationId
       });
-      
-      // If the record is assigned, update the daily worksheet
-      if (record.status === 'assigned') {
-        // Remove from old station
-        await syncOvertimeToWorksheet(oldStationId, -1);
-        // Add to new station
-        await syncOvertimeToWorksheet(newStationId, 1);
-      }
       
       toast.success('OT Station updated');
       fetchOvertimeRecords();
       fetchStaffingRecords();
     } catch (error) {
       toast.error('Failed to update station');
-    }
-  };
-
-  const syncOvertimeToWorksheet = async (stationId, change) => {
-    try {
-      // Find existing staffing record for the station
-      const existingRecord = staffingRecords.find(r => r.station_id === stationId);
-      
-      if (existingRecord) {
-        const currentOT = existingRecord.categories?.overtime || 0;
-        await api.put(`/staffing/${existingRecord.id}`, {
-          categories: { ...existingRecord.categories, overtime: Math.max(0, currentOT + change) }
-        });
-      } else {
-        // Create new staffing record
-        await api.post('/staffing', {
-          date: selectedDate,
-          station_id: stationId,
-          battalion_id: selectedBattalion,
-          shift: currentShift,
-          personnel_assigned: [],
-          categories: { overtime: Math.max(0, change) },
-          remarks: ''
-        });
-      }
-    } catch (error) {
-      console.error('Error syncing overtime to worksheet:', error);
     }
   };
 
