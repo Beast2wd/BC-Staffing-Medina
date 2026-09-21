@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { Calendar } from '../ui/calendar';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Button } from '../ui/button';
@@ -9,7 +9,13 @@ import { formatDisplayDateWithDay } from '../../utils/dateUtils';
 
 export const ShiftCalendar = () => {
   const { selectedDate, setSelectedDate, getShiftForDate, currentShift } = useStaffing();
-  const [displayMonth, setDisplayMonth] = useState(new Date(selectedDate));
+  const [displayMonth, setDisplayMonth] = useState(new Date(selectedDate + 'T00:00:00'));
+
+  // Follow the selected date (Today button, other pages) so the calendar shows the right month
+  useEffect(() => {
+    const d = new Date(selectedDate + 'T00:00:00');
+    setDisplayMonth(prev => (prev.getFullYear() === d.getFullYear() && prev.getMonth() === d.getMonth()) ? prev : d);
+  }, [selectedDate]);
 
   const selectedDateObj = new Date(selectedDate + 'T00:00:00');
 
