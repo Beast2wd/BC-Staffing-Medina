@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { useAuth } from './AuthContext';
 import { getDateInTimezone, getBrowserTimezone } from '../utils/timezoneUtils';
 
@@ -16,8 +16,12 @@ export const StaffingProvider = ({ children }) => {
     return getDateInTimezone(tz);
   };
   
-  const [selectedDate, setSelectedDate] = useState(getInitialDate());
-  const [selectedBattalion, setSelectedBattalion] = useState('bat-8110');
+  // Restore the last viewed date/battalion for this browser tab so page changes and refreshes keep context
+  const [selectedDate, setSelectedDate] = useState(() => sessionStorage.getItem('staffing_selected_date') || getInitialDate());
+  const [selectedBattalion, setSelectedBattalion] = useState(() => sessionStorage.getItem('staffing_selected_battalion') || 'bat-8110');
+
+  useEffect(() => { sessionStorage.setItem('staffing_selected_date', selectedDate); }, [selectedDate]);
+  useEffect(() => { sessionStorage.setItem('staffing_selected_battalion', selectedBattalion); }, [selectedBattalion]);
   const [battalions, setBattalions] = useState([]);
   const [stations, setStations] = useState([]);
   const [personnel, setPersonnel] = useState([]);
