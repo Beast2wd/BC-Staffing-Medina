@@ -16,7 +16,7 @@ import { formatDisplayDate, formatDisplayDateWithDay } from '../../utils/dateUti
 
 export const ApparatusPage = () => {
   const { api, canEdit } = useAuth();
-  const { stations, personnel, fetchAllData, selectedDate, setSelectedDate, selectedBattalion, currentShift } = useStaffing();
+  const { stations, personnel, fetchAllData, selectedDate, setSelectedDate, selectedBattalion, currentShift, goToToday } = useStaffing();
   const [assignments, setAssignments] = useState([]);
   const [volunteerAssignments, setVolunteerAssignments] = useState([]);
   const [overtimeAssignments, setOvertimeAssignments] = useState([]);
@@ -43,9 +43,6 @@ export const ApparatusPage = () => {
     setSelectedDate(current.toISOString().split('T')[0]);
   };
 
-  const goToToday = () => {
-    setSelectedDate(new Date().toISOString().split('T')[0]);
-  };
 
   useEffect(() => {
     fetchAllData();

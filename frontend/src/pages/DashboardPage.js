@@ -9,12 +9,12 @@ import { useStaffing } from '../context/StaffingContext';
 import { useAuth } from '../context/AuthContext';
 import { useStaffingUpdates } from '../contexts/WebSocketContext';
 import { Button } from '../components/ui/button';
-import { RefreshCw, FileText, Wifi, WifiOff } from 'lucide-react';
+import { RefreshCw, CalendarCheck, Wifi, WifiOff } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatDisplayDateWithDay } from '../utils/dateUtils';
 
 export const DashboardPage = () => {
-  const { fetchAllData, loading, currentShift, currentShiftDay, selectedDate } = useStaffing();
+  const { fetchAllData, loading, currentShift, currentShiftDay, selectedDate, goToToday, isToday } = useStaffing();
   const { user, isViewOnly, canEdit } = useAuth();
 
   // Hide remarks for view-only users (firefighters, volunteers, part-time, engineers)
@@ -88,9 +88,15 @@ export const DashboardPage = () => {
                 <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
                 Refresh Sheet
               </Button>
-              <Button variant="outline" data-testid="next-form-btn">
-                <FileText className="h-4 w-4 mr-2" />
-                Next Form
+              <Button
+                variant={isToday ? 'outline' : 'default'}
+                onClick={goToToday}
+                disabled={isToday}
+                title={isToday ? 'Already viewing today' : 'Return to today\'s date and shift'}
+                data-testid="today-btn"
+              >
+                <CalendarCheck className="h-4 w-4 mr-2" />
+                Today
               </Button>
             </div>
           </div>

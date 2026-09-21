@@ -192,6 +192,8 @@ export const StaffingProvider = ({ children }) => {
     <StaffingContext.Provider value={{
       selectedDate,
       setSelectedDate,
+      goToToday: () => setSelectedDate(getInitialDate()),
+      isToday: selectedDate === getInitialDate(),
       selectedBattalion,
       setSelectedBattalion,
       currentShift,
