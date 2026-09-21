@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { DeploymentTypeSummary } from '../components/reports/DeploymentTypeSummary';
+import { deploymentPrintHtml, deploymentCsv, deploymentPdf } from '../components/reports/deploymentReportExport';
 import { Navbar } from '../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Button } from '../components/ui/button';
@@ -23,7 +24,7 @@ import * as XLSX from 'xlsx';
 const LOGO_URL = '/medina-logo.png';
 
 export const ReportsPage = () => {
-  const { api, user } = useAuth();
+  const { api, user, tenant } = useAuth();
   const { selectedBattalion, battalions, fetchBattalions, personnel } = useStaffing();
   const [reportType, setReportType] = useState('daily');
   const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
@@ -704,71 +705,7 @@ export const ReportsPage = () => {
                 </tbody>
               </table>
             </div>
-          ` : reportType === 'deployment' ? `
-            <div class="stats-grid" style="grid-template-columns: repeat(4, 1fr);">
-              <div class="stat-box">
-                <div class="value">${reportData.total_deployments || 0}</div>
-                <div class="label">Total Deployments</div>
-              </div>
-              <div class="stat-box">
-                <div class="value" style="color: #ef4444;">${reportData.tifmas_deployments || 0}</div>
-                <div class="label">TIFMAS</div>
-              </div>
-              <div class="stat-box">
-                <div class="value" style="color: #3b82f6;">${reportData.emtf_deployments || 0}</div>
-                <div class="label">EMTF</div>
-              </div>
-              <div class="stat-box">
-                <div class="value" style="color: #22c55e;">${reportData.unique_personnel_deployed || 0}</div>
-                <div class="label">Personnel Deployed</div>
-              </div>
-            </div>
-            
-            <div class="stats-grid" style="grid-template-columns: repeat(2, 1fr); margin-top: 10px;">
-              <div class="stat-box">
-                <div class="value">${reportData.total_deployment_days || 0}</div>
-                <div class="label">Total Deployment Days</div>
-              </div>
-              <div class="stat-box">
-                <div class="value">${reportData.other_deployments || 0}</div>
-                <div class="label">Other Deployments</div>
-              </div>
-            </div>
-            
-            <div class="section">
-              <h2>Deployment Details</h2>
-              ${reportData.deployments?.length > 0 ? `
-                <table style="width:100%;border-collapse:collapse;">
-                  <thead>
-                    <tr style="background:#f1f5f9;">
-                      <th style="padding:8px;border:1px solid #e2e8f0;text-align:left;">Type</th>
-                      <th style="padding:8px;border:1px solid #e2e8f0;text-align:left;">Personnel</th>
-                      <th style="padding:8px;border:1px solid #e2e8f0;text-align:center;">Start Date</th>
-                      <th style="padding:8px;border:1px solid #e2e8f0;text-align:center;">End Date</th>
-                      <th style="padding:8px;border:1px solid #e2e8f0;text-align:center;">Status</th>
-                      <th style="padding:8px;border:1px solid #e2e8f0;text-align:left;">Notes</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${reportData.deployments.map(dep => `
-                      <tr>
-                        <td style="padding:8px;border:1px solid #e2e8f0;font-weight:bold;color:${dep.deployment_type?.includes('TIFMAS') ? '#ef4444' : '#3b82f6'};">${dep.deployment_type || '-'}</td>
-                        <td style="padding:8px;border:1px solid #e2e8f0;">${dep.personnel_name || '-'}</td>
-                        <td style="padding:8px;border:1px solid #e2e8f0;text-align:center;">${dep.start_date || '-'}</td>
-                        <td style="padding:8px;border:1px solid #e2e8f0;text-align:center;">${dep.end_date || '-'}</td>
-                        <td style="padding:8px;border:1px solid #e2e8f0;text-align:center;">
-                          <span style="padding:2px 8px;border-radius:4px;font-size:11px;background:${dep.status === 'active' ? '#dcfce7' : '#f1f5f9'};color:${dep.status === 'active' ? '#166534' : '#475569'};">
-                            ${dep.status || 'N/A'}
-                          </span>
-                        </td>
-                        <td style="padding:8px;border:1px solid #e2e8f0;font-size:12px;">${dep.notes || '-'}</td>
-                      </tr>
-                    `).join('')}
-                  </tbody>
-                </table>
-              ` : '<p style="text-align:center;color:#666;padding:20px;">No deployments found for this date range</p>'}
-            </div>
-          ` : ''}
+          ` : reportType === 'deployment' ? deploymentPrintHtml(reportData) : ''}
           
           <div class="footer">
             <p>Medina County BC Staffing System</p>
@@ -909,6 +846,14 @@ export const ReportsPage = () => {
         toast.error('Failed to export PDF report');
         console.error(error);
       }
+    } else if (reportType === 'deployment') {
+      try {
+        deploymentPdf(reportData, tenant?.name);
+        toast.success('PDF report downloaded');
+      } catch (error) {
+        console.error('PDF export error:', error);
+        toast.error('Failed to export PDF report');
+      }
     } else {
       toast.info('PDF export only available for Deployment Roster Export');
     }
@@ -1012,6 +957,9 @@ export const ReportsPage = () => {
         const notes = (f.admin_notes || '').replace(/"/g, '""');
         csvContent += `"${date}","${f.user}","${f.role}","${f.page}","${f.category}","${f.priority}","${f.status}","${transcript}","${notes}"\n`;
       });
+    } else if (reportType === 'deployment') {
+      filename = `deployment-summary-${reportData.start_date}-to-${reportData.end_date}.csv`;
+      csvContent = deploymentCsv(reportData);
     } else if (reportType === 'deployment-roster-export') {
       // Deployment Roster Export CSV
       filename = `deployment-roster-${rosterExportType}-${new Date().toISOString().split('T')[0]}.csv`;
@@ -1428,20 +1376,20 @@ export const ReportsPage = () => {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        {(reportType === 'part-time-hours' || reportType === 'personnel' || reportType === 'voice-feedback-export' || reportType === 'deployment-roster-export') && (
+                        {(reportType === 'part-time-hours' || reportType === 'personnel' || reportType === 'voice-feedback-export' || reportType === 'deployment-roster-export' || reportType === 'deployment') && (
                           <DropdownMenuItem onClick={handleExportCsv} data-testid="export-csv-btn">
                             <FileSpreadsheet className="h-4 w-4 mr-2" /> Export to CSV
                           </DropdownMenuItem>
                         )}
                         {reportType === 'deployment-roster-export' && (
-                          <>
-                            <DropdownMenuItem onClick={handleExportExcel} data-testid="export-excel-btn">
-                              <FileSpreadsheet className="h-4 w-4 mr-2" /> Export to Excel
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={handleExportPdf} data-testid="export-pdf-btn">
-                              <FileIcon className="h-4 w-4 mr-2" /> Export to PDF
-                            </DropdownMenuItem>
-                          </>
+                          <DropdownMenuItem onClick={handleExportExcel} data-testid="export-excel-btn">
+                            <FileSpreadsheet className="h-4 w-4 mr-2" /> Export to Excel
+                          </DropdownMenuItem>
+                        )}
+                        {(reportType === 'deployment-roster-export' || reportType === 'deployment') && (
+                          <DropdownMenuItem onClick={handleExportPdf} data-testid="export-pdf-btn">
+                            <FileIcon className="h-4 w-4 mr-2" /> Export to PDF
+                          </DropdownMenuItem>
                         )}
                       </DropdownMenuContent>
                     </DropdownMenu>
