@@ -17,7 +17,8 @@ import { formatDisplayDate, formatDisplayDateWithDay } from '../../utils/dateUti
 
 export const ApparatusPage = () => {
   const { api, canEdit } = useAuth();
-  const { stations, personnel, fetchAllData, selectedDate, setSelectedDate, selectedBattalion, currentShift, currentShiftDay, goToToday } = useStaffing();
+  const { stations, personnel, fetchAllData, selectedDate, setSelectedDate, selectedBattalion, currentShift, currentShiftDay, goToToday, isToday } = useStaffing();
+  const shiftBadgeClass = { A: 'bg-red-500 text-white border-red-500', B: 'bg-green-500 text-white border-green-500', C: 'bg-blue-500 text-white border-blue-500' }[currentShift] || '';
   const [assignments, setAssignments] = useState([]);
   const [volunteerAssignments, setVolunteerAssignments] = useState([]);
   const [overtimeAssignments, setOvertimeAssignments] = useState([]);
@@ -428,15 +429,17 @@ export const ApparatusPage = () => {
                 data-testid="date-picker"
               />
               <Button 
-                variant="ghost" 
+                variant={isToday ? 'ghost' : 'destructive'}
                 size="sm" 
                 onClick={goToToday}
+                disabled={isToday}
                 className="h-7 text-xs"
+                title={isToday ? 'Already viewing today' : "Return to today's date"}
                 data-testid="today-btn"
               >
                 Today
               </Button>
-              <Badge variant="outline" className="h-7 text-xs font-normal" data-testid="tour-day-badge">
+              <Badge className={`h-7 text-xs font-semibold border ${shiftBadgeClass}`} data-testid="tour-day-badge">
                 {currentShift} Shift · Day {currentShiftDay} of tour
               </Badge>
             </div>
