@@ -107,6 +107,14 @@ async def create_overtime_record(
     if not is_own_record and not has_permissions:
         raise HTTPException(status_code=403, detail="You can only submit availability for yourself")
     
+    # Personnel cannot take overtime on a day their own shift is already on duty
+    on_duty_shift = get_shift_for_date(data.date)
+    if personnel.get("shift") and personnel.get("shift") == on_duty_shift:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{personnel.get('name', 'This person')} is on {on_duty_shift} Shift, which is the regularly scheduled shift on {data.date}. Overtime can only be submitted for days off."
+        )
+    
     duplicate_query = add_tenant_to_query({"personnel_id": data.personnel_id, "date": data.date}, current_user)
     if await db.overtime_records.find_one(duplicate_query, {"_id": 0, "id": 1}):
         raise HTTPException(
@@ -187,6 +195,11 @@ async def update_overtime_record(
     new_status = data.status
     hours = data.hours or existing.get("hours", 0)
     personnel_id = existing.get("personnel_id")
+    
+    if data.date != existing.get("date"):
+        person_shift = (await db.personnel.find_one(add_tenant_to_query({"id": personnel_id}, current_user), {"_id": 0, "shift": 1}) or {}).get("shift")
+        if person_shift and person_shift == get_shift_for_date(data.date):
+            raise HTTPException(status_code=409, detail=f"{person_shift} Shift is regularly scheduled on {data.date}. Overtime can only be on days off.")
     
     # Build personnel query with tenant filter
     personnel_query = {"id": personnel_id}
