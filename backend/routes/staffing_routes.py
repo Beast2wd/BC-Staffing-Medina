@@ -12,7 +12,7 @@ from models import (
     ApparatusAssignment, ApparatusAssignmentCreate, ApparatusAssignmentUpdate,
     RemarkEntry
 )
-from auth import get_current_user, require_role
+from auth import get_current_user, require_role, get_shift_for_date
 from websocket_manager import manager
 from routes.user_notifications_routes import create_notification_for_personnel
 from tenant_utils import get_tenant_id, add_tenant_to_query, add_tenant_to_doc
@@ -226,6 +226,70 @@ async def get_apparatus_assignments(
     return assignments
 
 
+def tour_day(date_str: str) -> int:
+    """1 = first day of a shift's 48-hour tour, 2 = second day"""
+    reference = datetime(2026, 3, 24)
+    days = (datetime.strptime(date_str, "%Y-%m-%d") - reference).days
+    return (days % 6 % 2) + 1
+
+
+def next_day(date_str: str) -> str:
+    from datetime import timedelta
+    return (datetime.strptime(date_str, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+
+
+async def carryable_personnel(doc: dict, day2: str, tenant_id: Optional[str]) -> List[str]:
+    """Regular crew of that station/shift, plus anyone with assigned overtime there on Day 2. Skips part-time/volunteer (date-specific)."""
+    scope = {"tenant_id": tenant_id} if tenant_id else {}
+    keep = []
+    for pid in doc.get("personnel_ids", []):
+        if pid.startswith("pt-"):
+            continue
+        person = await db.personnel.find_one({**scope, "id": pid}, {"_id": 0, "station_id": 1, "shift": 1})
+        if not person:
+            continue
+        regular = person.get("station_id") == doc["station_id"] and person.get("shift") == doc["shift"]
+        ot_day2 = await db.overtime_records.find_one({**scope, "personnel_id": pid, "date": day2, "station_id": doc["station_id"], "status": "assigned"}, {"_id": 0, "id": 1})
+        if regular or ot_day2:
+            keep.append(pid)
+    return keep
+
+
+async def carry_over_to_day2(doc: dict, current_user: dict):
+    """Mirror a Day-1 apparatus assignment onto Day 2 of the same tour unless Day 2 was edited independently."""
+    if tour_day(doc["date"]) != 1:
+        return
+    day2 = next_day(doc["date"])
+    if get_shift_for_date(day2) != doc.get("shift"):
+        return
+    tenant_id = get_tenant_id(current_user)
+    scope = {"tenant_id": tenant_id} if tenant_id else {}
+    existing = await db.apparatus_assignments.find_one(
+        {**scope, "date": day2, "station_id": doc["station_id"], "apparatus_name": doc["apparatus_name"]}, {"_id": 0}
+    )
+    if existing and existing.get("carried_from") != doc["id"]:
+        return  # Day 2 exists on its own terms; leave it alone
+    
+    ids = await carryable_personnel(doc, day2, tenant_id)
+    positions = {pid: pos for pid, pos in (doc.get("position_assignments") or {}).items() if pid in ids}
+    if existing:
+        await db.apparatus_assignments.update_one({**scope, "id": existing["id"]}, {"$set": {"personnel_ids": ids, "position_assignments": positions}})
+        target_id = existing["id"]
+        action = "updated"
+    else:
+        target_id = str(uuid.uuid4())
+        await db.apparatus_assignments.insert_one({
+            **scope, "id": target_id, "date": day2, "station_id": doc["station_id"], "apparatus_name": doc["apparatus_name"],
+            "battalion_id": doc["battalion_id"], "shift": doc["shift"], "personnel_ids": ids,
+            "position_assignments": positions, "carried_from": doc["id"]
+        })
+        action = "created"
+    await manager.broadcast_apparatus_update(
+        action, {"id": target_id, "apparatus_name": doc["apparatus_name"], "station_id": doc["station_id"], "modified_by": "carry-over"},
+        day2, doc["station_id"], tenant_id, current_user.get("name")
+    )
+
+
 @router.post("/apparatus-assignments", response_model=ApparatusAssignment)
 async def create_apparatus_assignment(
     data: ApparatusAssignmentCreate,
@@ -237,6 +301,7 @@ async def create_apparatus_assignment(
     assignment_doc = add_tenant_to_doc(assignment_doc, current_user)
     
     await db.apparatus_assignments.insert_one(assignment_doc)
+    background_tasks.add_task(carry_over_to_day2, assignment_doc, current_user)
     
     # Broadcast WebSocket update (tenant-scoped)
     tenant_id = get_tenant_id(current_user)
@@ -271,6 +336,8 @@ async def update_apparatus_assignment(
     
     # Get existing for broadcast context
     existing = await db.apparatus_assignments.find_one(query, {"_id": 0})
+    if existing and existing.get("carried_from"):
+        update_data["carried_from"] = None  # Day 2 edited directly: detach from Day 1
     
     result = await db.apparatus_assignments.find_one_and_update(
         query,
@@ -280,6 +347,7 @@ async def update_apparatus_assignment(
     if not result:
         raise HTTPException(status_code=404, detail="Assignment not found")
     del result["_id"]
+    background_tasks.add_task(carry_over_to_day2, result, current_user)
     
     # Broadcast WebSocket update (tenant-scoped)
     if existing:
@@ -343,6 +411,17 @@ async def delete_apparatus_assignment(
     result = await db.apparatus_assignments.delete_one(query)
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Assignment not found")
+    
+    # Remove the untouched Day-2 mirror as well
+    mirror_query = add_tenant_to_query({"carried_from": assignment_id}, current_user)
+    mirror = await db.apparatus_assignments.find_one(mirror_query, {"_id": 0})
+    if mirror:
+        await db.apparatus_assignments.delete_one(mirror_query)
+        background_tasks.add_task(
+            manager.broadcast_apparatus_update, "deleted",
+            {"id": mirror["id"], "apparatus_name": mirror.get("apparatus_name"), "station_id": mirror.get("station_id"), "modified_by": "carry-over"},
+            mirror.get("date"), mirror.get("station_id"), get_tenant_id(current_user), current_user.get("name")
+        )
     
     # Broadcast WebSocket update (tenant-scoped)
     if existing:

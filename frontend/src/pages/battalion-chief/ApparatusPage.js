@@ -3,6 +3,7 @@ import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { Button } from '../../components/ui/button';
+import { Badge } from '../../components/ui/badge';
 import { Input } from '../../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { useAuth } from '../../context/AuthContext';
@@ -16,7 +17,7 @@ import { formatDisplayDate, formatDisplayDateWithDay } from '../../utils/dateUti
 
 export const ApparatusPage = () => {
   const { api, canEdit } = useAuth();
-  const { stations, personnel, fetchAllData, selectedDate, setSelectedDate, selectedBattalion, currentShift, goToToday } = useStaffing();
+  const { stations, personnel, fetchAllData, selectedDate, setSelectedDate, selectedBattalion, currentShift, currentShiftDay, goToToday } = useStaffing();
   const [assignments, setAssignments] = useState([]);
   const [volunteerAssignments, setVolunteerAssignments] = useState([]);
   const [overtimeAssignments, setOvertimeAssignments] = useState([]);
@@ -435,7 +436,15 @@ export const ApparatusPage = () => {
               >
                 Today
               </Button>
+              <Badge variant="outline" className="h-7 text-xs font-normal" data-testid="tour-day-badge">
+                {currentShift} Shift · Day {currentShiftDay} of tour
+              </Badge>
             </div>
+            <p className="text-xs text-muted-foreground mt-1" data-testid="carry-over-hint">
+              {currentShiftDay === 1
+                ? 'Riding assignments made today carry over to Day 2 of this tour automatically.'
+                : 'Showing Day 1 assignments carried over — move personnel as needed; edits here stay on Day 2 only.'}
+            </p>
           </div>
           
           <div className="flex items-center gap-4">

@@ -284,6 +284,7 @@ class ApparatusAssignment(BaseModel):
     personnel_ids: List[str] = []
     position_assignments: dict = {}  # personnel_id -> riding_position (A, B, C, D)
     personnel_names: dict = {}  # personnel_id -> display name (enriched by API)
+    carried_from: Optional[str] = None  # Day-1 assignment id this Day-2 record mirrors (None once edited independently)
 
 
 class ApparatusAssignmentCreate(BaseModel):
