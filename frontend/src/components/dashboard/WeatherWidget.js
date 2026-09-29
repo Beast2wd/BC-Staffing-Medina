@@ -106,9 +106,9 @@ const getHeatWarning = (feelsLike) => {
       level: 'danger',
       label: 'DANGER',
       message: 'Heat exhaustion/stroke risk. Mandatory hydration & rest cycles.',
-      color: 'bg-orange-500 text-white',
-      borderColor: 'border-orange-500',
-      iconColor: 'text-orange-500'
+      color: 'bg-orange-700 text-white',
+      borderColor: 'border-orange-700',
+      iconColor: 'text-orange-700'
     };
   }
   if (feelsLike >= 90) {
@@ -116,9 +116,9 @@ const getHeatWarning = (feelsLike) => {
       level: 'extreme-caution',
       label: 'EXTREME CAUTION',
       message: 'Heat cramps & exhaustion possible. Increase hydration.',
-      color: 'bg-amber-500 text-black',
-      borderColor: 'border-amber-500',
-      iconColor: 'text-amber-500'
+      color: 'bg-orange-500 text-white',
+      borderColor: 'border-orange-500',
+      iconColor: 'text-orange-500'
     };
   }
   if (feelsLike >= 80) {
@@ -439,7 +439,8 @@ export const WeatherWidget = () => {
           <div className="flex flex-col lg:flex-row lg:items-center gap-4">
             {/* Current Weather - with heat warning background */}
             {(() => {
-              const heatWarning = current.feels_like ? getHeatWarning(current.feels_like) : null;
+              const heatBasis = Math.max(current.temperature ?? 0, current.feels_like ?? 0);
+              const heatWarning = heatBasis ? getHeatWarning(heatBasis) : null;
               const currentWeatherContent = (
                 <div 
                   className={`flex items-center gap-4 lg:pr-4 p-3 -m-3 lg:mr-0 rounded-lg transition-colors ${
@@ -507,15 +508,15 @@ export const WeatherWidget = () => {
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <div className="w-3 h-3 rounded bg-amber-500 flex-shrink-0"></div>
+                      <div className="w-3 h-3 rounded bg-orange-500 flex-shrink-0"></div>
                       <span className="text-xs text-slate-300">
-                        <span className="font-medium text-amber-500">90-102°F</span> - Extreme Caution: Cramps/exhaustion
+                        <span className="font-medium text-orange-500">90-102°F</span> - Extreme Caution: Cramps/exhaustion
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <div className="w-3 h-3 rounded bg-orange-500 flex-shrink-0"></div>
+                      <div className="w-3 h-3 rounded bg-orange-700 flex-shrink-0"></div>
                       <span className="text-xs text-slate-300">
-                        <span className="font-medium text-orange-500">103-124°F</span> - Danger: Heat stroke risk
+                        <span className="font-medium text-orange-600">103-124°F</span> - Danger: Heat stroke risk
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
