@@ -475,7 +475,7 @@ export const OvertimePage = () => {
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-6">
           <div>
             <h1 className="font-heading text-3xl uppercase tracking-wider font-bold">
-              Overtime Available
+              Overtime Availability
             </h1>
             <p className="text-muted-foreground mt-1">
               Personnel available for overtime

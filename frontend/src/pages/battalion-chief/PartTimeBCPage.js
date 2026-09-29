@@ -223,7 +223,7 @@ export const PartTimeBCPage = () => {
           <div>
             <h1 className="font-heading text-3xl uppercase tracking-wider font-bold flex items-center gap-2">
               <Clock className="h-8 w-8 text-purple-500" />
-              Part-Time Available
+              Part-Time Availability
             </h1>
             <p className="text-muted-foreground mt-1">
               Review and approve part-time availability requests
