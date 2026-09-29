@@ -439,8 +439,7 @@ export const WeatherWidget = () => {
           <div className="flex flex-col lg:flex-row lg:items-center gap-4">
             {/* Current Weather - with heat warning background */}
             {(() => {
-              const heatBasis = Math.max(current.temperature ?? 0, current.feels_like ?? 0);
-              const heatWarning = heatBasis ? getHeatWarning(heatBasis) : null;
+              const heatWarning = current.feels_like ? getHeatWarning(current.feels_like) : null;
               const currentWeatherContent = (
                 <div 
                   className={`flex items-center gap-4 lg:pr-4 p-3 -m-3 lg:mr-0 rounded-lg transition-colors ${
