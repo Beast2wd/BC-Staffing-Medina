@@ -17,11 +17,14 @@ import { Textarea } from '../../components/ui/textarea';
 import { Badge } from '../../components/ui/badge';
 import { Checkbox } from '../../components/ui/checkbox';
 import { RadioGroup, RadioGroupItem } from '../../components/ui/radio-group';
+import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover';
+import { Calendar } from '../../components/ui/calendar';
 import { formatDisplayDate, formatDisplayDateWithDay } from '../../utils/dateUtils';
 
 export const OvertimePage = () => {
   const { api, canEdit } = useAuth();
-  const { personnel, stations, fetchAllData, selectedDate, setSelectedDate, selectedBattalion, currentShift, fetchStaffingRecords, staffingRecords } = useStaffing();
+  const { personnel, stations, fetchAllData, selectedDate, setSelectedDate, selectedBattalion, currentShift, fetchStaffingRecords, staffingRecords, goToToday, isToday } = useStaffing();
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [overtimeRecords, setOvertimeRecords] = useState([]);
   const [loading, setLoading] = useState(false);
   const [showAddDialog, setShowAddDialog] = useState(false);
@@ -901,12 +904,40 @@ export const OvertimePage = () => {
               <Button variant="outline" onClick={() => navigateDate(-1)} data-testid="prev-date">
                 <ChevronLeft className="h-5 w-5" />
               </Button>
-              <div className="text-center min-w-[200px]">
-                <p className="text-lg font-heading font-semibold">
-                  {formatDisplayDateWithDay(selectedDate)}
-                </p>
-                <p className="text-sm text-muted-foreground">{currentShift} Shift</p>
-              </div>
+              <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    className="text-center min-w-[200px] rounded-md px-3 py-1 hover:bg-muted/60 transition-colors cursor-pointer"
+                    title="Click to pick a date"
+                    data-testid="ot-date-picker-trigger"
+                  >
+                    <p className="text-lg font-heading font-semibold underline decoration-dotted underline-offset-4">
+                      {formatDisplayDateWithDay(selectedDate)}
+                    </p>
+                    <p className="text-sm text-muted-foreground">{currentShift} Shift</p>
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0" align="center" data-testid="ot-date-picker">
+                  <Calendar
+                    mode="single"
+                    selected={new Date(selectedDate + 'T00:00:00')}
+                    defaultMonth={new Date(selectedDate + 'T00:00:00')}
+                    onSelect={(d) => {
+                      if (!d) return;
+                      const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), day = String(d.getDate()).padStart(2, '0');
+                      setSelectedDate(`${y}-${m}-${day}`);
+                      setDatePickerOpen(false);
+                    }}
+                    initialFocus
+                  />
+                  <div className="border-t p-2">
+                    <Button variant={isToday ? 'ghost' : 'destructive'} size="sm" className="w-full" disabled={isToday} onClick={() => { goToToday(); setDatePickerOpen(false); }} data-testid="ot-date-picker-today">
+                      Today
+                    </Button>
+                  </div>
+                </PopoverContent>
+              </Popover>
               <Button variant="outline" onClick={() => navigateDate(1)} data-testid="next-date">
                 <ChevronRight className="h-5 w-5" />
               </Button>
