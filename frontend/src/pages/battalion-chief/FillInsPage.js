@@ -10,7 +10,11 @@ import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
 import { FillInDialog } from '../../components/fillin/FillInDialog';
 import { toast } from 'sonner';
-import { Plus, Trash2, Download, ArrowRight } from 'lucide-react';
+import { Plus, Trash2, Download, ArrowRight, Home, Repeat, MoveRight, XCircle } from 'lucide-react';
+
+const MOVE_ICONS = { fill_in: MoveRight, reroute: Repeat, return: Home, cancelled: XCircle };
+const MOVE_LABELS = { fill_in: 'Fill-in', reroute: 'Re-routed', return: 'Returned home', cancelled: 'Removed' };
+const MOVE_COLORS = { fill_in: 'bg-teal-500', reroute: 'bg-amber-500', return: 'bg-blue-500', cancelled: 'bg-red-500' };
 
 const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().split('T')[0]; };
 const daysAhead = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().split('T')[0]; };
@@ -20,13 +24,15 @@ export const FillInsPage = () => {
   const { stations, fetchStations, selectedDate } = useStaffing();
   const [allStations, setAllStations] = useState([]);
   const [fillIns, setFillIns] = useState([]);
+  const [movements, setMovements] = useState([]);
   const [range, setRange] = useState({ start_date: daysAgo(30), end_date: daysAhead(30) });
   const [dialog, setDialog] = useState({ open: false, preset: null });
 
   const fetchFillIns = useCallback(async () => {
     try {
-      const res = await api.get('/fill-ins', { params: range });
+      const [res, mv] = await Promise.all([api.get('/fill-ins', { params: range }), api.get('/fill-ins/movements', { params: range })]);
       setFillIns(res.data);
+      setMovements(mv.data);
     } catch (error) {
       toast.error('Failed to load fill-ins');
     }
@@ -58,6 +64,18 @@ export const FillInsPage = () => {
   };
 
   const inCount = fillIns.filter(f => f.scope === 'in_battalion').length;
+
+  // Home → each hop of a re-routed detail, in order (e.g. Sta 10 → Sta 15 → Sta 12)
+  const chainFor = (f) => {
+    const hops = movements
+      .filter(m => m.chain_id === (f.chain_id || f.id) && (m.action === 'fill_in' || m.action === 'reroute'))
+      .sort((a, b) => a.at.localeCompare(b.at))
+      .map(m => m.to_station_id);
+    const path = hops.length ? hops : [f.to_station_id];
+    const returned = movements.some(m => m.chain_id === (f.chain_id || f.id) && m.action === 'return');
+    return { path: [f.from_station_id, ...path], returned, current: f.to_station_id };
+  };
+  const fmtTime = (iso) => { try { return new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch { return iso; } };
 
   return (
     <div className="min-h-screen bg-background" data-testid="fill-ins-page">
@@ -110,7 +128,19 @@ export const FillInsPage = () => {
                 ) : fillIns.map(f => (
                   <TableRow key={f.id} data-testid={`fillin-row-${f.id}`}>
                     <TableCell className="font-medium">{f.personnel_name}</TableCell>
-                    <TableCell><span className="flex items-center gap-1">{stationLabel(f.from_station_id)} <ArrowRight className="h-3 w-3" /> <strong>{stationLabel(f.to_station_id)}</strong></span></TableCell>
+                    <TableCell>
+                      {(() => { const c = chainFor(f); return (
+                        <span className="flex items-center gap-1 flex-wrap" data-testid={`fillin-chain-${f.id}`}>
+                          {c.path.map((id, i) => (
+                            <span key={`${id}-${i}`} className="flex items-center gap-1">
+                              {i > 0 && <ArrowRight className="h-3 w-3" />}
+                              <span className={id === c.current && i > 0 ? 'font-bold' : (i > 0 ? 'text-muted-foreground' : '')}>{stationLabel(id)}</span>
+                            </span>
+                          ))}
+                          {c.returned && <Badge variant="outline" className="ml-1 text-[10px] border-blue-500 text-blue-600 dark:text-blue-400"><Home className="h-3 w-3 mr-1" />Returned</Badge>}
+                        </span>
+                      ); })()}
+                    </TableCell>
                     <TableCell><Badge className={f.scope === 'in_battalion' ? 'bg-blue-500' : 'bg-purple-500'}>{f.scope === 'in_battalion' ? 'In Battalion' : 'Out of Battalion'}</Badge></TableCell>
                     <TableCell>{f.start_date === f.end_date ? f.start_date : `${f.start_date} → ${f.end_date}`}</TableCell>
                     <TableCell>{f.reason}</TableCell>
@@ -123,6 +153,43 @@ export const FillInsPage = () => {
                     )}
                   </TableRow>
                 ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+
+        <Card className="mt-6" data-testid="fillin-movement-log">
+          <CardHeader><CardTitle className="font-heading uppercase">Movement Log</CardTitle><CardDescription>Every fill-in, re-route and return in this range, newest first</CardDescription></CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>When</TableHead>
+                  <TableHead>Personnel</TableHead>
+                  <TableHead>Action</TableHead>
+                  <TableHead>Move</TableHead>
+                  <TableHead>Effective</TableHead>
+                  <TableHead>Reason / Notes</TableHead>
+                  <TableHead>By</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {movements.length === 0 ? (
+                  <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">No movements in this range</TableCell></TableRow>
+                ) : [...movements].reverse().map(m => {
+                  const Icon = MOVE_ICONS[m.action] || MoveRight;
+                  return (
+                    <TableRow key={m.id} data-testid={`movement-row-${m.id}`}>
+                      <TableCell className="text-xs whitespace-nowrap">{fmtTime(m.at)}</TableCell>
+                      <TableCell className="font-medium">{m.personnel_name}</TableCell>
+                      <TableCell><Badge className={MOVE_COLORS[m.action] || ''}><Icon className="h-3 w-3 mr-1" />{MOVE_LABELS[m.action] || m.action}</Badge></TableCell>
+                      <TableCell><span className="flex items-center gap-1">{stationLabel(m.from_station_id)} <ArrowRight className="h-3 w-3" /> <strong>{stationLabel(m.to_station_id)}</strong></span></TableCell>
+                      <TableCell>{m.date}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground max-w-[240px] truncate">{[m.reason, m.notes].filter(Boolean).join(' · ') || '-'}</TableCell>
+                      <TableCell className="text-xs">{m.performed_by}</TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           </CardContent>

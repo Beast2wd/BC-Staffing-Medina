@@ -451,6 +451,9 @@ class FillIn(BaseModel):
     reason: str = "Minimum staffing"
     notes: str = ""
     backfill_deployment_id: Optional[str] = None
+    chain_id: str = ""  # shared across re-routed hops of the same detail
+    previous_fill_in_id: Optional[str] = None
+    previous_station_id: Optional[str] = None  # station the person was re-routed from
     created_by: str = ""
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
@@ -463,6 +466,36 @@ class FillInCreate(BaseModel):
     reason: str = "Minimum staffing"
     notes: str = ""
     backfill_deployment_id: Optional[str] = None
+
+
+class FillInReroute(BaseModel):
+    to_station_id: str
+    date: str
+    reason: str = "Minimum staffing"
+    notes: str = ""
+
+
+class FillInReturn(BaseModel):
+    date: str
+    notes: str = ""
+
+
+class FillInMovement(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    fill_in_id: str
+    chain_id: str = ""
+    personnel_id: str
+    personnel_name: str = ""
+    action: str  # fill_in | reroute | return | cancelled
+    date: str
+    from_station_id: str
+    to_station_id: str
+    home_station_id: str = ""
+    reason: str = ""
+    notes: str = ""
+    performed_by: str = ""
+    at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
 class DeploymentApparatus(BaseModel):

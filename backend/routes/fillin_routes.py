@@ -4,7 +4,7 @@ from datetime import datetime, timezone, timedelta
 import uuid
 
 from database import db
-from models import UserRole, FillIn, FillInCreate
+from models import UserRole, FillIn, FillInCreate, FillInReroute, FillInReturn, FillInMovement
 from auth import get_current_user, require_role, get_shift_for_date
 from websocket_manager import manager
 from tenant_utils import get_tenant_id, add_tenant_to_query, add_tenant_to_doc
@@ -19,6 +19,10 @@ OFFICER_ROLES = [UserRole.ADMIN, UserRole.BATTALION_CHIEF, UserRole.CAPTAIN, Use
 def date_range(start: str, end: str) -> List[str]:
     s, e = datetime.strptime(start, "%Y-%m-%d"), datetime.strptime(end, "%Y-%m-%d")
     return [(s + timedelta(days=i)).strftime("%Y-%m-%d") for i in range((e - s).days + 1)]
+
+
+def day_before(date: str) -> str:
+    return (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
 
 
 async def sync_worksheet_fillins(tenant_id: Optional[str], date: str, station_id: str):
@@ -57,62 +61,108 @@ async def sync_worksheet_fillins(tenant_id: Optional[str], date: str, station_id
 
 
 async def resync_fillin(doc: dict, tenant_id: Optional[str]):
+    stations = {doc["from_station_id"], doc["to_station_id"]}
+    if doc.get("previous_station_id"):
+        stations.add(doc["previous_station_id"])
     for d in date_range(doc["start_date"], doc["end_date"]):
-        await sync_worksheet_fillins(tenant_id, d, doc["from_station_id"])
-        await sync_worksheet_fillins(tenant_id, d, doc["to_station_id"])
+        for st in stations:
+            await sync_worksheet_fillins(tenant_id, d, st)
 
 
-async def drop_home_riding_positions(doc: dict, tenant_id: Optional[str]):
-    """A moved person no longer rides at their home station on those dates."""
+async def drop_riding_positions(personnel_id: str, station_id: str, dates: List[str], tenant_id: Optional[str]):
+    """A moved person no longer rides at the station they left on those dates."""
     scope = {"tenant_id": tenant_id} if tenant_id else {}
-    for d in date_range(doc["start_date"], doc["end_date"]):
-        async for a in db.apparatus_assignments.find({**scope, "date": d, "station_id": doc["from_station_id"], "personnel_ids": doc["personnel_id"]}, {"_id": 0}):
-            ids = [p for p in a.get("personnel_ids", []) if p != doc["personnel_id"]]
-            positions = {k: v for k, v in (a.get("position_assignments") or {}).items() if k != doc["personnel_id"]}
+    for d in dates:
+        async for a in db.apparatus_assignments.find({**scope, "date": d, "station_id": station_id, "personnel_ids": personnel_id}, {"_id": 0}):
+            ids = [p for p in a.get("personnel_ids", []) if p != personnel_id]
+            positions = {k: v for k, v in (a.get("position_assignments") or {}).items() if k != personnel_id}
             await db.apparatus_assignments.update_one({**scope, "id": a["id"]}, {"$set": {"personnel_ids": ids, "position_assignments": positions}})
             await manager.broadcast_apparatus_update("updated", {"id": a["id"], "apparatus_name": a.get("apparatus_name"), "station_id": a["station_id"], "modified_by": "fill-in"}, d, a["station_id"], tenant_id, "system")
 
 
-async def min_staffing_warning(tenant_id: Optional[str], doc: dict) -> Optional[str]:
-    """Warn (never block) when the home station would fall below minimum on the first day."""
+async def min_staffing_warning(tenant_id: Optional[str], station_id: str, date: str) -> Optional[str]:
+    """Warn (never block) when a station would fall below minimum on the given date."""
     scope = {"tenant_id": tenant_id} if tenant_id else {}
-    station = await db.stations.find_one({**scope, "id": doc["from_station_id"]}, {"_id": 0, "name": 1, "minimum_staffing": 1})
+    station = await db.stations.find_one({**scope, "id": station_id}, {"_id": 0, "name": 1, "minimum_staffing": 1})
     if not station or not station.get("minimum_staffing"):
         return None
-    shift = get_shift_for_date(doc["start_date"])
-    regular = await db.personnel.count_documents({**scope, "station_id": doc["from_station_id"], "shift": shift, "is_active": {"$ne": False}})
-    moved_out = await db.fill_ins.count_documents({**scope, "from_station_id": doc["from_station_id"], "start_date": {"$lte": doc["start_date"]}, "end_date": {"$gte": doc["start_date"]}})
-    moved_in = await db.fill_ins.count_documents({**scope, "to_station_id": doc["from_station_id"], "start_date": {"$lte": doc["start_date"]}, "end_date": {"$gte": doc["start_date"]}})
-    ot = await db.overtime_records.count_documents({**scope, "station_id": doc["from_station_id"], "date": doc["start_date"], "status": "assigned"})
-    projected = regular - moved_out + moved_in + ot
+    shift = get_shift_for_date(date)
+    active = {**scope, "start_date": {"$lte": date}, "end_date": {"$gte": date}}
+    regular = await db.personnel.count_documents({**scope, "station_id": station_id, "shift": shift, "is_active": {"$ne": False}})
+    moved_out = await db.fill_ins.count_documents({**active, "from_station_id": station_id})
+    moved_in = await db.fill_ins.count_documents({**active, "to_station_id": station_id})
+    ot = await db.overtime_records.count_documents({**scope, "station_id": station_id, "date": date, "status": "assigned"})
+    projected = max(0, regular - moved_out + moved_in + ot)
     if projected < station["minimum_staffing"]:
-        return f"{station.get('name', 'Home station')} will be at {projected} of {station['minimum_staffing']} minimum staffing on {doc['start_date']}."
+        return f"{station.get('name', 'Station')} will be at {projected} of {station['minimum_staffing']} minimum staffing on {date}."
     return None
 
 
-async def notify_fillin(doc: dict, tenant_id: Optional[str], created_by: str):
+async def log_movement(tenant_id: Optional[str], doc: dict, action: str, date: str, from_station_id: str, to_station_id: str, performed_by: str, reason: str = "", notes: str = ""):
+    movement = FillInMovement(
+        fill_in_id=doc["id"], chain_id=doc.get("chain_id") or doc["id"], personnel_id=doc["personnel_id"],
+        personnel_name=doc.get("personnel_name", ""), action=action, date=date,
+        from_station_id=from_station_id, to_station_id=to_station_id, home_station_id=doc["from_station_id"],
+        reason=reason, notes=notes, performed_by=performed_by
+    )
+    m = movement.model_dump()
+    if tenant_id:
+        m["tenant_id"] = tenant_id
+    await db.fill_in_movements.insert_one(m)
+
+
+async def station_names(tenant_id: Optional[str], *ids) -> dict:
+    scope = {"tenant_id": tenant_id} if tenant_id else {}
+    out = {}
+    async for s in db.stations.find({**scope, "id": {"$in": [i for i in ids if i]}}, {"_id": 0, "id": 1, "name": 1}):
+        out[s["id"]] = s.get("name", "")
+    return out
+
+
+async def notify_movement(doc: dict, tenant_id: Optional[str], action: str, from_station_id: str, to_station_id: str, date: str, by: str, reason: str = "", notes: str = ""):
     scope = {"tenant_id": tenant_id} if tenant_id else {}
     person = await db.personnel.find_one({**scope, "id": doc["personnel_id"]}, {"_id": 0}) or {}
-    from_st = await db.stations.find_one({**scope, "id": doc["from_station_id"]}, {"_id": 0, "name": 1}) or {}
-    to_st = await db.stations.find_one({**scope, "id": doc["to_station_id"]}, {"_id": 0, "name": 1}) or {}
-    when = doc["start_date"] if doc["start_date"] == doc["end_date"] else f"{doc['start_date']} to {doc['end_date']}"
+    names = await station_names(tenant_id, from_station_id, to_station_id, doc["from_station_id"])
+    from_name, to_name = names.get(from_station_id, ""), names.get(to_station_id, "")
+    when = date if action != "fill_in" or doc["start_date"] == doc["end_date"] else f"{doc['start_date']} to {doc['end_date']}"
+    if action == "fill_in":
+        title, msg = f"Fill-In Assignment: {to_name or 'another station'}", f"You are assigned to fill in at {to_name} from {from_name} on {when}. Reason: {reason}."
+    elif action == "reroute":
+        title, msg = f"Fill-In Re-routed: {to_name}", f"You are re-assigned from {from_name} to fill in at {to_name} effective {when}. Reason: {reason}."
+    else:
+        title, msg = f"Return to {to_name}", f"You are released from {from_name} and return to your home station {to_name} effective {when}."
     await create_notification_for_personnel(
-        doc["personnel_id"],
-        f"Fill-In Assignment: {to_st.get('name', 'another station')}",
-        f"You are assigned to fill in at {to_st.get('name', '')} from {from_st.get('name', '')} on {when}. Reason: {doc.get('reason', '')}.",
-        "fill_in",
-        "/battalion-chief/apparatus",
-        "View Assignments",
-        {"from_station": from_st.get("name"), "to_station": to_st.get("name"), "start_date": doc["start_date"], "end_date": doc["end_date"]}
+        doc["personnel_id"], title, msg, "fill_in", "/battalion-chief/apparatus", "View Assignments",
+        {"action": action, "from_station": from_name, "to_station": to_name, "date": date}
     )
     if tenant_id:
         await webhook_service.send_webhook(tenant_id, "personnel.fillin", {
-            "personnel_id": doc["personnel_id"], "personnel_name": doc.get("personnel_name", ""),
+            "action": action, "personnel_id": doc["personnel_id"], "personnel_name": doc.get("personnel_name", ""),
             "personnel_email": person.get("contact_email") or None, "personnel_phone": person.get("contact_phone") or None,
-            "from_station": from_st.get("name", ""), "to_station": to_st.get("name", ""),
-            "start_date": doc["start_date"], "end_date": doc["end_date"], "scope": doc.get("scope"),
-            "reason": doc.get("reason", ""), "notes": doc.get("notes", ""), "assigned_by": created_by
+            "from_station": from_name, "to_station": to_name, "home_station": names.get(doc["from_station_id"], ""),
+            "start_date": doc["start_date"] if action == "fill_in" else date, "end_date": doc["end_date"] if action == "fill_in" else date,
+            "scope": doc.get("scope"), "reason": reason, "notes": notes, "assigned_by": by
         })
+
+
+@router.get("/fill-ins/movements", response_model=List[FillInMovement])
+async def list_movements(
+    date: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    personnel_id: Optional[str] = None,
+    current_user: dict = Depends(get_current_user)
+):
+    query = add_tenant_to_query({}, current_user)
+    if date:
+        query["date"] = date
+    elif start_date and end_date:
+        query["date"] = {"$gte": start_date, "$lte": end_date}
+    if personnel_id:
+        query["personnel_id"] = personnel_id
+    records = await db.fill_in_movements.find(query, {"_id": 0}).to_list(5000)
+    records.sort(key=lambda r: r.get("at", ""))
+    return records
 
 
 @router.get("/fill-ins", response_model=List[FillIn])
@@ -163,7 +213,7 @@ async def create_fill_in(
         "personnel_id": data.personnel_id, "start_date": {"$lte": end_date}, "end_date": {"$gte": data.start_date}
     }, current_user), {"_id": 0, "to_station_id": 1})
     if overlap:
-        raise HTTPException(status_code=409, detail=f"{person.get('name')} already has a fill-in covering those dates")
+        raise HTTPException(status_code=409, detail=f"{person.get('name')} already has a fill-in covering those dates. Use Re-route or Return Home on the existing fill-in instead.")
     
     record = FillIn(
         personnel_id=data.personnel_id, personnel_name=person.get("name", ""),
@@ -173,15 +223,102 @@ async def create_fill_in(
         start_date=data.start_date, end_date=end_date, reason=data.reason, notes=data.notes,
         backfill_deployment_id=data.backfill_deployment_id, created_by=current_user.get("name", "")
     )
+    record.chain_id = record.id
     doc = add_tenant_to_doc(record.model_dump(), current_user)
     await db.fill_ins.insert_one(doc)
     doc.pop("_id", None)
-    warning = await min_staffing_warning(tenant_id, doc)
+    by = current_user.get("name", "")
+    warning = await min_staffing_warning(tenant_id, doc["from_station_id"], doc["start_date"])
     
     await resync_fillin(doc, tenant_id)
-    await drop_home_riding_positions(doc, tenant_id)
-    background_tasks.add_task(notify_fillin, doc, tenant_id, current_user.get("name", ""))
+    await drop_riding_positions(doc["personnel_id"], doc["from_station_id"], date_range(doc["start_date"], doc["end_date"]), tenant_id)
+    await log_movement(tenant_id, doc, "fill_in", doc["start_date"], doc["from_station_id"], doc["to_station_id"], by, doc["reason"], doc["notes"])
+    background_tasks.add_task(notify_movement, doc, tenant_id, "fill_in", doc["from_station_id"], doc["to_station_id"], doc["start_date"], by, doc["reason"], doc["notes"])
     return {**doc, "warning": warning}
+
+
+async def _end_or_remove(existing: dict, date: str, query: dict, tenant_id: Optional[str]) -> dict:
+    """Close an active fill-in as of `date` (shorten it, or remove it if it starts that day)."""
+    if date <= existing["start_date"]:
+        await db.fill_ins.delete_one(query)
+        closed = existing
+    else:
+        await db.fill_ins.update_one(query, {"$set": {"end_date": day_before(date)}})
+        closed = {**existing, "end_date": day_before(date)}
+    await resync_fillin(existing, tenant_id)
+    return closed
+
+
+@router.post("/fill-ins/{fill_in_id}/reroute")
+async def reroute_fill_in(
+    fill_in_id: str,
+    data: FillInReroute,
+    background_tasks: BackgroundTasks,
+    current_user: dict = Depends(require_role(OFFICER_ROLES))
+):
+    """Send an already filled-in person on to a different station from `date` forward."""
+    tenant_id = get_tenant_id(current_user)
+    query = add_tenant_to_query({"id": fill_in_id}, current_user)
+    existing = await db.fill_ins.find_one(query, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Fill-in not found")
+    if not (existing["start_date"] <= data.date <= existing["end_date"]):
+        raise HTTPException(status_code=400, detail="Date is outside this fill-in's dates")
+    if data.to_station_id == existing["to_station_id"]:
+        raise HTTPException(status_code=400, detail="Already filling in at that station")
+    if data.to_station_id == existing["from_station_id"]:
+        raise HTTPException(status_code=400, detail="That is the home station — use Return Home instead")
+    to_station = await db.stations.find_one(add_tenant_to_query({"id": data.to_station_id}, current_user), {"_id": 0})
+    if not to_station:
+        raise HTTPException(status_code=404, detail="Receiving station not found")
+    
+    by = current_user.get("name", "")
+    await _end_or_remove(existing, data.date, query, tenant_id)
+    record = FillIn(
+        personnel_id=existing["personnel_id"], personnel_name=existing.get("personnel_name", ""),
+        from_station_id=existing["from_station_id"], to_station_id=data.to_station_id,
+        from_battalion_id=existing.get("from_battalion_id", ""), to_battalion_id=to_station.get("battalion_id", ""),
+        scope="in_battalion" if existing.get("from_battalion_id") == to_station.get("battalion_id") else "out_of_battalion",
+        start_date=data.date, end_date=existing["end_date"], reason=data.reason, notes=data.notes,
+        backfill_deployment_id=existing.get("backfill_deployment_id"), chain_id=existing.get("chain_id") or existing["id"],
+        previous_fill_in_id=existing["id"], previous_station_id=existing["to_station_id"], created_by=by
+    )
+    doc = add_tenant_to_doc(record.model_dump(), current_user)
+    await db.fill_ins.insert_one(doc)
+    doc.pop("_id", None)
+    dates = date_range(doc["start_date"], doc["end_date"])
+    await resync_fillin(doc, tenant_id)
+    await drop_riding_positions(doc["personnel_id"], existing["to_station_id"], dates, tenant_id)
+    await drop_riding_positions(doc["personnel_id"], doc["from_station_id"], dates, tenant_id)
+    await log_movement(tenant_id, doc, "reroute", data.date, existing["to_station_id"], data.to_station_id, by, data.reason, data.notes)
+    background_tasks.add_task(notify_movement, doc, tenant_id, "reroute", existing["to_station_id"], data.to_station_id, data.date, by, data.reason, data.notes)
+    warning = await min_staffing_warning(tenant_id, existing["to_station_id"], data.date)
+    return {**doc, "warning": warning}
+
+
+@router.post("/fill-ins/{fill_in_id}/return")
+async def return_fill_in(
+    fill_in_id: str,
+    data: FillInReturn,
+    background_tasks: BackgroundTasks,
+    current_user: dict = Depends(require_role(OFFICER_ROLES))
+):
+    """Send a filled-in person back to their home station from `date` forward."""
+    tenant_id = get_tenant_id(current_user)
+    query = add_tenant_to_query({"id": fill_in_id}, current_user)
+    existing = await db.fill_ins.find_one(query, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Fill-in not found")
+    if not (existing["start_date"] <= data.date <= existing["end_date"]):
+        raise HTTPException(status_code=400, detail="Date is outside this fill-in's dates")
+    by = current_user.get("name", "")
+    closed = await _end_or_remove(existing, data.date, query, tenant_id)
+    dates = date_range(data.date, existing["end_date"])
+    await drop_riding_positions(existing["personnel_id"], existing["to_station_id"], dates, tenant_id)
+    await log_movement(tenant_id, existing, "return", data.date, existing["to_station_id"], existing["from_station_id"], by, "Returned to home station", data.notes)
+    background_tasks.add_task(notify_movement, existing, tenant_id, "return", existing["to_station_id"], existing["from_station_id"], data.date, by, "", data.notes)
+    warning = await min_staffing_warning(tenant_id, existing["to_station_id"], data.date)
+    return {**closed, "removed": data.date <= existing["start_date"], "warning": warning}
 
 
 @router.put("/fill-ins/{fill_in_id}")
@@ -209,8 +346,8 @@ async def update_fill_in(
     updated = {**existing, **updates}
     await resync_fillin(existing, tenant_id)
     await resync_fillin(updated, tenant_id)
-    await drop_home_riding_positions(updated, tenant_id)
-    return {**updated, "warning": await min_staffing_warning(tenant_id, updated)}
+    await drop_riding_positions(updated["personnel_id"], updated["from_station_id"], date_range(updated["start_date"], updated["end_date"]), tenant_id)
+    return {**updated, "warning": await min_staffing_warning(tenant_id, updated["from_station_id"], updated["start_date"])}
 
 
 @router.delete("/fill-ins/{fill_in_id}")
@@ -222,4 +359,5 @@ async def delete_fill_in(fill_in_id: str, current_user: dict = Depends(require_r
         raise HTTPException(status_code=404, detail="Fill-in not found")
     await db.fill_ins.delete_one(query)
     await resync_fillin(existing, tenant_id)
+    await log_movement(tenant_id, existing, "cancelled", existing["start_date"], existing["to_station_id"], existing["from_station_id"], current_user.get("name", ""), "Fill-in removed")
     return {"message": "Fill-in removed and worksheet recounted"}

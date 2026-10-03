@@ -6,6 +6,8 @@ import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { FillInDialog } from '../../components/fillin/FillInDialog';
 import { StationCrewBoard } from '../../components/fillin/StationCrewBoard';
+import { FillInMoveDialog } from '../../components/fillin/FillInMoveDialog';
+import { MovementHistory } from '../../components/fillin/MovementHistory';
 import { Input } from '../../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { useAuth } from '../../context/AuthContext';
@@ -26,11 +28,17 @@ export const ApparatusPage = () => {
   const [overtimeAssignments, setOvertimeAssignments] = useState([]);
   const [fillIns, setFillIns] = useState([]);
   const [fillInDialog, setFillInDialog] = useState({ open: false, preset: null });
+  const [movements, setMovements] = useState([]);
+  const [moveDialog, setMoveDialog] = useState({ open: false, move: null });
 
   const fetchFillIns = async () => {
     try {
-      const res = await api.get('/fill-ins', { params: { date: selectedDate } });
-      setFillIns(res.data);
+      const [f, m] = await Promise.all([
+        api.get('/fill-ins', { params: { date: selectedDate } }),
+        api.get('/fill-ins/movements', { params: { date: selectedDate } })
+      ]);
+      setFillIns(f.data);
+      setMovements(m.data);
     } catch (error) {
       console.error('Error fetching fill-ins:', error);
     }
@@ -39,6 +47,8 @@ export const ApparatusPage = () => {
   const openMove = (personnelId, fromStationId, toStationId) => {
     setFillInDialog({ open: true, preset: { personnelId, fromStationId, toStationId, date: selectedDate } });
   };
+  const openReturn = (fillIn) => setMoveDialog({ open: true, move: { mode: 'return', fillIn, date: selectedDate } });
+  const openReroute = (fillIn, toStationId) => setMoveDialog({ open: true, move: { mode: 'reroute', fillIn, toStationId, date: selectedDate } });
   const [overtimePersonnelMap, setOvertimePersonnelMap] = useState({});
   const [partTimeAssignments, setPartTimeAssignments] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -354,7 +364,7 @@ export const ApparatusPage = () => {
       .map(f => {
         const p = personnel.find(x => x.id === f.personnel_id) || overtimePersonnelMap[f.personnel_id];
         const fromSt = stations.find(st => st.id === f.from_station_id);
-        return { id: f.personnel_id, name: p?.name || f.personnel_name, rank: p?.rank || '', isFillIn: true, fillInId: f.id, fromStationNumber: fromSt?.station_number || '?', phone: p?.phone || '' };
+        return { id: f.personnel_id, name: p?.name || f.personnel_name, rank: p?.rank || '', isFillIn: true, fillIn: f, fillInId: f.id, fromStationNumber: fromSt?.station_number || '?', phone: p?.phone || '' };
       });
     
     // Get personnel assigned overtime at this station on this date (any home shift)
@@ -594,7 +604,17 @@ export const ApparatusPage = () => {
           getStationPersonnel={getStationPersonnel}
           canEdit={canEdit}
           onMove={openMove}
+          onReturn={openReturn}
+          onReroute={openReroute}
           fillIns={fillIns}
+          movements={movements}
+        />
+
+        <FillInMoveDialog
+          open={moveDialog.open}
+          onOpenChange={(open) => setMoveDialog(prev => ({ ...prev, open }))}
+          move={moveDialog.move}
+          onSaved={() => { fetchFillIns(); fetchAssignments(); }}
         />
 
         <FillInDialog
@@ -648,16 +668,21 @@ export const ApparatusPage = () => {
                               {getPersonnelWithPosition(assignment).map(p => {
                                 const isVol = p.name.startsWith('Vol.');
                                 const isPT = p.name.startsWith('PT ');
+                                const isFill = p.name.startsWith('Fill-In ');
+                                const trail = movements.filter(m => m.personnel_id === p.id);
                                 return (
                                   <span 
                                     key={p.id} 
                                     className={`text-xs px-2 py-1 rounded flex items-center gap-1 ${
                                       isVol ? 'bg-green-500/20 text-green-600 dark:text-green-400' : 
-                                      isPT ? 'bg-purple-500/20 text-purple-600 dark:text-purple-400' : 'bg-muted'
+                                      isPT ? 'bg-purple-500/20 text-purple-600 dark:text-purple-400' :
+                                      isFill ? 'bg-teal-500/20 text-teal-700 dark:text-teal-300' : 'bg-muted'
                                     }`}
+                                    data-testid={`riding-position-${assignment.id}-${p.id}`}
                                   >
                                     <span className="font-semibold text-primary">{p.position}</span>
                                     <span>{p.name}</span>
+                                    {trail.length > 0 && <MovementHistory movements={trail} stations={stations} homeStationId={personnel.find(x => x.id === p.id)?.station_id} personnelId={`pos-${p.id}`} compact />}
                                   </span>
                                 );
                               })}
