@@ -39,8 +39,7 @@ import {
   Shield,
   Palette,
   TrendingUp,
-  Mic
-} from 'lucide-react';
+  Mic, ArrowRightLeft } from 'lucide-react';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { NotificationBell } from './NotificationBell';
 
@@ -204,6 +203,11 @@ export const Navbar = () => {
                   </DropdownMenuPortal>
                 </DropdownMenuSub>
                 <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <Link to="/battalion-chief/fill-ins" className="flex items-center gap-2" data-testid="nav-fill-ins">
+                    <ArrowRightLeft className="h-4 w-4" /> Fill-Ins / Details
+                  </Link>
+                </DropdownMenuItem>
                 <DropdownMenuItem asChild>
                   <Link to="/battalion-chief/overtime" className="flex items-center gap-2" data-testid="nav-overtime">
                     <Clock className="h-4 w-4" /> Overtime Availability
@@ -495,6 +499,9 @@ export const Navbar = () => {
                 </Link>
                 <Link to="/personnel/deployment-tracker/history" className="px-4 py-2 hover:bg-muted rounded-md pl-8" onClick={() => setMobileMenuOpen(false)}>
                   <History className="h-4 w-4 inline mr-2" /> Deployment History
+                </Link>
+                <Link to="/battalion-chief/fill-ins" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
+                  <ArrowRightLeft className="h-4 w-4 inline mr-2" /> Fill-Ins / Details
                 </Link>
                 <Link to="/battalion-chief/overtime" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <Clock className="h-4 w-4 inline mr-2" /> Overtime Availability

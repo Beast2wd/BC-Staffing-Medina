@@ -436,6 +436,35 @@ class OvertimeRecordCreate(BaseModel):
     backfill_for_personnel_name: Optional[str] = None
 
 
+class FillIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    personnel_id: str
+    personnel_name: str = ""
+    from_station_id: str
+    to_station_id: str
+    from_battalion_id: str = ""
+    to_battalion_id: str = ""
+    scope: str = "in_battalion"  # in_battalion | out_of_battalion
+    start_date: str
+    end_date: str
+    reason: str = "Minimum staffing"
+    notes: str = ""
+    backfill_deployment_id: Optional[str] = None
+    created_by: str = ""
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class FillInCreate(BaseModel):
+    personnel_id: str
+    to_station_id: str
+    start_date: str
+    end_date: Optional[str] = None
+    reason: str = "Minimum staffing"
+    notes: str = ""
+    backfill_deployment_id: Optional[str] = None
+
+
 class DeploymentApparatus(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))

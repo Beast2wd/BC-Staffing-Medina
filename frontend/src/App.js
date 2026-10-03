@@ -22,6 +22,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { ApparatusPage } from "./pages/battalion-chief/ApparatusPage";
 import { LeaveManagementPage } from "./pages/battalion-chief/LeaveManagementPage";
 import { OvertimePage } from "./pages/battalion-chief/OvertimePage";
+import { FillInsPage } from "./pages/battalion-chief/FillInsPage";
 import { VolunteerPage } from "./pages/battalion-chief/VolunteerPage";
 import { PartTimeBCPage } from "./pages/battalion-chief/PartTimeBCPage";
 import { DeploymentPage } from "./pages/battalion-chief/DeploymentPage";
@@ -163,6 +164,9 @@ const AppContent = () => {
           {/* Battalion Chief Routes */}
           <Route path="/battalion-chief/apparatus" element={
             <ProtectedRoute><ApparatusPage /></ProtectedRoute>
+          } />
+          <Route path="/battalion-chief/fill-ins" element={
+            <ProtectedRoute><FillInsPage /></ProtectedRoute>
           } />
           <Route path="/battalion-chief/sick" element={
             <ProtectedRoute><LeaveManagementPage leaveType="sick" /></ProtectedRoute>

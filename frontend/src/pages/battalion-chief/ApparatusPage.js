@@ -4,6 +4,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/ca
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
+import { FillInDialog } from '../../components/fillin/FillInDialog';
+import { StationCrewBoard } from '../../components/fillin/StationCrewBoard';
 import { Input } from '../../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { useAuth } from '../../context/AuthContext';
@@ -22,6 +24,21 @@ export const ApparatusPage = () => {
   const [assignments, setAssignments] = useState([]);
   const [volunteerAssignments, setVolunteerAssignments] = useState([]);
   const [overtimeAssignments, setOvertimeAssignments] = useState([]);
+  const [fillIns, setFillIns] = useState([]);
+  const [fillInDialog, setFillInDialog] = useState({ open: false, preset: null });
+
+  const fetchFillIns = async () => {
+    try {
+      const res = await api.get('/fill-ins', { params: { date: selectedDate } });
+      setFillIns(res.data);
+    } catch (error) {
+      console.error('Error fetching fill-ins:', error);
+    }
+  };
+
+  const openMove = (personnelId, fromStationId, toStationId) => {
+    setFillInDialog({ open: true, preset: { personnelId, fromStationId, toStationId, date: selectedDate } });
+  };
   const [overtimePersonnelMap, setOvertimePersonnelMap] = useState({});
   const [partTimeAssignments, setPartTimeAssignments] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -52,6 +69,7 @@ export const ApparatusPage = () => {
     fetchVolunteerAssignments();
     fetchPartTimeAssignments();
     fetchOvertimeAssignments();
+    fetchFillIns();
   }, [selectedDate, selectedBattalion, currentShift]);
 
   const fetchOvertimeAssignments = async () => {
@@ -293,7 +311,9 @@ export const ApparatusPage = () => {
     const person = personnel.find(p => p.id === personnelId) || overtimePersonnelMap[personnelId];
     if (person) {
       const onOvertime = overtimeAssignments.some(o => o.personnel_id === personnelId);
-      return `${onOvertime ? 'OT ' : ''}${person.rank} ${person.name}`;
+      const fillIn = fillIns.find(f => f.personnel_id === personnelId);
+      const prefix = fillIn ? 'Fill-In ' : onOvertime ? 'OT ' : '';
+      return `${prefix}${person.rank} ${person.name}`;
     }
     // Check volunteers from current assignments
     const volunteer = volunteerAssignments.find(v => v.personnel_id === personnelId);
@@ -326,6 +346,17 @@ export const ApparatusPage = () => {
       phone: v.volunteer_phone || v.phone_number
     }));
     
+    // Fill-ins: moved-out people leave their home list, moved-in people join the receiving station
+    const movedOut = new Set(fillIns.filter(f => f.from_station_id === stationId).map(f => f.personnel_id));
+    const regularPersonnelHere = regularPersonnel.filter(p => !movedOut.has(p.id));
+    const fillInPersonnel = fillIns
+      .filter(f => f.to_station_id === stationId)
+      .map(f => {
+        const p = personnel.find(x => x.id === f.personnel_id) || overtimePersonnelMap[f.personnel_id];
+        const fromSt = stations.find(st => st.id === f.from_station_id);
+        return { id: f.personnel_id, name: p?.name || f.personnel_name, rank: p?.rank || '', isFillIn: true, fillInId: f.id, fromStationNumber: fromSt?.station_number || '?', phone: p?.phone || '' };
+      });
+    
     // Get personnel assigned overtime at this station on this date (any home shift)
     const overtimePersonnel = overtimeAssignments
       .filter(o => o.station_id === stationId && !regularPersonnel.some(p => p.id === o.personnel_id))
@@ -353,7 +384,7 @@ export const ApparatusPage = () => {
     }));
     
     // Combine all lists
-    return [...regularPersonnel, ...overtimePersonnel, ...volunteers, ...partTimeEmployees];
+    return [...regularPersonnelHere, ...fillInPersonnel, ...overtimePersonnel, ...volunteers, ...partTimeEmployees];
   };
 
   const handlePersonnelToggle = (personId, isChecked) => {
@@ -557,6 +588,21 @@ export const ApparatusPage = () => {
             )}
           </div>
         </div>
+
+        <StationCrewBoard
+          stations={stations}
+          getStationPersonnel={getStationPersonnel}
+          canEdit={canEdit}
+          onMove={openMove}
+          fillIns={fillIns}
+        />
+
+        <FillInDialog
+          open={fillInDialog.open}
+          onOpenChange={(open) => setFillInDialog(prev => ({ ...prev, open }))}
+          preset={fillInDialog.preset}
+          onSaved={() => { fetchFillIns(); fetchAssignments(); }}
+        />
 
         {/* Assignments Table */}
         <Card data-testid="assignments-card">

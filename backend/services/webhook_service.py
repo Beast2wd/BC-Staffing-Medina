@@ -32,7 +32,7 @@ class WebhookService:
     async def send_webhook(
         self,
         tenant_id: str,
-        event_type: Literal["overtime.assigned", "deployment.created"],
+        event_type: Literal["overtime.assigned", "deployment.created", "personnel.fillin"],
         data: Dict[str, Any]
     ) -> Dict[str, Any]:
         """

@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect } from 'react';
+import { FillInDialog } from '../fillin/FillInDialog';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table';
 import { Input } from '../ui/input';
@@ -216,8 +217,17 @@ export const StaffingGrid = () => {
     return { data, totals };
   }, [stations, staffingRecords, personnel, currentShift, leaveCounts, volunteerCounts, partTimeCounts]);
 
+  const [fillInDialog, setFillInDialog] = useState({ open: false, preset: null });
+  const FILL_IN_KEYS = ['in_battalion_fill_in_minus', 'in_battalion_fill_in_plus', 'out_of_battalion_fill_in_minus', 'out_of_battalion_fill_in_plus'];
+
   const handleCellClick = (stationId, categoryKey, currentValue) => {
     if (!canEdit) return;
+    if (FILL_IN_KEYS.includes(categoryKey)) {
+      // Fill-in cells are driven by fill-in records: (−) = moving someone out of this station, (+) = bringing someone in
+      const outgoing = categoryKey.endsWith('_minus');
+      setFillInDialog({ open: true, preset: outgoing ? { fromStationId: stationId, date: selectedDate } : { toStationId: stationId, date: selectedDate } });
+      return;
+    }
     const category = STAFFING_CATEGORIES.find(c => c.key === categoryKey);
     if (!category?.editable) return;
     
@@ -330,6 +340,7 @@ export const StaffingGrid = () => {
   };
 
   return (
+    <>
     <Card className="h-full" data-testid="staffing-grid">
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between">
@@ -436,5 +447,12 @@ export const StaffingGrid = () => {
         </div>
       </CardContent>
     </Card>
+    <FillInDialog
+      open={fillInDialog.open}
+      onOpenChange={(open) => setFillInDialog(prev => ({ ...prev, open }))}
+      preset={fillInDialog.preset}
+      onSaved={() => fetchStaffingRecords()}
+    />
+    </>
   );
 };

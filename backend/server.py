@@ -17,6 +17,7 @@ from routes.auth_routes import router as auth_router
 from routes.personnel_routes import router as personnel_router
 from routes.stations_routes import router as stations_router
 from routes.staffing_routes import router as staffing_router
+from routes.fillin_routes import router as fillin_router
 from routes.volunteer_routes import router as volunteer_router
 from routes.parttime_routes import router as parttime_router
 from routes.overtime_routes import router as overtime_router
@@ -46,6 +47,7 @@ app.include_router(auth_router, prefix="/api")
 app.include_router(personnel_router, prefix="/api")
 app.include_router(stations_router, prefix="/api")
 app.include_router(staffing_router, prefix="/api")
+app.include_router(fillin_router, prefix="/api")
 app.include_router(volunteer_router, prefix="/api")
 app.include_router(parttime_router, prefix="/api")
 app.include_router(overtime_router, prefix="/api")
