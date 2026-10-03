@@ -8,6 +8,7 @@ import { FillInDialog } from '../../components/fillin/FillInDialog';
 import { StationCrewBoard } from '../../components/fillin/StationCrewBoard';
 import { FillInMoveDialog } from '../../components/fillin/FillInMoveDialog';
 import { MovementHistory } from '../../components/fillin/MovementHistory';
+import { FillInQuickConfirm } from '../../components/fillin/FillInQuickConfirm';
 import { Input } from '../../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { useAuth } from '../../context/AuthContext';
@@ -44,11 +45,25 @@ export const ApparatusPage = () => {
     }
   };
 
+  const [quickConfirm, setQuickConfirm] = useState({ open: false, quick: null });
+  const staLabel = (id) => { const s = stations.find(x => x.id === id); return s ? `Station ${s.station_number}` : 'home station'; };
+  const sameBattalion = (a, b) => { const sa = stations.find(x => x.id === a), sb = stations.find(x => x.id === b); return !sa || !sb || sa.battalion_id === sb.battalion_id; };
+
+  // Drop with a known destination → one-tap confirm; arrow menu (no destination yet) → full dialog
   const openMove = (personnelId, fromStationId, toStationId) => {
-    setFillInDialog({ open: true, preset: { personnelId, fromStationId, toStationId, date: selectedDate } });
+    if (!toStationId) { setFillInDialog({ open: true, preset: { personnelId, fromStationId, toStationId, date: selectedDate } }); return; }
+    const p = personnel.find(x => x.id === personnelId);
+    setQuickConfirm({ open: true, quick: { mode: 'fillin', personnelId, fromStationId, toStationId, date: selectedDate, name: p ? `${p.rank} ${p.name}` : 'personnel', fromLabel: staLabel(fromStationId), toLabel: staLabel(toStationId), inBattalion: sameBattalion(fromStationId, toStationId) } });
   };
   const openReturn = (fillIn) => setMoveDialog({ open: true, move: { mode: 'return', fillIn, date: selectedDate } });
-  const openReroute = (fillIn, toStationId) => setMoveDialog({ open: true, move: { mode: 'reroute', fillIn, toStationId, date: selectedDate } });
+  const openReroute = (fillIn, toStationId) => {
+    if (!toStationId) { setMoveDialog({ open: true, move: { mode: 'reroute', fillIn, toStationId, date: selectedDate } }); return; }
+    setQuickConfirm({ open: true, quick: { mode: 'reroute', fillIn, toStationId, date: selectedDate, name: fillIn.personnel_name, fromLabel: staLabel(fillIn.to_station_id), toLabel: staLabel(toStationId), inBattalion: sameBattalion(fillIn.from_station_id, toStationId) } });
+  };
+  const openDetails = (quick) => {
+    if (quick.mode === 'reroute') setMoveDialog({ open: true, move: { mode: 'reroute', fillIn: quick.fillIn, toStationId: quick.toStationId, date: selectedDate } });
+    else setFillInDialog({ open: true, preset: { personnelId: quick.personnelId, fromStationId: quick.fromStationId, toStationId: quick.toStationId, date: selectedDate } });
+  };
   const [overtimePersonnelMap, setOvertimePersonnelMap] = useState({});
   const [partTimeAssignments, setPartTimeAssignments] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -608,6 +623,14 @@ export const ApparatusPage = () => {
           onReroute={openReroute}
           fillIns={fillIns}
           movements={movements}
+        />
+
+        <FillInQuickConfirm
+          open={quickConfirm.open}
+          onOpenChange={(open) => setQuickConfirm(prev => ({ ...prev, open }))}
+          quick={quickConfirm.quick}
+          onSaved={() => { fetchFillIns(); fetchAssignments(); }}
+          onDetails={openDetails}
         />
 
         <FillInMoveDialog
