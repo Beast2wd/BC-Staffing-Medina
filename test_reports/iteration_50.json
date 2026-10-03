@@ -1,0 +1,34 @@
+{
+  "summary": "Backend + Frontend verification of Fill-In reroute/return/movement-log feature. Backend pytest (new file test_fillin_movement.py): 16 passed, 1 skipped (firefighter RBAC — no valid FF creds in preview DB). All chain_id, previous_station_id, _end_or_remove shortening-vs-removal, movement-log filters, and staffing recount contracts behave per spec. Frontend end-to-end on /battalion-chief/apparatus: crew-move arrow → FillInDialog → fill in to Station 10 shows tile at sta-10 with history icon + fill-in menu; movement-history popover lists 'Initial assignment · Sta 15 (home)' then 'Fill-in · Sta 15 → Sta 10'; crew-fillin-menu → 'Move to another station' opens fillin-move-dialog in Re-route mode and routing to Station 11 moves tile and adds 'Re-routed · Sta 10 → Sta 11' entry; crew-fillin-menu → 'Return to home station' opens dialog with target 'Station 15 · Home' and returns person to home card as a regular tile (menu disappears). Fill-Ins page shows Movement Log card with 5 rows (Fill-in, Removed, Fill-in, Re-routed, Returned home) and fillin-chain-* cells render the Sta A → Sta B chain. No critical issues found. All test seed data cleaned up via API.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/battalion-chief/apparatus", "issues": ["Non-blocking ResizeObserver loop warning is surfaced by the react-error-overlay as a full-screen red modal on first render. It auto-dismisses but can intercept clicks until dismissed. Likely originates in a chart/table ResizeObserver and is CRA dev-overlay noise, not a production bug — consider installing a ResizeObserver loop-error suppressor (CRA pattern) to improve dev UX."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_fillin_movement.py",
+    "/app/backend/tests/test_fillin_feature.py",
+    "/app/test_reports/pytest/fillin_movement.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "fillin_routes.py reroute_fill_in uses existing.from_battalion_id to compute scope but existing may be a from a reroute (same home station) so this stays correct; however `drop_riding_positions` is called for from_station_id (home) with dates=[new record's dates], not strictly needed since the person wasn't riding home during the fill-in — minor over-call.",
+    "fillin_routes.py update_fill_in (PUT) still skips the home==to_station check and the overlap check against other fill-ins (noted in iteration_49). The new reroute/return endpoints are the preferred mutation paths, but the PUT endpoint remains callable and could create inconsistent chains if used after a reroute (it mutates the record in place without updating chain_id/previous_station_id). Consider marking PUT as admin-only maintenance or restricting it to the originating record (no previous_fill_in_id).",
+    "FillInMovement.at is sorted lexicographically ('r.get(\"at\", \"\")'); works because all timestamps are ISO strings but add a type guarantee in the response_model to avoid silent regressions.",
+    "StationCrewBoard crew-fillin-menu renders two DropdownMenuItems whose data-testid uses the fill-in id, not personnelId. The problem statement example used `crew-fillin-return-{id}` which matches implementation — docs are consistent, no change needed, but worth noting the test selectors must use prefix match.",
+    "FillInsPage chain column renders only the latest/current chain row — if a chain has 3 moves (Sta A → B → C) and the user returns home, the rendered chain still shows the pre-return record, not the full chain. Verify requirement that the chain shows the full history (Sta A → B → C) regardless of state."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_fillin_movement.py"
+  ],
+  "success_rate": {"backend": "100% (16/16 run; 1 skipped due to missing firefighter test password)", "frontend": "100% (create fill-in → re-route → return → movement log all verified)"},
+  "test_credentials": "Admin 100001/admin123 works. Firefighter 200003/firefighter123 and 200001/changeme123 still invalid in preview DB; RBAC-403 test for reroute/return skipped. Recommend seeding a known firefighter credential for CI.",
+  "seed_data_creation": "Backend tests create and clean up fill-ins for 2030-09-20..2030-09-21. Frontend test created and returned-home a fill-in on today's date (2026-10-03); confirmed GET /api/fill-ins?date=2026-10-03 returns [] and 2030 range returns [] at end.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "New backend regression suite at /app/backend/tests/test_fillin_movement.py; reuses load_env + login patterns from test_fillin_feature.py. Firefighter RBAC path is parametrized to skip; wire real FF creds to enable. The Station Crews board on the current date (today's shift) shows Aj Castillo at Station 15 — the only movable regular person in preview DB. Drag-and-drop was not simulated via Playwright (HTML5 DnD is unreliable); menu path was used and verified. The react-error-overlay 'ResizeObserver loop' warning on /battalion-chief/apparatus is a dev-overlay nuisance only and must be dismissed in automation.",
+  "rca of the issue": "N/A — feature works per spec."
+}
