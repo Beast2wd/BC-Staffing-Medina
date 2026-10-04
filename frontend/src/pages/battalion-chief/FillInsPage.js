@@ -3,15 +3,14 @@ import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
-import { Input } from '../../components/ui/input';
-import { Label } from '../../components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
 import { FillInDialog } from '../../components/fillin/FillInDialog';
+import { DateRangePicker } from '../../components/fillin/DateRangePicker';
 import { toast } from 'sonner';
 import { getDateInTimezone, getBrowserTimezone } from '../../utils/timezoneUtils';
-import { Plus, Trash2, Download, ArrowRight, Home, Repeat, MoveRight, XCircle, ChevronDown, ChevronRight, CalendarDays } from 'lucide-react';
+import { Plus, Trash2, Download, ArrowRight, Home, Repeat, MoveRight, XCircle, ChevronDown, ChevronRight, RotateCcw } from 'lucide-react';
 
 const MOVE_ICONS = { fill_in: MoveRight, reroute: Repeat, return: Home, cancelled: XCircle };
 const MOVE_LABELS = { fill_in: 'Fill-in', reroute: 'Re-routed', return: 'Returned home', cancelled: 'Removed' };
@@ -119,18 +118,27 @@ export const FillInsPage = () => {
 
         <Card className="mb-6">
           <CardContent className="pt-6 flex flex-col lg:flex-row lg:items-end gap-6">
-            <div className="flex flex-wrap items-end gap-3">
-              <div className="w-full sm:w-44"><Label>Start Date</Label><Input type="date" value={range.start_date} max={range.end_date} onChange={(e) => setRange({ start_date: e.target.value, end_date: range.end_date < e.target.value ? e.target.value : range.end_date })} data-testid="fillins-start-date" /></div>
-              <div className="w-full sm:w-44"><Label>End Date</Label><Input type="date" value={range.end_date} min={range.start_date} onChange={(e) => setRange({ ...range, end_date: e.target.value })} data-testid="fillins-end-date" /></div>
+            <div className="flex flex-wrap items-center gap-3">
+              <DateRangePicker
+                value={range}
+                onChange={setRange}
+                testId="fillins-range"
+                presets={[
+                  { label: 'Today & tomorrow', range: DEFAULT_RANGE },
+                  { label: 'Last 7 days', range: () => ({ start_date: localDate(-6), end_date: localDate(0) }) },
+                  { label: 'Last 30 days', range: () => ({ start_date: localDate(-29), end_date: localDate(0) }) },
+                  { label: 'This month', range: () => { const d = new Date(); return { start_date: localDate(1 - d.getDate()), end_date: localDate(new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate()) }; } },
+                ]}
+              />
               <Button
                 variant={isDefaultRange ? 'ghost' : 'destructive'}
                 disabled={isDefaultRange}
                 onClick={() => setRange(DEFAULT_RANGE())}
-                className="h-10"
+                className="h-10 shrink-0"
                 title={isDefaultRange ? 'Showing today and tomorrow' : 'Return to today and tomorrow'}
                 data-testid="fillins-today-btn"
               >
-                <CalendarDays className="h-4 w-4 mr-2" /> Today
+                <RotateCcw className="h-4 w-4 mr-2" /> Today
               </Button>
             </div>
             <div className="grid grid-cols-3 gap-4 lg:ml-auto lg:flex lg:gap-10 text-sm lg:text-right">

@@ -1,6 +1,8 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { DeploymentTypeSummary } from '../components/reports/DeploymentTypeSummary';
 import { deploymentPrintHtml, deploymentCsv, deploymentPdf } from '../components/reports/deploymentReportExport';
+import { FillInSummary } from '../components/reports/FillInSummary';
+import { fillInPrintHtml, fillInCsv, fillInPdf } from '../components/reports/fillInReportExport';
 import { Navbar } from '../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Button } from '../components/ui/button';
@@ -122,6 +124,10 @@ export const ReportsPage = () => {
             end_date: endDate,
             battalion_id: selectedBattalion
           }
+        });
+      } else if (reportType === 'fill-in') {
+        response = await api.get('/reports/fill-in-summary', {
+          params: { start_date: startDate, end_date: endDate, battalion_id: selectedBattalion }
         });
       } else if (reportType === 'part-time-hours') {
         let pthStartDate, pthEndDate;
@@ -271,6 +277,7 @@ export const ReportsPage = () => {
         case 'daily': return 'Daily Staffing Summary';
         case 'overtime': return 'Overtime Summary';
         case 'deployment': return 'Deployment Summary';
+        case 'fill-in': return 'Fill-In / Detail Summary';
         case 'volunteer-hours': return 'Volunteer Hours Summary';
         case 'time-off': return 'Time Off Summary';
         case 'part-time-hours': return 'Part-Time Hours Report';
@@ -705,7 +712,7 @@ export const ReportsPage = () => {
                 </tbody>
               </table>
             </div>
-          ` : reportType === 'deployment' ? deploymentPrintHtml(reportData) : ''}
+          ` : reportType === 'deployment' ? deploymentPrintHtml(reportData) : reportType === 'fill-in' ? fillInPrintHtml(reportData) : ''}
           
           <div class="footer">
             <p>Medina County BC Staffing System</p>
@@ -854,6 +861,14 @@ export const ReportsPage = () => {
         console.error('PDF export error:', error);
         toast.error('Failed to export PDF report');
       }
+    } else if (reportType === 'fill-in') {
+      try {
+        fillInPdf(reportData, tenant?.name);
+        toast.success('PDF report downloaded');
+      } catch (error) {
+        console.error('PDF export error:', error);
+        toast.error('Failed to export PDF report');
+      }
     } else {
       toast.info('PDF export only available for Deployment Roster Export');
     }
@@ -960,6 +975,9 @@ export const ReportsPage = () => {
     } else if (reportType === 'deployment') {
       filename = `deployment-summary-${reportData.start_date}-to-${reportData.end_date}.csv`;
       csvContent = deploymentCsv(reportData);
+    } else if (reportType === 'fill-in') {
+      filename = `fill-in-summary-${reportData.start_date}-to-${reportData.end_date}.csv`;
+      csvContent = fillInCsv(reportData);
     } else if (reportType === 'deployment-roster-export') {
       // Deployment Roster Export CSV
       filename = `deployment-roster-${rosterExportType}-${new Date().toISOString().split('T')[0]}.csv`;
@@ -1042,6 +1060,7 @@ export const ReportsPage = () => {
                     <SelectItem value="daily">Daily Staffing Summary</SelectItem>
                     <SelectItem value="overtime">Overtime Summary</SelectItem>
                     <SelectItem value="deployment">Deployment Summary</SelectItem>
+                    <SelectItem value="fill-in">Fill-In / Detail Summary</SelectItem>
                     <SelectItem value="volunteer-hours">Volunteer Hours Summary</SelectItem>
                     <SelectItem value="part-time-hours">Part-Time Hours Report</SelectItem>
                     <SelectItem value="time-off">Time Off Summary</SelectItem>
@@ -1322,6 +1341,22 @@ export const ReportsPage = () => {
                 </div>
               )}
 
+              {reportType === 'fill-in' && (
+                <div className="flex gap-2">
+                  {[['This Month', 0], ['Last Month', -1]].map(([label, offset]) => (
+                    <Button key={label} type="button" variant="outline" size="sm" className="flex-1" data-testid={`fillin-preset-${label.toLowerCase().replace(' ', '-')}`}
+                      onClick={() => {
+                        const now = new Date(); const y = now.getFullYear(), m = now.getMonth() + offset;
+                        const first = new Date(y, m, 1), last = new Date(y, m + 1, 0);
+                        const f = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                        setStartDate(f(first)); setEndDate(f(last));
+                      }}>
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              )}
+
               {/* Date inputs for non-part-time reports */}
               {reportType !== 'part-time-hours' && reportType !== 'voice-feedback-export' && reportType !== 'deployment-roster-export' && (
                 <div className="space-y-2">
@@ -1335,7 +1370,7 @@ export const ReportsPage = () => {
                 </div>
               )}
 
-              {(reportType === 'overtime' || reportType === 'volunteer-hours' || reportType === 'deployment' || reportType === 'personnel' || reportType === 'leave-accrual-audit' || reportType === 'shift-coverage-heatmap') && (
+              {(reportType === 'overtime' || reportType === 'volunteer-hours' || reportType === 'deployment' || reportType === 'fill-in' || reportType === 'personnel' || reportType === 'leave-accrual-audit' || reportType === 'shift-coverage-heatmap') && (
                 <div className="space-y-2">
                   <Label>End Date</Label>
                   <Input
@@ -1376,7 +1411,7 @@ export const ReportsPage = () => {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        {(reportType === 'part-time-hours' || reportType === 'personnel' || reportType === 'voice-feedback-export' || reportType === 'deployment-roster-export' || reportType === 'deployment') && (
+                        {(reportType === 'part-time-hours' || reportType === 'personnel' || reportType === 'voice-feedback-export' || reportType === 'deployment-roster-export' || reportType === 'deployment' || reportType === 'fill-in') && (
                           <DropdownMenuItem onClick={handleExportCsv} data-testid="export-csv-btn">
                             <FileSpreadsheet className="h-4 w-4 mr-2" /> Export to CSV
                           </DropdownMenuItem>
@@ -1386,7 +1421,7 @@ export const ReportsPage = () => {
                             <FileSpreadsheet className="h-4 w-4 mr-2" /> Export to Excel
                           </DropdownMenuItem>
                         )}
-                        {(reportType === 'deployment-roster-export' || reportType === 'deployment') && (
+                        {(reportType === 'deployment-roster-export' || reportType === 'deployment' || reportType === 'fill-in') && (
                           <DropdownMenuItem onClick={handleExportPdf} data-testid="export-pdf-btn">
                             <FileIcon className="h-4 w-4 mr-2" /> Export to PDF
                           </DropdownMenuItem>
@@ -1848,6 +1883,16 @@ export const ReportsPage = () => {
                       </table>
                     </div>
                   </div>
+                </div>
+              ) : reportType === 'fill-in' ? (
+                <div className="space-y-6">
+                  <div className="text-center pb-4 border-b">
+                    <img src={LOGO_URL} alt="Medina County Fire/EMS" className="h-20 mx-auto mb-3" />
+                    <h2 className="font-heading text-2xl uppercase font-bold">Fill-In / Detail Summary</h2>
+                    <p className="text-muted-foreground">{getBattalionName()} - {formatDateRange(reportData.start_date, reportData.end_date)}</p>
+                    <p className="text-xs text-muted-foreground mt-2">Generated by: {user?.name} (Emp #: {user?.payroll_number}) on {new Date().toLocaleString()}</p>
+                  </div>
+                  <FillInSummary data={reportData} />
                 </div>
               ) : reportType === 'deployment' ? (
                 <div className="space-y-6">

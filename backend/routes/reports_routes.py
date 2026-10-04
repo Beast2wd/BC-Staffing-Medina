@@ -1959,3 +1959,67 @@ async def get_shift_coverage_heatmap(
         "generated_by": current_user.get("name", "")
     }
 
+
+
+@router.get("/fill-in-summary")
+async def get_fill_in_summary(
+    start_date: str,
+    end_date: str,
+    battalion_id: str = "",
+    current_user: dict = Depends(get_current_user)
+):
+    """Fill-in / detail summary: totals by station, reason and personnel (24 h per fill-in day)."""
+    from datetime import timedelta
+    HOURS_PER_DAY = 24
+    query = add_tenant_to_query({"start_date": {"$lte": end_date}, "end_date": {"$gte": start_date}}, current_user)
+    if battalion_id:
+        query["$or"] = [{"from_battalion_id": battalion_id}, {"to_battalion_id": battalion_id}]
+    records = await db.fill_ins.find(query, {"_id": 0}).to_list(5000)
+    movements = await db.fill_in_movements.find(add_tenant_to_query({"date": {"$gte": start_date, "$lte": end_date}}, current_user), {"_id": 0}).to_list(10000)
+    stations = {s["id"]: s async for s in db.stations.find(add_tenant_to_query({}, current_user), {"_id": 0, "id": 1, "name": 1, "station_number": 1, "battalion_id": 1})}
+    sta = lambda i: f"Station {stations[i]['station_number']}" if i in stations else (i or "—")
+
+    def days_in_range(r):
+        s = max(r["start_date"], start_date)
+        e = min(r["end_date"], end_date)
+        return max(0, (datetime.strptime(e, "%Y-%m-%d") - datetime.strptime(s, "%Y-%m-%d")).days + 1)
+
+    by_station, by_reason, by_personnel, rows = {}, {}, {}, []
+    total_days = 0
+    for r in records:
+        d = days_in_range(r)
+        h = d * HOURS_PER_DAY
+        total_days += d
+        recv = by_station.setdefault(r["to_station_id"], {"station": sta(r["to_station_id"]), "received": 0, "received_hours": 0, "sent": 0, "sent_hours": 0})
+        recv["received"] += 1; recv["received_hours"] += h
+        sent = by_station.setdefault(r["from_station_id"], {"station": sta(r["from_station_id"]), "received": 0, "received_hours": 0, "sent": 0, "sent_hours": 0})
+        sent["sent"] += 1; sent["sent_hours"] += h
+        rs = by_reason.setdefault(r.get("reason") or "Not specified", {"reason": r.get("reason") or "Not specified", "count": 0, "days": 0, "hours": 0, "in_battalion": 0, "out_of_battalion": 0})
+        rs["count"] += 1; rs["days"] += d; rs["hours"] += h; rs[r.get("scope", "in_battalion")] += 1
+        pp = by_personnel.setdefault(r["personnel_id"], {"personnel_id": r["personnel_id"], "name": r.get("personnel_name", ""), "home_station": sta(r["from_station_id"]), "details": 0, "days": 0, "hours": 0, "stations": set()})
+        pp["details"] += 1; pp["days"] += d; pp["hours"] += h; pp["stations"].add(sta(r["to_station_id"]))
+        rows.append({
+            "id": r["id"], "chain_id": r.get("chain_id") or r["id"], "personnel_name": r.get("personnel_name", ""),
+            "from_station": sta(r["from_station_id"]), "to_station": sta(r["to_station_id"]),
+            "previous_station": sta(r["previous_station_id"]) if r.get("previous_station_id") else None,
+            "scope": r.get("scope", "in_battalion"), "start_date": r["start_date"], "end_date": r["end_date"],
+            "days": d, "hours": h, "reason": r.get("reason", ""), "notes": r.get("notes", ""), "created_by": r.get("created_by", ""),
+            "returned_early": any(m["action"] == "return" and m["fill_in_id"] == r["id"] for m in movements),
+        })
+    rows.sort(key=lambda x: (x["start_date"], x["personnel_name"]))
+    for p in by_personnel.values():
+        p["stations"] = sorted(p["stations"])
+    station_rows = sorted(by_station.values(), key=lambda x: x["station"])
+    return {
+        "start_date": start_date, "end_date": end_date, "battalion_id": battalion_id, "hours_per_day": HOURS_PER_DAY,
+        "total_details": len(records), "total_days": total_days, "total_hours": total_days * HOURS_PER_DAY,
+        "unique_personnel": len(by_personnel),
+        "in_battalion": sum(1 for r in records if r.get("scope") == "in_battalion"),
+        "out_of_battalion": sum(1 for r in records if r.get("scope") == "out_of_battalion"),
+        "reroutes": sum(1 for m in movements if m["action"] == "reroute"),
+        "returns": sum(1 for m in movements if m["action"] == "return"),
+        "by_station": station_rows,
+        "by_reason": sorted(by_reason.values(), key=lambda x: -x["hours"]),
+        "by_personnel": sorted(by_personnel.values(), key=lambda x: (-x["hours"], x["name"])),
+        "records": rows,
+    }
