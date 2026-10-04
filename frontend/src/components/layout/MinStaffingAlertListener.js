@@ -11,13 +11,14 @@ export const MinStaffingAlertListener = () => {
   const { addEventListener, isConnected } = useWebSocket();
   const navigate = useNavigate();
   const [enabled, setEnabled] = useState(false);
+  const [prefs, setPrefs] = useState(null);
   const seen = useRef(new Set()); // suppress duplicate deliveries of the same alert
   const canReceive = user && ['admin', 'battalion_chief'].includes(user.role);
 
   useEffect(() => {
     if (!canReceive) { setEnabled(false); return; }
-    api.get('/users/me/preferences').then(r => setEnabled(r.data.min_staffing_alerts !== false)).catch(() => setEnabled(true));
-    const onPref = (e) => setEnabled(e.detail?.min_staffing_alerts !== false);
+    api.get('/users/me/preferences').then(r => { setPrefs(r.data); setEnabled(r.data.min_staffing_alerts !== false); }).catch(() => setEnabled(true));
+    const onPref = (e) => { setPrefs(e.detail || null); setEnabled(e.detail?.min_staffing_alerts !== false); };
     window.addEventListener('min-staffing-pref-changed', onPref);
     return () => window.removeEventListener('min-staffing-pref-changed', onPref);
   }, [api, canReceive, user?.id]);
@@ -26,6 +27,7 @@ export const MinStaffingAlertListener = () => {
     if (!isConnected || !enabled) return;
     return addEventListener('min_staffing_alert', (msg) => {
       const d = msg.data || {};
+      if (prefs?.min_staffing_alert_scope === 'battalion' && prefs?.my_battalion_id && d.battalion_id && d.battalion_id !== prefs.my_battalion_id) return;
       const key = `${d.station_id}|${d.date}|${d.projected}`;
       if (seen.current.has(key)) return;
       seen.current.add(key); setTimeout(() => seen.current.delete(key), 15000);
@@ -36,7 +38,7 @@ export const MinStaffingAlertListener = () => {
         action: { label: 'Open', onClick: () => navigate('/battalion-chief/apparatus') },
       });
     });
-  }, [isConnected, enabled, addEventListener, navigate]);
+  }, [isConnected, enabled, prefs, addEventListener, navigate]);
 
   return null;
 };

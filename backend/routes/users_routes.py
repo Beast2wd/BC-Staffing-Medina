@@ -17,17 +17,44 @@ router = APIRouter(prefix="/users", tags=["User Management"])
 PREF_ROLES = [UserRole.ADMIN, UserRole.BATTALION_CHIEF]
 
 
+async def resolve_user_battalion(user: dict):
+    """Chief's battalion: battalion.chief_payroll match first, else their personnel record's station."""
+    scope = {"tenant_id": user["tenant_id"]} if user.get("tenant_id") else {}
+    payroll = user.get("payroll_number")
+    if not payroll:
+        return None
+    bat = await db.battalions.find_one({**scope, "chief_payroll": payroll}, {"_id": 0, "id": 1, "name": 1, "battalion_number": 1})
+    if not bat:
+        person = await db.personnel.find_one({**scope, "payroll_number": payroll}, {"_id": 0, "station_id": 1})
+        station = await db.stations.find_one({**scope, "id": person["station_id"]}, {"_id": 0, "battalion_id": 1}) if person and person.get("station_id") else None
+        bat = await db.battalions.find_one({**scope, "id": station["battalion_id"]}, {"_id": 0, "id": 1, "name": 1, "battalion_number": 1}) if station else None
+    return bat
+
+
 @router.get("/me/preferences")
 async def get_my_preferences(current_user: dict = Depends(get_current_user)):
-    user = await db.users.find_one({"id": current_user["id"]}, {"_id": 0, "min_staffing_alerts": 1, "role": 1}) or {}
-    return {"min_staffing_alerts": user.get("min_staffing_alerts", True), "can_manage_min_staffing_alerts": user.get("role") in PREF_ROLES}
+    user = await db.users.find_one({"id": current_user["id"]}, {"_id": 0, "min_staffing_alerts": 1, "min_staffing_alert_scope": 1, "role": 1, "payroll_number": 1, "tenant_id": 1}) or {}
+    bat = await resolve_user_battalion(user)
+    return {
+        "min_staffing_alerts": user.get("min_staffing_alerts", True),
+        "min_staffing_alert_scope": user.get("min_staffing_alert_scope", "department"),
+        "my_battalion_id": bat["id"] if bat else None,
+        "my_battalion_name": (bat.get("name") or f"Battalion {bat.get('battalion_number')}") if bat else None,
+        "can_manage_min_staffing_alerts": user.get("role") in PREF_ROLES,
+    }
 
 
 @router.put("/me/preferences")
 async def update_my_preferences(data: dict, current_user: dict = Depends(get_current_user)):
-    if "min_staffing_alerts" in data and current_user.get("role") not in PREF_ROLES:
+    if any(k in data for k in ("min_staffing_alerts", "min_staffing_alert_scope")) and current_user.get("role") not in PREF_ROLES:
         raise HTTPException(status_code=403, detail="Only Battalion Chiefs and above can change minimum staffing alerts")
-    updates = {k: bool(v) for k, v in data.items() if k in ("min_staffing_alerts",)}
+    updates = {}
+    if "min_staffing_alerts" in data:
+        updates["min_staffing_alerts"] = bool(data["min_staffing_alerts"])
+    if "min_staffing_alert_scope" in data:
+        if data["min_staffing_alert_scope"] not in ("department", "battalion"):
+            raise HTTPException(status_code=400, detail="Scope must be 'department' or 'battalion'")
+        updates["min_staffing_alert_scope"] = data["min_staffing_alert_scope"]
     if updates:
         await db.users.update_one({"id": current_user["id"]}, {"$set": updates})
     return await get_my_preferences(current_user)

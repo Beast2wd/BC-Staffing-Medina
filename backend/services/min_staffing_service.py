@@ -48,11 +48,16 @@ async def check_min_staffing(tenant_id: Optional[str], date: str, station_id: st
     name = station.get("name") or f"Station {station.get('station_number')}"
     title = f"Below Minimum Staffing: {name}"
     msg = f"{name} is projected at {projected} of {minimum} minimum on {date}" + (f" ({trigger})." if trigger else ".")
-    recipients = db.users.find({**scope, "role": {"$in": ALERT_ROLES}, "is_active": {"$ne": False}, "min_staffing_alerts": {"$ne": False}}, {"_id": 0, "id": 1})
+    from routes.users_routes import resolve_user_battalion
+    recipients = db.users.find({**scope, "role": {"$in": ALERT_ROLES}, "is_active": {"$ne": False}, "min_staffing_alerts": {"$ne": False}}, {"_id": 0, "id": 1, "payroll_number": 1, "tenant_id": 1, "min_staffing_alert_scope": 1})
     async for u in recipients:
+        if u.get("min_staffing_alert_scope") == "battalion":
+            bat = await resolve_user_battalion(u)
+            if bat and bat["id"] != station.get("battalion_id"):
+                continue  # chief only wants their own battalion
         await create_notification(
             u["id"], title, msg, "min_staffing", f"/battalion-chief/apparatus", "Open Apparatus Assignments",
             {"kind": "min_staffing", "station_id": station_id, "station": name, "date": date, "projected": projected, "minimum": minimum, "battalion_id": station.get("battalion_id")},
             tenant_id
         )
-    await manager.broadcast({"type": "min_staffing_alert", "data": {"station_id": station_id, "station": name, "date": date, "projected": projected, "minimum": minimum, "trigger": trigger}}, tenant_id=tenant_id)
+    await manager.broadcast({"type": "min_staffing_alert", "data": {"station_id": station_id, "station": name, "battalion_id": station.get("battalion_id"), "date": date, "projected": projected, "minimum": minimum, "trigger": trigger}}, tenant_id=tenant_id)

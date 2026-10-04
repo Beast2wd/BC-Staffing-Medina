@@ -19,12 +19,15 @@ export const SettingsPage = () => {
 
   useEffect(() => { api.get('/users/me/preferences').then(r => setPrefs(r.data)).catch(() => setPrefs(null)); }, [api]);
 
-  const handleToggleMinStaffing = async (checked) => {
+  const handleToggleMinStaffing = async (checked) => savePrefs({ min_staffing_alerts: checked }, checked ? 'Minimum staffing alerts enabled' : 'Minimum staffing alerts turned off');
+  const handleScopeChange = async (scope) => savePrefs({ min_staffing_alert_scope: scope }, scope === 'battalion' ? 'Alerts limited to your battalion' : 'Alerts for the whole department');
+
+  const savePrefs = async (body, successMsg) => {
     try {
-      const { data } = await api.put('/users/me/preferences', { min_staffing_alerts: checked });
+      const { data } = await api.put('/users/me/preferences', body);
       setPrefs(data);
       window.dispatchEvent(new CustomEvent('min-staffing-pref-changed', { detail: data }));
-      toast.success(checked ? 'Minimum staffing alerts enabled' : 'Minimum staffing alerts turned off');
+      toast.success(successMsg);
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to update preference');
     }
@@ -185,6 +188,23 @@ export const SettingsPage = () => {
                   </div>
                   <Switch id="min-staffing-toggle" checked={prefs.min_staffing_alerts !== false} onCheckedChange={handleToggleMinStaffing} data-testid="min-staffing-alerts-toggle" />
                 </div>
+                {prefs.min_staffing_alerts !== false && (
+                  <div className="flex items-center justify-between mt-4 pt-4 border-t">
+                    <div className="space-y-0.5">
+                      <Label className="text-base">Alert scope</Label>
+                      <p className="text-sm text-muted-foreground">
+                        {prefs.my_battalion_id ? `Your battalion: ${prefs.my_battalion_name}` : 'No battalion is linked to your account (set yourself as battalion chief in Station Management, or link a personnel record) — department-wide alerts apply.'}
+                      </p>
+                    </div>
+                    <Select value={prefs.min_staffing_alert_scope || 'department'} onValueChange={handleScopeChange} disabled={!prefs.my_battalion_id}>
+                      <SelectTrigger className="w-52" data-testid="min-staffing-scope-select"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="department">Whole department</SelectItem>
+                        <SelectItem value="battalion">My battalion only</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
               </CardContent>
             </Card>
           )}

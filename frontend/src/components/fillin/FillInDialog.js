@@ -10,6 +10,8 @@ import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
 import { ArrowRight, AlertTriangle } from 'lucide-react';
 import { StationPicker, PersonnelPicker } from './StationPicker';
+import { tourRangeFrom } from '../../utils/tourUtils';
+import { formatDisplayDate } from '../../utils/dateUtils';
 
 const REASONS = ['Minimum staffing', 'Cover vacancy', 'Deployment backfill', 'Training', 'Apparatus out of service', 'Other'];
 
@@ -20,6 +22,7 @@ export const FillInDialog = ({ open, onOpenChange, preset, onSaved }) => {
   const [stations, setStations] = useState([]);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ personnel_id: '', to_station_id: '', start_date: '', end_date: '', reason: REASONS[0], notes: '' });
+  const [duration, setDuration] = useState('shift'); // shift | tour | custom
 
   useEffect(() => {
     if (!open) return;
@@ -35,6 +38,7 @@ export const FillInDialog = ({ open, onOpenChange, preset, onSaved }) => {
       reason: REASONS[0],
       notes: ''
     });
+    setDuration('shift');
   }, [open, preset, api]);
 
   const person = personnel.find(p => p.id === form.personnel_id);
@@ -96,16 +100,46 @@ export const FillInDialog = ({ open, onOpenChange, preset, onSaved }) => {
             </Badge>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <Label>Start Date</Label>
-              <Input type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value, end_date: form.end_date < e.target.value ? e.target.value : form.end_date })} data-testid="fillin-start-date" />
-            </div>
-            <div>
-              <Label>End Date <span className="text-muted-foreground text-xs">(same day = this shift only)</span></Label>
-              <Input type="date" value={form.end_date} min={form.start_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} data-testid="fillin-end-date" />
-            </div>
+          <div>
+            <Label>Duration</Label>
+            {(() => { const tour = tourRangeFrom(form.start_date); return (
+              <div className="grid grid-cols-3 gap-2 mt-1" data-testid="fillin-duration">
+                {[
+                  ['shift', 'This shift', `Day ${tour.day} only · ${formatDisplayDate(form.start_date)}`],
+                  ['tour', 'Whole tour', tour.day === 1 ? `Day 1 + Day 2 · through ${formatDisplayDate(tour.end)}` : 'Day 2 today · tour ends tonight'],
+                  ['custom', 'Custom dates', 'Pick start / end'],
+                ].map(([val, title, hint]) => (
+                  <button
+                    key={val} type="button"
+                    onClick={() => { setDuration(val); if (val === 'shift') setForm(f => ({ ...f, end_date: f.start_date })); if (val === 'tour') setForm(f => ({ ...f, end_date: tourRangeFrom(f.start_date).end })); }}
+                    className={`rounded-md border px-2 py-2 text-left transition-colors ${duration === val ? 'border-teal-500 bg-teal-500/10' : 'border-border hover:bg-muted/40'}`}
+                    data-testid={`fillin-duration-${val}`}
+                  >
+                    <span className="block text-sm font-medium">{title}</span>
+                    <span className="block text-[11px] text-muted-foreground leading-tight">{hint}</span>
+                  </button>
+                ))}
+              </div>
+            ); })()}
           </div>
+
+          {duration === 'custom' ? (
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label>Start Date</Label>
+                <Input type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value, end_date: form.end_date < e.target.value ? e.target.value : form.end_date })} data-testid="fillin-start-date" />
+              </div>
+              <div>
+                <Label>End Date</Label>
+                <Input type="date" value={form.end_date} min={form.start_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} data-testid="fillin-end-date" />
+              </div>
+            </div>
+          ) : (
+            <div>
+              <Label>Date</Label>
+              <Input type="date" value={form.start_date} onChange={(e) => { const d = e.target.value; setForm({ ...form, start_date: d, end_date: duration === 'tour' ? tourRangeFrom(d).end : d }); }} data-testid="fillin-start-date" />
+            </div>
+          )}
 
           <div>
             <Label>Reason</Label>
