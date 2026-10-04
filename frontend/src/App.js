@@ -30,6 +30,7 @@ import { DeploymentPage } from "./pages/battalion-chief/DeploymentPage";
 import { DayOfStaffingPage } from "./pages/deputy-chief/DayOfStaffingPage";
 import { CalendarViewPage } from "./pages/deputy-chief/CalendarViewPage";
 import { DepartmentBoardPage } from "./pages/deputy-chief/DepartmentBoardPage";
+import { TourProjectionsPage } from "./pages/deputy-chief/TourProjectionsPage";
 import { PersonnelManagementPage } from "./pages/tools/PersonnelManagementPage";
 import { UserManagementPage } from "./pages/tools/UserManagementPage";
 import { StationManagementPage } from "./pages/tools/StationManagementPage";
@@ -208,6 +209,9 @@ const AppContent = () => {
           } />
           <Route path="/deputy-chief/all-battalions" element={
             <ProtectedRoute><DepartmentBoardPage /></ProtectedRoute>
+          } />
+          <Route path="/deputy-chief/tour-projections" element={
+            <ProtectedRoute><TourProjectionsPage /></ProtectedRoute>
           } />
           
           {/* Tools Routes (Admin Only) */}

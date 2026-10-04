@@ -53,6 +53,13 @@ async def get_department_board(date: str, current_user: dict = Depends(get_curre
     return await department_board(get_tenant_id(current_user), date)
 
 
+@router.get("/staffing/tour-projections")
+async def get_tour_projections(start_date: str, days: int = 30, current_user: dict = Depends(get_current_user)):
+    """Deputy Chief: projected manpower vs minimum for each upcoming tour, by battalion."""
+    from services.min_staffing_service import tour_projections
+    return await tour_projections(get_tenant_id(current_user), start_date, min(max(days, 2), 90))
+
+
 @router.get("/staffing/{record_id}", response_model=StaffingRecord)
 async def get_staffing_record(record_id: str, current_user: dict = Depends(get_current_user)):
     query = {"id": record_id}

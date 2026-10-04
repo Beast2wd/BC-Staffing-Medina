@@ -79,8 +79,8 @@ async def department_board(tenant_id: Optional[str], date: str) -> dict:
         regular.setdefault(p["station_id"], []).append(p["id"])
     all_ids = [pid for ids in regular.values() for pid in ids]
     leave = {}
-    async for l in db.leave_records.find({**active, "personnel_id": {"$in": all_ids}, "status": {"$ne": "denied"}}, {"_id": 0, "personnel_id": 1}):
-        leave[l["personnel_id"]] = True
+    async for l in db.leave_records.find({**active, "personnel_id": {"$in": all_ids}, "status": {"$ne": "denied"}}, {"_id": 0, "personnel_id": 1, "personnel_name": 1, "leave_type": 1}):
+        leave[l["personnel_id"]] = f"{l.get('personnel_name') or ''}{' (' + l['leave_type'] + ')' if l.get('leave_type') else ''}".strip() or True
     chiefs = {}
     async for p in db.personnel.find({**scope, "payroll_number": {"$in": [b["chief_payroll"] for b in battalions.values() if b.get("chief_payroll")]}}, {"_id": 0, "payroll_number": 1, "name": 1}):
         chiefs[p["payroll_number"]] = p["name"]
@@ -97,6 +97,7 @@ async def department_board(tenant_id: Optional[str], date: str) -> dict:
             "id": s["id"], "station_number": s["station_number"], "name": s.get("name"), "minimum": minimum,
             "regular": len(ids), "leave": on_leave, "fill_in_out": out, "fill_in_in": inn, "overtime": ot.get(s["id"], 0),
             "projected": projected, "short": max(0, minimum - projected) if minimum else 0,
+            "leave_names": [leave[pid] for pid in ids if pid in leave and leave[pid] is not True],
             "status": "no_min" if not minimum else ("below" if projected < minimum else ("at" if projected == minimum else "above")),
         }
         groups.setdefault(s.get("battalion_id") or "", []).append(row)
@@ -117,3 +118,36 @@ async def department_board(tenant_id: Optional[str], date: str) -> dict:
         "totals": {"stations": len(stations), "below": sum(b["below"] for b in out_batts), "short_total": sum(b["short_total"] for b in out_batts),
                    "projected": sum(b["projected"] for b in out_batts), "minimum": sum(b["minimum"] for b in out_batts), "fill_ins": len(fill_ins), "overtime": sum(ot.values())},
     }
+
+
+async def tour_projections(tenant_id: Optional[str], start_date: str, days: int = 30) -> dict:
+    """Upcoming 48-h tours (Day 1 + Day 2) → per-battalion projected vs minimum, for Deputy Chief planning."""
+    from datetime import timedelta
+    start = datetime.strptime(start_date, "%Y-%m-%d")
+    # back up to Day 1 of the tour containing start_date (reference 2026-03-24 = Day 1)
+    if ((start - datetime(2026, 3, 24)).days % 6) % 2 == 1:
+        start -= timedelta(days=1)
+    tours = []
+    d = start
+    end = start + timedelta(days=max(2, days))
+    while d < end:
+        day1, day2 = d.strftime("%Y-%m-%d"), (d + timedelta(days=1)).strftime("%Y-%m-%d")
+        b1, b2 = await department_board(tenant_id, day1), await department_board(tenant_id, day2)
+        days_out = []
+        for date, board in ((day1, b1), (day2, b2)):
+            days_out.append({"date": date, "battalions": {b["id"]: {"name": b["name"], "projected": b["projected"], "minimum": b["minimum"], "below": b["below"], "short_total": b["short_total"], "stations": b["stations"]} for b in board["battalions"]},
+                             "totals": board["totals"]})
+        tours.append({
+            "start_date": day1, "end_date": day2, "shift": b1["shift"], "days": days_out,
+            "worst_short": max(b1["totals"]["short_total"], b2["totals"]["short_total"]),
+            "worst_below": max(b1["totals"]["below"], b2["totals"]["below"]),
+        })
+        d += timedelta(days=2)
+    battalions = {}
+    for t in tours:
+        for day in t["days"]:
+            for bid, b in day["battalions"].items():
+                battalions.setdefault(bid, b["name"])
+    worst = sorted(tours, key=lambda t: (-t["worst_short"], t["start_date"]))[:5]
+    return {"start_date": start.strftime("%Y-%m-%d"), "days": days, "battalions": [{"id": k, "name": v} for k, v in battalions.items()], "tours": tours,
+            "worst_tours": [{"start_date": t["start_date"], "end_date": t["end_date"], "shift": t["shift"], "short": t["worst_short"], "below": t["worst_below"]} for t in worst if t["worst_short"] > 0]}
