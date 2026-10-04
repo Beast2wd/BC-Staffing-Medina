@@ -79,7 +79,7 @@ export const FillInMoveDialog = ({ open, onOpenChange, move, onSaved }) => {
             <div className="flex-1">
               <p className="text-xs text-muted-foreground">To</p>
               {mode === 'return' ? (
-                <p className="font-medium" data-testid="fillin-move-target">{stationLabel(home)} <Badge variant="outline" className="ml-1 text-[10px]">Home</Badge></p>
+                <div className="font-medium" data-testid="fillin-move-target">{stationLabel(home)} <Badge variant="outline" className="ml-1 text-[10px]">Home</Badge></div>
               ) : (
                 <StationPicker
                   value={form.to_station_id}
