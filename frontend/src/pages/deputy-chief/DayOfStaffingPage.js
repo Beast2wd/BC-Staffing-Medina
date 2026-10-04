@@ -11,6 +11,7 @@ import { formatDisplayDate } from '../../utils/dateUtils';
 import { usePersonDrag } from '../../components/fillin/usePersonDrag';
 import { FillInDropDialog } from '../../components/fillin/FillInDropDialog';
 import { FillInMoveDialog } from '../../components/fillin/FillInMoveDialog';
+import { PersonContextMenu } from '../../components/fillin/PersonContextMenu';
 import { GripVertical, ArrowRightLeft } from 'lucide-react';
 
 export const DayOfStaffingPage = () => {
@@ -269,7 +270,7 @@ export const DayOfStaffingPage = () => {
 
           {/* Staffing Details */}
           <div className="lg:col-span-9 space-y-4" ref={boardRef}>
-            {canEdit && <p className="text-xs text-muted-foreground -mb-1">Drag a person onto another station card to fill in (unassigned), or onto a specific apparatus row to seat them there. Drag a fill-in back to their home station to return them. On touch screens, press and hold, then drag.</p>}
+            {canEdit && <p className="text-xs text-muted-foreground -mb-1">Drag a person onto another station card to fill in (unassigned), or onto a specific apparatus row to seat them there. Drag a fill-in back to their home station to return them. Prefer the mouse? Right-click any person to pick the station and apparatus from a menu. On touch screens, press and hold, then drag.</p>}
             {ghost && dragging && (
               <div className="fixed z-50 pointer-events-none rounded border-l-2 border-teal-500 bg-background/95 px-3 py-1.5 text-xs shadow-lg -translate-x-1/2 -translate-y-full" style={{ left: ghost.x, top: ghost.y - 12 }} data-testid="dos-drag-ghost">
                 {dragging.label}
@@ -324,10 +325,11 @@ export const DayOfStaffingPage = () => {
                                 <div className="flex flex-wrap gap-1">
                                   {app.assigned.map(person => {
                                     const isOfficer = ['Captain', 'Lieutenant', 'Battalion Chief'].includes(person.rank);
+                                    const drag = { personnelId: person.id, fromStationId: station.id, label: `${person.rank} ${person.name}`.trim(), fillIn: person.fillIn || null };
                                     return (
+                                      <PersonContextMenu key={person.id} enabled={canEdit && !person.isVolunteer} drag={drag} stationId={station.id} stations={stations} stationNumber={stationNumber} onMove={(target) => handleDrop(drag, target)}>
                                       <span 
-                                        key={person.id} 
-                                        {...(!person.isVolunteer ? tileProps({ personnelId: person.id, fromStationId: station.id, label: `${person.rank} ${person.name}`.trim(), fillIn: person.fillIn || null }) : {})}
+                                        {...(!person.isVolunteer ? tileProps(drag) : {})}
                                         className={`text-xs px-2 py-1 rounded flex items-center gap-1 border ${canEdit && !person.isVolunteer ? 'cursor-grab active:cursor-grabbing' : ''} ${dragging?.personnelId === person.id ? 'opacity-40' : ''} ${
                                           person.isVolunteer 
                                             ? 'bg-green-500/20 text-green-600 dark:text-green-400 border-green-500/30' 
@@ -350,6 +352,7 @@ export const DayOfStaffingPage = () => {
                                         {person.isVolunteer ? `Vol. ${person.name}` : `${person.rank} ${person.name}`}
                                         {person.isFillIn && <span className="text-[10px] text-teal-600 dark:text-teal-400 flex items-center gap-0.5"><ArrowRightLeft className="h-3 w-3" />from Sta {person.fromStationNumber}</span>}
                                       </span>
+                                      </PersonContextMenu>
                                     );
                                   })}
                                 </div>
@@ -393,10 +396,12 @@ export const DayOfStaffingPage = () => {
                     <p className="text-sm font-semibold mb-2">All {currentShift} Shift Personnel:</p>
                     <div className="flex flex-wrap gap-2">
                       {stationPersonnel.length > 0 ? (
-                        stationPersonnel.map(person => (
+                        stationPersonnel.map(person => {
+                          const drag = { personnelId: person.id, fromStationId: station.id, label: `${person.rank} ${person.name}`.trim(), fillIn: person.fillIn || null };
+                          return (
+                          <PersonContextMenu key={person.id} enabled={canEdit} drag={drag} stationId={station.id} stations={stations} stationNumber={stationNumber} onMove={(target) => handleDrop(drag, target)}>
                           <span 
-                            key={person.id} 
-                            {...tileProps({ personnelId: person.id, fromStationId: station.id, label: `${person.rank} ${person.name}`.trim(), fillIn: person.fillIn || null })}
+                            {...tileProps(drag)}
                             className={`text-xs px-2 py-1 rounded border inline-flex items-center gap-1 ${canEdit ? 'cursor-grab active:cursor-grabbing' : ''} ${dragging?.personnelId === person.id ? 'opacity-40' : ''} ${
                               person.isFillIn ? 'bg-teal-500/15 border-teal-500/50 text-teal-700 dark:text-teal-300' :
                               person.rank === 'Captain' ? 'bg-yellow-500/10 border-yellow-500/50 text-yellow-500' :
@@ -410,7 +415,9 @@ export const DayOfStaffingPage = () => {
                             {person.rank} {person.name}
                             {person.isFillIn && <span className="text-[10px] flex items-center gap-0.5"><ArrowRightLeft className="h-3 w-3" />from Sta {person.fromStationNumber}</span>}
                           </span>
-                        ))
+                          </PersonContextMenu>
+                          );
+                        })
                       ) : (
                         <span className="text-sm text-muted-foreground">No personnel assigned to this shift</span>
                       )}
