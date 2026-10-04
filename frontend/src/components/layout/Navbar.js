@@ -204,11 +204,6 @@ export const Navbar = () => {
                 </DropdownMenuSub>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
-                  <Link to="/battalion-chief/fill-ins" className="flex items-center gap-2" data-testid="nav-fill-ins">
-                    <ArrowRightLeft className="h-4 w-4" /> Fill-Ins / Details
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
                   <Link to="/battalion-chief/overtime" className="flex items-center gap-2" data-testid="nav-overtime">
                     <Clock className="h-4 w-4" /> Overtime Availability
                   </Link>
@@ -254,6 +249,11 @@ export const Navbar = () => {
                 <DropdownMenuItem asChild>
                   <Link to="/deputy-chief/day-of-staffing" className="flex items-center gap-2" data-testid="nav-day-of-staffing">
                     <ClipboardList className="h-4 w-4" /> Day of Staffing
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/deputy-chief/fill-ins" className="flex items-center gap-2" data-testid="nav-fill-ins">
+                    <ArrowRightLeft className="h-4 w-4" /> Fill-Ins / Details
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
@@ -510,9 +510,6 @@ export const Navbar = () => {
                 <Link to="/personnel/deployment-tracker/history" className="px-4 py-2 hover:bg-muted rounded-md pl-8" onClick={() => setMobileMenuOpen(false)}>
                   <History className="h-4 w-4 inline mr-2" /> Deployment History
                 </Link>
-                <Link to="/battalion-chief/fill-ins" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
-                  <ArrowRightLeft className="h-4 w-4 inline mr-2" /> Fill-Ins / Details
-                </Link>
                 <Link to="/battalion-chief/overtime" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <Clock className="h-4 w-4 inline mr-2" /> Overtime Availability
                 </Link>
@@ -537,6 +534,9 @@ export const Navbar = () => {
                 <div className="px-4 py-2 text-xs font-bold uppercase text-muted-foreground mt-2 border-t pt-3">Deputy Chief</div>
                 <Link to="/deputy-chief/day-of-staffing" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <ClipboardList className="h-4 w-4 inline mr-2" /> Day of Staffing
+                </Link>
+                <Link to="/deputy-chief/fill-ins" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-fill-ins" onClick={() => setMobileMenuOpen(false)}>
+                  <ArrowRightLeft className="h-4 w-4 inline mr-2" /> Fill-Ins / Details
                 </Link>
                 <Link to="/deputy-chief/calendar-view" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <Calendar className="h-4 w-4 inline mr-2" /> Calendar View

@@ -169,9 +169,7 @@ const AppContent = () => {
           <Route path="/battalion-chief/apparatus" element={
             <ProtectedRoute><ApparatusPage /></ProtectedRoute>
           } />
-          <Route path="/battalion-chief/fill-ins" element={
-            <ProtectedRoute><FillInsPage /></ProtectedRoute>
-          } />
+          <Route path="/battalion-chief/fill-ins" element={<Navigate to="/deputy-chief/fill-ins" replace />} />
           <Route path="/battalion-chief/sick" element={
             <ProtectedRoute><LeaveManagementPage leaveType="sick" /></ProtectedRoute>
           } />
@@ -203,6 +201,9 @@ const AppContent = () => {
           {/* Deputy Chief Routes */}
           <Route path="/deputy-chief/day-of-staffing" element={
             <ProtectedRoute><DayOfStaffingPage /></ProtectedRoute>
+          } />
+          <Route path="/deputy-chief/fill-ins" element={
+            <ProtectedRoute><FillInsPage /></ProtectedRoute>
           } />
           <Route path="/deputy-chief/calendar-view" element={
             <ProtectedRoute><CalendarViewPage /></ProtectedRoute>
