@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Navbar } from '../components/layout/Navbar';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { Switch } from '../components/ui/switch';
@@ -6,13 +6,29 @@ import { Label } from '../components/ui/label';
 import { Button } from '../components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { useSettings } from '../contexts/SettingsContext';
+import { useAuth } from '../context/AuthContext';
 import { useWebSocket } from '../contexts/WebSocketContext';
 import { toast } from 'sonner';
-import { Settings, Bell, RotateCcw, Wifi, WifiOff, Volume2, VolumeX } from 'lucide-react';
+import { Settings, Bell, RotateCcw, Wifi, WifiOff, Volume2, VolumeX, AlertTriangle } from 'lucide-react';
 
 export const SettingsPage = () => {
   const { settings, updateSetting, resetSettings } = useSettings();
   const { isConnected } = useWebSocket();
+  const { api } = useAuth();
+  const [prefs, setPrefs] = useState(null);
+
+  useEffect(() => { api.get('/users/me/preferences').then(r => setPrefs(r.data)).catch(() => setPrefs(null)); }, [api]);
+
+  const handleToggleMinStaffing = async (checked) => {
+    try {
+      const { data } = await api.put('/users/me/preferences', { min_staffing_alerts: checked });
+      setPrefs(data);
+      window.dispatchEvent(new CustomEvent('min-staffing-pref-changed', { detail: data }));
+      toast.success(checked ? 'Minimum staffing alerts enabled' : 'Minimum staffing alerts turned off');
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to update preference');
+    }
+  };
 
   const handleToggleToasts = (checked) => {
     updateSetting('showRealtimeToasts', checked);
@@ -149,6 +165,29 @@ export const SettingsPage = () => {
               </div>
             </CardContent>
           </Card>
+
+          {prefs?.can_manage_min_staffing_alerts && (
+            <Card data-testid="min-staffing-alerts-card">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <AlertTriangle className="h-5 w-5 text-red-500" />
+                  Minimum Staffing Alerts
+                </CardTitle>
+                <CardDescription>
+                  Immediate warning (bell + on-screen) whenever a station in your department is projected below its minimum staffing after a fill-in, overtime or leave change
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="flex items-center justify-between">
+                  <div className="space-y-0.5">
+                    <Label htmlFor="min-staffing-toggle" className="text-base">Alert me when a station drops below minimum</Label>
+                    <p className="text-sm text-muted-foreground">Battalion Chiefs and above can turn this off for their own account. Other chiefs are not affected.</p>
+                  </div>
+                  <Switch id="min-staffing-toggle" checked={prefs.min_staffing_alerts !== false} onCheckedChange={handleToggleMinStaffing} data-testid="min-staffing-alerts-toggle" />
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
           {/* Connection Status Card */}
           <Card>

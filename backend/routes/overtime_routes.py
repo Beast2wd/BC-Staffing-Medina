@@ -3,7 +3,7 @@ Overtime and Leave routes - Multi-tenant enabled
 """
 from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks
 from typing import List, Optional
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import uuid
 
 from database import db
@@ -13,6 +13,7 @@ from models import (
 )
 from auth import get_current_user, require_role
 from websocket_manager import manager
+from services.min_staffing_service import check_min_staffing
 from routes.user_notifications_routes import create_notification_for_personnel
 from tenant_utils import get_tenant_id, add_tenant_to_query, add_tenant_to_doc
 from services.webhook_service import webhook_service
@@ -54,6 +55,19 @@ async def sync_worksheet_overtime(tenant_id: Optional[str], date: str, station_i
     await manager.broadcast_staffing_update(
         "updated", {"id": record_id, "categories": {"overtime": count}}, date, station_id, tenant_id, "system"
     )
+    await check_min_staffing(tenant_id, date, station_id, "overtime change")
+
+
+async def check_leave_dates(tenant_id, record: dict, trigger: str):
+    """Re-check minimum staffing at the member's station for each day of a leave record (capped at 31 days)."""
+    scope = {"tenant_id": tenant_id} if tenant_id else {}
+    person = await db.personnel.find_one({**scope, "id": record.get("personnel_id")}, {"_id": 0, "station_id": 1})
+    if not person or not person.get("station_id") or not record.get("start_date"):
+        return
+    start = datetime.strptime(record["start_date"], "%Y-%m-%d")
+    end = datetime.strptime(record.get("end_date") or record["start_date"], "%Y-%m-%d")
+    for i in range(min((end - start).days + 1, 31)):
+        await check_min_staffing(tenant_id, (start + timedelta(days=i)).strftime("%Y-%m-%d"), person["station_id"], trigger)
 
 
 # ===================== OVERTIME ROUTES =====================
@@ -391,6 +405,7 @@ async def create_leave_record(
     record_doc = add_tenant_to_doc(record_doc, current_user)
     
     await db.leave_records.insert_one(record_doc)
+    await check_leave_dates(get_tenant_id(current_user), record_doc, "leave entered")
     
     # Deduct hours from personnel's leave balance
     tenant_id = get_tenant_id(current_user)
@@ -539,6 +554,7 @@ async def delete_leave_record(
     result = await db.leave_records.delete_one(query)
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Leave record not found")
+    await check_leave_dates(record.get("tenant_id"), record, "leave removed")
     
     return {"message": "Leave record deleted", "hours_credited": hours_used}
 

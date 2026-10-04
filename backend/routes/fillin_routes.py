@@ -9,6 +9,7 @@ from auth import get_current_user, require_role, get_shift_for_date
 from websocket_manager import manager
 from tenant_utils import get_tenant_id, add_tenant_to_query, add_tenant_to_doc
 from services.webhook_service import webhook_service
+from services.min_staffing_service import check_min_staffing
 from routes.user_notifications_routes import create_notification_for_personnel
 
 router = APIRouter(tags=["Fill-Ins"])
@@ -67,6 +68,7 @@ async def resync_fillin(doc: dict, tenant_id: Optional[str]):
     for d in date_range(doc["start_date"], doc["end_date"]):
         for st in stations:
             await sync_worksheet_fillins(tenant_id, d, st)
+            await check_min_staffing(tenant_id, d, st, "fill-in / detail")
 
 
 async def drop_riding_positions(personnel_id: str, station_id: str, dates: List[str], tenant_id: Optional[str]):

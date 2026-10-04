@@ -165,6 +165,7 @@ async def create_notification(
         notification_doc["tenant_id"] = tenant_id
     
     await db.user_notifications.insert_one(notification_doc)
+    notification_doc.pop("_id", None)
     
     # Broadcast via WebSocket for instant bell update
     try:

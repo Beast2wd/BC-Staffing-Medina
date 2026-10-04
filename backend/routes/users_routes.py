@@ -14,6 +14,24 @@ from tenant_utils import get_tenant_id, add_tenant_to_query, add_tenant_to_doc
 
 router = APIRouter(prefix="/users", tags=["User Management"])
 
+PREF_ROLES = [UserRole.ADMIN, UserRole.BATTALION_CHIEF]
+
+
+@router.get("/me/preferences")
+async def get_my_preferences(current_user: dict = Depends(get_current_user)):
+    user = await db.users.find_one({"id": current_user["id"]}, {"_id": 0, "min_staffing_alerts": 1, "role": 1}) or {}
+    return {"min_staffing_alerts": user.get("min_staffing_alerts", True), "can_manage_min_staffing_alerts": user.get("role") in PREF_ROLES}
+
+
+@router.put("/me/preferences")
+async def update_my_preferences(data: dict, current_user: dict = Depends(get_current_user)):
+    if "min_staffing_alerts" in data and current_user.get("role") not in PREF_ROLES:
+        raise HTTPException(status_code=403, detail="Only Battalion Chiefs and above can change minimum staffing alerts")
+    updates = {k: bool(v) for k, v in data.items() if k in ("min_staffing_alerts",)}
+    if updates:
+        await db.users.update_one({"id": current_user["id"]}, {"$set": updates})
+    return await get_my_preferences(current_user)
+
 
 @router.get("", response_model=List[UserResponse])
 async def get_users(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
