@@ -15,7 +15,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
 import { BattalionSelector } from '../../components/dashboard/BattalionSelector';
 import { toast } from 'sonner';
-import { Plus, Edit2, Trash2, Save, X, ChevronLeft, ChevronRight, UserMinus } from 'lucide-react';
+import { Plus, Edit2, Trash2, Save, X, ChevronLeft, ChevronRight, ChevronDown, UserMinus, Search, AlertTriangle } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../../components/ui/dialog';
 import { Label } from '../../components/ui/label';
 import { formatDisplayDate, formatDisplayDateWithDay } from '../../utils/dateUtils';
@@ -46,6 +46,10 @@ export const ApparatusPage = () => {
   };
 
   const [quickConfirm, setQuickConfirm] = useState({ open: false, quick: null });
+  const [tableQuery, setTableQuery] = useState('');
+  const [tableBelowOnly, setTableBelowOnly] = useState(false);
+  const [tableCollapsed, setTableCollapsed] = useState(new Set());
+  useEffect(() => { setTableCollapsed(stations.length > 12 ? new Set(stations.map(s => s.id)) : new Set()); }, [stations.length]);
   const staLabel = (id) => { const s = stations.find(x => x.id === id); return s ? `Station ${s.station_number}` : 'home station'; };
   const sameBattalion = (a, b) => { const sa = stations.find(x => x.id === a), sb = stations.find(x => x.id === b); return !sa || !sb || sa.battalion_id === sb.battalion_id; };
 
@@ -650,7 +654,21 @@ export const ApparatusPage = () => {
         {/* Assignments Table */}
         <Card data-testid="assignments-card">
           <CardHeader>
-            <CardTitle className="font-heading uppercase">Current Assignments - {currentShift} Shift</CardTitle>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <CardTitle className="font-heading uppercase">Current Assignments - {currentShift} Shift</CardTitle>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                  <Input value={tableQuery} onChange={(e) => setTableQuery(e.target.value)} placeholder="Filter stations…" className="h-8 w-44 pl-7 text-xs" data-testid="assignments-search" />
+                </div>
+                <Button variant={tableBelowOnly ? 'destructive' : 'outline'} size="sm" className="h-8 text-xs" onClick={() => setTableBelowOnly(v => !v)} data-testid="assignments-below-min-toggle">
+                  <AlertTriangle className="h-3.5 w-3.5 mr-1" /> Below min
+                </Button>
+                <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => setTableCollapsed(tableCollapsed.size ? new Set() : new Set(stations.map(s => s.id)))} data-testid="assignments-toggle-all">
+                  {tableCollapsed.size ? 'Expand all' : 'Collapse all'}
+                </Button>
+              </div>
+            </div>
           </CardHeader>
           <CardContent>
             <Table>
@@ -663,9 +681,19 @@ export const ApparatusPage = () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {stations.map(station => {
+                {stations.filter(station => {
+                  const crew = getStationPersonnel(station.id);
+                  const below = station.minimum_staffing && crew.length < station.minimum_staffing;
+                  const q = tableQuery.trim().toLowerCase();
+                  const hit = !q || String(station.station_number).includes(q) || (station.name || '').toLowerCase().includes(q) || crew.some(p => `${p.rank} ${p.name}`.toLowerCase().includes(q));
+                  return (!tableBelowOnly || below) && hit;
+                }).map(station => {
                   const stationAssignments = assignments.filter(a => a.station_id === station.id);
                   const stationApparatus = station.apparatus || [];
+                  const crew = getStationPersonnel(station.id);
+                  const below = station.minimum_staffing && crew.length < station.minimum_staffing;
+                  const assignedCount = new Set(stationAssignments.flatMap(a => a.personnel_ids || [])).size;
+                  const collapsed = tableCollapsed.has(station.id) && !tableQuery.trim();
                   
                   // Create a map of apparatus to their assignments
                   const apparatusAssignmentMap = {};
@@ -673,17 +701,28 @@ export const ApparatusPage = () => {
                     apparatusAssignmentMap[a.apparatus_name] = a;
                   });
                   
+                  const headerRow = (
+                    <TableRow key={`${station.id}-hdr`} className="bg-muted/30 hover:bg-muted/40 cursor-pointer" onClick={() => setTableCollapsed(prev => { const n = new Set(prev); n.has(station.id) ? n.delete(station.id) : n.add(station.id); return n; })} data-testid={`assignment-station-${station.id}`}>
+                      <TableCell colSpan={canEdit ? 4 : 3} className="py-2">
+                        <div className="flex items-center gap-2 text-sm">
+                          {collapsed ? <ChevronRight className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
+                          <span className={`h-2 w-2 rounded-full ${below ? 'bg-red-500' : crew.length ? 'bg-emerald-500' : 'bg-muted-foreground/40'}`} />
+                          <span className="font-semibold">Station {station.station_number}</span>
+                          <span className="text-xs text-muted-foreground">{stationApparatus.length} apparatus · {assignedCount}/{crew.length} seated</span>
+                          <Badge variant="outline" className={`ml-auto text-xs ${below ? 'border-red-500 text-red-500' : ''}`}>{crew.length} / {station.minimum_staffing || '—'}</Badge>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                  if (collapsed) return headerRow;
+                  
                   // Show all apparatus from the station configuration
-                  return stationApparatus.map((app, idx) => {
+                  return [headerRow, ...stationApparatus.map((app, idx) => {
                     const assignment = apparatusAssignmentMap[app];
                     
                     return (
                       <TableRow key={`${station.id}-${app}`} data-testid={`assignment-row-${station.id}-${idx}`}>
-                        {idx === 0 && (
-                          <TableCell rowSpan={stationApparatus.length} className="font-semibold align-top">
-                            Station {station.station_number}
-                          </TableCell>
-                        )}
+                        <TableCell className="text-xs text-muted-foreground pl-8">{idx === 0 ? '' : ''}</TableCell>
                         <TableCell>{app}</TableCell>
                         <TableCell>
                           {assignment && assignment.personnel_ids && assignment.personnel_ids.length > 0 ? (
@@ -743,7 +782,7 @@ export const ApparatusPage = () => {
                         )}
                       </TableRow>
                     );
-                  });
+                  })];
                 })}
               </TableBody>
             </Table>

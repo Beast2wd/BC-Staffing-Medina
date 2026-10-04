@@ -37,7 +37,7 @@ async def get_personnel(
     if shift:
         query["shift"] = shift
     
-    personnel = await db.personnel.find(query, {"_id": 0}).to_list(1000)
+    personnel = await db.personnel.find(query, {"_id": 0}).to_list(None)
     return personnel
 
 
@@ -58,7 +58,7 @@ async def export_personnel(
     if tenant_id:
         query["tenant_id"] = tenant_id
     
-    personnel_list = await db.personnel.find(query, {"_id": 0}).to_list(1000)
+    personnel_list = await db.personnel.find(query, {"_id": 0}).to_list(None)
     
     # Create CSV
     output = io.StringIO()
@@ -374,7 +374,7 @@ async def preview_personnel_import(
     existing_query = {}
     if tenant_id:
         existing_query["tenant_id"] = tenant_id
-    existing_personnel = await db.personnel.find(existing_query, {"_id": 0, "payroll_number": 1, "name": 1}).to_list(1000)
+    existing_personnel = await db.personnel.find(existing_query, {"_id": 0, "payroll_number": 1, "name": 1}).to_list(None)
     existing_payroll_numbers = {p["payroll_number"]: p["name"] for p in existing_personnel}
     
     # Get stations for validation

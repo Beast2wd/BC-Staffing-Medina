@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
 import { ArrowRight, AlertTriangle } from 'lucide-react';
+import { StationPicker, PersonnelPicker } from './StationPicker';
 
 const REASONS = ['Minimum staffing', 'Cover vacancy', 'Deployment backfill', 'Training', 'Apparatus out of service', 'Other'];
 
@@ -67,15 +68,7 @@ export const FillInDialog = ({ open, onOpenChange, preset, onSaved }) => {
         <div className="space-y-4">
           <div>
             <Label>Personnel</Label>
-            <Select value={form.personnel_id} onValueChange={(v) => setForm({ ...form, personnel_id: v })}>
-              <SelectTrigger data-testid="fillin-personnel-select"><SelectValue placeholder="Select personnel" /></SelectTrigger>
-              <SelectContent>
-                {candidates.map(p => {
-                  const st = stations.find(s => s.id === p.station_id);
-                  return <SelectItem key={p.id} value={p.id}>{p.rank} {p.name}{st ? ` · Sta ${st.station_number} ${p.shift || ''}` : ''}</SelectItem>;
-                })}
-              </SelectContent>
-            </Select>
+            <PersonnelPicker value={form.personnel_id} onChange={(v) => setForm({ ...form, personnel_id: v })} personnel={candidates} stations={stations} testId="fillin-personnel" />
           </div>
 
           <div className="flex items-center gap-3 rounded-md border bg-muted/30 p-3 text-sm">
@@ -86,12 +79,15 @@ export const FillInDialog = ({ open, onOpenChange, preset, onSaved }) => {
             <ArrowRight className="h-5 w-5 text-muted-foreground" />
             <div className="flex-1">
               <p className="text-xs text-muted-foreground">To</p>
-              <Select value={form.to_station_id} onValueChange={(v) => setForm({ ...form, to_station_id: v })}>
-                <SelectTrigger className="h-8" data-testid="fillin-to-station-select"><SelectValue placeholder="Receiving station" /></SelectTrigger>
-                <SelectContent>
-                  {stations.filter(s => s.id !== person?.station_id).map(s => <SelectItem key={s.id} value={s.id}>{stationLabel(s)}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <StationPicker
+                value={form.to_station_id}
+                onChange={(v) => setForm({ ...form, to_station_id: v })}
+                stations={stations}
+                exclude={person?.station_id ? [person.station_id] : []}
+                highlightBattalionId={fromStation?.battalion_id}
+                className="h-8"
+                testId="fillin-to-station"
+              />
             </div>
           </div>
           {fromStation && toStation && (

@@ -9,6 +9,7 @@ import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
 import { ArrowRight, AlertTriangle, Home, Repeat } from 'lucide-react';
 import { formatDisplayDate } from '../../utils/dateUtils';
+import { StationPicker } from './StationPicker';
 
 const REASONS = ['Minimum staffing', 'Cover vacancy', 'Deployment backfill', 'Training', 'Apparatus out of service', 'Other'];
 
@@ -80,12 +81,15 @@ export const FillInMoveDialog = ({ open, onOpenChange, move, onSaved }) => {
               {mode === 'return' ? (
                 <p className="font-medium" data-testid="fillin-move-target">{stationLabel(home)} <Badge variant="outline" className="ml-1 text-[10px]">Home</Badge></p>
               ) : (
-                <Select value={form.to_station_id} onValueChange={(v) => setForm({ ...form, to_station_id: v })}>
-                  <SelectTrigger className="h-8" data-testid="fillin-move-to-select"><SelectValue placeholder="Receiving station" /></SelectTrigger>
-                  <SelectContent>
-                    {stations.filter(s => s.id !== fillIn.to_station_id && s.id !== fillIn.from_station_id).map(s => <SelectItem key={s.id} value={s.id}>{stationLabel(s)}</SelectItem>)}
-                  </SelectContent>
-                </Select>
+                <StationPicker
+                  value={form.to_station_id}
+                  onChange={(v) => setForm({ ...form, to_station_id: v })}
+                  stations={stations}
+                  exclude={[fillIn.to_station_id, fillIn.from_station_id]}
+                  highlightBattalionId={home?.battalion_id}
+                  className="h-8"
+                  testId="fillin-move-to"
+                />
               )}
             </div>
           </div>

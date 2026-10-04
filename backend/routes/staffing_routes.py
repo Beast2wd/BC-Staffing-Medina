@@ -42,7 +42,7 @@ async def get_staffing_records(
     if shift:
         query["shift"] = shift
     
-    records = await db.staffing_records.find(query, {"_id": 0}).to_list(1000)
+    records = await db.staffing_records.find(query, {"_id": 0}).to_list(None)
     return records
 
 

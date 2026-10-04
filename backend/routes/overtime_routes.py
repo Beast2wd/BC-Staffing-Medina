@@ -594,7 +594,7 @@ async def get_leave_balances(
     if personnel_id:
         personnel_query["id"] = personnel_id
     
-    personnel_list = await db.personnel.find(personnel_query, {"_id": 0}).to_list(1000)
+    personnel_list = await db.personnel.find(personnel_query, {"_id": 0}).to_list(None)
     
     # Get all approved leave records for the current leave year
     leave_query = {
