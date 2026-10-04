@@ -39,7 +39,7 @@ import {
   Shield,
   Palette,
   TrendingUp,
-  Mic, ArrowRightLeft } from 'lucide-react';
+  Mic, ArrowRightLeft, Building2 } from 'lucide-react';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { NotificationBell } from './NotificationBell';
 
@@ -259,6 +259,11 @@ export const Navbar = () => {
                 <DropdownMenuItem asChild>
                   <Link to="/deputy-chief/calendar-view" className="flex items-center gap-2" data-testid="nav-calendar-view">
                     <Calendar className="h-4 w-4" /> Calendar View
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/deputy-chief/all-battalions" className="flex items-center gap-2" data-testid="nav-all-battalions">
+                    <Building2 className="h-4 w-4" /> All Battalions
                   </Link>
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -530,6 +535,9 @@ export const Navbar = () => {
                 </Link>
                 <Link to="/deputy-chief/calendar-view" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <Calendar className="h-4 w-4 inline mr-2" /> Calendar View
+                </Link>
+                <Link to="/deputy-chief/all-battalions" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
+                  <Building2 className="h-4 w-4 inline mr-2" /> All Battalions
                 </Link>
               </>
             )}

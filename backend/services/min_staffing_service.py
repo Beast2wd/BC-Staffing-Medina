@@ -61,3 +61,59 @@ async def check_min_staffing(tenant_id: Optional[str], date: str, station_id: st
             tenant_id
         )
     await manager.broadcast({"type": "min_staffing_alert", "data": {"station_id": station_id, "station": name, "battalion_id": station.get("battalion_id"), "date": date, "projected": projected, "minimum": minimum, "trigger": trigger}}, tenant_id=tenant_id)
+
+
+async def department_board(tenant_id: Optional[str], date: str) -> dict:
+    """Every battalion → every station with projected vs minimum for one shift/day (Deputy Chief board)."""
+    scope = {"tenant_id": tenant_id} if tenant_id else {}
+    shift = get_shift_for_date(date)
+    active = {**scope, "start_date": {"$lte": date}, "end_date": {"$gte": date}}
+    battalions = {b["id"]: b async for b in db.battalions.find(scope, {"_id": 0, "id": 1, "name": 1, "battalion_number": 1, "chief_payroll": 1})}
+    stations = [s async for s in db.stations.find(scope, {"_id": 0, "id": 1, "name": 1, "station_number": 1, "battalion_id": 1, "minimum_staffing": 1})]
+    fill_ins = [f async for f in db.fill_ins.find(active, {"_id": 0, "from_station_id": 1, "to_station_id": 1, "personnel_name": 1})]
+    ot = {}
+    async for r in db.overtime_records.find({**scope, "date": date, "status": "assigned"}, {"_id": 0, "station_id": 1}):
+        ot[r["station_id"]] = ot.get(r["station_id"], 0) + 1
+    regular = {}
+    async for p in db.personnel.find({**scope, "shift": shift, "is_active": {"$ne": False}}, {"_id": 0, "id": 1, "station_id": 1}):
+        regular.setdefault(p["station_id"], []).append(p["id"])
+    all_ids = [pid for ids in regular.values() for pid in ids]
+    leave = {}
+    async for l in db.leave_records.find({**active, "personnel_id": {"$in": all_ids}, "status": {"$ne": "denied"}}, {"_id": 0, "personnel_id": 1}):
+        leave[l["personnel_id"]] = True
+    chiefs = {}
+    async for p in db.personnel.find({**scope, "payroll_number": {"$in": [b["chief_payroll"] for b in battalions.values() if b.get("chief_payroll")]}}, {"_id": 0, "payroll_number": 1, "name": 1}):
+        chiefs[p["payroll_number"]] = p["name"]
+
+    groups = {}
+    for s in stations:
+        ids = regular.get(s["id"], [])
+        on_leave = sum(1 for pid in ids if pid in leave)
+        out = sum(1 for f in fill_ins if f["from_station_id"] == s["id"])
+        inn = sum(1 for f in fill_ins if f["to_station_id"] == s["id"])
+        projected = max(0, len(ids) - on_leave - out + inn + ot.get(s["id"], 0))
+        minimum = s.get("minimum_staffing") or 0
+        row = {
+            "id": s["id"], "station_number": s["station_number"], "name": s.get("name"), "minimum": minimum,
+            "regular": len(ids), "leave": on_leave, "fill_in_out": out, "fill_in_in": inn, "overtime": ot.get(s["id"], 0),
+            "projected": projected, "short": max(0, minimum - projected) if minimum else 0,
+            "status": "no_min" if not minimum else ("below" if projected < minimum else ("at" if projected == minimum else "above")),
+        }
+        groups.setdefault(s.get("battalion_id") or "", []).append(row)
+
+    out_batts = []
+    for bid, rows in groups.items():
+        b = battalions.get(bid, {})
+        rows.sort(key=lambda r: (str(r["station_number"]).zfill(4)))
+        out_batts.append({
+            "id": bid, "name": b.get("name") or (f"Battalion {b.get('battalion_number')}" if b.get("battalion_number") else "Unassigned"),
+            "battalion_number": b.get("battalion_number"), "chief": chiefs.get(b.get("chief_payroll")),
+            "stations": rows, "below": sum(1 for r in rows if r["status"] == "below"), "short_total": sum(r["short"] for r in rows),
+            "projected": sum(r["projected"] for r in rows), "minimum": sum(r["minimum"] for r in rows),
+        })
+    out_batts.sort(key=lambda b: (b["below"] == 0, str(b.get("battalion_number") or b["name"])))
+    return {
+        "date": date, "shift": shift, "battalions": out_batts,
+        "totals": {"stations": len(stations), "below": sum(b["below"] for b in out_batts), "short_total": sum(b["short_total"] for b in out_batts),
+                   "projected": sum(b["projected"] for b in out_batts), "minimum": sum(b["minimum"] for b in out_batts), "fill_ins": len(fill_ins), "overtime": sum(ot.values())},
+    }

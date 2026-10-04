@@ -46,6 +46,13 @@ async def get_staffing_records(
     return records
 
 
+@router.get("/staffing/department-board")
+async def get_department_board(date: str, current_user: dict = Depends(get_current_user)):
+    """Deputy Chief all-battalions board: projected vs minimum for every station on one shift/day."""
+    from services.min_staffing_service import department_board
+    return await department_board(get_tenant_id(current_user), date)
+
+
 @router.get("/staffing/{record_id}", response_model=StaffingRecord)
 async def get_staffing_record(record_id: str, current_user: dict = Depends(get_current_user)):
     query = {"id": record_id}
@@ -469,3 +476,4 @@ async def create_remark(
     
     await db.remarks.insert_one(remark_doc)
     return RemarkEntry(**remark_doc)
+
