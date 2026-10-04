@@ -9,7 +9,7 @@ import { MovementHistory } from './MovementHistory';
 
 // Drag a person tile from one station card onto another to open the Fill-In dialog.
 // Fill-in tiles can be dragged again: onto home → Return Home, onto another station → Re-route.
-export const StationCrewBoard = ({ stations, getStationPersonnel, canEdit, onMove, onReturn, onReroute, fillIns = [], movements = [] }) => {
+export const StationCrewBoard = ({ stations, getStationPersonnel, canEdit, onMove, onReturn, onReroute, fillIns = [], movements = [], date }) => {
   const [dragging, setDragging] = useState(null); // { personnelId, fromStationId, fillIn?, label? }
   const [overStation, setOverStation] = useState(null);
   const [ghost, setGhost] = useState(null); // { x, y } finger position while touch-dragging
@@ -146,7 +146,7 @@ export const StationCrewBoard = ({ stations, getStationPersonnel, canEdit, onMov
       {movable(p) && <GripVertical className="h-3 w-3 text-muted-foreground flex-shrink-0" />}
       <span className="flex-1 truncate">{label(p)}</span>
       {p.isFillIn && <span className="text-[10px] text-muted-foreground">from {p.fromStationNumber}</span>}
-      <MovementHistory movements={personMovements(p)} stations={stations} homeStationId={p.fillIn?.from_station_id || station.id} personnelId={p.id} compact />
+      <MovementHistory movements={personMovements(p)} stations={stations} homeStationId={p.fillIn?.from_station_id || station.id} personnelId={p.id} compact date={date} chainId={p.fillIn?.chain_id} />
       {movable(p) && !p.isFillIn && (
         <button type="button" onClick={() => onMove(p.id, station.id, null)} className="p-0.5 rounded hover:bg-background" title="Move to another station" data-testid={`crew-move-${p.id}`}>
           <MoveRight className="h-3 w-3" />

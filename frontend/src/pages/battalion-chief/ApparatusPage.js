@@ -627,6 +627,7 @@ export const ApparatusPage = () => {
           onReroute={openReroute}
           fillIns={fillIns}
           movements={movements}
+          date={selectedDate}
         />
 
         <FillInQuickConfirm
@@ -744,7 +745,7 @@ export const ApparatusPage = () => {
                                   >
                                     <span className="font-semibold text-primary">{p.position}</span>
                                     <span>{p.name}</span>
-                                    {trail.length > 0 && <MovementHistory movements={trail} stations={stations} homeStationId={personnel.find(x => x.id === p.id)?.station_id} personnelId={`pos-${p.id}`} compact />}
+                                    {trail.length > 0 && <MovementHistory movements={trail} stations={stations} homeStationId={personnel.find(x => x.id === p.id)?.station_id} personnelId={`pos-${p.id}`} compact date={selectedDate} chainId={fillIns.find(f => f.personnel_id === p.id)?.chain_id} />}
                                   </span>
                                 );
                               })}
