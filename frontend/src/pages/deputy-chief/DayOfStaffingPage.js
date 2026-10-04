@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef, useCallback } from 'react';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
@@ -8,9 +8,13 @@ import { BattalionSelector } from '../../components/dashboard/BattalionSelector'
 import { Badge } from '../../components/ui/badge';
 import { ShiftCalendar } from '../../components/dashboard/ShiftCalendar';
 import { formatDisplayDate } from '../../utils/dateUtils';
+import { usePersonDrag } from '../../components/fillin/usePersonDrag';
+import { FillInDropDialog } from '../../components/fillin/FillInDropDialog';
+import { FillInMoveDialog } from '../../components/fillin/FillInMoveDialog';
+import { GripVertical, ArrowRightLeft } from 'lucide-react';
 
 export const DayOfStaffingPage = () => {
-  const { api } = useAuth();
+  const { api, canEdit } = useAuth();
   const { 
     stations, 
     personnel, 
@@ -22,12 +26,53 @@ export const DayOfStaffingPage = () => {
   } = useStaffing();
   const [volunteerAssignments, setVolunteerAssignments] = useState([]);
   const [partTimeAssignments, setPartTimeAssignments] = useState([]);
+  const [fillIns, setFillIns] = useState([]);
+  const [allStations, setAllStations] = useState([]);
+  const [dropDialog, setDropDialog] = useState({ open: false, drop: null });
+  const [moveDialog, setMoveDialog] = useState({ open: false, move: null });
+  const boardRef = useRef(null);
+
+  const fetchFillIns = useCallback(async () => {
+    try { const r = await api.get('/fill-ins', { params: { date: selectedDate } }); setFillIns(r.data); } catch (e) { console.error(e); }
+  }, [api, selectedDate]);
 
   useEffect(() => {
     fetchAllData();
     fetchVolunteerAssignments();
     fetchPartTimeAssignments();
-  }, [fetchAllData, selectedDate, currentShift, selectedBattalion]);
+    fetchFillIns();
+  }, [fetchAllData, selectedDate, currentShift, selectedBattalion, fetchFillIns]);
+  useEffect(() => { api.get('/stations').then(r => setAllStations(r.data)).catch(() => {}); }, [api]);
+
+  const stationLabel = (id) => { const st = allStations.find(x => x.id === id) || stations.find(x => x.id === id); return st ? `Station ${st.station_number}` : 'home station'; };
+  const stationNumber = (id) => (allStations.find(x => x.id === id) || stations.find(x => x.id === id))?.station_number || '?';
+  const refreshAll = () => { fetchAllData(); fetchFillIns(); };
+
+  // Drop handler: fill-in dragged home → Return dialog; anything else → Fill-In popup (station or specific apparatus)
+  const handleDrop = useCallback((drag, target) => {
+    if (drag.fillIn && target.stationId === drag.fillIn.from_station_id) {
+      setMoveDialog({ open: true, move: { mode: 'return', fillIn: drag.fillIn, date: selectedDate } });
+      return;
+    }
+    if (drag.fillIn && target.stationId !== drag.fillIn.to_station_id) {
+      setMoveDialog({ open: true, move: { mode: 'reroute', fillIn: drag.fillIn, toStationId: target.stationId, date: selectedDate } });
+      return;
+    }
+    if (drag.fillIn) return; // same station, just an apparatus change — use Apparatus Assignments for seat edits
+    const from = allStations.find(x => x.id === drag.fromStationId) || stations.find(x => x.id === drag.fromStationId);
+    const to = stations.find(x => x.id === target.stationId);
+    const assignment = apparatusAssignments.find(a => a.station_id === target.stationId && a.apparatus_name === target.apparatus);
+    const takenSeats = {};
+    Object.entries(assignment?.position_assignments || {}).forEach(([pid, seat]) => { const pp = personnel.find(x => x.id === pid); takenSeats[seat] = pp ? pp.name : (assignment.personnel_names?.[pid] || 'taken'); });
+    setDropDialog({ open: true, drop: {
+      personnelId: drag.personnelId, name: drag.label, fromStationId: drag.fromStationId, fromLabel: stationLabel(drag.fromStationId),
+      toStationId: target.stationId, toLabel: stationLabel(target.stationId), apparatus: target.apparatus, date: selectedDate,
+      inBattalion: !from || !to || from.battalion_id === to.battalion_id, takenSeats,
+    } });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDate, stations, allStations, apparatusAssignments, personnel]);
+
+  const { dragging, ghost, tileProps, targetProps, isOver, over } = usePersonDrag(boardRef, canEdit, handleDrop);
 
   const fetchVolunteerAssignments = async () => {
     try {
@@ -64,9 +109,15 @@ export const DayOfStaffingPage = () => {
   // Group assignments by station
   const stationData = useMemo(() => {
     return stations.map(station => {
-      const stationPersonnel = personnel.filter(
-        p => p.station_id === station.id && p.shift === currentShift
-      );
+      const movedOut = new Set(fillIns.filter(f => f.from_station_id === station.id).map(f => f.personnel_id));
+      const incoming = fillIns.filter(f => f.to_station_id === station.id).map(f => {
+        const p = personnel.find(x => x.id === f.personnel_id);
+        return { id: f.personnel_id, name: p?.name || f.personnel_name, rank: p?.rank || '', shift: currentShift, station_id: station.id, isFillIn: true, fillIn: f, fromStationNumber: stationNumber(f.from_station_id) };
+      });
+      const stationPersonnel = [
+        ...personnel.filter(p => p.station_id === station.id && p.shift === currentShift && !movedOut.has(p.id)),
+        ...incoming,
+      ];
       
       const stationVolunteers = getStationVolunteers(station.id);
       
@@ -78,12 +129,14 @@ export const DayOfStaffingPage = () => {
       const apparatusData = station.apparatus?.map(appName => {
         const assignment = stationAssignments.find(a => a.apparatus_name === appName);
         const assignedPersonnel = assignment?.personnel_ids?.map(pid => {
-          // Check regular personnel
-          const person = personnel.find(p => p.id === pid);
+          // Check regular personnel (fill-ins seated here are tagged)
+          const fillIn = fillIns.find(f => f.personnel_id === pid && f.to_station_id === station.id);
+          const person = personnel.find(p => p.id === pid) || (fillIn ? { id: pid, name: fillIn.personnel_name, rank: '' } : null);
           if (person) {
             return { 
               ...person, 
               isVolunteer: false,
+              isFillIn: !!fillIn, fillIn: fillIn || null, fromStationNumber: fillIn ? stationNumber(fillIn.from_station_id) : undefined,
               position: assignment.position_assignments?.[pid] || '-'
             };
           }
@@ -133,7 +186,7 @@ export const DayOfStaffingPage = () => {
         minimumStaffing: station.minimum_staffing || 3
       };
     });
-  }, [stations, personnel, apparatusAssignments, currentShift, volunteerAssignments, partTimeAssignments]);
+  }, [stations, personnel, apparatusAssignments, currentShift, volunteerAssignments, partTimeAssignments, fillIns, allStations]);
 
   const totalPersonnel = stationData.reduce((sum, s) => sum + s.totalAssigned, 0);
   const totalMinimum = stationData.reduce((sum, s) => sum + s.minimumStaffing, 0);
@@ -215,10 +268,20 @@ export const DayOfStaffingPage = () => {
           </div>
 
           {/* Staffing Details */}
-          <div className="lg:col-span-9 space-y-4">
+          <div className="lg:col-span-9 space-y-4" ref={boardRef}>
+            {canEdit && <p className="text-xs text-muted-foreground -mb-1">Drag a person onto another station card to fill in (unassigned), or onto a specific apparatus row to seat them there. Drag a fill-in back to their home station to return them. On touch screens, press and hold, then drag.</p>}
+            {ghost && dragging && (
+              <div className="fixed z-50 pointer-events-none rounded border-l-2 border-teal-500 bg-background/95 px-3 py-1.5 text-xs shadow-lg -translate-x-1/2 -translate-y-full" style={{ left: ghost.x, top: ghost.y - 12 }} data-testid="dos-drag-ghost">
+                {dragging.label}
+                <span className="block text-[10px] text-muted-foreground">{over ? (over.apparatus ? `Seat on ${over.apparatus}` : `Station ${stationNumber(over.stationId)}`) : 'Drag onto a station or apparatus'}</span>
+              </div>
+            )}
+            <FillInDropDialog open={dropDialog.open} onOpenChange={(open) => setDropDialog(prev => ({ ...prev, open }))} drop={dropDialog.drop} onSaved={refreshAll} />
+            <FillInMoveDialog open={moveDialog.open} onOpenChange={(open) => setMoveDialog(prev => ({ ...prev, open }))} move={moveDialog.move} onSaved={refreshAll} />
             {stationData.map(({ station, personnel: stationPersonnel, volunteers, partTime, apparatus, totalAssigned, minimumStaffing }) => (
-              <Card key={station.id} data-testid={`station-card-${station.id}`}>
+              <Card key={station.id} data-testid={`station-card-${station.id}`} {...targetProps(station.id)} className={`transition-colors ${isOver(station.id) ? 'ring-2 ring-teal-500 bg-teal-500/5' : ''}`}>
                 <CardHeader className="pb-2">
+                  {isOver(station.id) && <p className="text-[10px] uppercase tracking-wider text-teal-500 font-semibold mb-1">{dragging?.fillIn && dragging.fillIn.from_station_id === station.id ? 'Return home' : 'Fill in here (unassigned)'}</p>}
                   <div className="flex items-center justify-between">
                     <CardTitle className="font-heading text-xl uppercase flex items-center gap-2">
                       Station {station.station_number}
@@ -254,8 +317,8 @@ export const DayOfStaffingPage = () => {
                     <TableBody>
                       {apparatus.length > 0 ? (
                         apparatus.map((app, idx) => (
-                          <TableRow key={idx}>
-                            <TableCell className="font-semibold">{app.name}</TableCell>
+                          <TableRow key={idx} {...targetProps(station.id, app.name)} className={isOver(station.id, app.name) ? 'bg-teal-500/15 outline outline-2 outline-teal-500' : ''} data-testid={`apparatus-row-${station.id}-${idx}`}>
+                            <TableCell className="font-semibold">{app.name}{isOver(station.id, app.name) && <span className="block text-[10px] uppercase text-teal-500">Seat here</span>}</TableCell>
                             <TableCell>
                               {app.assigned.length > 0 ? (
                                 <div className="flex flex-wrap gap-1">
@@ -264,14 +327,18 @@ export const DayOfStaffingPage = () => {
                                     return (
                                       <span 
                                         key={person.id} 
-                                        className={`text-xs px-2 py-1 rounded flex items-center gap-1 border ${
+                                        {...(!person.isVolunteer ? tileProps({ personnelId: person.id, fromStationId: station.id, label: `${person.rank} ${person.name}`.trim(), fillIn: person.fillIn || null }) : {})}
+                                        className={`text-xs px-2 py-1 rounded flex items-center gap-1 border ${canEdit && !person.isVolunteer ? 'cursor-grab active:cursor-grabbing' : ''} ${dragging?.personnelId === person.id ? 'opacity-40' : ''} ${
                                           person.isVolunteer 
                                             ? 'bg-green-500/20 text-green-600 dark:text-green-400 border-green-500/30' 
+                                            : person.isFillIn ? 'bg-teal-500/15 border-teal-500/50 text-teal-700 dark:text-teal-300'
                                             : isOfficer
                                               ? 'bg-yellow-500/10 border-yellow-500/50 text-yellow-500'
                                               : 'bg-muted border-transparent'
                                         }`}
+                                        data-testid={`dos-tile-${station.id}-${person.id}`}
                                       >
+                                        {canEdit && !person.isVolunteer && <GripVertical className="h-3 w-3 text-muted-foreground" />}
                                         {person.position && person.position !== '-' && (
                                           <span className={`font-bold ${
                                             person.isVolunteer ? 'text-green-500' : 
@@ -281,6 +348,7 @@ export const DayOfStaffingPage = () => {
                                           </span>
                                         )}
                                         {person.isVolunteer ? `Vol. ${person.name}` : `${person.rank} ${person.name}`}
+                                        {person.isFillIn && <span className="text-[10px] text-teal-600 dark:text-teal-400 flex items-center gap-0.5"><ArrowRightLeft className="h-3 w-3" />from Sta {person.fromStationNumber}</span>}
                                       </span>
                                     );
                                   })}
@@ -328,14 +396,19 @@ export const DayOfStaffingPage = () => {
                         stationPersonnel.map(person => (
                           <span 
                             key={person.id} 
-                            className={`text-xs px-2 py-1 rounded border ${
+                            {...tileProps({ personnelId: person.id, fromStationId: station.id, label: `${person.rank} ${person.name}`.trim(), fillIn: person.fillIn || null })}
+                            className={`text-xs px-2 py-1 rounded border inline-flex items-center gap-1 ${canEdit ? 'cursor-grab active:cursor-grabbing' : ''} ${dragging?.personnelId === person.id ? 'opacity-40' : ''} ${
+                              person.isFillIn ? 'bg-teal-500/15 border-teal-500/50 text-teal-700 dark:text-teal-300' :
                               person.rank === 'Captain' ? 'bg-yellow-500/10 border-yellow-500/50 text-yellow-500' :
                               person.rank === 'Lieutenant' ? 'bg-yellow-500/10 border-yellow-500/50 text-yellow-500' :
                               person.rank === 'Battalion Chief' ? 'bg-yellow-500/10 border-yellow-500/50 text-yellow-500' :
                               'bg-muted'
                             }`}
+                            data-testid={`dos-person-${station.id}-${person.id}`}
                           >
+                            {canEdit && <GripVertical className="h-3 w-3 text-muted-foreground" />}
                             {person.rank} {person.name}
+                            {person.isFillIn && <span className="text-[10px] flex items-center gap-0.5"><ArrowRightLeft className="h-3 w-3" />from Sta {person.fromStationNumber}</span>}
                           </span>
                         ))
                       ) : (

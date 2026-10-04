@@ -466,6 +466,8 @@ class FillInCreate(BaseModel):
     reason: str = "Minimum staffing"
     notes: str = ""
     backfill_deployment_id: Optional[str] = None
+    apparatus_name: Optional[str] = None  # seat the person on this apparatus at the receiving station
+    position: Optional[str] = None  # riding position A/B/C/D
 
 
 class FillInReroute(BaseModel):

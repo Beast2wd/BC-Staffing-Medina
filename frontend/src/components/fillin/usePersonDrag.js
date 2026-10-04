@@ -1,0 +1,84 @@
+import { useEffect, useRef, useState } from 'react';
+
+// Shared mouse + touch (press-and-hold) drag for person tiles.
+// Tiles: data-drag-person, data-drag-from, data-drag-label, optional data-drag-fillin (JSON).
+// Targets: data-drop-station, optional data-drop-apparatus.
+export const usePersonDrag = (containerRef, enabled, onDrop) => {
+  const [dragging, setDragging] = useState(null); // { personnelId, fromStationId, label, fillIn }
+  const [over, setOver] = useState(null); // { stationId, apparatus }
+  const [ghost, setGhost] = useState(null);
+  const t = useRef({ timer: null, start: null, drag: null, over: null, last: null, scroller: null });
+  const onDropRef = useRef(onDrop);
+  onDropRef.current = onDrop;
+
+  const readTile = (el) => ({ personnelId: el.dataset.dragPerson, fromStationId: el.dataset.dragFrom, label: el.dataset.dragLabel, fillIn: el.dataset.dragFillin ? JSON.parse(el.dataset.dragFillin) : null });
+  const targetAt = (x, y) => {
+    const el = document.elementFromPoint(x, y)?.closest('[data-drop-station]');
+    return el ? { stationId: el.dataset.dropStation, apparatus: el.dataset.dropApparatus || null } : null;
+  };
+  const sameTarget = (a, b) => (a?.stationId || null) === (b?.stationId || null) && (a?.apparatus || null) === (b?.apparatus || null);
+  const finish = (drag, target) => {
+    if (drag && target && (target.stationId !== drag.fromStationId || target.apparatus)) onDropRef.current(drag, target);
+    setDragging(null); setOver(null); setGhost(null);
+  };
+
+  // HTML5 (mouse) handlers to spread on tiles / targets
+  const tileProps = (tile) => enabled ? {
+    draggable: true,
+    onDragStart: () => setDragging(tile),
+    onDragEnd: () => { setDragging(null); setOver(null); },
+    'data-drag-person': tile.personnelId, 'data-drag-from': tile.fromStationId, 'data-drag-label': tile.label,
+    'data-drag-fillin': tile.fillIn ? JSON.stringify(tile.fillIn) : undefined,
+    style: { WebkitUserSelect: 'none', userSelect: 'none', WebkitTouchCallout: 'none' },
+  } : {};
+  const targetProps = (stationId, apparatus = null) => ({
+    'data-drop-station': stationId, 'data-drop-apparatus': apparatus || undefined,
+    onDragOver: (e) => { if (dragging) { e.preventDefault(); e.stopPropagation(); setOver({ stationId, apparatus }); } },
+    onDragLeave: (e) => { e.stopPropagation(); },
+    onDrop: (e) => { e.preventDefault(); e.stopPropagation(); finish(dragging, { stationId, apparatus }); },
+  });
+  const isOver = (stationId, apparatus = null) => sameTarget(over, { stationId, apparatus }) && !!dragging;
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || !enabled) return;
+    const s = t.current;
+    const reset = () => { clearTimeout(s.timer); clearInterval(s.scroller); s.timer = s.scroller = null; s.start = s.drag = s.over = s.last = null; };
+    const autoScroll = () => {
+      if (!s.drag || !s.last) return;
+      const edge = 90, h = window.innerHeight, y = s.last.y;
+      const dy = y < edge ? -Math.ceil((edge - y) / 6) : y > h - edge ? Math.ceil((y - (h - edge)) / 6) : 0;
+      if (dy) { window.scrollBy(0, dy); const o = targetAt(s.last.x, s.last.y); if (!sameTarget(o, s.over)) { s.over = o; setOver(o); } }
+    };
+    const onStart = (e) => {
+      if (e.touches.length !== 1) return;
+      const tile = e.target.closest('[data-drag-person]');
+      if (!tile || e.target.closest('button')) return;
+      const touch = e.touches[0];
+      const drag = readTile(tile);
+      s.start = { x: touch.clientX, y: touch.clientY };
+      s.timer = setTimeout(() => {
+        s.timer = null; s.drag = drag; s.last = { ...s.start }; s.scroller = setInterval(autoScroll, 16);
+        setDragging(drag); setGhost({ ...s.start });
+        if (navigator.vibrate) navigator.vibrate(15);
+      }, 220);
+    };
+    const onMove = (e) => {
+      const touch = e.touches[0]; if (!touch) return;
+      if (s.timer && s.start && Math.hypot(touch.clientX - s.start.x, touch.clientY - s.start.y) > 8) { reset(); return; }
+      if (!s.drag) return;
+      e.preventDefault();
+      s.last = { x: touch.clientX, y: touch.clientY }; setGhost({ ...s.last });
+      const o = targetAt(touch.clientX, touch.clientY);
+      if (!sameTarget(o, s.over)) { s.over = o; setOver(o); }
+    };
+    const onEnd = () => { if (s.drag) finish(s.drag, s.over); else { setDragging(null); setGhost(null); } reset(); };
+    el.addEventListener('touchstart', onStart, { passive: true });
+    el.addEventListener('touchmove', onMove, { passive: false });
+    el.addEventListener('touchend', onEnd); el.addEventListener('touchcancel', onEnd);
+    return () => { el.removeEventListener('touchstart', onStart); el.removeEventListener('touchmove', onMove); el.removeEventListener('touchend', onEnd); el.removeEventListener('touchcancel', onEnd); reset(); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [containerRef, enabled]);
+
+  return { dragging, over, ghost, tileProps, targetProps, isOver };
+};

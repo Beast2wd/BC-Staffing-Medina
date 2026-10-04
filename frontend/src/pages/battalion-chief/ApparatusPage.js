@@ -4,11 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/ca
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
-import { FillInDialog } from '../../components/fillin/FillInDialog';
-import { StationCrewBoard } from '../../components/fillin/StationCrewBoard';
-import { FillInMoveDialog } from '../../components/fillin/FillInMoveDialog';
 import { MovementHistory } from '../../components/fillin/MovementHistory';
-import { FillInQuickConfirm } from '../../components/fillin/FillInQuickConfirm';
 import { Input } from '../../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { useAuth } from '../../context/AuthContext';
@@ -28,9 +24,7 @@ export const ApparatusPage = () => {
   const [volunteerAssignments, setVolunteerAssignments] = useState([]);
   const [overtimeAssignments, setOvertimeAssignments] = useState([]);
   const [fillIns, setFillIns] = useState([]);
-  const [fillInDialog, setFillInDialog] = useState({ open: false, preset: null });
   const [movements, setMovements] = useState([]);
-  const [moveDialog, setMoveDialog] = useState({ open: false, move: null });
 
   const fetchFillIns = async () => {
     try {
@@ -45,29 +39,10 @@ export const ApparatusPage = () => {
     }
   };
 
-  const [quickConfirm, setQuickConfirm] = useState({ open: false, quick: null });
   const [tableQuery, setTableQuery] = useState('');
   const [tableBelowOnly, setTableBelowOnly] = useState(false);
   const [tableCollapsed, setTableCollapsed] = useState(new Set());
   useEffect(() => { setTableCollapsed(stations.length > 12 ? new Set(stations.map(s => s.id)) : new Set()); }, [stations.length]);
-  const staLabel = (id) => { const s = stations.find(x => x.id === id); return s ? `Station ${s.station_number}` : 'home station'; };
-  const sameBattalion = (a, b) => { const sa = stations.find(x => x.id === a), sb = stations.find(x => x.id === b); return !sa || !sb || sa.battalion_id === sb.battalion_id; };
-
-  // Drop with a known destination → one-tap confirm; arrow menu (no destination yet) → full dialog
-  const openMove = (personnelId, fromStationId, toStationId) => {
-    if (!toStationId) { setFillInDialog({ open: true, preset: { personnelId, fromStationId, toStationId, date: selectedDate } }); return; }
-    const p = personnel.find(x => x.id === personnelId);
-    setQuickConfirm({ open: true, quick: { mode: 'fillin', personnelId, fromStationId, toStationId, date: selectedDate, name: p ? `${p.rank} ${p.name}` : 'personnel', fromLabel: staLabel(fromStationId), toLabel: staLabel(toStationId), inBattalion: sameBattalion(fromStationId, toStationId) } });
-  };
-  const openReturn = (fillIn) => setMoveDialog({ open: true, move: { mode: 'return', fillIn, date: selectedDate } });
-  const openReroute = (fillIn, toStationId) => {
-    if (!toStationId) { setMoveDialog({ open: true, move: { mode: 'reroute', fillIn, toStationId, date: selectedDate } }); return; }
-    setQuickConfirm({ open: true, quick: { mode: 'reroute', fillIn, toStationId, date: selectedDate, name: fillIn.personnel_name, fromLabel: staLabel(fillIn.to_station_id), toLabel: staLabel(toStationId), inBattalion: sameBattalion(fillIn.from_station_id, toStationId) } });
-  };
-  const openDetails = (quick) => {
-    if (quick.mode === 'reroute') setMoveDialog({ open: true, move: { mode: 'reroute', fillIn: quick.fillIn, toStationId: quick.toStationId, date: selectedDate } });
-    else setFillInDialog({ open: true, preset: { personnelId: quick.personnelId, fromStationId: quick.fromStationId, toStationId: quick.toStationId, date: selectedDate } });
-  };
   const [overtimePersonnelMap, setOvertimePersonnelMap] = useState({});
   const [partTimeAssignments, setPartTimeAssignments] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -757,39 +732,6 @@ export const ApparatusPage = () => {
         </Card>
 
 
-        <StationCrewBoard
-          stations={stations}
-          getStationPersonnel={getStationPersonnel}
-          canEdit={canEdit}
-          onMove={openMove}
-          onReturn={openReturn}
-          onReroute={openReroute}
-          fillIns={fillIns}
-          movements={movements}
-          date={selectedDate}
-        />
-
-        <FillInQuickConfirm
-          open={quickConfirm.open}
-          onOpenChange={(open) => setQuickConfirm(prev => ({ ...prev, open }))}
-          quick={quickConfirm.quick}
-          onSaved={() => { fetchFillIns(); fetchAssignments(); }}
-          onDetails={openDetails}
-        />
-
-        <FillInMoveDialog
-          open={moveDialog.open}
-          onOpenChange={(open) => setMoveDialog(prev => ({ ...prev, open }))}
-          move={moveDialog.move}
-          onSaved={() => { fetchFillIns(); fetchAssignments(); }}
-        />
-
-        <FillInDialog
-          open={fillInDialog.open}
-          onOpenChange={(open) => setFillInDialog(prev => ({ ...prev, open }))}
-          preset={fillInDialog.preset}
-          onSaved={() => { fetchFillIns(); fetchAssignments(); }}
-        />
 
         {/* Edit Assignment Dialog */}
         <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>

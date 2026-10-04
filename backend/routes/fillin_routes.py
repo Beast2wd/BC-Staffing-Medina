@@ -82,6 +82,81 @@ async def drop_riding_positions(personnel_id: str, station_id: str, dates: List[
             await manager.broadcast_apparatus_update("updated", {"id": a["id"], "apparatus_name": a.get("apparatus_name"), "station_id": a["station_id"], "modified_by": "fill-in"}, d, a["station_id"], tenant_id, "system")
 
 
+REMARK_HEADING = "— Fill-In / Detail —"
+
+
+async def append_fillin_remark(tenant_id: Optional[str], date: str, station_id: str, line: str):
+    """Log a timestamped fill-in line under the Fill-In / Detail heading of the station's worksheet remarks."""
+    scope = {"tenant_id": tenant_id} if tenant_id else {}
+    now = datetime.now(timezone.utc).isoformat()
+    existing = await db.staffing_records.find_one({**scope, "date": date, "station_id": station_id}, {"_id": 0, "id": 1, "remarks": 1})
+    if existing:
+        remarks = (existing.get("remarks") or "").rstrip()
+        if REMARK_HEADING not in remarks:
+            remarks = f"{remarks}\n\n{REMARK_HEADING}" if remarks else REMARK_HEADING
+        remarks = f"{remarks}\n{line}"
+        await db.staffing_records.update_one({**scope, "id": existing["id"]}, {"$set": {"remarks": remarks, "updated_at": now}})
+        record_id = existing["id"]
+    else:
+        station = await db.stations.find_one({**scope, "id": station_id}, {"_id": 0, "battalion_id": 1})
+        record_id = str(uuid.uuid4())
+        remarks = f"{REMARK_HEADING}\n{line}"
+        await db.staffing_records.insert_one({
+            **scope, "id": record_id, "date": date, "station_id": station_id,
+            "battalion_id": station.get("battalion_id", "") if station else "", "shift": get_shift_for_date(date),
+            "personnel_assigned": [], "categories": {}, "remarks": remarks, "created_at": now, "updated_at": now
+        })
+    await manager.broadcast_staffing_update("updated", {"id": record_id, "remarks": remarks}, date, station_id, tenant_id, "system")
+
+
+async def dept_now(tenant_id: Optional[str]) -> str:
+    from zoneinfo import ZoneInfo
+    tz = "America/Chicago"
+    if tenant_id:
+        t = await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "timezone": 1, "settings": 1})
+        tz = (t or {}).get("timezone") or ((t or {}).get("settings") or {}).get("timezone") or tz
+    try:
+        return datetime.now(ZoneInfo(tz)).strftime("%m/%d/%Y %H:%M")
+    except Exception:
+        return datetime.now(timezone.utc).strftime("%m/%d/%Y %H:%M UTC")
+
+
+def remark_line(action: str, person: str, from_name: str, to_name: str, reason: str, by: str, apparatus: Optional[str] = None, position: Optional[str] = None, notes: str = "", stamp: str = "") -> str:
+    where = f" ({apparatus}{', Seat ' + position if position else ''})" if apparatus else ""
+    extra = f" — {notes}" if notes else ""
+    return f"[{stamp}] {action}: {person} — {from_name} → {to_name}{where} — {reason} — by {by}{extra}"
+
+
+async def log_remarks(tenant_id: Optional[str], dates: List[str], station_ids: List[str], line: str):
+    for d in dates:
+        for st in {s for s in station_ids if s}:
+            await append_fillin_remark(tenant_id, d, st, line)
+
+
+async def seat_on_apparatus(tenant_id: Optional[str], doc: dict, apparatus_name: str, position: Optional[str], by: str):
+    """Place the filled-in person on an apparatus at the receiving station for every day of the fill-in."""
+    scope = {"tenant_id": tenant_id} if tenant_id else {}
+    station = await db.stations.find_one({**scope, "id": doc["to_station_id"]}, {"_id": 0, "battalion_id": 1})
+    for d in date_range(doc["start_date"], doc["end_date"]):
+        q = {**scope, "date": d, "station_id": doc["to_station_id"], "apparatus_name": apparatus_name}
+        a = await db.apparatus_assignments.find_one(q, {"_id": 0})
+        if a:
+            ids = [p for p in a.get("personnel_ids", []) if p != doc["personnel_id"]] + [doc["personnel_id"]]
+            positions = {k: v for k, v in (a.get("position_assignments") or {}).items() if k != doc["personnel_id"] and (not position or v != position)}
+            if position:
+                positions[doc["personnel_id"]] = position
+            await db.apparatus_assignments.update_one({**scope, "id": a["id"]}, {"$set": {"personnel_ids": ids, "position_assignments": positions}})
+            aid, action = a["id"], "updated"
+        else:
+            aid, action = str(uuid.uuid4()), "created"
+            await db.apparatus_assignments.insert_one({
+                **scope, "id": aid, "date": d, "station_id": doc["to_station_id"], "apparatus_name": apparatus_name,
+                "battalion_id": station.get("battalion_id", "") if station else "", "shift": get_shift_for_date(d),
+                "personnel_ids": [doc["personnel_id"]], "position_assignments": {doc["personnel_id"]: position} if position else {}
+            })
+        await manager.broadcast_apparatus_update(action, {"id": aid, "apparatus_name": apparatus_name, "station_id": doc["to_station_id"], "modified_by": by}, d, doc["to_station_id"], tenant_id, by)
+
+
 async def min_staffing_warning(tenant_id: Optional[str], station_id: str, date: str) -> Optional[str]:
     """Warn (never block) when a station would fall below minimum on the given date."""
     scope = {"tenant_id": tenant_id} if tenant_id else {}
@@ -234,6 +309,11 @@ async def create_fill_in(
     
     await resync_fillin(doc, tenant_id)
     await drop_riding_positions(doc["personnel_id"], doc["from_station_id"], date_range(doc["start_date"], doc["end_date"]), tenant_id)
+    if data.apparatus_name:
+        await seat_on_apparatus(tenant_id, doc, data.apparatus_name, data.position, by)
+    names = await station_names(tenant_id, doc["from_station_id"], doc["to_station_id"])
+    await log_remarks(tenant_id, date_range(doc["start_date"], doc["end_date"]), [doc["from_station_id"], doc["to_station_id"]],
+                      remark_line("FILL-IN", f"{person.get('rank', '')} {person.get('name', '')}".strip(), names.get(doc["from_station_id"], "?"), names.get(doc["to_station_id"], "?"), doc["reason"], by, data.apparatus_name, data.position, doc["notes"], await dept_now(tenant_id)))
     await log_movement(tenant_id, doc, "fill_in", doc["start_date"], doc["from_station_id"], doc["to_station_id"], by, doc["reason"], doc["notes"])
     background_tasks.add_task(notify_movement, doc, tenant_id, "fill_in", doc["from_station_id"], doc["to_station_id"], doc["start_date"], by, doc["reason"], doc["notes"])
     return {**doc, "warning": warning}
@@ -292,6 +372,9 @@ async def reroute_fill_in(
     await resync_fillin(doc, tenant_id)
     await drop_riding_positions(doc["personnel_id"], existing["to_station_id"], dates, tenant_id)
     await drop_riding_positions(doc["personnel_id"], doc["from_station_id"], dates, tenant_id)
+    names = await station_names(tenant_id, existing["to_station_id"], data.to_station_id, doc["from_station_id"])
+    await log_remarks(tenant_id, dates, [existing["to_station_id"], data.to_station_id, doc["from_station_id"]],
+                      remark_line("RE-ROUTED", doc.get("personnel_name", ""), names.get(existing["to_station_id"], "?"), names.get(data.to_station_id, "?"), data.reason, by, notes=data.notes, stamp=await dept_now(tenant_id)))
     await log_movement(tenant_id, doc, "reroute", data.date, existing["to_station_id"], data.to_station_id, by, data.reason, data.notes)
     background_tasks.add_task(notify_movement, doc, tenant_id, "reroute", existing["to_station_id"], data.to_station_id, data.date, by, data.reason, data.notes)
     warning = await min_staffing_warning(tenant_id, existing["to_station_id"], data.date)
@@ -317,6 +400,9 @@ async def return_fill_in(
     closed = await _end_or_remove(existing, data.date, query, tenant_id)
     dates = date_range(data.date, existing["end_date"])
     await drop_riding_positions(existing["personnel_id"], existing["to_station_id"], dates, tenant_id)
+    names = await station_names(tenant_id, existing["from_station_id"], existing["to_station_id"])
+    await log_remarks(tenant_id, dates, [existing["from_station_id"], existing["to_station_id"]],
+                      remark_line("RETURNED HOME", existing.get("personnel_name", ""), names.get(existing["to_station_id"], "?"), names.get(existing["from_station_id"], "?"), "Returned to home station", by, notes=data.notes, stamp=await dept_now(tenant_id)))
     await log_movement(tenant_id, existing, "return", data.date, existing["to_station_id"], existing["from_station_id"], by, "Returned to home station", data.notes)
     background_tasks.add_task(notify_movement, existing, tenant_id, "return", existing["to_station_id"], existing["from_station_id"], data.date, by, "", data.notes)
     warning = await min_staffing_warning(tenant_id, existing["to_station_id"], data.date)
