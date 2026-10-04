@@ -178,7 +178,7 @@ export const StationCrewBoard = ({ stations, getStationPersonnel, canEdit, onMov
   });
 
   return (
-    <Card className="mb-6" data-testid="station-crew-board" ref={boardRef}>
+    <Card className="mt-6" data-testid="station-crew-board" ref={boardRef}>
       {ghost && dragging && (
         <div className="fixed z-50 pointer-events-none rounded border-l-2 border-teal-500 bg-background/95 px-3 py-1.5 text-xs shadow-lg -translate-x-1/2 -translate-y-full" style={{ left: ghost.x, top: ghost.y - 12 }} data-testid="crew-drag-ghost">
           {dragging.label}

@@ -618,40 +618,6 @@ export const ApparatusPage = () => {
           </div>
         </div>
 
-        <StationCrewBoard
-          stations={stations}
-          getStationPersonnel={getStationPersonnel}
-          canEdit={canEdit}
-          onMove={openMove}
-          onReturn={openReturn}
-          onReroute={openReroute}
-          fillIns={fillIns}
-          movements={movements}
-          date={selectedDate}
-        />
-
-        <FillInQuickConfirm
-          open={quickConfirm.open}
-          onOpenChange={(open) => setQuickConfirm(prev => ({ ...prev, open }))}
-          quick={quickConfirm.quick}
-          onSaved={() => { fetchFillIns(); fetchAssignments(); }}
-          onDetails={openDetails}
-        />
-
-        <FillInMoveDialog
-          open={moveDialog.open}
-          onOpenChange={(open) => setMoveDialog(prev => ({ ...prev, open }))}
-          move={moveDialog.move}
-          onSaved={() => { fetchFillIns(); fetchAssignments(); }}
-        />
-
-        <FillInDialog
-          open={fillInDialog.open}
-          onOpenChange={(open) => setFillInDialog(prev => ({ ...prev, open }))}
-          preset={fillInDialog.preset}
-          onSaved={() => { fetchFillIns(); fetchAssignments(); }}
-        />
-
         {/* Assignments Table */}
         <Card data-testid="assignments-card">
           <CardHeader>
@@ -789,6 +755,41 @@ export const ApparatusPage = () => {
             </Table>
           </CardContent>
         </Card>
+
+
+        <StationCrewBoard
+          stations={stations}
+          getStationPersonnel={getStationPersonnel}
+          canEdit={canEdit}
+          onMove={openMove}
+          onReturn={openReturn}
+          onReroute={openReroute}
+          fillIns={fillIns}
+          movements={movements}
+          date={selectedDate}
+        />
+
+        <FillInQuickConfirm
+          open={quickConfirm.open}
+          onOpenChange={(open) => setQuickConfirm(prev => ({ ...prev, open }))}
+          quick={quickConfirm.quick}
+          onSaved={() => { fetchFillIns(); fetchAssignments(); }}
+          onDetails={openDetails}
+        />
+
+        <FillInMoveDialog
+          open={moveDialog.open}
+          onOpenChange={(open) => setMoveDialog(prev => ({ ...prev, open }))}
+          move={moveDialog.move}
+          onSaved={() => { fetchFillIns(); fetchAssignments(); }}
+        />
+
+        <FillInDialog
+          open={fillInDialog.open}
+          onOpenChange={(open) => setFillInDialog(prev => ({ ...prev, open }))}
+          preset={fillInDialog.preset}
+          onSaved={() => { fetchFillIns(); fetchAssignments(); }}
+        />
 
         {/* Edit Assignment Dialog */}
         <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
