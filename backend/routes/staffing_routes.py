@@ -3,6 +3,7 @@ Staffing and Apparatus Assignment routes - Multi-tenant enabled
 """
 from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks
 from typing import List, Optional
+import re
 from datetime import datetime, timezone
 import uuid
 
@@ -480,7 +481,15 @@ async def create_remark(
 ):
     remark_doc = data.model_dump()
     remark_doc = add_tenant_to_doc(remark_doc, current_user)
-    
+    remark_doc["created_by"] = current_user.get("name") or remark_doc.get("created_by")
+
+    # One remark doc per date/battalion/tab: replace the previous version so edits persist
+    if remark_doc["content"].startswith("["):
+        tag = remark_doc["content"].split("]")[0] + "]"
+        query = add_tenant_to_query({"date": remark_doc["date"], "battalion_id": remark_doc["battalion_id"],
+                                     "content": {"$regex": "^" + re.escape(tag)}}, current_user)
+        await db.remarks.delete_many(query)
+
     await db.remarks.insert_one(remark_doc)
     return RemarkEntry(**remark_doc)
 

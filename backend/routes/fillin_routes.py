@@ -127,10 +127,33 @@ def remark_line(action: str, person: str, from_name: str, to_name: str, reason: 
     return f"[{stamp}] {action}: {person} — {from_name} → {to_name}{where} — {reason} — by {by}{extra}"
 
 
+BATTALION_TAG = "[BATTALION_FILL_IN]"
+
+
+async def append_battalion_remark(tenant_id: Optional[str], date: str, battalion_id: str, line: str):
+    """Append the line to the battalion's Daily Worksheet 'Battalion Fill-In' remark (editable only there)."""
+    scope = {"tenant_id": tenant_id} if tenant_id else {}
+    now = datetime.now(timezone.utc).isoformat()
+    existing = await db.remarks.find_one({**scope, "date": date, "battalion_id": battalion_id, "content": {"$regex": r"^\[BATTALION_FILL_IN\]"}},
+                                         {"_id": 0, "id": 1, "content": 1}, sort=[("created_at", -1)])
+    if existing:
+        content = f"{existing['content'].rstrip()}\n{line}"
+        await db.remarks.update_one({**scope, "id": existing["id"]}, {"$set": {"content": content, "updated_at": now}})
+    else:
+        await db.remarks.insert_one({**scope, "id": str(uuid.uuid4()), "date": date, "battalion_id": battalion_id,
+                                     "content": f"{BATTALION_TAG} {line}", "created_by": "system", "created_at": now})
+
+
 async def log_remarks(tenant_id: Optional[str], dates: List[str], station_ids: List[str], line: str):
+    scope = {"tenant_id": tenant_id} if tenant_id else {}
+    ids = {s for s in station_ids if s}
+    stations = await db.stations.find({**scope, "id": {"$in": list(ids)}}, {"_id": 0, "battalion_id": 1}).to_list(50)
+    battalions = {s.get("battalion_id") for s in stations if s.get("battalion_id")}
     for d in dates:
-        for st in {s for s in station_ids if s}:
+        for st in ids:
             await append_fillin_remark(tenant_id, d, st, line)
+        for b in battalions:
+            await append_battalion_remark(tenant_id, d, b, line)
 
 
 async def seat_on_apparatus(tenant_id: Optional[str], doc: dict, apparatus_name: str, position: Optional[str], by: str):

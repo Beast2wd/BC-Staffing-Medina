@@ -6,7 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
 import { toast } from 'sonner';
-import { Edit2, Save, X } from 'lucide-react';
+import { Edit2, Save, X, ArrowRightLeft } from 'lucide-react';
 import { formatDisplayDate } from '../../utils/dateUtils';
 
 const REMARK_TABS = [
@@ -20,7 +20,7 @@ const REMARK_TABS = [
 
 export const RemarksPanel = () => {
   const { api, canEdit } = useAuth();
-  const { selectedDate, selectedBattalion, leaveRecords, personnel } = useStaffing();
+  const { selectedDate, selectedBattalion, leaveRecords, personnel, staffingRecords } = useStaffing();
   const [activeTab, setActiveTab] = useState('remarks');
   const [remarks, setRemarks] = useState({});
   const [editMode, setEditMode] = useState(false);
@@ -75,8 +75,8 @@ export const RemarksPanel = () => {
   }, [leaveRecords, personnel, selectedDate]);
 
   useEffect(() => {
-    fetchRemarks();
-  }, [selectedDate, selectedBattalion]);
+    if (!editMode) fetchRemarks();
+  }, [selectedDate, selectedBattalion, staffingRecords]);
 
   const fetchRemarks = async () => {
     try {
@@ -230,6 +230,21 @@ export const RemarksPanel = () => {
                   
                   {/* Show manual remarks */}
                   {remarks[tab.id] ? (
+                    tab.id === 'battalion_fill_in' ? (
+                      <div data-testid="battalion-fillin-log">
+                        <div className="font-semibold text-muted-foreground uppercase text-xs tracking-wide border-b pb-1 mb-2">
+                          Fill-In / Detail Log — auto-logged from staffing moves, edit here only
+                        </div>
+                        <ol className="space-y-1.5">
+                          {remarks[tab.id].split('\n').filter(l => l.trim()).map((line, i) => (
+                            <li key={i} className="flex gap-2 p-2 bg-background/50 rounded border-l-2 border-teal-500/60" data-testid={`battalion-fillin-line-${i}`}>
+                              <ArrowRightLeft className="h-3.5 w-3.5 mt-0.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                              <span className="whitespace-pre-wrap break-words">{line}</span>
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    ) : (
                     <div className="whitespace-pre-wrap">
                       {['vacation', 'sick', 'holiday'].includes(tab.id) && leaveNotes[tab.id]?.length > 0 && (
                         <div className="font-semibold text-muted-foreground uppercase text-xs tracking-wide border-b pb-1 mb-2">
@@ -238,9 +253,12 @@ export const RemarksPanel = () => {
                       )}
                       {remarks[tab.id]}
                     </div>
+                    )
                   ) : (
                     !(['vacation', 'sick', 'holiday'].includes(tab.id) && leaveNotes[tab.id]?.length > 0) && (
-                      <span className="text-muted-foreground italic">No {tab.label.toLowerCase()} notes for this date.</span>
+                      <span className="text-muted-foreground italic">
+                        {tab.id === 'battalion_fill_in' ? 'No fill-ins / details logged for this date. Moves made on Day of Staffing appear here automatically.' : `No ${tab.label.toLowerCase()} notes for this date.`}
+                      </span>
                     )
                   )}
                 </div>
