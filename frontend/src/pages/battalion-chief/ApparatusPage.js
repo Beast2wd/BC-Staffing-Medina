@@ -473,8 +473,8 @@ export const ApparatusPage = () => {
                 </Button>
               </div>
             </h1>
-            <div className="flex items-center gap-3 mt-1">
-              <p className="text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mt-1">
+              <p className="text-muted-foreground w-full sm:w-auto">
                 {formatDisplayDateWithDay(selectedDate)}
               </p>
               <Input
@@ -495,7 +495,7 @@ export const ApparatusPage = () => {
               >
                 Today
               </Button>
-              <Badge className={`h-7 text-xs font-semibold border ${shiftBadgeClass}`} data-testid="tour-day-badge">
+              <Badge className={`h-7 text-xs font-semibold border whitespace-nowrap ${shiftBadgeClass}`} data-testid="tour-day-badge">
                 {currentShift} Shift · Day {currentShiftDay} of tour
               </Badge>
             </div>
@@ -506,12 +506,12 @@ export const ApparatusPage = () => {
             </p>
           </div>
           
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
             <BattalionSelector />
             {canEdit && (
               <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
                 <DialogTrigger asChild>
-                  <Button data-testid="add-assignment-btn">
+                  <Button className="w-full sm:w-auto" data-testid="add-assignment-btn">
                     <Plus className="h-4 w-4 mr-2" /> Add Assignment
                   </Button>
                 </DialogTrigger>

@@ -10,14 +10,16 @@ import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
 import { FillInDialog } from '../../components/fillin/FillInDialog';
 import { toast } from 'sonner';
-import { Plus, Trash2, Download, ArrowRight, Home, Repeat, MoveRight, XCircle, ChevronDown, ChevronRight } from 'lucide-react';
+import { getDateInTimezone, getBrowserTimezone } from '../../utils/timezoneUtils';
+import { Plus, Trash2, Download, ArrowRight, Home, Repeat, MoveRight, XCircle, ChevronDown, ChevronRight, CalendarDays } from 'lucide-react';
 
 const MOVE_ICONS = { fill_in: MoveRight, reroute: Repeat, return: Home, cancelled: XCircle };
 const MOVE_LABELS = { fill_in: 'Fill-in', reroute: 'Re-routed', return: 'Returned home', cancelled: 'Removed' };
 const MOVE_COLORS = { fill_in: 'text-teal-600 dark:text-teal-400', reroute: 'text-amber-600 dark:text-amber-400', return: 'text-blue-600 dark:text-blue-400', cancelled: 'text-red-500' };
 
-const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().split('T')[0]; };
-const daysAhead = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().split('T')[0]; };
+const deptTz = () => (localStorage.getItem('use_browser_timezone') === 'true' ? getBrowserTimezone() : (localStorage.getItem('tenant_timezone') || getBrowserTimezone()));
+const localDate = (offset = 0) => getDateInTimezone(deptTz(), new Date(Date.now() + offset * 86400000));
+const DEFAULT_RANGE = () => ({ start_date: localDate(0), end_date: localDate(1) });
 const fmtTime = (iso) => { try { return new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch { return iso; } };
 
 export const FillInsPage = () => {
@@ -26,7 +28,8 @@ export const FillInsPage = () => {
   const [allStations, setAllStations] = useState([]);
   const [fillIns, setFillIns] = useState([]);
   const [movements, setMovements] = useState([]);
-  const [range, setRange] = useState({ start_date: daysAgo(30), end_date: daysAhead(30) });
+  const [range, setRange] = useState(DEFAULT_RANGE);
+  const isDefaultRange = range.start_date === localDate(0) && range.end_date === localDate(1);
   const [dialog, setDialog] = useState({ open: false, preset: null });
   const [expanded, setExpanded] = useState({});
 
@@ -115,13 +118,25 @@ export const FillInsPage = () => {
         </div>
 
         <Card className="mb-6">
-          <CardContent className="pt-6 grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
-            <div><Label>Start Date</Label><Input type="date" value={range.start_date} onChange={(e) => setRange({ ...range, start_date: e.target.value })} data-testid="fillins-start-date" /></div>
-            <div><Label>End Date</Label><Input type="date" value={range.end_date} onChange={(e) => setRange({ ...range, end_date: e.target.value })} data-testid="fillins-end-date" /></div>
-            <div className="md:col-span-2 flex gap-6 text-sm">
-              <div><p className="text-2xl font-bold" data-testid="fillins-total">{chains.length}</p><p className="text-muted-foreground">Details</p></div>
-              <div><p className="text-2xl font-bold text-blue-500">{inCount}</p><p className="text-muted-foreground">In Battalion</p></div>
-              <div><p className="text-2xl font-bold text-purple-500">{chains.length - inCount}</p><p className="text-muted-foreground">Out of Battalion</p></div>
+          <CardContent className="pt-6 flex flex-col lg:flex-row lg:items-end gap-6">
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="w-full sm:w-44"><Label>Start Date</Label><Input type="date" value={range.start_date} max={range.end_date} onChange={(e) => setRange({ start_date: e.target.value, end_date: range.end_date < e.target.value ? e.target.value : range.end_date })} data-testid="fillins-start-date" /></div>
+              <div className="w-full sm:w-44"><Label>End Date</Label><Input type="date" value={range.end_date} min={range.start_date} onChange={(e) => setRange({ ...range, end_date: e.target.value })} data-testid="fillins-end-date" /></div>
+              <Button
+                variant={isDefaultRange ? 'ghost' : 'destructive'}
+                disabled={isDefaultRange}
+                onClick={() => setRange(DEFAULT_RANGE())}
+                className="h-10"
+                title={isDefaultRange ? 'Showing today and tomorrow' : 'Return to today and tomorrow'}
+                data-testid="fillins-today-btn"
+              >
+                <CalendarDays className="h-4 w-4 mr-2" /> Today
+              </Button>
+            </div>
+            <div className="grid grid-cols-3 gap-4 lg:ml-auto lg:flex lg:gap-10 text-sm lg:text-right">
+              <div className="min-w-[5.5rem]"><p className="text-2xl font-bold" data-testid="fillins-total">{chains.length}</p><p className="text-muted-foreground whitespace-nowrap">Details</p></div>
+              <div className="min-w-[5.5rem]"><p className="text-2xl font-bold text-blue-500">{inCount}</p><p className="text-muted-foreground whitespace-nowrap">In Battalion</p></div>
+              <div className="min-w-[5.5rem]"><p className="text-2xl font-bold text-purple-500">{chains.length - inCount}</p><p className="text-muted-foreground whitespace-nowrap">Out of Battalion</p></div>
             </div>
           </CardContent>
         </Card>

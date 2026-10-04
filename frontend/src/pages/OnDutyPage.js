@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useStaffing } from '../context/StaffingContext';
 import { BattalionSelector } from '../components/dashboard/BattalionSelector';
 import { ShiftCalendar } from '../components/dashboard/ShiftCalendar';
-import { Users, MapPin, Truck, Hand, Clock } from 'lucide-react';
+import { Users, MapPin, Truck, Hand, Clock, ArrowRightLeft } from 'lucide-react';
 import { formatDisplayDate } from '../utils/dateUtils';
 import { Badge } from '../components/ui/badge';
 
@@ -23,13 +23,30 @@ export const OnDutyPage = () => {
   const [apparatusAssignments, setApparatusAssignments] = useState([]);
   const [volunteerAssignments, setVolunteerAssignments] = useState([]);
   const [partTimeAssignments, setPartTimeAssignments] = useState([]);
+  const [fillIns, setFillIns] = useState([]);
+  const [allStations, setAllStations] = useState([]);
 
   useEffect(() => {
     fetchAllData();
     fetchApparatusAssignments();
     fetchVolunteerAssignments();
     fetchPartTimeAssignments();
+    fetchFillIns();
   }, [selectedBattalion, selectedDate]);
+
+  useEffect(() => { api.get('/stations').then(r => setAllStations(r.data)).catch(() => {}); }, [api]);
+
+  const fetchFillIns = async () => {
+    try {
+      const response = await api.get('/fill-ins', { params: { date: selectedDate } });
+      setFillIns(response.data);
+    } catch (error) {
+      console.error('Error fetching fill-ins:', error);
+    }
+  };
+
+  const stationNumber = (id) => (allStations.find(s => s.id === id) || stations.find(s => s.id === id))?.station_number || '?';
+  const fillInTag = (p) => p.isFillIn ? `Fill-In from Sta ${p.fromStationNumber}` : null;
 
   const fetchApparatusAssignments = async () => {
     try {
@@ -74,13 +91,24 @@ export const OnDutyPage = () => {
     return volunteerAssignments.filter(v => v.assigned_station_id === stationId);
   };
 
-  // Get personnel on duty for the selected shift
+  // Fill-ins arriving at this station today (tagged with their home station)
+  const getStationFillIns = (stationId) => fillIns
+    .filter(f => f.to_station_id === stationId)
+    .map(f => {
+      const p = personnel.find(x => x.id === f.personnel_id);
+      return { id: f.personnel_id, name: p?.name || f.personnel_name, rank: p?.rank || '', is_active: true, isFillIn: true, fromStationNumber: stationNumber(f.from_station_id) };
+    });
+
+  // Get personnel on duty for the selected shift: home crew minus anyone detailed out, plus fill-ins detailed in
   const getOnDutyPersonnel = (stationId) => {
-    return personnel.filter(p => 
+    const movedOut = new Set(fillIns.filter(f => f.from_station_id === stationId).map(f => f.personnel_id));
+    const home = personnel.filter(p => 
       p.station_id === stationId && 
       p.shift === currentShift &&
-      p.is_active
+      p.is_active &&
+      !movedOut.has(p.id)
     );
+    return [...home, ...getStationFillIns(stationId)];
   };
 
   // Get apparatus assignments for a station with personnel grouped and sorted by position
@@ -101,12 +129,13 @@ export const OnDutyPage = () => {
       
       if (assignment && assignment.personnel_ids?.length > 0) {
         const personnelWithPositions = assignment.personnel_ids.map(pid => {
-          // Check regular personnel
-          const person = personnel.find(p => p.id === pid);
+          // Check regular personnel (incl. fill-ins detailed here today)
+          const fillIn = fillIns.find(f => f.personnel_id === pid && f.to_station_id === stationId);
+          const person = personnel.find(p => p.id === pid) || (fillIn ? { id: pid, name: fillIn.personnel_name, rank: '' } : null);
           if (person) {
             const position = assignment.position_assignments?.[pid] || 'Z';
             assignedPersonnelIds.add(pid);
-            return { ...person, position, isVolunteer: false };
+            return { ...person, position, isVolunteer: false, isFillIn: !!fillIn, fromStationNumber: fillIn ? stationNumber(fillIn.from_station_id) : undefined };
           }
           
           // Check volunteers
@@ -194,6 +223,7 @@ export const OnDutyPage = () => {
               const { apparatusGroups, unassignedPersonnel, unassignedVolunteers } = getStationApparatusWithPersonnel(station.id);
               const stationVolunteers = getStationVolunteers(station.id);
               const stationPartTime = getStationPartTime(station.id);
+              const stationFillIns = getStationFillIns(station.id);
               const hasAnyPersonnel = apparatusGroups.length > 0 || unassignedPersonnel.length > 0 || unassignedVolunteers.length > 0 || stationPartTime.length > 0;
               
               return (
@@ -210,6 +240,11 @@ export const OnDutyPage = () => {
                       {stationVolunteers.length > 0 && (
                         <Badge variant="outline" className="border-green-500 text-green-500 text-xs">
                           +{stationVolunteers.length} Vol
+                        </Badge>
+                      )}
+                      {stationFillIns.length > 0 && (
+                        <Badge variant="outline" className="border-teal-500 text-teal-500 text-xs" data-testid={`fillin-count-${station.id}`}>
+                          +{stationFillIns.length} Fill-In
                         </Badge>
                       )}
                     </CardTitle>
@@ -264,7 +299,7 @@ export const OnDutyPage = () => {
                                   className={`flex items-center gap-2 p-2 rounded-lg ${
                                     person.isVolunteer 
                                       ? 'bg-green-500/10 border border-green-500/30' 
-                                      : 'bg-muted'
+                                      : person.isFillIn ? 'bg-teal-500/10 border border-teal-500/40' : 'bg-muted'
                                   }`}
                                   data-testid={`personnel-card-${person.id}`}
                                 >
@@ -284,6 +319,11 @@ export const OnDutyPage = () => {
                                     <p className={`text-xs ${person.isVolunteer ? 'text-green-500/70' : 'text-muted-foreground'}`}>
                                       {person.rank}
                                     </p>
+                                    {fillInTag(person) && (
+                                      <p className="text-[11px] font-medium text-teal-600 dark:text-teal-400 flex items-center gap-1" data-testid={`fillin-tag-${person.id}`}>
+                                        <ArrowRightLeft className="h-3 w-3" /> {fillInTag(person)}
+                                      </p>
+                                    )}
                                   </div>
                                 </div>
                               ))}
@@ -302,11 +342,16 @@ export const OnDutyPage = () => {
                               {unassignedPersonnel.map(person => (
                                 <div 
                                   key={person.id} 
-                                  className="p-2 bg-muted/50 rounded-lg"
+                                  className={`p-2 rounded-lg ${person.isFillIn ? 'bg-teal-500/10 border border-teal-500/40' : 'bg-muted/50'}`}
                                   data-testid={`personnel-card-${person.id}`}
                                 >
                                   <p className="font-medium text-sm">{person.name}</p>
                                   <p className="text-xs text-muted-foreground">{person.rank}</p>
+                                  {fillInTag(person) && (
+                                    <p className="text-[11px] font-medium text-teal-600 dark:text-teal-400 flex items-center gap-1" data-testid={`fillin-tag-${person.id}`}>
+                                      <ArrowRightLeft className="h-3 w-3" /> {fillInTag(person)}
+                                    </p>
+                                  )}
                                 </div>
                               ))}
                             </div>
