@@ -87,7 +87,7 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
     try {
       setResult(null); setResults(null); setSeconds(0); setPhaseSafe('recording');
       timerRef.current = setInterval(() => setSeconds(s => s + 1), 1000);
-      const blob = await audio.record(30000);
+      const blob = await audio.record({ maxMs: 30000, silenceMs: 1500, graceMs: 7000 });
       clearInterval(timerRef.current);
       if (phaseRef.current === 'recording') await submit(blob);
     } catch { clearInterval(timerRef.current); audio.micError(); setPhaseSafe('idle'); }
@@ -116,7 +116,7 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
     setPhaseSafe('listening'); setHeard(''); setListenLeft(LISTEN_SECONDS);
     timerRef.current = setInterval(() => setListenLeft(s => Math.max(0, s - 1)), 1000);
     try {
-      const blob = await audio.record(LISTEN_SECONDS * 1000);
+      const blob = await audio.record({ maxMs: LISTEN_SECONDS * 1000, silenceMs: 900, graceMs: LISTEN_SECONDS * 1000 });
       clearInterval(timerRef.current);
       if (!aliveRef.current || phaseRef.current !== 'listening') return;
       let text = '';
@@ -165,21 +165,29 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
       <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto" data-testid="chief-dialog">
         <DialogHeader>
           <DialogTitle className="font-heading uppercase flex items-center gap-2"><Volume2 className="h-5 w-5 text-teal-500" /> Chief — voice orders</DialogTitle>
-          <DialogDescription>Say who, where, and why — or ask a staffing question. Nothing is recorded until you confirm (say “confirm” or tap).</DialogDescription>
+          <DialogDescription>Say who, where, and why — or ask a staffing question. Chief stops listening when you pause. Nothing is recorded until you confirm (say “confirm” or tap).</DialogDescription>
         </DialogHeader>
 
         {!audio.supported && <p className="text-sm text-red-500" data-testid="chief-unsupported">This browser can't record audio. Use Safari on iPad or Chrome/Edge on desktop.</p>}
 
         {(phase === 'idle' || phase === 'recording' || phase === 'processing') && (
           <div className="flex flex-col items-center gap-4 py-2">
-            <button type="button" disabled={!audio.supported || phase === 'processing'} onClick={phase === 'recording' ? audio.stop : startRecording}
-              className={`relative h-24 w-24 rounded-full flex items-center justify-center text-white transition-colors ${phase === 'recording' ? 'bg-red-600 animate-pulse' : 'bg-teal-600 hover:bg-teal-500'} disabled:opacity-50`}
-              data-testid="chief-record-btn">
-              {phase === 'processing' ? <Loader2 className="h-9 w-9 animate-spin" /> : phase === 'recording' ? <Square className="h-8 w-8" /> : <Mic className="h-9 w-9" />}
-            </button>
-            <p className="text-sm font-medium" data-testid="chief-status">
-              {phase === 'recording' ? `Listening… ${seconds}s — tap to finish` : phase === 'processing' ? 'Working on it…' : 'Tap, give the order, tap again'}
+            <div className="relative h-28 w-28 flex items-center justify-center">
+              {phase === 'recording' && (
+                <span aria-hidden className="absolute inset-0 rounded-full bg-red-500/30 transition-transform duration-100" style={{ transform: `scale(${0.85 + audio.level * 0.45})` }} data-testid="chief-level-ring" />
+              )}
+              <button type="button" disabled={!audio.supported || phase === 'processing'} onClick={phase === 'recording' ? audio.stop : startRecording}
+                className={`relative h-24 w-24 rounded-full flex items-center justify-center text-white transition-colors ${phase === 'recording' ? (audio.voiceState === 'finishing' ? 'bg-amber-500' : 'bg-red-600') : 'bg-teal-600 hover:bg-teal-500'} disabled:opacity-50`}
+                data-testid="chief-record-btn">
+                {phase === 'processing' ? <Loader2 className="h-9 w-9 animate-spin" /> : phase === 'recording' ? <Square className="h-8 w-8" /> : <Mic className="h-9 w-9" />}
+              </button>
+            </div>
+            <p className="text-sm font-medium text-center" data-testid="chief-status">
+              {phase === 'recording'
+                ? (audio.voiceState === 'finishing' ? 'Finishing…' : audio.voiceState === 'hearing' ? `Listening… ${seconds}s — pause when you're done` : `Go ahead… ${seconds}s`)
+                : phase === 'processing' ? 'Working on it…' : 'Tap once and give the order — Chief stops when you pause'}
             </p>
+            {phase === 'recording' && <p className="text-xs text-muted-foreground -mt-2">Tap the button to end early.</p>}
             {phase === 'idle' && <ul className="text-xs text-muted-foreground space-y-1 w-full">{EXAMPLES.map(e => <li key={e}>{e}</li>)}</ul>}
           </div>
         )}
@@ -216,7 +224,7 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
 
             {phase === 'listening' && (
               <button type="button" onClick={stopListeningToReview} className="w-full flex items-center justify-center gap-2 rounded-md border border-teal-500/50 bg-teal-500/10 p-2 text-sm text-teal-600 dark:text-teal-400" data-testid="chief-listening">
-                <Ear className="h-4 w-4 animate-pulse" /> Listening for “confirm” or “cancel”… {listenLeft}s <span className="text-xs text-muted-foreground">(tap to skip)</span>
+                <Ear className="h-4 w-4 animate-pulse" /> Listening for “confirm” or “cancel”… {listenLeft}s <span className="text-xs text-muted-foreground">(stops when you pause · tap to skip)</span>
               </button>
             )}
             {heard && phase === 'review' && <p className="text-xs text-muted-foreground" data-testid="chief-heard">Heard: “{heard}”</p>}
