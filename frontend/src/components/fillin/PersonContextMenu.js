@@ -25,11 +25,28 @@ export const PersonContextMenu = ({ children, enabled, drag, stationId, stations
         <ContextMenuLabel className="truncate">{drag.label}</ContextMenuLabel>
         <p className="px-2 pb-1.5 text-[11px] text-muted-foreground">{fillIn ? `Filling in from Station ${stationNumber(fillIn.from_station_id)}` : `Home: Station ${stationNumber(stationId)}`}</p>
         <ContextMenuSeparator />
-        {fillIn && (
-          <ContextMenuItem onSelect={() => onMove({ stationId: fillIn.from_station_id, apparatus: null })} data-testid="dos-ctx-return">
-            <Home className="h-4 w-4 mr-2 text-blue-500" /> Return to Station {stationNumber(fillIn.from_station_id)} (home)
-          </ContextMenuItem>
-        )}
+        {fillIn && (() => {
+          const home = stations.find(s => s.id === fillIn.from_station_id);
+          const homeApparatus = home?.apparatus || [];
+          return (
+            <ContextMenuSub>
+              <ContextMenuSubTrigger data-testid="dos-ctx-return">
+                <Home className="h-4 w-4 mr-2 text-blue-500" /> Return to Station {stationNumber(fillIn.from_station_id)} (home)
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent className="w-52">
+                <ContextMenuItem onSelect={() => onMove({ stationId: fillIn.from_station_id, apparatus: null })} data-testid="dos-ctx-return-unassigned">
+                  <UserMinus className="h-4 w-4 mr-2 text-muted-foreground" /> Unassigned (seat later)
+                </ContextMenuItem>
+                {homeApparatus.length > 0 && <ContextMenuSeparator />}
+                {homeApparatus.map(a => (
+                  <ContextMenuItem key={a} onSelect={() => onMove({ stationId: fillIn.from_station_id, apparatus: a })} data-testid={`dos-ctx-return-apparatus-${a.replace(/\s+/g, '-')}`}>
+                    <Truck className="h-4 w-4 mr-2 text-blue-500" /> {a}
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+          );
+        })()}
         <ContextMenuSub>
           <ContextMenuSubTrigger data-testid="dos-ctx-move">
             <ArrowRightLeft className="h-4 w-4 mr-2 text-teal-500" /> {fillIn ? 'Re-route to…' : 'Fill in / detail to…'}

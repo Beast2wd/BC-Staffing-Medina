@@ -480,6 +480,8 @@ class FillInReroute(BaseModel):
 class FillInReturn(BaseModel):
     date: str
     notes: str = ""
+    apparatus_name: Optional[str] = None
+    position: Optional[str] = None
 
 
 class FillInMovement(BaseModel):

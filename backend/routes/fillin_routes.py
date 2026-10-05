@@ -423,9 +423,14 @@ async def return_fill_in(
     closed = await _end_or_remove(existing, data.date, query, tenant_id)
     dates = date_range(data.date, existing["end_date"])
     await drop_riding_positions(existing["personnel_id"], existing["to_station_id"], dates, tenant_id)
+    if data.apparatus_name:
+        home = await db.stations.find_one(add_tenant_to_query({"id": existing["from_station_id"]}, current_user), {"_id": 0, "apparatus": 1})
+        if not home or data.apparatus_name not in (home.get("apparatus") or []):
+            raise HTTPException(status_code=400, detail=f"{data.apparatus_name} is not an apparatus at the home station")
+        await seat_on_apparatus(tenant_id, {"personnel_id": existing["personnel_id"], "to_station_id": existing["from_station_id"], "start_date": data.date, "end_date": existing["end_date"]}, data.apparatus_name, data.position, by)
     names = await station_names(tenant_id, existing["from_station_id"], existing["to_station_id"])
     await log_remarks(tenant_id, dates, [existing["from_station_id"], existing["to_station_id"]],
-                      remark_line("RETURNED HOME", existing.get("personnel_name", ""), names.get(existing["to_station_id"], "?"), names.get(existing["from_station_id"], "?"), "Returned to home station", by, notes=data.notes, stamp=await dept_now(tenant_id)))
+                      remark_line("RETURNED HOME", existing.get("personnel_name", ""), names.get(existing["to_station_id"], "?"), names.get(existing["from_station_id"], "?"), "Returned to home station", by, data.apparatus_name, data.position, notes=data.notes, stamp=await dept_now(tenant_id)))
     await log_movement(tenant_id, existing, "return", data.date, existing["to_station_id"], existing["from_station_id"], by, "Returned to home station", data.notes)
     background_tasks.add_task(notify_movement, existing, tenant_id, "return", existing["to_station_id"], existing["from_station_id"], data.date, by, "", data.notes)
     warning = await min_staffing_warning(tenant_id, existing["to_station_id"], data.date)

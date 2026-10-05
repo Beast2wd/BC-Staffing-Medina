@@ -52,10 +52,17 @@ export const DayOfStaffingPage = () => {
   const stationNumber = (id) => (allStations.find(x => x.id === id) || stations.find(x => x.id === id))?.station_number || '?';
   const refreshAll = () => { fetchAllData(); fetchFillIns(); };
 
+  const takenSeatsFor = useCallback((stationId, apparatus) => {
+    const assignment = apparatusAssignments.find(a => a.station_id === stationId && a.apparatus_name === apparatus);
+    const taken = {};
+    Object.entries(assignment?.position_assignments || {}).forEach(([pid, seat]) => { const pp = personnel.find(x => x.id === pid); taken[seat] = pp ? pp.name : (assignment.personnel_names?.[pid] || 'taken'); });
+    return taken;
+  }, [apparatusAssignments, personnel]);
+
   // Drop handler: fill-in dragged home → Return dialog; anything else → Fill-In popup (station or specific apparatus)
   const handleDrop = useCallback((drag, target) => {
     if (drag.fillIn && target.stationId === drag.fillIn.from_station_id) {
-      setMoveDialog({ open: true, move: { mode: 'return', fillIn: drag.fillIn, date: selectedDate } });
+      setMoveDialog({ open: true, move: { mode: 'return', fillIn: drag.fillIn, date: selectedDate, apparatus: target.apparatus || '', getTakenSeats: (a) => takenSeatsFor(drag.fillIn.from_station_id, a) } });
       return;
     }
     if (drag.fillIn && target.stationId !== drag.fillIn.to_station_id) {
@@ -66,26 +73,17 @@ export const DayOfStaffingPage = () => {
     if (target.stationId === drag.fromStationId) return; // dropped back on own station
     const from = allStations.find(x => x.id === drag.fromStationId) || stations.find(x => x.id === drag.fromStationId);
     const to = stations.find(x => x.id === target.stationId);
-    const assignment = apparatusAssignments.find(a => a.station_id === target.stationId && a.apparatus_name === target.apparatus);
-    const takenSeats = {};
-    Object.entries(assignment?.position_assignments || {}).forEach(([pid, seat]) => { const pp = personnel.find(x => x.id === pid); takenSeats[seat] = pp ? pp.name : (assignment.personnel_names?.[pid] || 'taken'); });
     setDropDialog({ open: true, drop: {
       personnelId: drag.personnelId, name: drag.label, fromStationId: drag.fromStationId, fromLabel: stationLabel(drag.fromStationId),
       toStationId: target.stationId, toLabel: stationLabel(target.stationId), apparatus: target.apparatus, date: selectedDate,
-      inBattalion: !from || !to || from.battalion_id === to.battalion_id, takenSeats,
+      inBattalion: !from || !to || from.battalion_id === to.battalion_id, takenSeats: target.apparatus ? takenSeatsFor(target.stationId, target.apparatus) : {},
     } });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedDate, stations, allStations, apparatusAssignments, personnel]);
+  }, [selectedDate, stations, allStations, takenSeatsFor]);
 
   const { dragging, ghost, tileProps, targetProps, isOver, over } = usePersonDrag(boardRef, canEdit, handleDrop);
 
   // "Chief" voice orders — confirm card executes directly; "Edit details" reuses the drag dialogs prefilled
-  const takenSeatsFor = (stationId, apparatus) => {
-    const assignment = apparatusAssignments.find(a => a.station_id === stationId && a.apparatus_name === apparatus);
-    const taken = {};
-    Object.entries(assignment?.position_assignments || {}).forEach(([pid, seat]) => { const pp = personnel.find(x => x.id === pid); taken[seat] = pp ? pp.name : (assignment.personnel_names?.[pid] || 'taken'); });
-    return taken;
-  };
   const chiefConfirm = async (p) => {
     try {
       let data;
@@ -94,7 +92,7 @@ export const DayOfStaffingPage = () => {
       } else if (p.action === 'reroute') {
         ({ data } = await api.post(`/fill-ins/${p.fill_in.id}/reroute`, { to_station_id: p.to_station_id, date: selectedDate, reason: p.reason, notes: p.notes }));
       } else {
-        ({ data } = await api.post(`/fill-ins/${p.fill_in.id}/return`, { date: selectedDate, notes: p.notes }));
+        ({ data } = await api.post(`/fill-ins/${p.fill_in.id}/return`, { date: selectedDate, notes: p.notes, apparatus_name: p.apparatus_name, position: p.position }));
       }
       toast.success(p.summary);
       if (data?.warning) toast.warning(data.warning, { duration: 8000, icon: <AlertTriangle className="h-4 w-4" /> });
@@ -113,7 +111,7 @@ export const DayOfStaffingPage = () => {
         defaults: { reason: p.reason, notes: p.notes, duration: p.duration, position: p.position || '' },
       } });
     } else {
-      setMoveDialog({ open: true, move: { mode: p.action, fillIn: p.fill_in, toStationId: p.action === 'reroute' ? p.to_station_id : undefined, date: selectedDate, reason: p.reason, notes: p.notes } });
+      setMoveDialog({ open: true, move: { mode: p.action, fillIn: p.fill_in, toStationId: p.action === 'reroute' ? p.to_station_id : undefined, date: selectedDate, reason: p.reason, notes: p.notes, apparatus: p.action === 'return' ? (p.apparatus_name || '') : undefined, position: p.action === 'return' ? (p.position || '') : undefined, getTakenSeats: (a) => takenSeatsFor(p.fill_in.from_station_id, a) } });
     }
   };
 

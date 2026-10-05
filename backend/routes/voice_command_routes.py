@@ -194,7 +194,7 @@ async def parse_command(
     elif action == "reroute":
         summary = f"Re-route {person.get('rank', '')} {person['name']} from {label(from_station)} to {label(to_station)} — {reason}"
     elif action == "return":
-        summary = f"Return {person.get('rank', '')} {person['name']} from {label(from_station)} home to {label(to_station)}"
+        summary = f"Return {person.get('rank', '')} {person['name']} from {label(from_station)} home to {label(to_station)}{' · ' + apparatus if apparatus else ''}{' Seat ' + position if position else ''}"
 
     return {
         "transcript": text,
