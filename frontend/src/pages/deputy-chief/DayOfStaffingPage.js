@@ -60,6 +60,7 @@ export const DayOfStaffingPage = () => {
       return;
     }
     if (drag.fillIn) return; // same station, just an apparatus change — use Apparatus Assignments for seat edits
+    if (target.stationId === drag.fromStationId) return; // dropped back on own station
     const from = allStations.find(x => x.id === drag.fromStationId) || stations.find(x => x.id === drag.fromStationId);
     const to = stations.find(x => x.id === target.stationId);
     const assignment = apparatusAssignments.find(a => a.station_id === target.stationId && a.apparatus_name === target.apparatus);
@@ -270,7 +271,7 @@ export const DayOfStaffingPage = () => {
 
           {/* Staffing Details */}
           <div className="lg:col-span-9 space-y-4" ref={boardRef}>
-            {canEdit && <p className="text-xs text-muted-foreground -mb-1">Drag a person onto another station card to fill in (unassigned), or onto a specific apparatus row to seat them there. Drag a fill-in back to their home station to return them. Prefer the mouse? Right-click any person to pick the station and apparatus from a menu. On touch screens, press and hold, then drag.</p>}
+            {canEdit && <p className="text-xs text-muted-foreground -mb-1">Drag a person onto another station card to fill in (unassigned), or onto a specific apparatus row to seat them there. Drag a fill-in back to their home station to return them. Prefer the mouse? Right-click any person to pick the station and apparatus from a menu. On iPad / touch screens, tap a person for the same menu, or press and hold, then drag.</p>}
             {ghost && dragging && (
               <div className="fixed z-50 pointer-events-none rounded border-l-2 border-teal-500 bg-background/95 px-3 py-1.5 text-xs shadow-lg -translate-x-1/2 -translate-y-full" style={{ left: ghost.x, top: ghost.y - 12 }} data-testid="dos-drag-ghost">
                 {dragging.label}

@@ -1,17 +1,26 @@
+import { useRef } from 'react';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from '../ui/context-menu';
 import { Home, ArrowRightLeft, Truck, UserMinus } from 'lucide-react';
 
-// Right-click alternative to drag-and-drop: pick a destination station (and apparatus) with the mouse.
-// Touch long-press is intentionally disabled so it never fights the press-and-hold drag.
+// Mouse: right-click. Touch/pen (iPad): a quick tap opens the same menu; press-and-hold still drags.
+// Radix's own touch long-press is disabled so it never fights the drag.
 export const PersonContextMenu = ({ children, enabled, drag, stationId, stations, stationNumber, onMove }) => {
+  const pointerType = useRef('mouse');
   if (!enabled) return children;
   const fillIn = drag.fillIn;
   const targets = stations.filter(s => s.id !== stationId && !(fillIn && s.id === fillIn.from_station_id));
   const sortedTargets = [...targets].sort((a, b) => String(a.station_number).localeCompare(String(b.station_number), undefined, { numeric: true }));
 
+  const onPointerDown = (e) => { pointerType.current = e.pointerType || 'mouse'; if (pointerType.current !== 'mouse') e.preventDefault(); };
+  const onClick = (e) => {
+    if (pointerType.current === 'mouse') return;
+    e.preventDefault();
+    e.currentTarget.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY }));
+  };
+
   return (
     <ContextMenu modal={false}>
-      <ContextMenuTrigger asChild onPointerDown={(e) => { if (e.pointerType !== 'mouse') e.preventDefault(); }}>{children}</ContextMenuTrigger>
+      <ContextMenuTrigger asChild onPointerDown={onPointerDown} onClick={onClick}>{children}</ContextMenuTrigger>
       <ContextMenuContent className="w-64" data-testid={`dos-ctx-${drag.personnelId}`}>
         <ContextMenuLabel className="truncate">{drag.label}</ContextMenuLabel>
         <p className="px-2 pb-1.5 text-[11px] text-muted-foreground">{fillIn ? `Filling in from Station ${stationNumber(fillIn.from_station_id)}` : `Home: Station ${stationNumber(stationId)}`}</p>

@@ -72,7 +72,12 @@ export const usePersonDrag = (containerRef, enabled, onDrop) => {
       const o = targetAt(touch.clientX, touch.clientY);
       if (!sameTarget(o, s.over)) { s.over = o; setOver(o); }
     };
-    const onEnd = () => { if (s.drag) finish(s.drag, s.over); else { setDragging(null); setGhost(null); } reset(); };
+    const swallowClick = () => {
+      const stop = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+      el.addEventListener('click', stop, { capture: true, once: true });
+      setTimeout(() => el.removeEventListener('click', stop, true), 400);
+    };
+    const onEnd = () => { if (s.drag) { swallowClick(); finish(s.drag, s.over); } else { setDragging(null); setGhost(null); } reset(); };
     el.addEventListener('touchstart', onStart, { passive: true });
     el.addEventListener('touchmove', onMove, { passive: false });
     el.addEventListener('touchend', onEnd); el.addEventListener('touchcancel', onEnd);
