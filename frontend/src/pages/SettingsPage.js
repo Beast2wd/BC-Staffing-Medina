@@ -175,19 +175,33 @@ export const SettingsPage = () => {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <Mic className="h-5 w-5 text-teal-500" />
-                  Chief Talks Back
+                  Chief Voice Assistant
                 </CardTitle>
                 <CardDescription>
-                  When you give Chief a voice order on Day of Staffing, Chief reads the proposed move back to you out loud before you confirm — handy for hands-free use. Off by default.
+                  Chief takes spoken staffing orders (fill-ins, returns, sick calls, overtime) and answers staffing questions. Nothing is recorded until you confirm — say “confirm” or tap.
                 </CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-5">
                 <div className="flex items-center justify-between">
                   <div className="space-y-0.5">
                     <Label htmlFor="chief-talks-back-toggle" className="text-base">Read the move summary aloud</Label>
                     <p className="text-sm text-muted-foreground">Applies to your account only. You can still read the card on screen either way.</p>
                   </div>
                   <Switch id="chief-talks-back-toggle" checked={!!prefs.chief_talks_back} onCheckedChange={handleToggleChiefTalksBack} data-testid="chief-talks-back-toggle" />
+                </div>
+                <div className="flex items-center justify-between border-t pt-4">
+                  <div className="space-y-0.5">
+                    <Label htmlFor="chief-everywhere-toggle" className="text-base">Show Chief on all pages</Label>
+                    <p className="text-sm text-muted-foreground">Floating Chief button in the corner of every page. Off hides it everywhere except Day of Staffing.</p>
+                  </div>
+                  <Switch id="chief-everywhere-toggle" checked={prefs.chief_everywhere !== false} onCheckedChange={(c) => savePrefs({ chief_everywhere: c }, c ? 'Chief is available on every page' : 'Chief hidden outside Day of Staffing')} data-testid="chief-everywhere-toggle" />
+                </div>
+                <div className="flex items-center justify-between border-t pt-4">
+                  <div className="space-y-0.5">
+                    <Label htmlFor="chief-wake-word-toggle" className="text-base">Wake word — “Chief”</Label>
+                    <p className="text-sm text-muted-foreground">Keeps the mic listening while the app is open and starts an order when you say “Chief”. Best-effort: works in Chrome/Edge and recent Safari; needs mic permission. Off by default.</p>
+                  </div>
+                  <Switch id="chief-wake-word-toggle" checked={!!prefs.chief_wake_word} onCheckedChange={(c) => savePrefs({ chief_wake_word: c }, c ? 'Wake word on — say “Chief” to start an order' : 'Wake word off')} data-testid="chief-wake-word-toggle" />
                 </div>
               </CardContent>
             </Card>

@@ -1,11 +1,13 @@
 """
-"Chief" voice commands — transcribe a spoken staffing order, parse it into a proposed
-fill-in / re-route / return. Parsing only: the client confirms and executes via /fill-ins.
+"Chief" voice assistant — transcribe a spoken order, parse it into proposed staffing actions
+(fill-in / re-route / return / leave / overtime) or answer a staffing question. Parsing only: the
+client confirms and executes via the regular endpoints, then reports the outcome to the Chief log.
 """
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, Form
 from fastapi.responses import Response
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional, List
+from datetime import datetime, timezone, timedelta
 import json
 import os
 import re
@@ -18,75 +20,148 @@ load_dotenv()
 from database import db
 from auth import require_role, get_shift_for_date
 from models import UserRole
-from tenant_utils import add_tenant_to_query
+from tenant_utils import add_tenant_to_query, get_tenant_id
+from routes.fillin_routes import dept_now
 
 router = APIRouter(prefix="/voice-command", tags=["Voice Command"])
 
 OFFICER_ROLES = [UserRole.ADMIN, UserRole.BATTALION_CHIEF, UserRole.CAPTAIN, UserRole.LIEUTENANT]
 REASONS = ["Minimum staffing", "Cover vacancy", "Deployment backfill", "Training", "Apparatus out of service", "Other"]
 SEATS = ["A", "B", "C", "D"]
+LEAVE_TYPES = ["sick", "vacation", "holiday"]
+
+
+def api_key() -> str:
+    key = os.getenv("EMERGENT_LLM_KEY")
+    if not key:
+        raise HTTPException(status_code=503, detail="Voice service not configured")
+    return key
 
 
 async def transcribe(audio: bytes, filename: str, hint: str) -> str:
     from emergentintegrations.llm.openai import OpenAISpeechToText
-    api_key = os.getenv("EMERGENT_LLM_KEY")
-    if not api_key:
-        raise HTTPException(status_code=503, detail="Voice service not configured")
     suffix = os.path.splitext(filename or "")[1] or ".webm"
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
         tmp.write(audio)
         path = tmp.name
     try:
         with open(path, "rb") as f:
-            r = await OpenAISpeechToText(api_key=api_key).transcribe(file=f, model="whisper-1", response_format="json", language="en", prompt=hint)
+            r = await OpenAISpeechToText(api_key=api_key()).transcribe(file=f, model="whisper-1", response_format="json", language="en", prompt=hint)
         return (r.text or "").strip()
     finally:
         if os.path.exists(path):
             os.remove(path)
 
 
-def build_system_prompt(stations: list, roster: list, fill_ins: list, date: str, shift: str) -> str:
+async def read_audio(audio: UploadFile) -> bytes:
+    data = await audio.read()
+    if len(data) > 25 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Audio too large")
+    if len(data) < 500:
+        raise HTTPException(status_code=400, detail="No speech captured — hold the button and speak")
+    return data
+
+
+# ---------- context snapshot ----------
+
+async def load_context(scope: dict, date: str) -> dict:
+    shift = get_shift_for_date(date)
+    stations = await db.stations.find(scope, {"_id": 0, "id": 1, "station_number": 1, "name": 1, "battalion_id": 1, "apparatus": 1, "minimum_staffing": 1}).to_list(1000)
+    stations.sort(key=lambda s: str(s.get("station_number", "")).zfill(4))
+    battalions = {b["id"]: b for b in await db.battalions.find(scope, {"_id": 0, "id": 1, "name": 1}).to_list(200)}
+    everyone = await db.personnel.find({**scope, "is_active": {"$ne": False}}, {"_id": 0, "id": 1, "name": 1, "rank": 1, "station_id": 1, "shift": 1}).to_list(10000)
+    roster = [p for p in everyone if p.get("shift") == shift]
+    active = {**scope, "start_date": {"$lte": date}, "end_date": {"$gte": date}}
+    fill_ins = await db.fill_ins.find(active, {"_id": 0, "id": 1, "personnel_id": 1, "personnel_name": 1, "from_station_id": 1, "to_station_id": 1, "start_date": 1, "end_date": 1, "apparatus_name": 1, "position": 1}).to_list(2000)
+    leave = await db.leave_records.find({**active, "status": {"$ne": "denied"}}, {"_id": 0, "personnel_id": 1, "leave_type": 1}).to_list(5000)
+    overtime = await db.overtime_records.find({**scope, "date": date}, {"_id": 0, "id": 1, "personnel_id": 1, "station_id": 1, "status": 1, "hours": 1}).to_list(5000)
+    return {"date": date, "shift": shift, "stations": stations, "battalions": battalions, "everyone": everyone, "roster": roster, "fill_ins": fill_ins, "leave": leave, "overtime": overtime}
+
+
+def staffing_snapshot(ctx: dict) -> str:
+    """Per-station headcount vs minimum for Q&A, same math as projected_staffing()."""
+    by_person = {p["id"]: p for p in ctx["everyone"]}
+    on_leave = {l["personnel_id"]: l["leave_type"] for l in ctx["leave"]}
+    out_lines = []
+    for s in ctx["stations"]:
+        regular = [p for p in ctx["roster"] if p["station_id"] == s["id"]]
+        here = [f"{p.get('rank', '')} {p['name']}".strip() + (f" (ON {on_leave[p['id']].upper()})" if p["id"] in on_leave else "") for p in regular]
+        moved_out = [f for f in ctx["fill_ins"] if f["from_station_id"] == s["id"]]
+        moved_in = [f for f in ctx["fill_ins"] if f["to_station_id"] == s["id"]]
+        ot = [o for o in ctx["overtime"] if o["station_id"] == s["id"] and o.get("status") == "assigned"]
+        count = len(regular) - sum(1 for p in regular if p["id"] in on_leave) - len(moved_out) + len(moved_in) + len(ot)
+        minimum = s.get("minimum_staffing") or 0
+        flag = "BELOW MIN" if minimum and count < minimum else "ok"
+        extra = []
+        if moved_in:
+            extra.append("in: " + ", ".join(f"{f.get('personnel_name')} from {f['from_station_id']}" + (f" on {f['apparatus_name']}" if f.get("apparatus_name") else "") for f in moved_in))
+        if moved_out:
+            extra.append("out: " + ", ".join(f"{f.get('personnel_name')} to {f['to_station_id']}" for f in moved_out))
+        if ot:
+            extra.append("OT assigned: " + ", ".join(by_person.get(o["personnel_id"], {}).get("name", "?") for o in ot))
+        out_lines.append(f"Station {s['station_number']} [{ctx['battalions'].get(s.get('battalion_id'), {}).get('name', s.get('battalion_id'))}] {count}/{minimum} {flag} | crew: {', '.join(here) or 'none'}" + (" | " + "; ".join(extra) if extra else ""))
+    avail = [by_person.get(o["personnel_id"], {}).get("name", "?") + f" (Sta {next((s['station_number'] for s in ctx['stations'] if s['id'] == o['station_id']), '?')}, {o.get('hours')}h)" for o in ctx["overtime"] if o.get("status") == "available"]
+    if avail:
+        out_lines.append("OVERTIME AVAILABLE TODAY: " + ", ".join(avail))
+    return "\n".join(out_lines)
+
+
+def build_system_prompt(ctx: dict) -> str:
+    date = ctx["date"]
+    d0 = datetime.strptime(date, "%Y-%m-%d")
+    tomorrow = (d0 + timedelta(days=1)).strftime("%Y-%m-%d")
+    day_after = (d0 + timedelta(days=2)).strftime("%Y-%m-%d")
+
     def st_line(s):
         name = f" ({s['name']})" if s.get("name") and s["name"] != f"Station {s['station_number']}" else ""
-        apparatus = ", ".join(s.get("apparatus") or []) or "none"
-        return f"- id={s['id']} | Station {s['station_number']}{name} | battalion={s.get('battalion_id')} | apparatus: {apparatus}"
-    st_lines = "\n".join(st_line(s) for s in stations)
-    ro_lines = "\n".join(f'- id={p["id"]} | {p.get("rank", "")} {p["name"]} | home station_id={p["station_id"]}' for p in roster)
-    fi_lines = "\n".join(f'- fill_in_id={f["id"]} | {f.get("personnel_name")} (personnel_id={f["personnel_id"]}) | home={f["from_station_id"]} | currently at={f["to_station_id"]}' for f in fill_ins) or "- none"
-    return f"""You are "Chief", a staffing assistant for a fire department. Convert ONE spoken order into a JSON object. Output JSON only — no prose.
+        return f"- id={s['id']} | Station {s['station_number']}{name} | battalion_id={s.get('battalion_id')} | apparatus: {', '.join(s.get('apparatus') or []) or 'none'}"
+    st_lines = "\n".join(st_line(s) for s in ctx["stations"])
+    on_duty_ids = {p["id"] for p in ctx["roster"]}
+    ro_lines = "\n".join(f"- id={p['id']} | {p.get('rank', '')} {p['name']} | home station_id={p['station_id']} | shift={p.get('shift')} | {'ON DUTY today' if p['id'] in on_duty_ids else 'off today'}" for p in ctx["everyone"])
+    fi_lines = "\n".join(f"- fill_in_id={f['id']} | {f.get('personnel_name')} (personnel_id={f['personnel_id']}) | home={f['from_station_id']} | currently at={f['to_station_id']}" for f in ctx["fill_ins"]) or "- none"
 
-Date: {date} ({shift} shift). People named below are on duty today.
+    return f"""You are "Chief", a fire-department staffing assistant. The officer speaks ONE utterance. Output JSON only — no prose.
 
-STATIONS (with apparatus):
+Working date: {date} ({ctx['shift']} shift on duty). "tomorrow" = {tomorrow}, "day after tomorrow" = {day_after}. Dates are YYYY-MM-DD.
+
+STATIONS:
 {st_lines}
 
-PERSONNEL ON DUTY:
+PERSONNEL (all shifts):
 {ro_lines}
 
-ACTIVE FILL-INS TODAY (people already detailed away from home):
+ACTIVE FILL-INS on {date} (people detailed away from home):
 {fi_lines}
 
-Schema:
+STAFFING SNAPSHOT for {date} (count/minimum):
+{staffing_snapshot(ctx)}
+
+Return exactly this shape:
 {{
-  "action": "fill_in" | "reroute" | "return" | "unknown",
-  "personnel_id": string|null,
-  "fill_in_id": string|null,          // required for reroute/return — the person's active fill-in
-  "to_station_id": string|null,       // fill_in/reroute destination; for return use the home station
-  "apparatus_name": string|null,      // exact apparatus name at the destination station, if spoken (e.g. "Engine 10", "Ladder 10", "Medic 10")
-  "position": "A"|"B"|"C"|"D"|null,   // riding seat if spoken ("seat B", "B seat", "officer seat" = A, "driver" = B unless stated)
-  "reason": one of {json.dumps(REASONS)} | null,
-  "notes": string|null,               // ONLY extra detail not already captured (e.g. "until Engine 15 is back"); never repeat the person, stations, apparatus, seat or reason; null if nothing extra
-  "duration": "shift" | "tour",       // "whole tour"/"both days"/"48" => tour; default shift
-  "confidence": 0..1,
-  "clarification": string|null        // if anything is ambiguous or no match, explain in one short sentence
+  "intent": "orders" | "question" | "unknown",
+  "orders": [ ...zero or more order objects... ],
+  "answer": string|null,          // for intent "question": a short spoken-style answer (1-3 sentences) using ONLY the snapshot above
+  "clarification": string|null    // if something is ambiguous / unmatched: one short sentence asking for what you need
 }}
 
+Order objects (one per action; a single utterance may contain several, e.g. "move A to Engine 10 and B to Medic 10"):
+- {{"type":"fill_in", "personnel_id", "to_station_id", "apparatus_name"|null, "position":"A"|"B"|"C"|"D"|null, "reason": one of {json.dumps(REASONS)}|null, "notes"|null, "duration":"shift"|"tour", "date"}}
+- {{"type":"reroute", "personnel_id", "fill_in_id", "to_station_id", "reason"|null, "notes"|null, "date"}}
+- {{"type":"return", "personnel_id", "fill_in_id", "apparatus_name"|null, "position"|null, "notes"|null, "date"}}
+- {{"type":"leave", "personnel_id", "leave_type":"sick"|"vacation"|"holiday", "date", "end_date"|null, "notes"|null}}
+- {{"type":"overtime", "personnel_id", "station_id", "hours": 12|24, "status":"assigned"|"available", "date", "notes"|null}}
+
 Rules:
-- Match people by last name, first name, or rank+name; tolerate transcription errors (e.g. "Castillo" vs "Castio"). If several match, set action "unknown" and ask in clarification.
-- "Station 10", "Sta 10", "10s", "ten" => the station with station_number 10. "Engine 10" names an apparatus at Station 10.
-- A person with an active fill-in: "send/move ... to another station" => reroute; "return/send home/back to <home station>" => return.
-- A person with no active fill-in: "fill in / detail / move / send / cover at <station>" => fill_in.
-- Map reasons: "short"/"minimum"/"min staffing" => "Minimum staffing"; "vacancy"/"sick"/"vacation"/"out" => "Cover vacancy"; "deployment"/"strike team" => "Deployment backfill"; "training"/"class" => "Training"; "out of service"/"OOS" => "Apparatus out of service"; otherwise "Other" if a reason was given, else null.
+- Match people by last name, first name, or rank+name; tolerate transcription errors ("Castio" ≈ "Castillo"). If several people match, intent "unknown" + clarification.
+- "Station 10"/"Sta 10"/"10s"/"ten" => station_number 10. "Engine 10" is an apparatus at Station 10 (fill in the to_station_id from it).
+- Person WITH an active fill-in: move to another station => reroute; "return"/"send home"/"back to <home>" => return (apparatus/seat may be at the HOME station).
+- Person WITHOUT an active fill-in: "fill in / detail / move / send / cover at" => fill_in.
+- "is sick / out sick / called in sick" => leave sick; "on vacation" => vacation; "holiday" => holiday. Default date = working date.
+- "put/assign X on overtime at Station N" => overtime status "assigned" (hours 24 unless "12"/"half" said). "X is available for overtime" / "mark X available" => status "available"; station = their home station unless one is spoken.
+- Reasons: "short"/"minimum"/"min staffing" => "Minimum staffing"; "vacancy"/"sick"/"vacation"/"out" => "Cover vacancy"; "deployment"/"strike team" => "Deployment backfill"; "training"/"class" => "Training"; "out of service"/"OOS" => "Apparatus out of service"; else "Other" if a reason was given, else null.
+- "whole tour"/"both days"/"48" => duration "tour"; otherwise "shift".
+- notes: ONLY extra detail not already captured; never repeat person/stations/apparatus/seat/reason; null if nothing extra.
+- Questions ("who's short", "what's Station 10 at", "where is Castillo", "who's on Engine 10", "who's available for overtime", "how many people are off") => intent "question" with a concise answer from the snapshot. Never invent data.
 - Never invent ids. Use only ids listed above."""
 
 
@@ -97,121 +172,271 @@ def extract_json(text: str) -> dict:
     return json.loads(m.group(0))
 
 
+def valid_date(s) -> bool:
+    try:
+        datetime.strptime(str(s), "%Y-%m-%d")
+        return True
+    except Exception:
+        return False
+
+
+def validate_order(o: dict, ctx: dict) -> dict:
+    """Never let the client act on an invented id. Returns an enriched order or {"type":"invalid", "problem": ...}."""
+    by_station = {s["id"]: s for s in ctx["stations"]}
+    by_person = {p["id"]: p for p in ctx["everyone"]}
+    label = lambda s: f"Station {s['station_number']}" if s else "?"
+    person = by_person.get(o.get("personnel_id"))
+    if not person:
+        return {"type": "invalid", "problem": "I couldn't match that name to anyone on the roster."}
+    date = o.get("date") if valid_date(o.get("date")) else ctx["date"]
+    pname = f"{person.get('rank', '')} {person['name']}".strip()
+    home = by_station.get(person.get("station_id"))
+    fill_in = next((f for f in ctx["fill_ins"] if f["id"] == o.get("fill_in_id")), None) or next((f for f in ctx["fill_ins"] if f["personnel_id"] == person["id"]), None)
+    t = o.get("type")
+    base = {"personnel_id": person["id"], "personnel_name": person["name"], "rank": person.get("rank", ""), "date": date, "notes": (o.get("notes") or "").strip()}
+
+    if t in ("fill_in", "reroute", "return"):
+        if t == "fill_in" and fill_in and date == ctx["date"]:
+            t = "reroute"
+        if t in ("reroute", "return") and not fill_in:
+            if t == "return":
+                return {"type": "invalid", "problem": f"{person['name']} isn't filling in anywhere on {date}, so there's nothing to return."}
+            t = "fill_in"
+        to_station = by_station.get(fill_in["from_station_id"]) if t == "return" else by_station.get(o.get("to_station_id"))
+        if not to_station:
+            return {"type": "invalid", "problem": f"Which station should {person['name']} go to?"}
+        if t == "fill_in" and home and to_station["id"] == home["id"]:
+            return {"type": "invalid", "problem": f"{person['name']} is already at {label(home)}."}
+        if t == "reroute" and to_station["id"] == fill_in["to_station_id"]:
+            return {"type": "invalid", "problem": f"{person['name']} is already at {label(to_station)}."}
+        apparatus = o.get("apparatus_name") if o.get("apparatus_name") in (to_station.get("apparatus") or []) and t != "reroute" else None
+        position = o.get("position") if apparatus and o.get("position") in SEATS else None
+        reason = o.get("reason") if o.get("reason") in REASONS else "Minimum staffing"
+        from_station = by_station.get(fill_in["to_station_id"]) if fill_in else home
+        duration = "tour" if o.get("duration") == "tour" else "shift"
+        seat_txt = (f" · {apparatus}" if apparatus else "") + (f" Seat {position}" if position else "")
+        if t == "fill_in":
+            summary = f"Fill in {pname} from {label(from_station)} to {label(to_station)}{seat_txt} — {reason}{' — whole tour' if duration == 'tour' else ''}"
+        elif t == "reroute":
+            summary = f"Re-route {pname} from {label(from_station)} to {label(to_station)} — {reason}"
+        else:
+            summary = f"Return {pname} from {label(from_station)} home to {label(to_station)}{seat_txt}"
+        return {**base, "type": t, "fill_in": fill_in, "from_station_id": from_station["id"] if from_station else None, "from_label": label(from_station),
+                "to_station_id": to_station["id"], "to_label": label(to_station), "home_station_id": home["id"] if home else None,
+                "in_battalion": bool(home and home.get("battalion_id") == to_station.get("battalion_id")),
+                "apparatus_name": apparatus, "position": position, "reason": reason, "duration": duration, "summary": summary}
+
+    if t == "leave":
+        lt = o.get("leave_type") if o.get("leave_type") in LEAVE_TYPES else None
+        if not lt:
+            return {"type": "invalid", "problem": f"What kind of leave for {person['name']} — sick, vacation or holiday?"}
+        end = o.get("end_date") if valid_date(o.get("end_date")) and o.get("end_date") >= date else date
+        return {**base, "type": "leave", "leave_type": lt, "end_date": end, "hours": 24,
+                "summary": f"Mark {pname} on {lt} leave for {date}{' through ' + end if end != date else ''} ({label(home)})"}
+
+    if t == "overtime":
+        station = by_station.get(o.get("station_id")) or home
+        if not station:
+            return {"type": "invalid", "problem": f"Which station is the overtime for {person['name']}?"}
+        hours = 12 if str(o.get("hours")) == "12" else 24
+        status = "available" if o.get("status") == "available" else "assigned"
+        return {**base, "type": "overtime", "station_id": station["id"], "station_label": label(station), "battalion_id": station.get("battalion_id"), "hours": hours, "status": status,
+                "summary": (f"Assign {pname} to {hours}-hour overtime at {label(station)} on {date}" if status == "assigned" else f"Mark {pname} available for {hours}-hour overtime at {label(station)} on {date}")}
+
+    return {"type": "invalid", "problem": "I didn't understand that order."}
+
+
+def spoken_text(result: dict) -> str:
+    if result.get("answer"):
+        return result["answer"]
+    if result.get("orders"):
+        parts = [re.sub(r"\s*[·—]\s*", ", ", o["summary"]) for o in result["orders"]]
+        lead = "" if len(parts) == 1 else f"{len(parts)} orders. "
+        return lead + ". ".join(parts) + ". Say confirm to record, or cancel."
+    return result.get("clarification") or result.get("error") or ""
+
+
+# ---------- endpoints ----------
+
+@router.post("/parse")
+async def parse_command(
+    date: str = Form(...),
+    transcript: Optional[str] = Form(None),
+    page: Optional[str] = Form(None),
+    audio: Optional[UploadFile] = File(None),
+    current_user: dict = Depends(require_role(OFFICER_ROLES)),
+):
+    if not valid_date(date):
+        raise HTTPException(status_code=400, detail="Invalid date")
+    scope = add_tenant_to_query({}, current_user)
+    ctx = await load_context(scope, date)
+
+    text = (transcript or "").strip()
+    if not text:
+        if not audio:
+            raise HTTPException(status_code=400, detail="Provide audio or transcript")
+        data = await read_audio(audio)
+        names = ", ".join(p["name"] for p in ctx["roster"][:200])
+        hint = f"Fire department staffing order or question. Stations: {', '.join('Station ' + str(s['station_number']) for s in ctx['stations'][:60])}. Apparatus: Engine, Ladder, Medic, Battalion, Truck, Rescue. Seats A B C D. Sick, vacation, overtime. Names: {names}"
+        text = await transcribe(data, audio.filename, hint[:1000])
+
+    result = {"transcript": text, "intent": "unknown", "orders": [], "answer": None, "clarification": None, "error": None}
+    if not text:
+        result["error"] = "I didn't catch that — try again."
+    else:
+        from emergentintegrations.llm.chat import LlmChat, UserMessage
+        chat = LlmChat(api_key=api_key(), session_id=f"chief-{uuid.uuid4()}", system_message=build_system_prompt(ctx)).with_model("openai", "gpt-5.4")
+        try:
+            parsed = extract_json(await chat.send_message(UserMessage(text=f'Officer said: "{text}"')))
+        except Exception as e:
+            print(f"Chief parse error: {e}")
+            parsed = {"intent": "unknown", "clarification": "Couldn't understand that. Try: “Move Castillo from Station 15 to Ladder 10 seat B for minimum staffing.”"}
+        intent = parsed.get("intent") or "unknown"
+        if intent == "question":
+            result.update(intent="question", answer=(parsed.get("answer") or "").strip() or "I don't have that information in today's snapshot.")
+        elif intent == "orders":
+            orders, problems = [], []
+            for o in (parsed.get("orders") or [])[:10]:
+                v = validate_order(o, ctx)
+                (problems if v["type"] == "invalid" else orders).append(v)
+            if orders and not problems:
+                result.update(intent="orders", orders=orders)
+            else:
+                result.update(intent="unknown", clarification=" ".join(p["problem"] for p in problems) or parsed.get("clarification") or "I couldn't work out that order.")
+        else:
+            result["clarification"] = parsed.get("clarification") or "I couldn't work out that order."
+    result["spoken"] = spoken_text(result)
+
+    now = datetime.now(timezone.utc).isoformat()
+    log = {
+        "id": str(uuid.uuid4()), **scope, "created_at": now, "dept_time": await dept_now(get_tenant_id(current_user)),
+        "user_id": current_user["id"], "user_name": current_user.get("name") or current_user.get("payroll_number"), "user_role": current_user.get("role"),
+        "date": date, "page": page or "", "transcript": text, "intent": result["intent"], "answer": result["answer"], "clarification": result["clarification"],
+        "orders": [{k: v for k, v in o.items() if k != "fill_in"} for o in result["orders"]],
+        "outcome": "answered" if result["intent"] == "question" else ("pending" if result["orders"] else "not_understood"),
+        "results": [], "archived": False,
+    }
+    await db.chief_voice_log.insert_one(log)
+    result["log_id"] = log["id"]
+    return result
+
+
+@router.post("/transcribe")
+async def transcribe_only(audio: UploadFile = File(...), current_user: dict = Depends(require_role(OFFICER_ROLES))):
+    """Short utterances for voice confirm ("confirm" / "cancel" / "edit") and wake-word follow-ups."""
+    data = await read_audio(audio)
+    text = await transcribe(data, audio.filename, "Confirm. Cancel. Edit. Yes. No. Go ahead. Never mind.")
+    return {"transcript": text}
+
+
 class SpeakRequest(BaseModel):
     text: str
 
 
 @router.post("/speak")
 async def speak(data: SpeakRequest, current_user: dict = Depends(require_role(OFFICER_ROLES))):
-    """Chief talks back: read a short summary aloud (tts-1, onyx). Only used when the user enabled it."""
     from emergentintegrations.llm.openai import OpenAITextToSpeech
-    api_key = os.getenv("EMERGENT_LLM_KEY")
-    if not api_key:
-        raise HTTPException(status_code=503, detail="Voice service not configured")
-    text = data.text.strip()[:600]
+    text = data.text.strip()[:1200]
     if not text:
         raise HTTPException(status_code=400, detail="Nothing to say")
     try:
-        audio = await OpenAITextToSpeech(api_key=api_key).generate_speech(text=text, model="tts-1", voice="onyx", speed=1.05)
+        audio = await OpenAITextToSpeech(api_key=api_key()).generate_speech(text=text, model="tts-1", voice="onyx", speed=1.05)
     except Exception as e:
         print(f"Chief speak error: {e}")
         raise HTTPException(status_code=502, detail="Speech unavailable")
     return Response(content=audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
 
-@router.post("/parse")
-async def parse_command(
-    date: str = Form(...),
-    transcript: Optional[str] = Form(None),
-    audio: Optional[UploadFile] = File(None),
-    current_user: dict = Depends(require_role(OFFICER_ROLES)),
-):
-    scope = add_tenant_to_query({}, current_user)
-    shift = get_shift_for_date(date)
-    stations = await db.stations.find(scope, {"_id": 0, "id": 1, "station_number": 1, "name": 1, "battalion_id": 1, "apparatus": 1}).to_list(1000)
-    stations.sort(key=lambda s: str(s.get("station_number", "")).zfill(4))
-    roster = await db.personnel.find({**scope, "shift": shift, "is_active": {"$ne": False}}, {"_id": 0, "id": 1, "name": 1, "rank": 1, "station_id": 1}).to_list(5000)
-    fill_ins = await db.fill_ins.find({**scope, "start_date": {"$lte": date}, "end_date": {"$gte": date}}, {"_id": 0, "id": 1, "personnel_id": 1, "personnel_name": 1, "from_station_id": 1, "to_station_id": 1}).to_list(2000)
+# ---------- Chief log (locked transcript record) ----------
 
-    text = (transcript or "").strip()
-    if not text:
-        if not audio:
-            raise HTTPException(status_code=400, detail="Provide audio or transcript")
-        data = await audio.read()
-        if len(data) > 25 * 1024 * 1024:
-            raise HTTPException(status_code=400, detail="Audio too large")
-        if len(data) < 500:
-            raise HTTPException(status_code=400, detail="No speech captured — hold the button and speak")
-        names = ", ".join(p["name"] for p in roster[:200])
-        hint = f"Fire department staffing order. Stations: {', '.join('Station ' + str(s['station_number']) for s in stations[:60])}. Apparatus: Engine, Ladder, Medic, Battalion, Truck, Rescue. Seats A B C D. Names: {names}"
-        text = await transcribe(data, audio.filename, hint[:1000])
-    if not text:
-        return {"transcript": "", "proposal": None, "error": "I didn't catch that — try again."}
+class OutcomeUpdate(BaseModel):
+    outcome: str  # confirmed | cancelled | failed | partial | edited
+    results: List[dict] = []
+    confirmed_by_voice: bool = False
 
-    from emergentintegrations.llm.chat import LlmChat, UserMessage
-    api_key = os.getenv("EMERGENT_LLM_KEY")
-    if not api_key:
-        raise HTTPException(status_code=503, detail="Voice service not configured")
-    chat = LlmChat(api_key=api_key, session_id=f"chief-{uuid.uuid4()}", system_message=build_system_prompt(stations, roster, fill_ins, date, shift)).with_model("openai", "gpt-5.4")
-    try:
-        raw = await chat.send_message(UserMessage(text=f'Spoken order: "{text}"'))
-        parsed = extract_json(raw)
-    except Exception as e:
-        print(f"Chief parse error: {e}")
-        return {"transcript": text, "proposal": None, "error": "Couldn't understand that order. Try: “Move Castillo from Station 15 to Ladder 10 seat B for minimum staffing.”"}
 
-    # Server-side validation / enrichment so the client never acts on an invented id
-    by_station = {s["id"]: s for s in stations}
-    by_person = {p["id"]: p for p in roster}
-    person = by_person.get(parsed.get("personnel_id"))
-    action = parsed.get("action") or "unknown"
-    fill_in = next((f for f in fill_ins if f["id"] == parsed.get("fill_in_id")), None) or (next((f for f in fill_ins if person and f["personnel_id"] == person["id"]), None) if person else None)
-    if action != "unknown" and not person:
-        action, parsed["clarification"] = "unknown", parsed.get("clarification") or "I couldn't match that name to anyone on duty today."
-    if action == "fill_in" and fill_in:
-        action = "reroute"
-    if action in ("reroute", "return") and not fill_in:
-        action = "fill_in" if action == "reroute" else "unknown"
-        if action == "unknown":
-            parsed["clarification"] = f"{person['name']} isn't filling in anywhere today, so there's nothing to return."
-    to_station = by_station.get(parsed.get("to_station_id"))
-    if action == "return":
-        to_station = by_station.get(fill_in["from_station_id"])
-    if action in ("fill_in", "reroute") and not to_station:
-        action, parsed["clarification"] = "unknown", parsed.get("clarification") or "Which station should they go to?"
-    if action == "fill_in" and to_station and person and to_station["id"] == person["station_id"]:
-        action, parsed["clarification"] = "unknown", f"{person['name']} is already at Station {to_station['station_number']}."
-    apparatus = parsed.get("apparatus_name") if to_station and parsed.get("apparatus_name") in (to_station.get("apparatus") or []) else None
-    position = parsed.get("position") if apparatus and parsed.get("position") in SEATS else None
-    reason = parsed.get("reason") if parsed.get("reason") in REASONS else ("Minimum staffing" if action in ("fill_in", "reroute") else None)
-    from_station = by_station.get(fill_in["to_station_id"] if fill_in else (person or {}).get("station_id"))
-    home_station = by_station.get((person or {}).get("station_id"))
+@router.post("/log/{log_id}/outcome")
+async def set_outcome(log_id: str, data: OutcomeUpdate, current_user: dict = Depends(require_role(OFFICER_ROLES))):
+    if data.outcome not in ("confirmed", "cancelled", "failed", "partial", "edited"):
+        raise HTTPException(status_code=400, detail="Invalid outcome")
+    q = add_tenant_to_query({"id": log_id, "user_id": current_user["id"]}, current_user)
+    r = await db.chief_voice_log.update_one(q, {"$set": {"outcome": data.outcome, "results": data.results[:20], "confirmed_by_voice": data.confirmed_by_voice, "resolved_at": datetime.now(timezone.utc).isoformat()}})
+    if not r.matched_count:
+        raise HTTPException(status_code=404, detail="Log entry not found")
+    return {"ok": True}
 
-    label = lambda s: f"Station {s['station_number']}" if s else "?"
-    summary = None
-    if action == "fill_in":
-        summary = f"Fill in {person.get('rank', '')} {person['name']} from {label(from_station)} to {label(to_station)}{' · ' + apparatus if apparatus else ''}{' Seat ' + position if position else ''} — {reason}{' — whole tour' if parsed.get('duration') == 'tour' else ''}"
-    elif action == "reroute":
-        summary = f"Re-route {person.get('rank', '')} {person['name']} from {label(from_station)} to {label(to_station)} — {reason}"
-    elif action == "return":
-        summary = f"Return {person.get('rank', '')} {person['name']} from {label(from_station)} home to {label(to_station)}{' · ' + apparatus if apparatus else ''}{' Seat ' + position if position else ''}"
 
-    return {
-        "transcript": text,
-        "proposal": None if action == "unknown" else {
-            "action": action,
-            "personnel_id": person["id"], "personnel_name": person["name"], "rank": person.get("rank", ""),
-            "fill_in": fill_in,
-            "from_station_id": from_station["id"] if from_station else None, "from_label": label(from_station),
-            "home_station_id": home_station["id"] if home_station else None,
-            "to_station_id": to_station["id"], "to_label": label(to_station),
-            "in_battalion": bool(home_station and to_station and home_station.get("battalion_id") == to_station.get("battalion_id")),
-            "apparatus_name": apparatus, "position": position,
-            "reason": reason, "notes": (parsed.get("notes") or "").strip(),
-            "duration": "tour" if parsed.get("duration") == "tour" else "shift",
-            "confidence": parsed.get("confidence"),
-            "summary": summary.strip(),
-            "spoken": re.sub(r"\s*[·—]\s*", ", ", summary).strip() + ". Confirm to record it.",
-        },
-        "clarification": parsed.get("clarification") if action == "unknown" else None,
-    }
+def clean(doc: dict) -> dict:
+    doc.pop("_id", None)
+    return doc
+
+
+@router.get("/log")
+async def list_log(start_date: Optional[str] = None, end_date: Optional[str] = None, archived: bool = False, current_user: dict = Depends(require_role(OFFICER_ROLES))):
+    q = add_tenant_to_query({"archived": archived}, current_user)
+    if start_date or end_date:
+        q["date"] = {}
+        if start_date:
+            q["date"]["$gte"] = start_date
+        if end_date:
+            q["date"]["$lte"] = end_date
+    rows = await db.chief_voice_log.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    return rows
+
+
+@router.get("/audit")
+async def list_audit(start_date: Optional[str] = None, end_date: Optional[str] = None, current_user: dict = Depends(require_role(OFFICER_ROLES))):
+    q = add_tenant_to_query({}, current_user)
+    if start_date or end_date:
+        q["at"] = {}
+        if start_date:
+            q["at"]["$gte"] = start_date
+        if end_date:
+            q["at"]["$lte"] = end_date + "T23:59:59"
+    return await db.chief_voice_audit.find(q, {"_id": 0}).sort("at", -1).to_list(2000)
+
+
+async def audit(action: str, entry: dict, current_user: dict, reason: str = ""):
+    await db.chief_voice_audit.insert_one({
+        "id": str(uuid.uuid4()), **add_tenant_to_query({}, current_user), "action": action, "at": datetime.now(timezone.utc).isoformat(),
+        "dept_time": await dept_now(get_tenant_id(current_user)),
+        "by_id": current_user["id"], "by_name": current_user.get("name") or current_user.get("payroll_number"), "by_role": current_user.get("role"), "reason": reason,
+        "log_id": entry["id"], "entry": {"date": entry.get("date"), "dept_time": entry.get("dept_time"), "user_name": entry.get("user_name"), "transcript": entry.get("transcript"),
+                                          "intent": entry.get("intent"), "outcome": entry.get("outcome"), "orders": [o.get("summary") for o in entry.get("orders", [])], "answer": entry.get("answer")},
+    })
+
+
+class ArchiveRequest(BaseModel):
+    reason: str = ""
+
+
+async def get_entry(log_id: str, current_user: dict) -> dict:
+    entry = await db.chief_voice_log.find_one(add_tenant_to_query({"id": log_id}, current_user), {"_id": 0})
+    if not entry:
+        raise HTTPException(status_code=404, detail="Log entry not found")
+    return entry
+
+
+@router.post("/log/{log_id}/archive")
+async def archive_entry(log_id: str, data: ArchiveRequest, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    entry = await get_entry(log_id, current_user)
+    now = datetime.now(timezone.utc).isoformat()
+    await db.chief_voice_log.update_one({"id": log_id}, {"$set": {"archived": True, "archived_at": now, "archived_by": current_user.get("name"), "archive_reason": data.reason}})
+    await audit("archive", entry, current_user, data.reason)
+    return {"ok": True}
+
+
+@router.post("/log/{log_id}/unarchive")
+async def unarchive_entry(log_id: str, data: ArchiveRequest, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    entry = await get_entry(log_id, current_user)
+    await db.chief_voice_log.update_one({"id": log_id}, {"$set": {"archived": False}, "$unset": {"archived_at": "", "archived_by": "", "archive_reason": ""}})
+    await audit("restore", entry, current_user, data.reason)
+    return {"ok": True}
+
+
+@router.delete("/log/{log_id}")
+async def delete_entry(log_id: str, reason: str = "", current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    entry = await get_entry(log_id, current_user)
+    await audit("delete", entry, current_user, reason)
+    await db.chief_voice_log.delete_one({"id": log_id})
+    return {"ok": True}

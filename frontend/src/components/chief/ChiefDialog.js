@@ -1,0 +1,244 @@
+import { useEffect, useRef, useState } from 'react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../ui/dialog';
+import { Button } from '../ui/button';
+import { Badge } from '../ui/badge';
+import { useAuth } from '../../context/AuthContext';
+import { toast } from 'sonner';
+import { Mic, Square, Loader2, ArrowRight, Check, Pencil, RotateCcw, AlertTriangle, Volume2, VolumeX, Ear, MessageCircleQuestion, CalendarOff, Clock } from 'lucide-react';
+import { useChiefAudio } from './useChiefAudio';
+import { executeOrder, matchVoiceAnswer } from './chiefUtils';
+
+const EXAMPLES = [
+  '“Chief, move Castillo from Station 15 to Ladder 10, seat B, for minimum staffing.”',
+  '“Chief, move Lopez to Engine 20 and Smith to Medic 20.”',
+  '“Chief, Castillo called in sick today.” · “Put Lopez on 12-hour overtime at Station 20.”',
+  '“Chief, who’s short today?” · “Where is Castillo?”',
+];
+const LISTEN_SECONDS = 6;
+const TYPE_BADGE = {
+  fill_in: ['Fill-In / Detail', 'bg-teal-600'], reroute: ['Re-route', 'bg-amber-500'], return: ['Return home', 'bg-blue-500'],
+  leave: ['Leave', 'bg-rose-500'], overtime: ['Overtime', 'bg-indigo-500'],
+};
+
+const OrderCard = ({ o, result }) => {
+  const [label, color] = TYPE_BADGE[o.type] || ['Order', 'bg-muted'];
+  const Icon = o.type === 'leave' ? CalendarOff : o.type === 'overtime' ? Clock : ArrowRight;
+  return (
+    <div className={`rounded-md border p-3 space-y-1.5 ${result?.error ? 'border-red-500/50 bg-red-500/5' : result ? 'border-green-500/50 bg-green-500/5' : 'border-teal-500/40 bg-teal-500/5'}`} data-testid="chief-order-card">
+      <div className="flex items-center justify-between gap-2">
+        <Badge className={color}>{label}</Badge>
+        <div className="flex items-center gap-1.5">
+          {o.type !== 'return' && o.type !== 'leave' && o.type !== 'overtime' && <Badge variant="outline">{o.in_battalion ? 'In battalion' : 'Out of battalion'}</Badge>}
+          <Badge variant="outline">{o.date}</Badge>
+        </div>
+      </div>
+      {o.type === 'leave' || o.type === 'overtime' ? (
+        <div className="flex items-center gap-2"><Icon className="h-4 w-4 text-muted-foreground shrink-0" /><p className="font-medium text-sm">{o.summary}</p></div>
+      ) : (
+        <div className="flex items-center gap-3">
+          <div className="flex-1"><p className="font-medium">{o.rank} {o.personnel_name}</p><p className="text-xs text-muted-foreground">from {o.from_label}</p></div>
+          <ArrowRight className="h-5 w-5 text-muted-foreground" />
+          <div className="flex-1 text-right"><p className="font-medium">{o.to_label}</p><p className="text-xs text-muted-foreground">{o.apparatus_name ? `${o.apparatus_name}${o.position ? ' · Seat ' + o.position : ''}` : o.type === 'return' ? 'Home station' : 'Unassigned (seat later)'}</p></div>
+        </div>
+      )}
+      {o.type !== 'return' && o.type !== 'leave' && o.type !== 'overtime' && (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <span>Reason: <span className="text-foreground">{o.reason}</span></span>
+          <span>Duration: <span className="text-foreground">{o.duration === 'tour' ? 'Whole tour' : 'This shift'}</span></span>
+        </div>
+      )}
+      {o.notes && <p className="text-xs text-muted-foreground">Notes: <span className="text-foreground">{o.notes}</span></p>}
+      {result?.error && <p className="text-xs text-red-500" data-testid="chief-order-error">{result.error}</p>}
+      {result && !result.error && <p className="text-xs text-green-600 dark:text-green-400">Recorded{result.warning ? ` — ${result.warning}` : ''}</p>}
+    </div>
+  );
+};
+
+// Shared Chief flow. Props: open, onOpenChange, date, page, onExecuted(), onEditOrder?(order) (single staffing move → prefilled popup), autoStart
+export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEditOrder, autoStart = false }) => {
+  const { api } = useAuth();
+  const audio = useChiefAudio();
+  const [phase, setPhase] = useState('idle'); // idle | recording | processing | review | listening | saving | done
+  const [result, setResult] = useState(null);
+  const [results, setResults] = useState(null);
+  const [seconds, setSeconds] = useState(0);
+  const [listenLeft, setListenLeft] = useState(0);
+  const [heard, setHeard] = useState('');
+  const [talksBack, setTalksBack] = useState(false);
+  const timerRef = useRef(null);
+  const aliveRef = useRef(true);
+  const phaseRef = useRef('idle');
+  const setPhaseSafe = (p) => { phaseRef.current = p; setPhase(p); };
+
+  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; clearInterval(timerRef.current); }; }, []);
+  useEffect(() => {
+    if (!open) return;
+    api.get('/users/me/preferences').then(r => setTalksBack(!!r.data.chief_talks_back)).catch(() => setTalksBack(false));
+    reset();
+    if (autoStart) setTimeout(() => startRecording(), 150);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const reset = () => { clearInterval(timerRef.current); audio.cancelRecording(); audio.stopSpeaking(); setSeconds(0); setListenLeft(0); setHeard(''); setResult(null); setResults(null); setPhaseSafe('idle'); };
+  const close = () => { reset(); onOpenChange(false); };
+
+  const startRecording = async () => {
+    if (!audio.supported) return;
+    try {
+      setResult(null); setResults(null); setSeconds(0); setPhaseSafe('recording');
+      timerRef.current = setInterval(() => setSeconds(s => s + 1), 1000);
+      const blob = await audio.record(30000);
+      clearInterval(timerRef.current);
+      if (phaseRef.current === 'recording') await submit(blob);
+    } catch { clearInterval(timerRef.current); audio.micError(); setPhaseSafe('idle'); }
+  };
+
+  const submit = async (blob) => {
+    setPhaseSafe('processing');
+    try {
+      const fd = new FormData();
+      fd.append('date', date);
+      fd.append('page', page || '');
+      fd.append('audio', new File([blob], blob.type.includes('mp4') ? 'chief.m4a' : 'chief.webm', { type: blob.type }));
+      const { data } = await api.post('/voice-command/parse', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      if (!aliveRef.current) return;
+      setResult(data); setPhaseSafe('review');
+      if (talksBack) await audio.speak(data.spoken);
+      if (aliveRef.current && phaseRef.current === 'review' && data.orders?.length) listenForAnswer(data);
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Chief could not process that. Try again.');
+      setPhaseSafe('idle');
+    }
+  };
+
+  // Voice confirm: after the card is shown (and read back), listen briefly for confirm / cancel / edit.
+  const listenForAnswer = async (data) => {
+    setPhaseSafe('listening'); setHeard(''); setListenLeft(LISTEN_SECONDS);
+    timerRef.current = setInterval(() => setListenLeft(s => Math.max(0, s - 1)), 1000);
+    try {
+      const blob = await audio.record(LISTEN_SECONDS * 1000);
+      clearInterval(timerRef.current);
+      if (!aliveRef.current || phaseRef.current !== 'listening') return;
+      let text = '';
+      if (blob.size > 500) { try { text = await audio.transcribe(blob); } catch { text = ''; } }
+      if (!aliveRef.current || phaseRef.current !== 'listening') return;
+      setHeard(text);
+      const answer = matchVoiceAnswer(text);
+      if (answer === 'confirm') { confirm(data, true); return; }
+      if (answer === 'cancel') { cancel(data, true); return; }
+      if (answer === 'edit' && onEditOrder && data.orders.length === 1 && ['fill_in', 'reroute', 'return'].includes(data.orders[0].type)) { edit(data); return; }
+      setPhaseSafe('review');
+      if (text) toast.message(`Heard “${text}” — tap Confirm or Cancel.`);
+    } catch { clearInterval(timerRef.current); if (aliveRef.current) setPhaseSafe('review'); }
+  };
+
+  const logOutcome = (data, outcome, res, byVoice = false) =>
+    api.post(`/voice-command/log/${data.log_id}/outcome`, { outcome, results: res, confirmed_by_voice: byVoice }).catch(() => {});
+
+  const confirm = async (data = result, byVoice = false) => {
+    audio.cancelRecording(); audio.stopSpeaking(); clearInterval(timerRef.current);
+    setPhaseSafe('saving');
+    const res = [];
+    for (const o of data.orders) {
+      try { res.push({ summary: o.summary, ...(await executeOrder(api, o)) }); }
+      catch (e) { res.push({ summary: o.summary, error: e.response?.data?.detail || 'Failed' }); }
+    }
+    const failed = res.filter(r => r.error).length;
+    setResults(res);
+    await logOutcome(data, failed === 0 ? 'confirmed' : failed === res.length ? 'failed' : 'partial', res, byVoice);
+    if (failed === 0) toast.success(res.length === 1 ? res[0].summary : `${res.length} orders recorded`);
+    else toast.error(`${failed} of ${res.length} orders could not be recorded`);
+    res.filter(r => r.warning).forEach(r => toast.warning(r.warning, { duration: 8000, icon: <AlertTriangle className="h-4 w-4" /> }));
+    onExecuted?.();
+    if (talksBack) audio.speak(failed === 0 ? 'Recorded.' : `${failed} order${failed > 1 ? 's' : ''} could not be recorded. Check the card.`);
+    setPhaseSafe('done');
+  };
+
+  const cancel = (data = result, byVoice = false) => { logOutcome(data, 'cancelled', [], byVoice); if (talksBack && byVoice) audio.speak('Cancelled.'); reset(); };
+  const edit = (data = result) => { logOutcome(data, 'edited', []); onEditOrder(data.orders[0]); close(); };
+
+  const canEdit = result?.orders?.length === 1 && onEditOrder && ['fill_in', 'reroute', 'return'].includes(result.orders[0].type);
+  const stopListeningToReview = () => { audio.cancelRecording(); clearInterval(timerRef.current); setPhaseSafe('review'); };
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!o) close(); else onOpenChange(true); }}>
+      <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto" data-testid="chief-dialog">
+        <DialogHeader>
+          <DialogTitle className="font-heading uppercase flex items-center gap-2"><Volume2 className="h-5 w-5 text-teal-500" /> Chief — voice orders</DialogTitle>
+          <DialogDescription>Say who, where, and why — or ask a staffing question. Nothing is recorded until you confirm (say “confirm” or tap).</DialogDescription>
+        </DialogHeader>
+
+        {!audio.supported && <p className="text-sm text-red-500" data-testid="chief-unsupported">This browser can't record audio. Use Safari on iPad or Chrome/Edge on desktop.</p>}
+
+        {(phase === 'idle' || phase === 'recording' || phase === 'processing') && (
+          <div className="flex flex-col items-center gap-4 py-2">
+            <button type="button" disabled={!audio.supported || phase === 'processing'} onClick={phase === 'recording' ? audio.stop : startRecording}
+              className={`relative h-24 w-24 rounded-full flex items-center justify-center text-white transition-colors ${phase === 'recording' ? 'bg-red-600 animate-pulse' : 'bg-teal-600 hover:bg-teal-500'} disabled:opacity-50`}
+              data-testid="chief-record-btn">
+              {phase === 'processing' ? <Loader2 className="h-9 w-9 animate-spin" /> : phase === 'recording' ? <Square className="h-8 w-8" /> : <Mic className="h-9 w-9" />}
+            </button>
+            <p className="text-sm font-medium" data-testid="chief-status">
+              {phase === 'recording' ? `Listening… ${seconds}s — tap to finish` : phase === 'processing' ? 'Working on it…' : 'Tap, give the order, tap again'}
+            </p>
+            {phase === 'idle' && <ul className="text-xs text-muted-foreground space-y-1 w-full">{EXAMPLES.map(e => <li key={e}>{e}</li>)}</ul>}
+          </div>
+        )}
+
+        {['review', 'listening', 'saving', 'done'].includes(phase) && result && (
+          <div className="space-y-3">
+            <div className="flex items-start gap-2">
+              <div className="flex-1 rounded-md bg-muted/40 p-3 text-sm italic" data-testid="chief-transcript">“{result.transcript || '…'}”</div>
+              <button type="button" onClick={() => (audio.speaking ? audio.stopSpeaking() : audio.speak(result.spoken))}
+                className={`h-9 w-9 shrink-0 rounded-md border flex items-center justify-center transition-colors ${audio.speaking ? 'border-teal-500 bg-teal-500/15 text-teal-500' : 'text-muted-foreground hover:bg-muted/40'}`}
+                title={audio.speaking ? 'Stop' : talksBack ? 'Read it again' : 'Read aloud (turn on “Chief Talks Back” in Settings to hear this automatically)'} data-testid="chief-speak-btn">
+                {audio.speaking ? <Square className="h-4 w-4" /> : talksBack ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+              </button>
+            </div>
+
+            {result.intent === 'question' && (
+              <div className="rounded-md border border-sky-500/40 bg-sky-500/5 p-3 flex gap-2 text-sm" data-testid="chief-answer">
+                <MessageCircleQuestion className="h-4 w-4 mt-0.5 text-sky-500 shrink-0" /><span>{result.answer}</span>
+              </div>
+            )}
+
+            {result.orders?.length > 0 && (
+              <div className="space-y-2" data-testid="chief-proposal">
+                {result.orders.length > 1 && <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{result.orders.length} orders</p>}
+                {result.orders.map((o, i) => <OrderCard key={i} o={o} result={results?.[i]} />)}
+              </div>
+            )}
+
+            {result.intent === 'unknown' && (
+              <div className="flex items-start gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm" data-testid="chief-clarification">
+                <AlertTriangle className="h-4 w-4 mt-0.5 text-amber-500 shrink-0" /><span>{result.clarification || result.error || "I couldn't work out that order."}</span>
+              </div>
+            )}
+
+            {phase === 'listening' && (
+              <button type="button" onClick={stopListeningToReview} className="w-full flex items-center justify-center gap-2 rounded-md border border-teal-500/50 bg-teal-500/10 p-2 text-sm text-teal-600 dark:text-teal-400" data-testid="chief-listening">
+                <Ear className="h-4 w-4 animate-pulse" /> Listening for “confirm” or “cancel”… {listenLeft}s <span className="text-xs text-muted-foreground">(tap to skip)</span>
+              </button>
+            )}
+            {heard && phase === 'review' && <p className="text-xs text-muted-foreground" data-testid="chief-heard">Heard: “{heard}”</p>}
+
+            {result.orders?.length > 0 && phase !== 'done' && (
+              <div className="grid grid-cols-2 gap-2">
+                <Button onClick={() => confirm()} disabled={phase === 'saving'} className="col-span-2" data-testid="chief-confirm-btn">
+                  {phase === 'saving' ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Check className="h-4 w-4 mr-2" />} Confirm & record{result.orders.length > 1 ? ` (${result.orders.length})` : ''}
+                </Button>
+                {canEdit && <Button variant="outline" onClick={() => edit()} disabled={phase === 'saving'} data-testid="chief-edit-btn"><Pencil className="h-4 w-4 mr-2" /> Edit details</Button>}
+                <Button variant="ghost" onClick={() => cancel()} disabled={phase === 'saving'} className={canEdit ? '' : 'col-span-2'} data-testid="chief-cancel-btn"><RotateCcw className="h-4 w-4 mr-2" /> Cancel</Button>
+              </div>
+            )}
+            {(phase === 'done' || !result.orders?.length) && (
+              <div className="grid grid-cols-2 gap-2">
+                <Button variant="outline" onClick={reset} data-testid="chief-retry-btn"><Mic className="h-4 w-4 mr-2" /> {phase === 'done' ? 'New order' : 'Try again'}</Button>
+                <Button variant="ghost" onClick={close} data-testid="chief-close-btn">Close</Button>
+              </div>
+            )}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+};

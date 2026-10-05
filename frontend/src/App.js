@@ -8,6 +8,7 @@ import { BrandingProvider } from "./context/BrandingContext";
 import { TimezoneProvider } from "./context/TimezoneContext";
 import { WebSocketProvider } from "./contexts/WebSocketContext";
 import { MinStaffingAlertListener } from "./components/layout/MinStaffingAlertListener";
+import { ChiefLauncher } from "./components/chief/ChiefLauncher";
 import { SettingsProvider } from "./contexts/SettingsContext";
 import { ChangePasswordModal } from "./components/auth/ChangePasswordModal";
 import ImpersonationBanner from "./components/layout/ImpersonationBanner";
@@ -114,6 +115,7 @@ const AppContent = () => {
     <StaffingProvider>
       <WebSocketProvider>
         <MinStaffingAlertListener />
+        {user && !mustChangePassword && <ChiefLauncher />}
         {/* Impersonation Banner - shows when super admin is viewing/impersonating a tenant */}
         <ImpersonationBanner />
         

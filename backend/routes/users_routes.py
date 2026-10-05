@@ -33,12 +33,14 @@ async def resolve_user_battalion(user: dict):
 
 @router.get("/me/preferences")
 async def get_my_preferences(current_user: dict = Depends(get_current_user)):
-    user = await db.users.find_one({"id": current_user["id"]}, {"_id": 0, "min_staffing_alerts": 1, "min_staffing_alert_scope": 1, "chief_talks_back": 1, "role": 1, "payroll_number": 1, "tenant_id": 1}) or {}
+    user = await db.users.find_one({"id": current_user["id"]}, {"_id": 0, "min_staffing_alerts": 1, "min_staffing_alert_scope": 1, "chief_talks_back": 1, "chief_everywhere": 1, "chief_wake_word": 1, "role": 1, "payroll_number": 1, "tenant_id": 1}) or {}
     bat = await resolve_user_battalion(user)
     return {
         "min_staffing_alerts": user.get("min_staffing_alerts", True),
         "min_staffing_alert_scope": user.get("min_staffing_alert_scope", "department"),
         "chief_talks_back": bool(user.get("chief_talks_back", False)),
+        "chief_everywhere": bool(user.get("chief_everywhere", True)),
+        "chief_wake_word": bool(user.get("chief_wake_word", False)),
         "my_battalion_id": bat["id"] if bat else None,
         "my_battalion_name": (bat.get("name") or f"Battalion {bat.get('battalion_number')}") if bat else None,
         "can_manage_min_staffing_alerts": user.get("role") in PREF_ROLES,
@@ -58,6 +60,9 @@ async def update_my_preferences(data: dict, current_user: dict = Depends(get_cur
         updates["min_staffing_alert_scope"] = data["min_staffing_alert_scope"]
     if "chief_talks_back" in data:
         updates["chief_talks_back"] = bool(data["chief_talks_back"])
+    for key in ("chief_everywhere", "chief_wake_word"):
+        if key in data:
+            updates[key] = bool(data[key])
     if updates:
         await db.users.update_one({"id": current_user["id"]}, {"$set": updates})
     return await get_my_preferences(current_user)

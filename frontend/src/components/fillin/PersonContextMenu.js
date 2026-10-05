@@ -1,15 +1,21 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from '../ui/context-menu';
-import { Home, ArrowRightLeft, Truck, UserMinus } from 'lucide-react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../ui/dialog';
+import { Button } from '../ui/button';
+import { Home, ArrowRightLeft, Truck, UserMinus, Globe } from 'lucide-react';
+import { StationPicker } from './StationPicker';
 
 // Mouse: right-click. Touch/pen (iPad): a quick tap opens the same menu; press-and-hold still drags.
 // Radix's own touch long-press is disabled so it never fights the drag.
 export const PersonContextMenu = ({ children, enabled, drag, stationId, stations, stationNumber, onMove }) => {
   const pointerType = useRef('mouse');
+  const [otherOpen, setOtherOpen] = useState(false);
+  const [otherStation, setOtherStation] = useState('');
   if (!enabled) return children;
   const fillIn = drag.fillIn;
   const targets = stations.filter(s => s.id !== stationId && !(fillIn && s.id === fillIn.from_station_id));
   const sortedTargets = [...targets].sort((a, b) => String(a.station_number).localeCompare(String(b.station_number), undefined, { numeric: true }));
+  const excludeIds = [stationId, fillIn?.from_station_id, fillIn?.to_station_id].filter(Boolean);
 
   const onPointerDown = (e) => { pointerType.current = e.pointerType || 'mouse'; if (pointerType.current !== 'mouse') e.preventDefault(); };
   const onClick = (e) => {
@@ -75,7 +81,20 @@ export const PersonContextMenu = ({ children, enabled, drag, stationId, stations
             ))}
           </ContextMenuSubContent>
         </ContextMenuSub>
+        <ContextMenuItem onSelect={() => { setOtherStation(''); setTimeout(() => setOtherOpen(true), 50); }} data-testid="dos-ctx-other-battalion">
+          <Globe className="h-4 w-4 mr-2 text-violet-500" /> Another battalion…
+        </ContextMenuItem>
       </ContextMenuContent>
+      <Dialog open={otherOpen} onOpenChange={setOtherOpen}>
+        <DialogContent className="max-w-sm" data-testid="dos-other-battalion-dialog">
+          <DialogHeader>
+            <DialogTitle className="font-heading uppercase">{fillIn ? 'Re-route' : 'Fill in'} out of battalion</DialogTitle>
+            <DialogDescription>{drag.label} — pick the receiving station anywhere in the department. You'll set the reason{fillIn ? '' : ' and seat'} next.</DialogDescription>
+          </DialogHeader>
+          <StationPicker value={otherStation} onChange={setOtherStation} exclude={excludeIds} testId="dos-other-station-picker" placeholder="Search station or battalion…" />
+          <Button disabled={!otherStation} onClick={() => { setOtherOpen(false); onMove({ stationId: otherStation, apparatus: null }); }} data-testid="dos-other-battalion-continue">Continue</Button>
+        </DialogContent>
+      </Dialog>
     </ContextMenu>
   );
 };

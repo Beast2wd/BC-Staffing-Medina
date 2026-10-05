@@ -13,9 +13,7 @@ import { FillInDropDialog } from '../../components/fillin/FillInDropDialog';
 import { FillInMoveDialog } from '../../components/fillin/FillInMoveDialog';
 import { PersonContextMenu } from '../../components/fillin/PersonContextMenu';
 import { ChiefVoiceButton } from '../../components/fillin/ChiefVoiceButton';
-import { tourRangeFrom } from '../../utils/tourUtils';
-import { toast } from 'sonner';
-import { GripVertical, ArrowRightLeft, AlertTriangle } from 'lucide-react';
+import { GripVertical, ArrowRightLeft } from 'lucide-react';
 
 export const DayOfStaffingPage = () => {
   const { api, canEdit } = useAuth();
@@ -72,7 +70,7 @@ export const DayOfStaffingPage = () => {
     if (drag.fillIn) return; // same station, just an apparatus change — use Apparatus Assignments for seat edits
     if (target.stationId === drag.fromStationId) return; // dropped back on own station
     const from = allStations.find(x => x.id === drag.fromStationId) || stations.find(x => x.id === drag.fromStationId);
-    const to = stations.find(x => x.id === target.stationId);
+    const to = allStations.find(x => x.id === target.stationId) || stations.find(x => x.id === target.stationId);
     setDropDialog({ open: true, drop: {
       personnelId: drag.personnelId, name: drag.label, fromStationId: drag.fromStationId, fromLabel: stationLabel(drag.fromStationId),
       toStationId: target.stationId, toLabel: stationLabel(target.stationId), apparatus: target.apparatus, date: selectedDate,
@@ -83,35 +81,17 @@ export const DayOfStaffingPage = () => {
 
   const { dragging, ghost, tileProps, targetProps, isOver, over } = usePersonDrag(boardRef, canEdit, handleDrop);
 
-  // "Chief" voice orders — confirm card executes directly; "Edit details" reuses the drag dialogs prefilled
-  const chiefConfirm = async (p) => {
-    try {
-      let data;
-      if (p.action === 'fill_in') {
-        ({ data } = await api.post('/fill-ins', { personnel_id: p.personnel_id, to_station_id: p.to_station_id, start_date: selectedDate, end_date: p.duration === 'tour' ? tourRangeFrom(selectedDate).end : selectedDate, reason: p.reason, notes: p.notes, apparatus_name: p.apparatus_name, position: p.position }));
-      } else if (p.action === 'reroute') {
-        ({ data } = await api.post(`/fill-ins/${p.fill_in.id}/reroute`, { to_station_id: p.to_station_id, date: selectedDate, reason: p.reason, notes: p.notes }));
-      } else {
-        ({ data } = await api.post(`/fill-ins/${p.fill_in.id}/return`, { date: selectedDate, notes: p.notes, apparatus_name: p.apparatus_name, position: p.position }));
-      }
-      toast.success(p.summary);
-      if (data?.warning) toast.warning(data.warning, { duration: 8000, icon: <AlertTriangle className="h-4 w-4" /> });
-      refreshAll();
-    } catch (error) {
-      toast.error(error.response?.data?.detail || 'Failed to record move');
-      throw error;
-    }
-  };
+  // "Chief" voice orders — ChiefDialog executes; "Edit details" reuses the drag dialogs prefilled
   const chiefEdit = (p) => {
-    if (p.action === 'fill_in') {
+    if (p.type === 'fill_in') {
       setDropDialog({ open: true, drop: {
         personnelId: p.personnel_id, name: `${p.rank} ${p.personnel_name}`.trim(), fromStationId: p.from_station_id, fromLabel: p.from_label,
-        toStationId: p.to_station_id, toLabel: p.to_label, apparatus: p.apparatus_name, date: selectedDate, inBattalion: p.in_battalion,
+        toStationId: p.to_station_id, toLabel: p.to_label, apparatus: p.apparatus_name, date: p.date || selectedDate, inBattalion: p.in_battalion,
         takenSeats: p.apparatus_name ? takenSeatsFor(p.to_station_id, p.apparatus_name) : {},
         defaults: { reason: p.reason, notes: p.notes, duration: p.duration, position: p.position || '' },
       } });
     } else {
-      setMoveDialog({ open: true, move: { mode: p.action, fillIn: p.fill_in, toStationId: p.action === 'reroute' ? p.to_station_id : undefined, date: selectedDate, reason: p.reason, notes: p.notes, apparatus: p.action === 'return' ? (p.apparatus_name || '') : undefined, position: p.action === 'return' ? (p.position || '') : undefined, getTakenSeats: (a) => takenSeatsFor(p.fill_in.from_station_id, a) } });
+      setMoveDialog({ open: true, move: { mode: p.type, fillIn: p.fill_in, toStationId: p.type === 'reroute' ? p.to_station_id : undefined, date: p.date || selectedDate, reason: p.reason, notes: p.notes, apparatus: p.type === 'return' ? (p.apparatus_name || '') : undefined, position: p.type === 'return' ? (p.position || '') : undefined, getTakenSeats: (a) => takenSeatsFor(p.fill_in.from_station_id, a) } });
     }
   };
 
@@ -257,7 +237,7 @@ export const DayOfStaffingPage = () => {
           </div>
           
           <div className="flex items-center gap-4">
-            {canEdit && <ChiefVoiceButton date={selectedDate} onConfirm={chiefConfirm} onEdit={chiefEdit} />}
+            {canEdit && <ChiefVoiceButton date={selectedDate} onExecuted={refreshAll} onEditOrder={chiefEdit} />}
             <BattalionSelector />
             <Badge className={`${getShiftBadgeClass(currentShift)} text-lg px-4 py-2`}>
               {currentShift} Shift
