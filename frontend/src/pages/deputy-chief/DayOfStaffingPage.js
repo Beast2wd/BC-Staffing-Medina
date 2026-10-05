@@ -12,7 +12,10 @@ import { usePersonDrag } from '../../components/fillin/usePersonDrag';
 import { FillInDropDialog } from '../../components/fillin/FillInDropDialog';
 import { FillInMoveDialog } from '../../components/fillin/FillInMoveDialog';
 import { PersonContextMenu } from '../../components/fillin/PersonContextMenu';
-import { GripVertical, ArrowRightLeft } from 'lucide-react';
+import { ChiefVoiceButton } from '../../components/fillin/ChiefVoiceButton';
+import { tourRangeFrom } from '../../utils/tourUtils';
+import { toast } from 'sonner';
+import { GripVertical, ArrowRightLeft, AlertTriangle } from 'lucide-react';
 
 export const DayOfStaffingPage = () => {
   const { api, canEdit } = useAuth();
@@ -75,6 +78,44 @@ export const DayOfStaffingPage = () => {
   }, [selectedDate, stations, allStations, apparatusAssignments, personnel]);
 
   const { dragging, ghost, tileProps, targetProps, isOver, over } = usePersonDrag(boardRef, canEdit, handleDrop);
+
+  // "Chief" voice orders — confirm card executes directly; "Edit details" reuses the drag dialogs prefilled
+  const takenSeatsFor = (stationId, apparatus) => {
+    const assignment = apparatusAssignments.find(a => a.station_id === stationId && a.apparatus_name === apparatus);
+    const taken = {};
+    Object.entries(assignment?.position_assignments || {}).forEach(([pid, seat]) => { const pp = personnel.find(x => x.id === pid); taken[seat] = pp ? pp.name : (assignment.personnel_names?.[pid] || 'taken'); });
+    return taken;
+  };
+  const chiefConfirm = async (p) => {
+    try {
+      let data;
+      if (p.action === 'fill_in') {
+        ({ data } = await api.post('/fill-ins', { personnel_id: p.personnel_id, to_station_id: p.to_station_id, start_date: selectedDate, end_date: p.duration === 'tour' ? tourRangeFrom(selectedDate).end : selectedDate, reason: p.reason, notes: p.notes, apparatus_name: p.apparatus_name, position: p.position }));
+      } else if (p.action === 'reroute') {
+        ({ data } = await api.post(`/fill-ins/${p.fill_in.id}/reroute`, { to_station_id: p.to_station_id, date: selectedDate, reason: p.reason, notes: p.notes }));
+      } else {
+        ({ data } = await api.post(`/fill-ins/${p.fill_in.id}/return`, { date: selectedDate, notes: p.notes }));
+      }
+      toast.success(p.summary);
+      if (data?.warning) toast.warning(data.warning, { duration: 8000, icon: <AlertTriangle className="h-4 w-4" /> });
+      refreshAll();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to record move');
+      throw error;
+    }
+  };
+  const chiefEdit = (p) => {
+    if (p.action === 'fill_in') {
+      setDropDialog({ open: true, drop: {
+        personnelId: p.personnel_id, name: `${p.rank} ${p.personnel_name}`.trim(), fromStationId: p.from_station_id, fromLabel: p.from_label,
+        toStationId: p.to_station_id, toLabel: p.to_label, apparatus: p.apparatus_name, date: selectedDate, inBattalion: p.in_battalion,
+        takenSeats: p.apparatus_name ? takenSeatsFor(p.to_station_id, p.apparatus_name) : {},
+        defaults: { reason: p.reason, notes: p.notes, duration: p.duration, position: p.position || '' },
+      } });
+    } else {
+      setMoveDialog({ open: true, move: { mode: p.action, fillIn: p.fill_in, toStationId: p.action === 'reroute' ? p.to_station_id : undefined, date: selectedDate, reason: p.reason, notes: p.notes } });
+    }
+  };
 
   const fetchVolunteerAssignments = async () => {
     try {
@@ -218,6 +259,7 @@ export const DayOfStaffingPage = () => {
           </div>
           
           <div className="flex items-center gap-4">
+            {canEdit && <ChiefVoiceButton date={selectedDate} onConfirm={chiefConfirm} onEdit={chiefEdit} />}
             <BattalionSelector />
             <Badge className={`${getShiftBadgeClass(currentShift)} text-lg px-4 py-2`}>
               {currentShift} Shift
@@ -271,7 +313,7 @@ export const DayOfStaffingPage = () => {
 
           {/* Staffing Details */}
           <div className="lg:col-span-9 space-y-4" ref={boardRef}>
-            {canEdit && <p className="text-xs text-muted-foreground -mb-1">Drag a person onto another station card to fill in (unassigned), or onto a specific apparatus row to seat them there. Drag a fill-in back to their home station to return them. Prefer the mouse? Right-click any person to pick the station and apparatus from a menu. On iPad / touch screens, tap a person for the same menu, or press and hold, then drag.</p>}
+            {canEdit && <p className="text-xs text-muted-foreground -mb-1">Drag a person onto another station card to fill in (unassigned), or onto a specific apparatus row to seat them there. Drag a fill-in back to their home station to return them. Prefer the mouse? Right-click any person to pick the station and apparatus from a menu. On iPad / touch screens, tap a person for the same menu, or press and hold, then drag. Or tap <strong>Chief</strong> and say the order out loud.</p>}
             {ghost && dragging && (
               <div className="fixed z-50 pointer-events-none rounded border-l-2 border-teal-500 bg-background/95 px-3 py-1.5 text-xs shadow-lg -translate-x-1/2 -translate-y-full" style={{ left: ghost.x, top: ghost.y - 12 }} data-testid="dos-drag-ghost">
                 {dragging.label}

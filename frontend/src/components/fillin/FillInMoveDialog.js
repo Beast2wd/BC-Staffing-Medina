@@ -25,7 +25,7 @@ export const FillInMoveDialog = ({ open, onOpenChange, move, onSaved }) => {
   useEffect(() => {
     if (!open) return;
     api.get('/stations').then(r => setStations(r.data)).catch(() => toast.error('Failed to load stations'));
-    setForm({ to_station_id: move?.toStationId || '', reason: REASONS[0], notes: '' });
+    setForm({ to_station_id: move?.toStationId || '', reason: move?.reason || REASONS[0], notes: move?.notes || '' });
   }, [open, move, api]);
 
   if (!move?.fillIn) return null;

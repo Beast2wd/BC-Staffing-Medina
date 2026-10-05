@@ -21,7 +21,7 @@ export const FillInDropDialog = ({ open, onOpenChange, drop, onSaved }) => {
   const [form, setForm] = useState({ reason: REASONS[0], notes: '', duration: 'shift', position: '' });
   const [now, setNow] = useState(new Date());
 
-  useEffect(() => { if (open) { setForm({ reason: REASONS[0], notes: '', duration: 'shift', position: '' }); setNow(new Date()); } }, [open, drop]);
+  useEffect(() => { if (open) { setForm({ reason: drop?.defaults?.reason || REASONS[0], notes: drop?.defaults?.notes || '', duration: drop?.defaults?.duration || 'shift', position: drop?.defaults?.position || '' }); setNow(new Date()); } }, [open, drop]);
 
   if (!drop) return null;
   const tour = tourRangeFrom(drop.date);
