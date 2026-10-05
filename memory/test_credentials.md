@@ -13,7 +13,7 @@
 
 ## Battalion Chief Account
 - **Payroll Number**: 100002
-- **Password**: bc123  (⚠ returned "Invalid credentials" in preview on 2026-10-04 — may need reseed)
+- **Password**: bc123  (re-created 2026-10-05 as "Test Battalion Chief", role battalion_chief, no station/personnel record — login verified)
 - **Role**: Battalion Chief
 
 ## Firefighter Account (for testing notifications)
