@@ -9,7 +9,7 @@ import { useSettings } from '../contexts/SettingsContext';
 import { useAuth } from '../context/AuthContext';
 import { useWebSocket } from '../contexts/WebSocketContext';
 import { toast } from 'sonner';
-import { Settings, Bell, RotateCcw, Wifi, WifiOff, Volume2, VolumeX, AlertTriangle } from 'lucide-react';
+import { Settings, Bell, RotateCcw, Wifi, WifiOff, Volume2, VolumeX, AlertTriangle, Mic } from 'lucide-react';
 
 export const SettingsPage = () => {
   const { settings, updateSetting, resetSettings } = useSettings();
@@ -21,6 +21,7 @@ export const SettingsPage = () => {
 
   const handleToggleMinStaffing = async (checked) => savePrefs({ min_staffing_alerts: checked }, checked ? 'Minimum staffing alerts enabled' : 'Minimum staffing alerts turned off');
   const handleScopeChange = async (scope) => savePrefs({ min_staffing_alert_scope: scope }, scope === 'battalion' ? 'Alerts limited to your battalion' : 'Alerts for the whole department');
+  const handleToggleChiefTalksBack = async (checked) => savePrefs({ chief_talks_back: checked }, checked ? 'Chief will read moves aloud before you confirm' : 'Chief talks back turned off');
 
   const savePrefs = async (body, successMsg) => {
     try {
@@ -168,6 +169,29 @@ export const SettingsPage = () => {
               </div>
             </CardContent>
           </Card>
+
+          {prefs?.can_manage_min_staffing_alerts && (
+            <Card data-testid="chief-talks-back-card">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Mic className="h-5 w-5 text-teal-500" />
+                  Chief Talks Back
+                </CardTitle>
+                <CardDescription>
+                  When you give Chief a voice order on Day of Staffing, Chief reads the proposed move back to you out loud before you confirm — handy for hands-free use. Off by default.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="flex items-center justify-between">
+                  <div className="space-y-0.5">
+                    <Label htmlFor="chief-talks-back-toggle" className="text-base">Read the move summary aloud</Label>
+                    <p className="text-sm text-muted-foreground">Applies to your account only. You can still read the card on screen either way.</p>
+                  </div>
+                  <Switch id="chief-talks-back-toggle" checked={!!prefs.chief_talks_back} onCheckedChange={handleToggleChiefTalksBack} data-testid="chief-talks-back-toggle" />
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
           {prefs?.can_manage_min_staffing_alerts && (
             <Card data-testid="min-staffing-alerts-card">

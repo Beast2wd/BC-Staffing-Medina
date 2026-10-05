@@ -3,6 +3,8 @@
 fill-in / re-route / return. Parsing only: the client confirms and executes via /fill-ins.
 """
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, Form
+from fastapi.responses import Response
+from pydantic import BaseModel
 from typing import Optional
 import json
 import os
@@ -73,7 +75,7 @@ Schema:
   "apparatus_name": string|null,      // exact apparatus name at the destination station, if spoken (e.g. "Engine 10", "Ladder 10", "Medic 10")
   "position": "A"|"B"|"C"|"D"|null,   // riding seat if spoken ("seat B", "B seat", "officer seat" = A, "driver" = B unless stated)
   "reason": one of {json.dumps(REASONS)} | null,
-  "notes": string|null,               // anything extra the speaker said that isn't captured above
+  "notes": string|null,               // ONLY extra detail not already captured (e.g. "until Engine 15 is back"); never repeat the person, stations, apparatus, seat or reason; null if nothing extra
   "duration": "shift" | "tour",       // "whole tour"/"both days"/"48" => tour; default shift
   "confidence": 0..1,
   "clarification": string|null        // if anything is ambiguous or no match, explain in one short sentence
@@ -93,6 +95,28 @@ def extract_json(text: str) -> dict:
     if not m:
         raise ValueError("no json")
     return json.loads(m.group(0))
+
+
+class SpeakRequest(BaseModel):
+    text: str
+
+
+@router.post("/speak")
+async def speak(data: SpeakRequest, current_user: dict = Depends(require_role(OFFICER_ROLES))):
+    """Chief talks back: read a short summary aloud (tts-1, onyx). Only used when the user enabled it."""
+    from emergentintegrations.llm.openai import OpenAITextToSpeech
+    api_key = os.getenv("EMERGENT_LLM_KEY")
+    if not api_key:
+        raise HTTPException(status_code=503, detail="Voice service not configured")
+    text = data.text.strip()[:600]
+    if not text:
+        raise HTTPException(status_code=400, detail="Nothing to say")
+    try:
+        audio = await OpenAITextToSpeech(api_key=api_key).generate_speech(text=text, model="tts-1", voice="onyx", speed=1.05)
+    except Exception as e:
+        print(f"Chief speak error: {e}")
+        raise HTTPException(status_code=502, detail="Speech unavailable")
+    return Response(content=audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
 
 @router.post("/parse")
@@ -187,6 +211,7 @@ async def parse_command(
             "duration": "tour" if parsed.get("duration") == "tour" else "shift",
             "confidence": parsed.get("confidence"),
             "summary": summary.strip(),
+            "spoken": re.sub(r"\s*[·—]\s*", ", ", summary).strip() + ". Confirm to record it.",
         },
         "clarification": parsed.get("clarification") if action == "unknown" else None,
     }

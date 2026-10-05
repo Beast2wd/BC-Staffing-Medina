@@ -4,7 +4,7 @@ import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
-import { Mic, Square, Loader2, ArrowRight, Check, Pencil, RotateCcw, AlertTriangle, Volume2 } from 'lucide-react';
+import { Mic, Square, Loader2, ArrowRight, Check, Pencil, RotateCcw, AlertTriangle, Volume2, VolumeX } from 'lucide-react';
 import { tourRangeFrom } from '../../utils/tourUtils';
 
 const EXAMPLES = [
@@ -20,14 +20,35 @@ export const ChiefVoiceButton = ({ date, onConfirm, onEdit }) => {
   const [phase, setPhase] = useState('idle'); // idle | recording | processing | review | saving
   const [result, setResult] = useState(null);
   const [seconds, setSeconds] = useState(0);
+  const [talksBack, setTalksBack] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const recRef = useRef(null);
   const chunksRef = useRef([]);
   const timerRef = useRef(null);
+  const audioRef = useRef(null);
   const supported = typeof window !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && typeof window.MediaRecorder !== 'undefined';
 
   const stopTracks = () => { recRef.current?.stream?.getTracks().forEach(t => t.stop()); };
-  const reset = () => { clearInterval(timerRef.current); setSeconds(0); setResult(null); setPhase('idle'); };
-  useEffect(() => () => { clearInterval(timerRef.current); stopTracks(); }, []);
+  const stopSpeaking = () => { if (audioRef.current) { audioRef.current.pause(); URL.revokeObjectURL(audioRef.current.src); audioRef.current = null; } setSpeaking(false); };
+  const reset = () => { clearInterval(timerRef.current); stopSpeaking(); setSeconds(0); setResult(null); setPhase('idle'); };
+  useEffect(() => () => { clearInterval(timerRef.current); stopTracks(); stopSpeaking(); }, []);
+  useEffect(() => { if (open) api.get('/users/me/preferences').then(r => setTalksBack(!!r.data.chief_talks_back)).catch(() => setTalksBack(false)); }, [open, api]);
+
+  // Chief talks back: read the proposal (or the clarification) aloud when the user enabled it in Settings
+  const speak = async (text) => {
+    if (!text) return;
+    stopSpeaking();
+    try {
+      const { data } = await api.post('/voice-command/speak', { text }, { responseType: 'blob' });
+      const audio = new Audio(URL.createObjectURL(data));
+      audioRef.current = audio;
+      audio.onended = () => setSpeaking(false);
+      audio.onerror = () => setSpeaking(false);
+      setSpeaking(true);
+      await audio.play();
+    } catch { setSpeaking(false); }
+  };
+  const spokenText = (r) => r?.proposal?.spoken || r?.clarification || r?.error || '';
 
   const startRecording = async () => {
     try {
@@ -56,6 +77,7 @@ export const ChiefVoiceButton = ({ date, onConfirm, onEdit }) => {
       fd.append('audio', new File([blob], `chief.${ext}`, { type: blob.type }));
       const { data } = await api.post('/voice-command/parse', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       setResult(data); setPhase('review');
+      if (talksBack) speak(spokenText(data));
     } catch (e) {
       toast.error(e.response?.data?.detail || 'Chief could not process that. Try again.');
       setPhase('idle');
@@ -63,6 +85,7 @@ export const ChiefVoiceButton = ({ date, onConfirm, onEdit }) => {
   };
 
   const confirm = async () => {
+    stopSpeaking();
     setPhase('saving');
     try { await onConfirm(result.proposal); setOpen(false); reset(); }
     catch { setPhase('review'); }
@@ -110,7 +133,18 @@ export const ChiefVoiceButton = ({ date, onConfirm, onEdit }) => {
 
           {(phase === 'review' || phase === 'saving') && result && (
             <div className="space-y-3">
-              <div className="rounded-md bg-muted/40 p-3 text-sm italic" data-testid="chief-transcript">“{result.transcript || '…'}”</div>
+              <div className="flex items-start gap-2">
+                <div className="flex-1 rounded-md bg-muted/40 p-3 text-sm italic" data-testid="chief-transcript">“{result.transcript || '…'}”</div>
+                <button
+                  type="button"
+                  onClick={() => (speaking ? stopSpeaking() : speak(spokenText(result)))}
+                  className={`h-9 w-9 shrink-0 rounded-md border flex items-center justify-center transition-colors ${speaking ? 'border-teal-500 bg-teal-500/15 text-teal-500' : 'text-muted-foreground hover:bg-muted/40'}`}
+                  title={speaking ? 'Stop' : talksBack ? 'Read it again' : 'Read aloud (turn on “Chief Talks Back” in Settings to hear this automatically)'}
+                  data-testid="chief-speak-btn"
+                >
+                  {speaking ? <Square className="h-4 w-4" /> : talksBack ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+                </button>
+              </div>
               {p ? (
                 <>
                   <div className="rounded-md border border-teal-500/40 bg-teal-500/5 p-3 space-y-2" data-testid="chief-proposal">
