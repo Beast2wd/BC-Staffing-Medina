@@ -4,7 +4,7 @@ import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
-import { Mic, Square, Loader2, ArrowRight, Check, Pencil, RotateCcw, AlertTriangle, Volume2, VolumeX, Ear, MessageCircleQuestion, CalendarOff, Clock } from 'lucide-react';
+import { Mic, Square, Loader2, ArrowRight, Check, Pencil, RotateCcw, AlertTriangle, Volume2, VolumeX, Ear, MessageCircleQuestion, CalendarOff, Clock, Radio } from 'lucide-react';
 import { useChiefAudio } from './useChiefAudio';
 import { executeOrder, matchVoiceAnswer } from './chiefUtils';
 
@@ -12,7 +12,7 @@ const EXAMPLES = [
   '“Chief, move Castillo from Station 15 to Ladder 10, seat B, for minimum staffing.”',
   '“Chief, move Lopez to Engine 20 and Smith to Medic 20.”',
   '“Chief, Castillo called in sick today.” · “Put Lopez on 12-hour overtime at Station 20.”',
-  '“Chief, who’s short today?” · “Where is Castillo?”',
+  '“Chief, who’s short today?” · “What’s the weather?” · “How do I return someone home?”',
 ];
 const LISTEN_SECONDS = 6;
 const TYPE_BADGE = {
@@ -57,14 +57,15 @@ const OrderCard = ({ o, result }) => {
 // Shared Chief flow. Props: open, onOpenChange, date, page, onExecuted(), onEditOrder?(order) (single staffing move → prefilled popup), autoStart
 export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEditOrder, autoStart = false }) => {
   const { api } = useAuth();
-  const audio = useChiefAudio();
+  const [talksBack, setTalksBack] = useState(false);
+  const [sensitivity, setSensitivity] = useState('normal');
+  const audio = useChiefAudio(sensitivity);
   const [phase, setPhase] = useState('idle'); // idle | recording | processing | review | listening | saving | done
   const [result, setResult] = useState(null);
   const [results, setResults] = useState(null);
   const [seconds, setSeconds] = useState(0);
   const [listenLeft, setListenLeft] = useState(0);
   const [heard, setHeard] = useState('');
-  const [talksBack, setTalksBack] = useState(false);
   const timerRef = useRef(null);
   const aliveRef = useRef(true);
   const phaseRef = useRef('idle');
@@ -73,7 +74,7 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
   useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; clearInterval(timerRef.current); }; }, []);
   useEffect(() => {
     if (!open) return;
-    api.get('/users/me/preferences').then(r => setTalksBack(!!r.data.chief_talks_back)).catch(() => setTalksBack(false));
+    api.get('/users/me/preferences').then(r => { setTalksBack(!!r.data.chief_talks_back); setSensitivity(r.data.chief_mic_sensitivity || 'normal'); }).catch(() => setTalksBack(false));
     reset();
     if (autoStart) setTimeout(() => startRecording(), 150);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -93,23 +94,26 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
     } catch { clearInterval(timerRef.current); audio.micError(); setPhaseSafe('idle'); }
   };
 
-  const submit = async (blob) => {
+  const submit = async (blob, transcript = null) => {
     setPhaseSafe('processing');
     try {
       const fd = new FormData();
       fd.append('date', date);
       fd.append('page', page || '');
-      fd.append('audio', new File([blob], blob.type.includes('mp4') ? 'chief.m4a' : 'chief.webm', { type: blob.type }));
+      if (transcript) fd.append('transcript', transcript);
+      else fd.append('audio', new File([blob], blob.type.includes('mp4') ? 'chief.m4a' : 'chief.webm', { type: blob.type }));
       const { data } = await api.post('/voice-command/parse', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       if (!aliveRef.current) return;
       setResult(data); setPhaseSafe('review');
-      if (talksBack) await audio.speak(data.spoken);
+      // Answers are always read aloud (hands-free); order read-back follows the Talks Back setting
+      if (data.intent === 'question' || talksBack) await audio.speak(data.spoken);
       if (aliveRef.current && phaseRef.current === 'review' && data.orders?.length) listenForAnswer(data);
     } catch (e) {
       toast.error(e.response?.data?.detail || 'Chief could not process that. Try again.');
       setPhaseSafe('idle');
     }
   };
+  const dailyBrief = () => submit(null, 'Chief, give me the daily briefing.');
 
   // Voice confirm: after the card is shown (and read back), listen briefly for confirm / cancel / edit.
   const listenForAnswer = async (data) => {
@@ -188,7 +192,14 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
                 : phase === 'processing' ? 'Working on it…' : 'Tap once and give the order — Chief stops when you pause'}
             </p>
             {phase === 'recording' && <p className="text-xs text-muted-foreground -mt-2">Tap the button to end early.</p>}
-            {phase === 'idle' && <ul className="text-xs text-muted-foreground space-y-1 w-full">{EXAMPLES.map(e => <li key={e}>{e}</li>)}</ul>}
+            {phase === 'idle' && (
+              <>
+                <Button variant="outline" size="sm" onClick={dailyBrief} className="gap-2 border-teal-500/50 text-teal-600 dark:text-teal-400" data-testid="chief-daily-brief-btn">
+                  <Radio className="h-4 w-4" /> Daily briefing
+                </Button>
+                <ul className="text-xs text-muted-foreground space-y-1 w-full">{EXAMPLES.map(e => <li key={e}>{e}</li>)}</ul>
+              </>
+            )}
           </div>
         )}
 

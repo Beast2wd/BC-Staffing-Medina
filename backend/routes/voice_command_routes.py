@@ -106,6 +106,53 @@ def staffing_snapshot(ctx: dict) -> str:
     return "\n".join(out_lines)
 
 
+PLATFORM_KNOWLEDGE = """
+PLATFORM KNOWLEDGE (you are the in-app expert for BC Staffing 360; answer how-to questions from this):
+- Daily Worksheet (dashboard): per-battalion staffing grid for the selected date — minimum staffing, personnel assigned, overtime (+), part-time (+), volunteer (+), hold-over (+), in/out-of-battalion fill-in (+/−), leave (−), totals/variance. Remarks & Notes panel below has tabs incl. "Battalion Fill-In" where every fill-in/re-route/return is auto-logged with a timestamp; that tab is the only place the fill-in log text can be edited.
+- On Duty: who is working today per station, fill-ins tagged "Fill-In from Sta X".
+- Shift calendar: 48-hour tours, 3 shifts (A/B/C). "Whole tour" = both days of the current 48-hour tour.
+- Deputy Chief → Day of Staffing: every person is a tile; drag onto a station (unassigned) or an apparatus row (seat A–D); right-click or tap a person for a menu (Fill in / detail to…, Return home, Re-route, Another battalion…); the popup asks reason (Minimum staffing, Cover vacancy, Deployment backfill, Training, Apparatus out of service, Other), notes, This shift / Whole tour, seat. Returning home can also set the home apparatus/seat. Minimum staffing WARNS only; it never blocks a chief.
+- Deputy Chief → Fill-Ins / Details: history of moves per person/day. Deputy Chief → All Battalions: department-wide below-minimum board. Deputy Chief → Tour Projections: projected manpower vs minimum for upcoming tours.
+- Battalion Chief menu: Overtime (one submission per person per calendar day; cannot submit on either day of their own scheduled tour), Leave (sick, vacation, holiday — 24 h default, deducts balances), Deployments (strike teams; backfill overtime), Deployment History, Part-time / Volunteer calendar.
+- Minimum Staffing Alerts: immediate in-app alerts to BC and above when a station drops below minimum; each user can opt out or limit to their battalion in Settings.
+- Reports: Daily Staffing Summary, Overtime, Deployment, Fill-In / Detail Summary, Chief Voice Command (locked transcript log; admins archive/delete with audit), Volunteer/Part-time hours, Time Off, Personnel, Leave Accrual Audit, Shift Coverage Heatmap. Print/CSV/PDF exports.
+- Settings: Chief Voice Assistant (Talks Back, Show Chief on all pages, Wake word "Chief", mic sensitivity), minimum staffing alert preferences, notifications.
+- Chief (you): tap once or say "Chief"; auto-stops when the speaker pauses; orders show a confirm card — say "confirm" / "cancel" / "edit"; nothing is recorded until confirmed. Questions are answered aloud immediately.
+"""
+
+
+def long_date(s: str) -> str:
+    try:
+        d = datetime.strptime(s, "%Y-%m-%d")
+        return f"{d.strftime('%B')} {d.day}, {d.year}"
+    except Exception:
+        return s
+
+
+def speakable(text: str) -> str:
+    """Dates as 'October 10, 2026', no symbols that read badly aloud."""
+    text = re.sub(r"\b(\d{4}-\d{2}-\d{2})\b", lambda m: long_date(m.group(1)), text or "")
+    text = re.sub(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", lambda m: long_date(f"{m.group(3)}-{int(m.group(1)):02d}-{int(m.group(2)):02d}"), text)
+    return re.sub(r"\s*[·—]\s*", ", ", text).strip()
+
+
+async def load_weather(current_user: dict) -> str:
+    try:
+        from routes.weather_routes import get_weather_forecast
+        w = await get_weather_forecast(latitude=None, longitude=None, current_user=current_user, tenant_id=get_tenant_id(current_user))
+    except Exception as e:
+        print(f"Chief weather unavailable: {e}")
+        return "Weather: unavailable right now."
+    c = w.get("current") or {}
+    ctx_now = await dept_now(get_tenant_id(current_user))
+    lines = [f"Real current date/time at the department: {ctx_now}. Weather now at {w.get('location', {}).get('name') or 'the department'}: {c.get('description')}, {c.get('temperature')}°F, feels like {c.get('feels_like')}°F, humidity {c.get('humidity')}%, wind {c.get('wind_direction')} {c.get('wind_speed')} mph, UV {c.get('uv')}. Forecast (real calendar days — if the officer asks about a day not listed, say the forecast only covers these days):"]
+    for d in (w.get("forecast") or [])[:3]:
+        lines.append(f"- {d.get('date')}: {d.get('description')}, high {d.get('temp_high')}°F / low {d.get('temp_low')}°F, rain chance {d.get('precipitation_chance')}%, wind up to {d.get('wind_speed')} mph")
+    for a in (w.get("alerts") or [])[:3]:
+        lines.append(f"- ALERT: {a.get('event') or a.get('headline')} ({a.get('severity')}) until {a.get('expires')}")
+    return "\n".join(lines)
+
+
 def build_system_prompt(ctx: dict) -> str:
     date = ctx["date"]
     d0 = datetime.strptime(date, "%Y-%m-%d")
@@ -120,10 +167,10 @@ def build_system_prompt(ctx: dict) -> str:
     ro_lines = "\n".join(f"- id={p['id']} | {p.get('rank', '')} {p['name']} | home station_id={p['station_id']} | shift={p.get('shift')} | {'ON DUTY today' if p['id'] in on_duty_ids else 'off today'}" for p in ctx["everyone"])
     fi_lines = "\n".join(f"- fill_in_id={f['id']} | {f.get('personnel_name')} (personnel_id={f['personnel_id']}) | home={f['from_station_id']} | currently at={f['to_station_id']}" for f in ctx["fill_ins"]) or "- none"
 
-    return f"""You are "Chief", a fire-department staffing assistant. The officer speaks ONE utterance. Output JSON only — no prose.
+    return f"""You are "Chief", a fire-department staffing assistant inside the BC Staffing 360 app, and a subject-matter expert on how this platform works. The officer speaks ONE utterance. Output JSON only — no prose.
 
-Working date: {date} ({ctx['shift']} shift on duty). "tomorrow" = {tomorrow}, "day after tomorrow" = {day_after}. Dates are YYYY-MM-DD.
-
+Working date: {date} ({ctx['shift']} shift on duty). "tomorrow" = {tomorrow}, "day after tomorrow" = {day_after}. Dates in JSON fields are YYYY-MM-DD, but inside "answer" ALWAYS write dates as "Month D, YYYY" (e.g. "October 10, 2026") because the answer is read aloud.
+{PLATFORM_KNOWLEDGE}
 STATIONS:
 {st_lines}
 
@@ -136,11 +183,13 @@ ACTIVE FILL-INS on {date} (people detailed away from home):
 STAFFING SNAPSHOT for {date} (count/minimum):
 {staffing_snapshot(ctx)}
 
+{ctx.get('weather', '')}
+
 Return exactly this shape:
 {{
   "intent": "orders" | "question" | "unknown",
   "orders": [ ...zero or more order objects... ],
-  "answer": string|null,          // for intent "question": a short spoken-style answer (1-3 sentences) using ONLY the snapshot above
+  "answer": string|null,          // for intent "question": a spoken-style answer using ONLY the data above (staffing, weather, platform how-to)
   "clarification": string|null    // if something is ambiguous / unmatched: one short sentence asking for what you need
 }}
 
@@ -161,7 +210,8 @@ Rules:
 - Reasons: "short"/"minimum"/"min staffing" => "Minimum staffing"; "vacancy"/"sick"/"vacation"/"out" => "Cover vacancy"; "deployment"/"strike team" => "Deployment backfill"; "training"/"class" => "Training"; "out of service"/"OOS" => "Apparatus out of service"; else "Other" if a reason was given, else null.
 - "whole tour"/"both days"/"48" => duration "tour"; otherwise "shift".
 - notes: ONLY extra detail not already captured; never repeat person/stations/apparatus/seat/reason; null if nothing extra.
-- Questions ("who's short", "what's Station 10 at", "where is Castillo", "who's on Engine 10", "who's available for overtime", "how many people are off") => intent "question" with a concise answer from the snapshot. Never invent data.
+- Questions ("who's short", "what's Station 10 at", "where is Castillo", "who's on Engine 10", "who's available for overtime", "how many people are off", "what's the weather / forecast / heat index", "how do I …" platform questions) => intent "question" with a concise answer (1-4 sentences) from the data above. Never invent data; if it isn't above, say so.
+- "daily briefing" / "brief me" / "morning report" / "give me the rundown" => intent "question"; answer is a spoken briefing (6-10 sentences) in this order: date + shift, weather and any alerts, stations below minimum with counts, active fill-ins, who is on leave, overtime assigned and available, then one closing line. Say numbers plainly.
 - Never invent ids. Use only ids listed above."""
 
 
@@ -248,12 +298,12 @@ def validate_order(o: dict, ctx: dict) -> dict:
 
 def spoken_text(result: dict) -> str:
     if result.get("answer"):
-        return result["answer"]
+        return speakable(result["answer"])
     if result.get("orders"):
-        parts = [re.sub(r"\s*[·—]\s*", ", ", o["summary"]) for o in result["orders"]]
+        parts = [speakable(o["summary"]) for o in result["orders"]]
         lead = "" if len(parts) == 1 else f"{len(parts)} orders. "
         return lead + ". ".join(parts) + ". Say confirm to record, or cancel."
-    return result.get("clarification") or result.get("error") or ""
+    return speakable(result.get("clarification") or result.get("error") or "")
 
 
 # ---------- endpoints ----------
@@ -270,6 +320,7 @@ async def parse_command(
         raise HTTPException(status_code=400, detail="Invalid date")
     scope = add_tenant_to_query({}, current_user)
     ctx = await load_context(scope, date)
+    ctx["weather"] = await load_weather(current_user)
 
     text = (transcript or "").strip()
     if not text:
@@ -277,7 +328,7 @@ async def parse_command(
             raise HTTPException(status_code=400, detail="Provide audio or transcript")
         data = await read_audio(audio)
         names = ", ".join(p["name"] for p in ctx["roster"][:200])
-        hint = f"Fire department staffing order or question. Stations: {', '.join('Station ' + str(s['station_number']) for s in ctx['stations'][:60])}. Apparatus: Engine, Ladder, Medic, Battalion, Truck, Rescue. Seats A B C D. Sick, vacation, overtime. Names: {names}"
+        hint = f"Fire department staffing order or question. Daily briefing, weather, forecast. Stations: {', '.join('Station ' + str(s['station_number']) for s in ctx['stations'][:60])}. Apparatus: Engine, Ladder, Medic, Battalion, Truck, Rescue. Seats A B C D. Sick, vacation, overtime. Names: {names}"
         text = await transcribe(data, audio.filename, hint[:1000])
 
     result = {"transcript": text, "intent": "unknown", "orders": [], "answer": None, "clarification": None, "error": None}

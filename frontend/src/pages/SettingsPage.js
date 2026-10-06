@@ -203,6 +203,20 @@ export const SettingsPage = () => {
                   </div>
                   <Switch id="chief-wake-word-toggle" checked={!!prefs.chief_wake_word} onCheckedChange={(c) => savePrefs({ chief_wake_word: c }, c ? 'Wake word on — say “Chief” to start an order' : 'Wake word off')} data-testid="chief-wake-word-toggle" />
                 </div>
+                <div className="flex items-center justify-between gap-4 border-t pt-4">
+                  <div className="space-y-0.5">
+                    <Label className="text-base">Mic sensitivity</Label>
+                    <p className="text-sm text-muted-foreground">Chief stops recording when you pause. Pick the environment you usually use it in so background noise doesn't keep it listening (or cut you off).</p>
+                  </div>
+                  <Select value={prefs.chief_mic_sensitivity || 'normal'} onValueChange={(v) => savePrefs({ chief_mic_sensitivity: v }, `Mic sensitivity set to ${v}`)}>
+                    <SelectTrigger className="w-56" data-testid="chief-sensitivity-select"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="quiet">Quiet room — most sensitive</SelectItem>
+                      <SelectItem value="normal">Normal — station / office</SelectItem>
+                      <SelectItem value="loud">Loud — apparatus bay / in the truck</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </CardContent>
             </Card>
           )}

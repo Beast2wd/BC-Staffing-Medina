@@ -3,8 +3,15 @@ import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
 import { pickMimeType, blobToFile } from './chiefUtils';
 
+// Mic sensitivity profiles: minimum speech threshold, noise-floor multiplier, and extra pause before auto-stop.
+export const SENSITIVITY = {
+  quiet:  { minThreshold: 0.008, floorMult: 2.0, pauseBonus: 0 },     // quiet office / station day room
+  normal: { minThreshold: 0.012, floorMult: 2.5, pauseBonus: 0 },
+  loud:   { minThreshold: 0.030, floorMult: 3.5, pauseBonus: 500 },   // apparatus bay / in the truck
+};
+
 // Mic recording + Chief talk-back playback shared by the dialog and the wake-word launcher.
-export const useChiefAudio = () => {
+export const useChiefAudio = (sensitivity = 'normal') => {
   const { api } = useAuth();
   const recRef = useRef(null);
   const chunksRef = useRef([]);
@@ -20,6 +27,7 @@ export const useChiefAudio = () => {
   // Watches the mic level and stops the recorder on its own after `silenceMs` of quiet following speech
   // (or after `graceMs` if nothing was said at all). Returns a cleanup function.
   const watchSilence = (stream, rec, { silenceMs, graceMs }) => {
+    const prof = SENSITIVITY[sensitivity] || SENSITIVITY.normal;
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return () => {};
     const ctx = new Ctx();
@@ -37,12 +45,12 @@ export const useChiefAudio = () => {
       for (let i = 0; i < buf.length; i += 1) sum += buf[i] * buf[i];
       const rms = Math.sqrt(sum / buf.length);
       if (samples < 4) { floor = Math.max(floor, rms); samples += 1; }   // first ~400 ms = room noise floor
-      const threshold = Math.max(0.012, floor * 2.5);
+      const threshold = Math.max(prof.minThreshold, floor * prof.floorMult);
       setLevel(Math.min(1, rms / 0.15));
       const now = Date.now();
       if (rms > threshold) { heard = true; lastVoice = now; setVoiceState('hearing'); }
       else if (heard) { setVoiceState(now - lastVoice > 400 ? 'finishing' : 'hearing'); }
-      if ((heard && now - lastVoice > silenceMs) || (!heard && now - started > graceMs)) {
+      if ((heard && now - lastVoice > silenceMs + prof.pauseBonus) || (!heard && now - started > graceMs)) {
         if (rec.state === 'recording') rec.stop();
       }
     }, 100);
@@ -64,7 +72,7 @@ export const useChiefAudio = () => {
       rec.start(250);
       setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, maxMs);
     });
-  }, []);
+  }, [sensitivity]);
 
   const stop = useCallback(() => { if (recRef.current?.state === 'recording') recRef.current.stop(); }, []);
   const cancelRecording = useCallback(() => { if (recRef.current) { recRef.current.onstop = () => { stopTracks(); setRecording(false); setLevel(0); setVoiceState('idle'); }; if (recRef.current.state === 'recording') recRef.current.stop(); recRef.current = null; } }, []);
