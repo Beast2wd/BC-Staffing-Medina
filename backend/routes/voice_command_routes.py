@@ -187,11 +187,17 @@ STAFFING SNAPSHOT for {date} (count/minimum):
 
 Return exactly this shape:
 {{
-  "intent": "orders" | "question" | "unknown",
+  "intent": "orders" | "question" | "report" | "unknown",
   "orders": [ ...zero or more order objects... ],
   "answer": string|null,          // for intent "question": a spoken-style answer using ONLY the data above (staffing, weather, platform how-to)
+  "report": null | {{"type": one of {json.dumps(list(REPORT_TYPES.keys()))}|null, "start_date": "YYYY-MM-DD"|null, "end_date": "YYYY-MM-DD"|null, "action": "show"|"print"|"export_csv"|"export_pdf"}},
   "clarification": string|null    // if something is ambiguous / unmatched: one short sentence asking for what you need
 }}
+
+Report requests ("run / show / open / pull up the overtime report for September", "fill-in report for last month", "print it", "export that to CSV", "show me August instead") => intent "report".
+- type aliases: overtime/OT => "overtime"; fill-in/detail => "fill-in"; deployment/strike team => "deployment"; daily/staffing summary/worksheet summary => "daily"; chief log/voice log => "chief-voice"; volunteer => "volunteer-hours"; part-time => "part-time-hours"; time off/leave summary => "time-off"; accrual/leave audit => "leave-accrual-audit"; heatmap/coverage => "shift-coverage-heatmap".
+- Resolve date words against the REAL current date given in the weather block (not the working date) unless a specific month/year is spoken: "last month" = full previous calendar month, "this month" = 1st..today, "September" = Sep 1..Sep 30 of the current year (previous year if that month is in the future), "year to date" = Jan 1..today, "this tour" = working date and the next day, "today" = working date. Daily report: start_date = end_date = the day asked (default working date). Other reports default to the last 30 days if no range spoken.
+- "print it" / "export it" / "show me <other range>" with no report type named => type null (the app keeps the report that is already on screen), action accordingly. Default action "show".
 
 Order objects (one per action; a single utterance may contain several, e.g. "move A to Engine 10 and B to Medic 10"):
 - {{"type":"fill_in", "personnel_id", "to_station_id", "apparatus_name"|null, "position":"A"|"B"|"C"|"D"|null, "reason": one of {json.dumps(REASONS)}|null, "notes"|null, "duration":"shift"|"tour", "date"}}
@@ -213,6 +219,14 @@ Rules:
 - Questions ("who's short", "what's Station 10 at", "where is Castillo", "who's on Engine 10", "who's available for overtime", "how many people are off", "what's the weather / forecast / heat index", "how do I …" platform questions) => intent "question" with a concise answer (1-4 sentences) from the data above. Never invent data; if it isn't above, say so.
 - "daily briefing" / "brief me" / "morning report" / "give me the rundown" => intent "question"; answer is a spoken briefing (6-10 sentences) in this order: date + shift, weather and any alerts, stations below minimum with counts, active fill-ins, who is on leave, overtime assigned and available, then one closing line. Say numbers plainly.
 - Never invent ids. Use only ids listed above."""
+
+
+REPORT_TYPES = {
+    "daily": "Daily Staffing Summary", "overtime": "Overtime Summary", "deployment": "Deployment Summary", "fill-in": "Fill-In / Detail Summary",
+    "chief-voice": "Chief Voice Command", "volunteer-hours": "Volunteer Hours Summary", "part-time-hours": "Part-Time Hours Report", "time-off": "Time Off Summary",
+    "leave-accrual-audit": "Leave Accrual Audit", "shift-coverage-heatmap": "Shift Coverage Heatmap",
+}
+REPORT_ACTIONS = ("show", "print", "export_csv", "export_pdf")
 
 
 def extract_json(text: str) -> dict:
@@ -331,7 +345,7 @@ async def parse_command(
         hint = f"Fire department staffing order or question. Daily briefing, weather, forecast. Stations: {', '.join('Station ' + str(s['station_number']) for s in ctx['stations'][:60])}. Apparatus: Engine, Ladder, Medic, Battalion, Truck, Rescue. Seats A B C D. Sick, vacation, overtime. Names: {names}"
         text = await transcribe(data, audio.filename, hint[:1000])
 
-    result = {"transcript": text, "intent": "unknown", "orders": [], "answer": None, "clarification": None, "error": None}
+    result = {"transcript": text, "intent": "unknown", "orders": [], "answer": None, "report": None, "clarification": None, "error": None}
     if not text:
         result["error"] = "I didn't catch that — try again."
     else:
@@ -345,6 +359,21 @@ async def parse_command(
         intent = parsed.get("intent") or "unknown"
         if intent == "question":
             result.update(intent="question", answer=(parsed.get("answer") or "").strip() or "I don't have that information in today's snapshot.")
+        elif intent == "report":
+            r = parsed.get("report") or {}
+            rtype = r.get("type") if r.get("type") in REPORT_TYPES else None
+            start = r.get("start_date") if valid_date(r.get("start_date")) else None
+            end = r.get("end_date") if valid_date(r.get("end_date")) else None
+            if start and end and end < start:
+                start, end = end, start
+            action = r.get("action") if r.get("action") in REPORT_ACTIONS else "show"
+            title = REPORT_TYPES.get(rtype, "current report")
+            if action == "show":
+                when = f" for {long_date(start)}" if start and start == end else (f" for {long_date(start)} through {long_date(end)}" if start and end else "")
+                result["answer"] = f"Opening the {title}{when}."
+            else:
+                result["answer"] = {"print": f"Printing the {title}.", "export_csv": f"Exporting the {title} to CSV.", "export_pdf": f"Exporting the {title} to PDF."}[action]
+            result.update(intent="report", report={"type": rtype, "title": title, "start_date": start, "end_date": end, "action": action})
         elif intent == "orders":
             orders, problems = [], []
             for o in (parsed.get("orders") or [])[:10]:
@@ -362,9 +391,9 @@ async def parse_command(
     log = {
         "id": str(uuid.uuid4()), **scope, "created_at": now, "dept_time": await dept_now(get_tenant_id(current_user)),
         "user_id": current_user["id"], "user_name": current_user.get("name") or current_user.get("payroll_number"), "user_role": current_user.get("role"),
-        "date": date, "page": page or "", "transcript": text, "intent": result["intent"], "answer": result["answer"], "clarification": result["clarification"],
+        "date": date, "page": page or "", "transcript": text, "intent": result["intent"], "answer": result["answer"], "clarification": result["clarification"], "report": result["report"],
         "orders": [{k: v for k, v in o.items() if k != "fill_in"} for o in result["orders"]],
-        "outcome": "answered" if result["intent"] == "question" else ("pending" if result["orders"] else "not_understood"),
+        "outcome": "answered" if result["intent"] == "question" else ("report_opened" if result["intent"] == "report" else ("pending" if result["orders"] else "not_understood")),
         "results": [], "archived": False,
     }
     await db.chief_voice_log.insert_one(log)
@@ -382,6 +411,34 @@ async def transcribe_only(audio: UploadFile = File(...), current_user: dict = De
 
 class SpeakRequest(BaseModel):
     text: str
+
+
+class ReportSummaryRequest(BaseModel):
+    report_type: str
+    title: str
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+    data: dict
+
+
+@router.post("/summarize-report")
+async def summarize_report(req: ReportSummaryRequest, current_user: dict = Depends(require_role(OFFICER_ROLES))):
+    """Spoken 2–4 sentence summary of a generated report (hands-free read-back)."""
+    from emergentintegrations.llm.chat import LlmChat, UserMessage
+    payload = json.dumps(req.data, default=str)
+    if len(payload) > 14000:
+        payload = payload[:14000] + " …(truncated)"
+    when = f"{long_date(req.start_date)} through {long_date(req.end_date)}" if req.start_date and req.end_date and req.start_date != req.end_date else long_date(req.start_date or req.end_date or "")
+    system = ("You are Chief, a fire-department staffing assistant. Summarize the report JSON for a battalion chief in 2 to 4 short spoken sentences: "
+              "lead with the headline totals, then the top station or person, then anything notable (zero results, below-minimum, failures). "
+              "Say numbers plainly, dates as 'October 10, 2026', no markdown, no field names. Never invent numbers that are not in the JSON.")
+    try:
+        chat = LlmChat(api_key=api_key(), session_id=f"chief-report-{uuid.uuid4()}", system_message=system).with_model("openai", "gpt-5.4")
+        text = await chat.send_message(UserMessage(text=f"Report: {req.title}. Period: {when}.\nJSON:\n{payload}"))
+        return {"summary": speakable(text.strip())}
+    except Exception as e:
+        print(f"Chief report summary error: {e}")
+        return {"summary": f"The {req.title} for {when} is on screen."}
 
 
 @router.post("/speak")

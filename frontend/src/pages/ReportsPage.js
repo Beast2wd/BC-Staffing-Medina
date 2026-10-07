@@ -17,6 +17,8 @@ import { Download, FileText, Calendar, Printer, FileSpreadsheet, User, Clock, Tr
 import { Label } from '../components/ui/label';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/ui/dropdown-menu';
 import { formatDisplayDate, formatDateRange } from '../utils/dateUtils';
+import { useSearchParams } from 'react-router-dom';
+import { useChiefAudio } from '../components/chief/useChiefAudio';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { Badge } from '../components/ui/badge';
@@ -34,6 +36,10 @@ export const ReportsPage = () => {
   const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
   const [reportData, setReportData] = useState(null);
   const [loading, setLoading] = useState(false);
+  // Voice-driven mode ("Hey Chief, run the overtime report for September"): /reports?type=&start=&end=&auto=1&say=1&action=print|export_csv|export_pdf
+  const [searchParams] = useSearchParams();
+  const chiefAudio = useChiefAudio();
+  const voiceRef = useRef({ pending: false, say: false, action: null, key: '' });
   const reportRef = useRef(null);
   
   // New state for part-time and personnel reports
@@ -255,12 +261,51 @@ export const ReportsPage = () => {
       
       setReportData(response.data);
       toast.success('Report generated');
+      if (voiceRef.current.say || voiceRef.current.action) afterVoiceGenerate(response.data);
     } catch (error) {
       toast.error('Failed to generate report');
       console.error(error);
     } finally {
       setLoading(false);
     }
+  };
+
+  // Voice mode: apply URL params → generate → read summary aloud → print/export if asked
+  useEffect(() => {
+    const type = searchParams.get('type');
+    const key = searchParams.toString();
+    if (!type || searchParams.get('auto') !== '1' || voiceRef.current.key === key) return;
+    voiceRef.current = { pending: true, say: searchParams.get('say') === '1', action: searchParams.get('action'), key };
+    setReportType(type);
+    if (searchParams.get('start')) setStartDate(searchParams.get('start'));
+    if (searchParams.get('end')) setEndDate(searchParams.get('end'));
+    if (type === 'part-time-hours') setPtDateMode('custom');
+  }, [searchParams]);
+  useEffect(() => {
+    const sp = searchParams;
+    const matches = reportType === sp.get('type') && (!sp.get('start') || startDate === sp.get('start')) && (!sp.get('end') || endDate === sp.get('end'));
+    if (!voiceRef.current.pending || !matches) return;
+    voiceRef.current.pending = false;
+    if (reportType === 'chief-voice') { afterVoiceGenerate({ note: 'Chief Voice Command log is on screen' }); return; }
+    if (reportType === 'personnel' || reportType === 'voice-feedback-export' || reportType === 'deployment-roster-export') { chiefAudio.speak(`The ${reportType.replace(/-/g, ' ')} needs a selection on screen first.`); return; }
+    const t = setTimeout(generateReport, 50);
+    return () => clearTimeout(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reportType, startDate, endDate, searchParams]);
+
+  const afterVoiceGenerate = async (data) => {
+    const { say, action } = voiceRef.current;
+    voiceRef.current.say = false; voiceRef.current.action = null;
+    const title = ({ daily: 'Daily Staffing Summary', overtime: 'Overtime Summary', deployment: 'Deployment Summary', 'fill-in': 'Fill-In / Detail Summary', 'chief-voice': 'Chief Voice Command', 'volunteer-hours': 'Volunteer Hours Summary', 'time-off': 'Time Off Summary', 'part-time-hours': 'Part-Time Hours Report', 'leave-accrual-audit': 'Leave Accrual Audit', 'shift-coverage-heatmap': 'Shift Coverage Heatmap' })[reportType] || 'Report';
+    if (say) {
+      try {
+        const { data: s } = await api.post('/voice-command/summarize-report', { report_type: reportType, title, start_date: startDate, end_date: endDate, data: data || {} });
+        await chiefAudio.speak(s.summary);
+      } catch { /* summary is best-effort */ }
+    }
+    if (action === 'print') setTimeout(handlePrint, 300);
+    else if (action === 'export_csv') setTimeout(handleExportCsv, 300);
+    else if (action === 'export_pdf') setTimeout(handleExportPdf, 300);
   };
 
   const handlePrint = () => {
@@ -271,6 +316,7 @@ export const ReportsPage = () => {
     
     const printContent = reportRef.current;
     const printWindow = window.open('', '_blank');
+    if (!printWindow) { toast.error('Pop-up blocked — allow pop-ups for this site, or tap Print.'); return; }
     
     // Determine report title based on type
     const getReportTitle = () => {

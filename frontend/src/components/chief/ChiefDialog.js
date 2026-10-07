@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../ui/dialog';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
@@ -57,6 +58,8 @@ const OrderCard = ({ o, result }) => {
 // Shared Chief flow. Props: open, onOpenChange, date, page, onExecuted(), onEditOrder?(order) (single staffing move → prefilled popup), autoStart
 export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEditOrder, autoStart = false, initialCommand = '' }) => {
   const { api } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [talksBack, setTalksBackState] = useState(false);
   const talksBackRef = useRef(false);
   const setTalksBack = (v) => { talksBackRef.current = v; setTalksBackState(v); };
@@ -107,6 +110,7 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
       const { data } = await api.post('/voice-command/parse', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       if (!aliveRef.current) return;
       setResult(data); setPhaseSafe('review');
+      if (data.intent === 'report') { openReport(data); return; }
       // Answers are always read aloud (hands-free); order read-back follows the Talks Back setting
       if (data.intent === 'question' || talksBackRef.current) await audio.speak(data.spoken);
       if (aliveRef.current && phaseRef.current === 'review' && data.orders?.length) listenForAnswer(data);
@@ -116,6 +120,24 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
     }
   };
   const dailyBrief = () => submit(null, 'Chief, give me the daily briefing.');
+
+  // Report requests: say what we're doing, then hand off to the Reports page (URL-driven; it auto-generates, reads the summary, prints/exports)
+  const openReport = (data) => {
+    const r = data.report || {};
+    const current = new URLSearchParams(location.search);
+    const params = new URLSearchParams();
+    const type = r.type || (location.pathname === '/reports' ? current.get('type') : null) || 'daily';
+    params.set('type', type);
+    if (r.start_date) params.set('start', r.start_date); else if (current.get('start')) params.set('start', current.get('start'));
+    if (r.end_date) params.set('end', r.end_date); else if (current.get('end')) params.set('end', current.get('end'));
+    params.set('auto', '1'); params.set('say', '1');
+    if (r.action && r.action !== 'show') params.set('action', r.action);
+    params.set('v', String(Date.now()));
+    audio.speak(data.spoken);
+    navigate(`/reports?${params.toString()}`);
+    onOpenChange(false);
+    setTimeout(reset, 300);
+  };
 
   // Voice confirm: after the card is shown (and read back), listen briefly for confirm / cancel / edit.
   const listenForAnswer = async (data) => {

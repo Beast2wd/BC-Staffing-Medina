@@ -13,7 +13,7 @@ import { formatDateRange } from '../../utils/dateUtils';
 
 const OUTCOME = {
   confirmed: ['Confirmed', 'bg-green-600'], partial: ['Partial', 'bg-amber-500'], failed: ['Failed', 'bg-red-600'], cancelled: ['Cancelled', 'bg-muted text-foreground'],
-  edited: ['Edited manually', 'bg-sky-600'], answered: ['Question answered', 'bg-indigo-500'], pending: ['Pending', 'bg-muted text-foreground'], not_understood: ['Not understood', 'bg-muted text-foreground'],
+  edited: ['Edited manually', 'bg-sky-600'], answered: ['Question answered', 'bg-indigo-500'], report_opened: ['Report opened', 'bg-teal-600'], pending: ['Pending', 'bg-muted text-foreground'], not_understood: ['Not understood', 'bg-muted text-foreground'],
 };
 const fmt = (iso) => iso ? new Date(iso).toLocaleString() : '—';
 
@@ -27,6 +27,7 @@ const EntryRow = ({ e, isAdmin, onAction }) => {
       <TableCell className="text-xs">
         {e.orders?.length > 0 && <ul className="list-disc pl-4 space-y-0.5">{e.orders.map((o, i) => <li key={i}>{o.summary}{e.results?.[i]?.error && <span className="text-red-500"> — {e.results[i].error}</span>}</li>)}</ul>}
         {e.answer && <p>{e.answer}</p>}
+        {e.report && <p className="text-muted-foreground">{e.report.title}{e.report.start_date ? ` · ${e.report.start_date}${e.report.end_date && e.report.end_date !== e.report.start_date ? ` → ${e.report.end_date}` : ''}` : ''} · {e.report.action}</p>}
         {e.clarification && <p className="text-amber-600 dark:text-amber-400">{e.clarification}</p>}
       </TableCell>
       <TableCell><Badge className={color}>{label}</Badge>{e.confirmed_by_voice && <div className="text-[10px] text-muted-foreground mt-1">by voice</div>}{e.archived && <div className="text-[10px] text-muted-foreground mt-1">archived {fmt(e.archived_at)} by {e.archived_by}{e.archive_reason ? ` — ${e.archive_reason}` : ''}</div>}</TableCell>
