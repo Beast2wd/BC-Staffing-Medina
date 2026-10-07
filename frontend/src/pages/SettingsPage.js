@@ -198,10 +198,10 @@ export const SettingsPage = () => {
                 </div>
                 <div className="flex items-center justify-between border-t pt-4">
                   <div className="space-y-0.5">
-                    <Label htmlFor="chief-wake-word-toggle" className="text-base">Wake word — “Chief”</Label>
-                    <p className="text-sm text-muted-foreground">Keeps the mic listening while the app is open and starts an order when you say “Chief”. Best-effort: works in Chrome/Edge and recent Safari; needs mic permission. Off by default.</p>
+                    <Label htmlFor="chief-wake-word-toggle" className="text-base">“Hey Chief” wake word</Label>
+                    <p className="text-sm text-muted-foreground">On every page, say “Hey Chief…” and Chief opens and listens — no button needed. You can also say the whole order in one breath (“Hey Chief, move Castillo to Engine 10”). Needs mic permission; on iPad, tap anywhere once after loading to arm it. On by default.</p>
                   </div>
-                  <Switch id="chief-wake-word-toggle" checked={!!prefs.chief_wake_word} onCheckedChange={(c) => savePrefs({ chief_wake_word: c }, c ? 'Wake word on — say “Chief” to start an order' : 'Wake word off')} data-testid="chief-wake-word-toggle" />
+                  <Switch id="chief-wake-word-toggle" checked={prefs.chief_wake_word !== false} onCheckedChange={(c) => savePrefs({ chief_wake_word: c }, c ? 'Wake word on — say “Hey Chief” on any page' : 'Wake word off — press the Chief button to talk')} data-testid="chief-wake-word-toggle" />
                 </div>
                 <div className="flex items-center justify-between gap-4 border-t pt-4">
                   <div className="space-y-0.5">

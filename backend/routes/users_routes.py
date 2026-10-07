@@ -40,7 +40,7 @@ async def get_my_preferences(current_user: dict = Depends(get_current_user)):
         "min_staffing_alert_scope": user.get("min_staffing_alert_scope", "department"),
         "chief_talks_back": bool(user.get("chief_talks_back", False)),
         "chief_everywhere": bool(user.get("chief_everywhere", True)),
-        "chief_wake_word": bool(user.get("chief_wake_word", False)),
+        "chief_wake_word": bool(user.get("chief_wake_word", True)),
         "chief_mic_sensitivity": user.get("chief_mic_sensitivity", "normal"),
         "my_battalion_id": bat["id"] if bat else None,
         "my_battalion_name": (bat.get("name") or f"Battalion {bat.get('battalion_number')}") if bat else None,

@@ -55,9 +55,11 @@ const OrderCard = ({ o, result }) => {
 };
 
 // Shared Chief flow. Props: open, onOpenChange, date, page, onExecuted(), onEditOrder?(order) (single staffing move → prefilled popup), autoStart
-export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEditOrder, autoStart = false }) => {
+export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEditOrder, autoStart = false, initialCommand = '' }) => {
   const { api } = useAuth();
-  const [talksBack, setTalksBack] = useState(false);
+  const [talksBack, setTalksBackState] = useState(false);
+  const talksBackRef = useRef(false);
+  const setTalksBack = (v) => { talksBackRef.current = v; setTalksBackState(v); };
   const [sensitivity, setSensitivity] = useState('normal');
   const audio = useChiefAudio(sensitivity);
   const [phase, setPhase] = useState('idle'); // idle | recording | processing | review | listening | saving | done
@@ -74,9 +76,9 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
   useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; clearInterval(timerRef.current); }; }, []);
   useEffect(() => {
     if (!open) return;
-    api.get('/users/me/preferences').then(r => { setTalksBack(!!r.data.chief_talks_back); setSensitivity(r.data.chief_mic_sensitivity || 'normal'); }).catch(() => setTalksBack(false));
     reset();
-    if (autoStart) setTimeout(() => startRecording(), 150);
+    api.get('/users/me/preferences').then(r => { setTalksBack(!!r.data.chief_talks_back); setSensitivity(r.data.chief_mic_sensitivity || 'normal'); }).catch(() => setTalksBack(false))
+      .finally(() => { if (!aliveRef.current) return; if (initialCommand) submit(null, initialCommand); else if (autoStart) startRecording(); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -106,7 +108,7 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
       if (!aliveRef.current) return;
       setResult(data); setPhaseSafe('review');
       // Answers are always read aloud (hands-free); order read-back follows the Talks Back setting
-      if (data.intent === 'question' || talksBack) await audio.speak(data.spoken);
+      if (data.intent === 'question' || talksBackRef.current) await audio.speak(data.spoken);
       if (aliveRef.current && phaseRef.current === 'review' && data.orders?.length) listenForAnswer(data);
     } catch (e) {
       toast.error(e.response?.data?.detail || 'Chief could not process that. Try again.');
@@ -154,11 +156,11 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
     else toast.error(`${failed} of ${res.length} orders could not be recorded`);
     res.filter(r => r.warning).forEach(r => toast.warning(r.warning, { duration: 8000, icon: <AlertTriangle className="h-4 w-4" /> }));
     onExecuted?.();
-    if (talksBack) audio.speak(failed === 0 ? 'Recorded.' : `${failed} order${failed > 1 ? 's' : ''} could not be recorded. Check the card.`);
+    if (talksBackRef.current) audio.speak(failed === 0 ? 'Recorded.' : `${failed} order${failed > 1 ? 's' : ''} could not be recorded. Check the card.`);
     setPhaseSafe('done');
   };
 
-  const cancel = (data = result, byVoice = false) => { logOutcome(data, 'cancelled', [], byVoice); if (talksBack && byVoice) audio.speak('Cancelled.'); reset(); };
+  const cancel = (data = result, byVoice = false) => { logOutcome(data, 'cancelled', [], byVoice); if (talksBackRef.current && byVoice) audio.speak('Cancelled.'); reset(); };
   const edit = (data = result) => { logOutcome(data, 'edited', []); onEditOrder(data.orders[0]); close(); };
 
   const canEdit = result?.orders?.length === 1 && onEditOrder && ['fill_in', 'reroute', 'return'].includes(result.orders[0].type);

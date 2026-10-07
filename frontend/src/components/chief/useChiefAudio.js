@@ -3,6 +3,8 @@ import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
 import { pickMimeType, blobToFile } from './chiefUtils';
 
+const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+
 // Mic sensitivity profiles: minimum speech threshold, noise-floor multiplier, and extra pause before auto-stop.
 export const SENSITIVITY = {
   quiet:  { minThreshold: 0.008, floorMult: 2.0, pauseBonus: 0 },     // quiet office / station day room
@@ -78,8 +80,25 @@ export const useChiefAudio = (sensitivity = 'normal') => {
   const cancelRecording = useCallback(() => { if (recRef.current) { recRef.current.onstop = () => { stopTracks(); setRecording(false); setLevel(0); setVoiceState('idle'); }; if (recRef.current.state === 'recording') recRef.current.stop(); recRef.current = null; } }, []);
 
   const stopSpeaking = useCallback(() => {
-    if (audioRef.current) { audioRef.current.pause(); URL.revokeObjectURL(audioRef.current.src); audioRef.current = null; }
+    if (audioRef.current) { audioRef.current.pause(); if (audioRef.current.src.startsWith('blob:')) URL.revokeObjectURL(audioRef.current.src); audioRef.current.removeAttribute('src'); }
     setSpeaking(false);
+  }, []);
+
+  // One persistent <audio> element, unlocked on the first tap/click so Safari/Chrome let Chief talk after a
+  // voice-only launch (autoplay rules). The same element is then reused for every spoken reply.
+  const player = () => {
+    if (!audioRef.current) { audioRef.current = new Audio(); audioRef.current.preload = 'auto'; }
+    return audioRef.current;
+  };
+  useEffect(() => {
+    const unlock = () => {
+      const a = player();
+      if (a.src && !a.paused) return;
+      a.muted = true; a.src = SILENT_WAV;
+      a.play().then(() => { a.pause(); a.muted = false; }).catch(() => { a.muted = false; });
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    return () => window.removeEventListener('pointerdown', unlock);
   }, []);
 
   // Resolves when playback ends (or immediately on failure) so callers can chain "listen for confirm".
@@ -88,10 +107,14 @@ export const useChiefAudio = (sensitivity = 'normal') => {
     stopSpeaking();
     try {
       const { data } = await api.post('/voice-command/speak', { text }, { responseType: 'blob' });
-      const audio = new Audio(URL.createObjectURL(data));
-      audioRef.current = audio;
+      const a = player();
+      a.muted = false;
+      a.src = URL.createObjectURL(data);
       setSpeaking(true);
-      await new Promise((resolve) => { audio.onended = resolve; audio.onerror = resolve; audio.play().catch(resolve); });
+      await new Promise((resolve) => {
+        a.onended = resolve; a.onerror = resolve;
+        a.play().catch(() => { toast.message('Tap the speaker icon to hear Chief', { description: 'The browser needs one tap before it can play audio.' }); resolve(); });
+      });
     } catch { /* speech is best-effort */ }
     setSpeaking(false);
   }, [api, stopSpeaking]);
