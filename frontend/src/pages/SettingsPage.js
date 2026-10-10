@@ -175,10 +175,10 @@ export const SettingsPage = () => {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <Mic className="h-5 w-5 text-teal-500" />
-                  Chief Voice Assistant
+                  Chief<sup className="text-[10px] font-normal ml-0.5">™</sup> — “Hey Chief” voice assistant
                 </CardTitle>
                 <CardDescription>
-                  Chief takes spoken staffing orders (fill-ins, returns, sick calls, overtime) and answers staffing questions. Nothing is recorded until you confirm — say “confirm” or tap.
+                  Say “Hey Chief” on any page or tap the Chief button. Chief takes spoken staffing orders (fill-ins, returns, sick calls, overtime), runs reports, gives the daily briefing and answers staffing questions. Nothing is recorded until you confirm — say “confirm” or tap.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-5">

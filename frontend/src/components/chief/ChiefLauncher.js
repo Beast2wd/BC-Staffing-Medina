@@ -81,11 +81,11 @@ export const ChiefLauncher = () => {
   const { active: wakeActive, blocked, supported } = useWakeWord(wakeEnabled && micGranted, open, ({ command }) => { setLaunch({ autoStart: !command, command }); setOpen(true); });
 
   if (!onPage) return null;
-  const title = !wakeEnabled ? 'Chief — voice orders (wake word off in Settings)'
-    : !supported ? 'Chief — this browser has no wake-word support; tap to talk'
+  const title = !wakeEnabled ? 'Chief™ — tap to talk (“Hey Chief” wake word is off in Settings)'
+    : !supported ? 'Chief™ — this browser can’t listen for “Hey Chief”; tap to talk'
     : blocked ? 'Microphone blocked — allow the mic to use “Hey Chief”'
     : !micGranted ? 'Tap Chief once to allow the mic — then “Hey Chief” listens on its own'
-    : wakeActive ? 'Listening for “Hey Chief…” — or tap to talk' : 'Tap once to arm “Hey Chief” listening';
+    : wakeActive ? 'Chief™ is listening for “Hey Chief…” — or tap to talk' : 'Tap once to arm “Hey Chief” listening';
   return (
     <>
       {showFab && (

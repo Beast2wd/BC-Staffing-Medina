@@ -10,10 +10,10 @@ import { useChiefAudio } from './useChiefAudio';
 import { executeOrder, matchVoiceAnswer, weatherWidgetLocation } from './chiefUtils';
 
 const EXAMPLES = [
-  '“Chief, move Castillo from Station 15 to Ladder 10, seat B, for minimum staffing.”',
-  '“Chief, move Lopez to Engine 20 and Smith to Medic 20.”',
-  '“Chief, Castillo called in sick today.” · “Put Lopez on 12-hour overtime at Station 20.”',
-  '“Chief, who’s short today?” · “What’s the weather?” · “How do I return someone home?”',
+  '“Hey Chief, move Castillo from Station 15 to Ladder 10, seat B, for minimum staffing.”',
+  '“Hey Chief, move Lopez to Engine 20 and Smith to Medic 20.”',
+  '“Hey Chief, Castillo called in sick today.” · “Put Lopez on 12-hour overtime at Station 20.”',
+  '“Hey Chief, who’s short today?” · “What’s the weather?” · “How do I return someone home?”',
 ];
 const LISTEN_SECONDS = 6;
 const TYPE_BADGE = {
@@ -194,8 +194,8 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
     <Dialog open={open} onOpenChange={(o) => { if (!o) close(); else onOpenChange(true); }}>
       <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto" data-testid="chief-dialog">
         <DialogHeader>
-          <DialogTitle className="font-heading uppercase flex items-center gap-2"><Volume2 className="h-5 w-5 text-teal-500" /> Chief — voice orders</DialogTitle>
-          <DialogDescription>Say who, where, and why — or ask a staffing question. Chief stops listening when you pause. Nothing is recorded until you confirm (say “confirm” or tap).</DialogDescription>
+          <DialogTitle className="font-heading uppercase flex items-center gap-2"><Volume2 className="h-5 w-5 text-teal-500" /> Chief<sup className="text-[10px] font-normal normal-case ml-0.5">™</sup></DialogTitle>
+          <DialogDescription>Say “Hey Chief…” on any page, or tap the Chief button. Say who, where, and why — or ask a staffing question. Chief stops listening when you pause. Nothing is recorded until you confirm (say “confirm” or tap).</DialogDescription>
         </DialogHeader>
 
         {!audio.supported && <p className="text-sm text-red-500" data-testid="chief-unsupported">This browser can't record audio. Use Safari on iPad or Chrome/Edge on desktop.</p>}

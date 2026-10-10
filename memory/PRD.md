@@ -1403,3 +1403,6 @@ NOTE: auth changes require integration_expert playbook first.
 - NWS bands (match widget): Caution 80, Extreme Caution 90, Danger 103, Extreme Danger 125. Spoken callout from Extreme Caution (≥90 feels-like) up; forecast look-ahead when today's high ≥103 (Danger+) and worse than now.
 - Fires on daily briefing + any weather/temperature question (`WEATHER_Q` regex on transcript). Callout is deterministic (`heat_safety()` in voice_command_routes.py), prepended to `answer` so it's spoken first; LLM told not to add its own warning. `result.heat_safety` → orange/red "Heat Safety" banner in ChiefDialog (`chief-heat-safety`).
 - Side fix: weather_routes cache hit set `location.name=None` for coordinate lookups → now keeps the API place name.
+
+## Chief™ branding decision — 2026-10-10
+- Product/brand name: **Chief™** (shown with ™ in dialog title, Settings card, Reports "Chief™ Voice Command"). Wake phrase / marketing feature name: **"Hey Chief"** (FAB label when listening, Day of Staffing header button, all example prompts, Settings copy). User intends to trademark "Hey Chief" — advised: trademark (not patent) covers the name; patent would cover the confirm-before-execute voice staffing method; consult IP attorney before wide public demo.

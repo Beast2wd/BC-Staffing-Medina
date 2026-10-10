@@ -96,7 +96,7 @@ export const ChiefVoiceReport = ({ startDate, endDate }) => {
   return (
     <div className="space-y-6" data-testid="chief-voice-report">
       <div className="text-center pb-4 border-b">
-        <h2 className="font-heading text-2xl uppercase font-bold flex items-center justify-center gap-2"><Mic className="h-6 w-6 text-teal-500" /> Chief Voice Command</h2>
+        <h2 className="font-heading text-2xl uppercase font-bold flex items-center justify-center gap-2"><Mic className="h-6 w-6 text-teal-500" /> Chief<sup className="text-xs font-normal ml-0.5">™</sup> Voice Command</h2>
         <p className="text-muted-foreground">{formatDateRange(startDate, endDate)}</p>
         <p className="text-xs text-muted-foreground mt-2 flex items-center justify-center gap-1"><Lock className="h-3 w-3" /> Locked transcript record — entries can't be edited. Admins may archive or delete; every such action is written to the audit trail.</p>
       </div>

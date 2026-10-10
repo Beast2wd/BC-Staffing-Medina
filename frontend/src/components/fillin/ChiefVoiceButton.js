@@ -9,7 +9,7 @@ export const ChiefVoiceButton = ({ date, onExecuted, onEditOrder }) => {
   return (
     <>
       <Button variant="outline" onClick={() => setOpen(true)} className="gap-2 border-teal-500/60 text-teal-600 dark:text-teal-400 hover:bg-teal-500/10" data-testid="chief-voice-btn">
-        <Mic className="h-4 w-4" /> Chief
+        <Mic className="h-4 w-4" /> Hey Chief
       </Button>
       <ChiefDialog open={open} onOpenChange={setOpen} date={date} page="/deputy-chief/day-of-staffing" onExecuted={onExecuted} onEditOrder={onEditOrder} />
     </>
