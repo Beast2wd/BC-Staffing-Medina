@@ -6,7 +6,8 @@ import { Mic, Ear, EarOff } from 'lucide-react';
 import { ChiefDialog } from './ChiefDialog';
 import { useWakeWord } from './useWakeWord';
 import { MicPermissionTip } from './MicPermissionTip';
-import { queryMicPermission, micTipDismissed, MIC_GRANTED_EVENT, isSafari, isIOSLike, isStandalone } from './micPermission';
+import { toast } from 'sonner';
+import { queryMicPermission, resolveMicGranted, micGrantedBefore, micTipDismissed, MIC_GRANTED_EVENT, isSafari, isIOSLike, isStandalone } from './micPermission';
 
 const OFFICER_ROLES = ['admin', 'battalion_chief', 'captain', 'lieutenant'];
 const NO_CHIEF = ['/login', '/', '/super-admin'];
@@ -21,8 +22,8 @@ const useMicGranted = () => {
     const onGrant = () => setGranted(true);
     queryMicPermission().then((st) => {
       status = st;
-      setGranted(st.state === 'granted');
-      if ('onchange' in st) st.onchange = () => setGranted(st.state === 'granted');
+      setGranted(resolveMicGranted(st.state));
+      if ('onchange' in st) st.onchange = () => setGranted(resolveMicGranted(st.state));
     });
     window.addEventListener(MIC_GRANTED_EVENT, onGrant);
     return () => { window.removeEventListener(MIC_GRANTED_EVENT, onGrant); if (status) status.onchange = null; };
@@ -61,6 +62,18 @@ export const ChiefLauncher = () => {
     window.addEventListener(MIC_GRANTED_EVENT, onGrant);
     return () => window.removeEventListener(MIC_GRANTED_EVENT, onGrant);
   }, []);
+
+  // Returning Safari user who hasn't locked the mic to Allow yet: one gentle reminder per session (toast, not a pop-up).
+  useEffect(() => {
+    if (!eligible || !prefs || !(isSafari || isIOSLike) || isStandalone || micTipDismissed() || !micGrantedBefore()) return;
+    if (sessionStorage.getItem('chief_mic_nudged')) return;
+    sessionStorage.setItem('chief_mic_nudged', '1');
+    toast.message('Still getting the microphone pop-up?', {
+      description: 'Set this site to Allow once and “Hey Chief” starts on its own.',
+      duration: 15000,
+      action: { label: 'Show me how', onClick: () => setTipPending(true) },
+    });
+  }, [eligible, prefs]);
 
   const onPage = eligible && prefs && !NO_CHIEF.includes(location.pathname) && !location.pathname.startsWith('/platform');
   const showFab = onPage && prefs.chief_everywhere !== false && !FAB_HIDDEN_ON.includes(location.pathname);

@@ -18,6 +18,10 @@ export const queryMicPermission = async () => {
   return { state: localStorage.getItem(GRANTED_KEY) ? 'granted' : 'unknown', onchange: null };
 };
 
+// Safari reports "prompt" even after the site is set to Allow, so a past grant on this device counts too.
+export const micGrantedBefore = () => !!localStorage.getItem(GRANTED_KEY);
+export const resolveMicGranted = (state) => state === 'granted' || (state !== 'denied' && micGrantedBefore());
+
 export const markMicGranted = () => {
   localStorage.setItem(GRANTED_KEY, '1');
   window.dispatchEvent(new CustomEvent(MIC_GRANTED_EVENT));
