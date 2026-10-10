@@ -48,3 +48,13 @@ export const blobToFile = (blob) => {
   const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('webm') ? 'webm' : 'wav';
   return new File([blob], `chief.${ext}`, { type: blob.type || 'audio/webm' });
 };
+
+// Same location the weather widget is showing: device GPS by default, or none (department/manual city) when the
+// user pinned a location themselves — so Chief and the widget always report the same weather.
+export const weatherWidgetLocation = () => {
+  if (localStorage.getItem('weather.manualLocation') === '1') return null;
+  try {
+    const c = JSON.parse(localStorage.getItem('weather.deviceLocation') || 'null');
+    return c?.latitude && c?.longitude ? { latitude: c.latitude, longitude: c.longitude } : null;
+  } catch { return null; }
+};

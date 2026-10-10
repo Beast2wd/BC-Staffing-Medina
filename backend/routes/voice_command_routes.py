@@ -136,16 +136,18 @@ def speakable(text: str) -> str:
     return re.sub(r"\s*[·—]\s*", ", ", text).strip()
 
 
-async def load_weather(current_user: dict) -> str:
+async def load_weather(current_user: dict, latitude: Optional[float] = None, longitude: Optional[float] = None) -> str:
     try:
         from routes.weather_routes import get_weather_forecast
-        w = await get_weather_forecast(latitude=None, longitude=None, current_user=current_user, tenant_id=get_tenant_id(current_user))
+        w = await get_weather_forecast(latitude=latitude, longitude=longitude, current_user=current_user, tenant_id=get_tenant_id(current_user))
     except Exception as e:
         print(f"Chief weather unavailable: {e}")
         return "Weather: unavailable right now."
     c = w.get("current") or {}
     ctx_now = await dept_now(get_tenant_id(current_user))
-    lines = [f"Real current date/time at the department: {ctx_now}. Weather now at {w.get('location', {}).get('name') or 'the department'}: {c.get('description')}, {c.get('temperature')}°F, feels like {c.get('feels_like')}°F, humidity {c.get('humidity')}%, wind {c.get('wind_direction')} {c.get('wind_speed')} mph, UV {c.get('uv')}. Forecast (real calendar days — if the officer asks about a day not listed, say the forecast only covers these days):"]
+    place = w.get('location', {}).get('name') or 'the department'
+    where = f"{place} (the officer's current device location)" if latitude is not None else f"{place} (the location set on the weather widget)"
+    lines = [f"Real current date/time at the department: {ctx_now}. Weather now at {where} — always say the place name when answering weather: {c.get('description')}, {c.get('temperature')}°F, feels like {c.get('feels_like')}°F, humidity {c.get('humidity')}%, wind {c.get('wind_direction')} {c.get('wind_speed')} mph, UV {c.get('uv')}. Forecast (real calendar days — if the officer asks about a day not listed, say the forecast only covers these days):"]
     for d in (w.get("forecast") or [])[:3]:
         lines.append(f"- {d.get('date')}: {d.get('description')}, high {d.get('temp_high')}°F / low {d.get('temp_low')}°F, rain chance {d.get('precipitation_chance')}%, wind up to {d.get('wind_speed')} mph")
     for a in (w.get("alerts") or [])[:3]:
@@ -327,6 +329,8 @@ async def parse_command(
     date: str = Form(...),
     transcript: Optional[str] = Form(None),
     page: Optional[str] = Form(None),
+    latitude: Optional[float] = Form(None),
+    longitude: Optional[float] = Form(None),
     audio: Optional[UploadFile] = File(None),
     current_user: dict = Depends(require_role(OFFICER_ROLES)),
 ):
@@ -334,7 +338,7 @@ async def parse_command(
         raise HTTPException(status_code=400, detail="Invalid date")
     scope = add_tenant_to_query({}, current_user)
     ctx = await load_context(scope, date)
-    ctx["weather"] = await load_weather(current_user)
+    ctx["weather"] = await load_weather(current_user, latitude, longitude)
 
     text = (transcript or "").strip()
     if not text:

@@ -7,7 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
 import { Mic, Square, Loader2, ArrowRight, Check, Pencil, RotateCcw, AlertTriangle, Volume2, VolumeX, Ear, MessageCircleQuestion, CalendarOff, Clock, Radio } from 'lucide-react';
 import { useChiefAudio } from './useChiefAudio';
-import { executeOrder, matchVoiceAnswer } from './chiefUtils';
+import { executeOrder, matchVoiceAnswer, weatherWidgetLocation } from './chiefUtils';
 
 const EXAMPLES = [
   '“Chief, move Castillo from Station 15 to Ladder 10, seat B, for minimum staffing.”',
@@ -105,6 +105,8 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
       const fd = new FormData();
       fd.append('date', date);
       fd.append('page', page || '');
+      const loc = weatherWidgetLocation();
+      if (loc) { fd.append('latitude', loc.latitude); fd.append('longitude', loc.longitude); }
       if (transcript) fd.append('transcript', transcript);
       else fd.append('audio', new File([blob], blob.type.includes('mp4') ? 'chief.m4a' : 'chief.webm', { type: blob.type }));
       const { data } = await api.post('/voice-command/parse', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
