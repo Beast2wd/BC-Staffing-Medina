@@ -136,23 +136,65 @@ def speakable(text: str) -> str:
     return re.sub(r"\s*[·—]\s*", ", ", text).strip()
 
 
-async def load_weather(current_user: dict, latitude: Optional[float] = None, longitude: Optional[float] = None) -> str:
+HEAT_BANDS = [  # NWS heat index bands (same as the weather widget)
+    (125, "Extreme Danger", "extreme", "Heat stroke is likely. Limit exterior work, rotate crews every 15 to 20 minutes, mandatory rehab and active cooling, and push hydration."),
+    (103, "Danger", "danger", "Heat stroke risk. Stage rehab early, rotate crews often, push hydration, and watch for cramps, exhaustion and confusion."),
+    (90, "Extreme Caution", "extreme-caution", "Rotate crews, push hydration, and watch for cramps and exhaustion."),
+    (80, "Caution", "caution", "Fatigue possible with prolonged exposure. Keep water on every rig."),
+]
+HEAT_SPEAK_MIN = 90      # spoken callout from Extreme Caution and up
+HEAT_LOOKAHEAD_MIN = 103 # mention the forecast high when it reaches Danger or worse
+WEATHER_Q = re.compile(r"\b(weather|temp(erature)?s?|hot|heat|humid|forecast|feels like|briefing|brief me|rundown|morning report)\b", re.I)
+
+
+def heat_band(temp):
+    if temp is None:
+        return None
+    for lo, label, level, advice in HEAT_BANDS:
+        if temp >= lo:
+            return {"threshold": lo, "label": label, "level": level, "advice": advice}
+    return None
+
+
+# Heat safety callout from the current feels-like and today's forecast high. None when nothing to warn about.
+def heat_safety(w: dict) -> Optional[dict]:
+    c = w.get("current") or {}
+    feels = c.get("feels_like")
+    place = (w.get("location") or {}).get("name") or "the department"
+    today = (w.get("forecast") or [{}])[0]
+    high = today.get("temp_high")
+    now_band, high_band = heat_band(feels), heat_band(high)
+    speak_now = now_band and feels >= HEAT_SPEAK_MIN
+    lookahead = high_band and high >= HEAT_LOOKAHEAD_MIN and (not now_band or high_band["threshold"] > now_band["threshold"])
+    if not speak_now and not lookahead:
+        return None
+    band = now_band if speak_now else high_band
+    parts = []
+    if speak_now:
+        parts.append(f"Heat safety: feels like {feels} degrees in {place} — {now_band['label']}. {now_band['advice']}")
+    if lookahead:
+        parts.append((f"Forecast high is {high} degrees — expect {high_band['label']} later today." if speak_now
+                      else f"Heat safety: forecast high in {place} is {high} degrees today — expect {high_band['label']} conditions later in the shift. {high_band['advice']}"))
+    return {"level": band["level"], "label": band["label"], "feels_like": feels, "forecast_high": high, "forecast_label": high_band["label"] if high_band else None, "place": place, "spoken": " ".join(parts)}
+
+
+async def load_weather(current_user: dict, latitude: Optional[float] = None, longitude: Optional[float] = None):
     try:
         from routes.weather_routes import get_weather_forecast
         w = await get_weather_forecast(latitude=latitude, longitude=longitude, current_user=current_user, tenant_id=get_tenant_id(current_user))
     except Exception as e:
         print(f"Chief weather unavailable: {e}")
-        return "Weather: unavailable right now."
+        return "Weather: unavailable right now.", None
     c = w.get("current") or {}
     ctx_now = await dept_now(get_tenant_id(current_user))
     place = w.get('location', {}).get('name') or 'the department'
     where = f"{place} (the officer's current device location)" if latitude is not None else f"{place} (the location set on the weather widget)"
-    lines = [f"Real current date/time at the department: {ctx_now}. Weather now at {where} — always say the place name when answering weather: {c.get('description')}, {c.get('temperature')}°F, feels like {c.get('feels_like')}°F, humidity {c.get('humidity')}%, wind {c.get('wind_direction')} {c.get('wind_speed')} mph, UV {c.get('uv')}. Forecast (real calendar days — if the officer asks about a day not listed, say the forecast only covers these days):"]
+    lines = [f"Real current date/time at the department: {ctx_now}. Weather now at {where} — always say the place name when answering weather; do NOT add your own heat-safety warning, the system prepends one when needed: {c.get('description')}, {c.get('temperature')}°F, feels like {c.get('feels_like')}°F, humidity {c.get('humidity')}%, wind {c.get('wind_direction')} {c.get('wind_speed')} mph, UV {c.get('uv')}. Forecast (real calendar days — if the officer asks about a day not listed, say the forecast only covers these days):"]
     for d in (w.get("forecast") or [])[:3]:
         lines.append(f"- {d.get('date')}: {d.get('description')}, high {d.get('temp_high')}°F / low {d.get('temp_low')}°F, rain chance {d.get('precipitation_chance')}%, wind up to {d.get('wind_speed')} mph")
     for a in (w.get("alerts") or [])[:3]:
         lines.append(f"- ALERT: {a.get('event') or a.get('headline')} ({a.get('severity')}) until {a.get('expires')}")
-    return "\n".join(lines)
+    return "\n".join(lines), heat_safety(w)
 
 
 def build_system_prompt(ctx: dict) -> str:
@@ -338,7 +380,7 @@ async def parse_command(
         raise HTTPException(status_code=400, detail="Invalid date")
     scope = add_tenant_to_query({}, current_user)
     ctx = await load_context(scope, date)
-    ctx["weather"] = await load_weather(current_user, latitude, longitude)
+    ctx["weather"], heat = await load_weather(current_user, latitude, longitude)
 
     text = (transcript or "").strip()
     if not text:
@@ -363,6 +405,9 @@ async def parse_command(
         intent = parsed.get("intent") or "unknown"
         if intent == "question":
             result.update(intent="question", answer=(parsed.get("answer") or "").strip() or "I don't have that information in today's snapshot.")
+            if heat and WEATHER_Q.search(text):
+                result["heat_safety"] = heat
+                result["answer"] = f"{heat['spoken']} {result['answer']}"
         elif intent == "report":
             r = parsed.get("report") or {}
             rtype = r.get("type") if r.get("type") in REPORT_TYPES else None

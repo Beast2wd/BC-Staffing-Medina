@@ -5,7 +5,7 @@ import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
-import { Mic, Square, Loader2, ArrowRight, Check, Pencil, RotateCcw, AlertTriangle, Volume2, VolumeX, Ear, MessageCircleQuestion, CalendarOff, Clock, Radio } from 'lucide-react';
+import { Mic, Square, Loader2, ArrowRight, Check, Pencil, RotateCcw, AlertTriangle, Volume2, VolumeX, Ear, MessageCircleQuestion, CalendarOff, Clock, Radio, Thermometer } from 'lucide-react';
 import { useChiefAudio } from './useChiefAudio';
 import { executeOrder, matchVoiceAnswer, weatherWidgetLocation } from './chiefUtils';
 
@@ -239,6 +239,19 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
                 {audio.speaking ? <Square className="h-4 w-4" /> : talksBack ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
               </button>
             </div>
+
+            {result.heat_safety && (
+              <div className={`rounded-md border p-3 flex gap-2 text-sm ${['danger', 'extreme'].includes(result.heat_safety.level) ? 'border-red-500/60 bg-red-500/10' : 'border-orange-500/60 bg-orange-500/10'}`} data-testid="chief-heat-safety">
+                <Thermometer className={`h-4 w-4 mt-0.5 shrink-0 ${['danger', 'extreme'].includes(result.heat_safety.level) ? 'text-red-500' : 'text-orange-500'}`} />
+                <div>
+                  <p className="font-heading uppercase tracking-wide text-xs">Heat Safety — {result.heat_safety.label}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {result.heat_safety.feels_like != null && <>Feels like {result.heat_safety.feels_like}° in {result.heat_safety.place}</>}
+                    {result.heat_safety.forecast_high != null && <> · Forecast high {result.heat_safety.forecast_high}°{result.heat_safety.forecast_label ? ` (${result.heat_safety.forecast_label})` : ''}</>}
+                  </p>
+                </div>
+              </div>
+            )}
 
             {result.intent === 'question' && (
               <div className="rounded-md border border-sky-500/40 bg-sky-500/5 p-3 flex gap-2 text-sm" data-testid="chief-answer">

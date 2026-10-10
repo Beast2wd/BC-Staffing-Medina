@@ -109,7 +109,7 @@ async def get_weather_forecast(
         cache_time, cache_data = cached
         if datetime.now(timezone.utc) - cache_time < timedelta(seconds=CACHE_TTL_SECONDS):
             # Return cached data with updated location name
-            cache_data["location"]["name"] = location_name
+            cache_data["location"]["name"] = location_name or cache_data["location"].get("name")
             cache_data["cached"] = True
             return cache_data
     
@@ -136,7 +136,7 @@ async def get_weather_forecast(
                 # Return cached data if available
                 if cached:
                     _, cache_data = cached
-                    cache_data["location"]["name"] = location_name
+                    cache_data["location"]["name"] = location_name or cache_data["location"].get("name")
                     cache_data["cached"] = True
                     cache_data["rate_limited"] = True
                     return cache_data
@@ -151,7 +151,7 @@ async def get_weather_forecast(
         # Return cached data if available on error
         if cached:
             _, cache_data = cached
-            cache_data["location"]["name"] = location_name
+            cache_data["location"]["name"] = location_name or cache_data["location"].get("name")
             cache_data["cached"] = True
             cache_data["error_fallback"] = True
             return cache_data
