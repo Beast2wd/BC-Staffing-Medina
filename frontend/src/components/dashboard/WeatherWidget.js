@@ -182,15 +182,43 @@ export const WeatherWidget = () => {
     }
   };
 
+  const DEVICE_LOC_KEY = 'weather.deviceLocation';
+  const [usingDeviceLocation, setUsingDeviceLocation] = useState(false);
+
+  // On login/load: show weather for where this device actually is (no refresh needed). The department's saved
+  // location stays untouched — it's only the fallback when location access is denied/unavailable.
+  const loadDeviceWeather = () => {
+    if (!navigator.geolocation) { fetchWeather(); return; }
+    let cached = null;
+    try { cached = JSON.parse(localStorage.getItem(DEVICE_LOC_KEY) || 'null'); } catch { cached = null; }
+    if (cached?.latitude && Date.now() - (cached.at || 0) < 24 * 60 * 60 * 1000) {
+      fetchWeather(cached.latitude, cached.longitude); setUsingDeviceLocation(true);   // instant, then refine below
+    } else {
+      fetchWeather();
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        const moved = !cached || Math.abs(cached.latitude - latitude) > 0.01 || Math.abs(cached.longitude - longitude) > 0.01;
+        localStorage.setItem(DEVICE_LOC_KEY, JSON.stringify({ latitude, longitude, at: Date.now() }));
+        setUsingDeviceLocation(true);
+        if (moved) fetchWeather(latitude, longitude);
+      },
+      () => { /* denied/unavailable → department location already shown */ },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 10 * 60 * 1000 }
+    );
+  };
+
   useEffect(() => {
-    fetchWeather();
+    loadDeviceWeather();
     
     // Auto-refresh weather every 30 minutes
     const refreshInterval = setInterval(() => {
-      fetchWeather();
+      loadDeviceWeather();
     }, 30 * 60 * 1000); // 30 minutes in milliseconds
     
     return () => clearInterval(refreshInterval);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleDetectLocation = () => {
@@ -460,6 +488,7 @@ export const WeatherWidget = () => {
                           {weather.location.city && weather.location.region 
                             ? `${weather.location.city}, ${weather.location.region}`
                             : weather.location.name || 'Unknown Location'}
+                          {usingDeviceLocation && <span className="ml-1 rounded-full border border-current/40 px-1.5 text-[10px] uppercase tracking-wide opacity-80" title="Weather for where this device is right now" data-testid="weather-current-location-badge">Current location</span>}
                         </p>
                       )}
                       <div className="flex items-baseline gap-1">
