@@ -182,100 +182,80 @@ export const WeatherWidget = () => {
     }
   };
 
+  // Per-device view override on top of the department's saved city: {type:'device'} or {type:'city', latitude, longitude, name}.
+  // Sticks across reloads / pull-to-refresh; the widget ↻ button clears it and goes back to the department city.
+  const OVERRIDE_KEY = 'weather.override';
   const DEVICE_LOC_KEY = 'weather.deviceLocation';
-  const MANUAL_LOC_KEY = 'weather.manualLocation';
-  const [usingDeviceLocation, setUsingDeviceLocation] = useState(false);
+  const readOverride = () => { try { return JSON.parse(localStorage.getItem(OVERRIDE_KEY) || 'null'); } catch { return null; } };
+  const [override, setOverrideState] = useState(readOverride);
+  const setOverride = (o) => { if (o) localStorage.setItem(OVERRIDE_KEY, JSON.stringify(o)); else localStorage.removeItem(OVERRIDE_KEY); setOverrideState(o); };
+  const usingDeviceLocation = override?.type === 'device';
 
-  // On login/load: show weather for where this device actually is (no refresh needed) — UNLESS the user has set a
-  // location themselves; that choice sticks across reloads / pull-to-refresh until they press the weather refresh button.
-  const loadDeviceWeather = (force = false) => {
-    if (!force && localStorage.getItem(MANUAL_LOC_KEY) === '1') { setUsingDeviceLocation(false); fetchWeather(); return; }
-    if (force) localStorage.removeItem(MANUAL_LOC_KEY);
-    if (!navigator.geolocation) { fetchWeather(undefined, undefined, force); return; }
-    let cached = null;
-    try { cached = JSON.parse(localStorage.getItem(DEVICE_LOC_KEY) || 'null'); } catch { cached = null; }
-    if (cached?.latitude && Date.now() - (cached.at || 0) < 24 * 60 * 60 * 1000 && !force) {
-      fetchWeather(cached.latitude, cached.longitude); setUsingDeviceLocation(true);   // instant, then refine below
-    } else if (!force) {
-      fetchWeather();
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const { latitude, longitude } = pos.coords;
+  const locateDevice = (opts = {}) => new Promise((resolve, reject) => {
+    if (!navigator.geolocation) { reject(new Error('unsupported')); return; }
+    navigator.geolocation.getCurrentPosition((pos) => {
+      const { latitude, longitude } = pos.coords;
+      localStorage.setItem(DEVICE_LOC_KEY, JSON.stringify({ latitude, longitude, at: Date.now() }));
+      resolve({ latitude, longitude });
+    }, reject, { enableHighAccuracy: false, timeout: 15000, maximumAge: 10 * 60 * 1000, ...opts });
+  });
+
+  const loadWeather = async (showToast = false) => {
+    const o = readOverride();
+    if (o?.type === 'city' && o.latitude && o.longitude) { fetchWeather(o.latitude, o.longitude, showToast); return; }
+    if (o?.type === 'device') {
+      let cached = null;
+      try { cached = JSON.parse(localStorage.getItem(DEVICE_LOC_KEY) || 'null'); } catch { cached = null; }
+      if (cached?.latitude) fetchWeather(cached.latitude, cached.longitude);   // instant, then refine
+      try {
+        const { latitude, longitude } = await locateDevice();
         const moved = !cached || Math.abs(cached.latitude - latitude) > 0.01 || Math.abs(cached.longitude - longitude) > 0.01;
-        localStorage.setItem(DEVICE_LOC_KEY, JSON.stringify({ latitude, longitude, at: Date.now() }));
-        setUsingDeviceLocation(true);
-        if (moved || force) fetchWeather(latitude, longitude, force);
-      },
-      () => { if (force) fetchWeather(undefined, undefined, true); /* denied/unavailable → department location */ },
-      { enableHighAccuracy: false, timeout: 10000, maximumAge: force ? 0 : 10 * 60 * 1000 }
-    );
+        if (moved || !cached || showToast) fetchWeather(latitude, longitude, showToast);
+      } catch { if (!cached) { toast.error('Location unavailable — showing the department city.'); setOverride(null); fetchWeather(); } }
+      return;
+    }
+    fetchWeather(undefined, undefined, showToast);
   };
 
+  // ↻ — refresh and go back to the department's saved city.
+  const resetToDepartment = () => { setOverride(null); fetchWeather(undefined, undefined, true); };
+
   useEffect(() => {
-    loadDeviceWeather();
+    loadWeather();
     
     // Auto-refresh weather every 30 minutes
     const refreshInterval = setInterval(() => {
-      loadDeviceWeather();
+      loadWeather();
     }, 30 * 60 * 1000); // 30 minutes in milliseconds
     
     return () => clearInterval(refreshInterval);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleDetectLocation = () => {
+  const [saveAsDefault, setSaveAsDefault] = useState(false);
+
+  // "Use My Current Location" — switches this device to GPS weather; the department's saved city is left alone.
+  const handleDetectLocation = async () => {
     if (!navigator.geolocation) {
       toast.error('Geolocation is not supported by your browser');
       return;
     }
-
     setDetecting(true);
     toast.info('Detecting your location...');
-    
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        const { latitude, longitude } = position.coords;
-        try {
-          // Use backend proxy for reverse geocoding
-          const geoResponse = await api.get('/weather/reverse-geocode', {
-            params: { latitude, longitude }
-          });
-          
-          const locationDisplayName = geoResponse.data.display_name || geoResponse.data.name || `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
-          
-          // Save the location
-          await api.put('/weather/location', null, {
-            params: { latitude, longitude, location_name: locationDisplayName }
-          });
-          
-          toast.success(`Weather location set to ${locationDisplayName}`);
-          setLocationDialog(false);
-          localStorage.setItem(MANUAL_LOC_KEY, '1');
-          setUsingDeviceLocation(false);
-          
-          // Refresh weather with new location
-          await fetchWeather(latitude, longitude);
-        } catch (err) {
-          console.error('Location save error:', err);
-          toast.error('Failed to save location. Please try manual entry.');
-        } finally {
-          setDetecting(false);
-        }
-      },
-      (err) => {
-        setDetecting(false);
-        console.error('Geolocation error:', err);
-        if (err.code === 1) {
-          toast.error('Location access denied. Please enable location permissions or use manual entry.');
-        } else if (err.code === 2) {
-          toast.error('Location unavailable. Please try manual entry.');
-        } else {
-          toast.error('Location request timed out. Please try manual entry.');
-        }
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-    );
+    try {
+      const { latitude, longitude } = await locateDevice({ enableHighAccuracy: true, maximumAge: 0 });
+      setOverride({ type: 'device' });
+      setLocationDialog(false);
+      toast.success('Showing weather for your current location');
+      await fetchWeather(latitude, longitude);
+    } catch (err) {
+      console.error('Geolocation error:', err);
+      if (err.code === 1) toast.error('Location access denied. Please enable location permissions or use manual entry.');
+      else if (err.code === 2) toast.error('Location unavailable. Please try manual entry.');
+      else toast.error('Location request timed out. Please try manual entry.');
+    } finally {
+      setDetecting(false);
+    }
   };
 
   const handleSaveManualLocation = async () => {
@@ -304,20 +284,17 @@ export const WeatherWidget = () => {
       const { latitude, longitude, display_name, name, region } = location;
       const locationDisplayName = display_name || `${name}, ${region}`;
       
-      // Save the location
-      await api.put('/weather/location', null, {
-        params: { 
-          latitude, 
-          longitude, 
-          location_name: locationDisplayName 
-        }
-      });
-      
-      toast.success(`Weather location set to ${locationDisplayName}`);
+      if (isAdmin && saveAsDefault) {
+        await api.put('/weather/location', null, { params: { latitude, longitude, location_name: locationDisplayName } });
+        setOverride(null);
+        toast.success(`Department weather city set to ${locationDisplayName}`);
+      } else {
+        setOverride({ type: 'city', latitude, longitude, name: locationDisplayName });
+        toast.success(`Showing weather for ${locationDisplayName}`);
+      }
       setLocationDialog(false);
       setLocationName('');
-      localStorage.setItem(MANUAL_LOC_KEY, '1');
-      setUsingDeviceLocation(false);
+      setSaveAsDefault(false);
       
       // Refresh weather with new location
       await fetchWeather(latitude, longitude);
@@ -352,7 +329,7 @@ export const WeatherWidget = () => {
         <CardContent className="p-4">
           <div className="flex items-center justify-between">
             <span className="text-sm text-muted-foreground">{error}</span>
-            <Button variant="ghost" size="sm" onClick={() => loadDeviceWeather(true)}>
+            <Button variant="ghost" size="sm" onClick={resetToDepartment}>
               <RefreshCw className="h-4 w-4" />
             </Button>
           </div>
@@ -492,10 +469,12 @@ export const WeatherWidget = () => {
                       {weather.location && (
                         <p className={`text-xs font-medium flex items-center gap-1 mb-0.5 ${heatWarning ? 'opacity-90' : 'text-sky-600 dark:text-sky-400'}`}>
                           <MapPin className="h-3 w-3" />
-                          {weather.location.city && weather.location.region 
+                          {override?.type === 'city' && override.name ? override.name
+                            : weather.location.city && weather.location.region 
                             ? `${weather.location.city}, ${weather.location.region}`
                             : weather.location.name || 'Unknown Location'}
-                          {usingDeviceLocation && <span className="ml-1 rounded-full border border-current/40 px-1.5 text-[10px] uppercase tracking-wide opacity-80" title="Weather for where this device is right now" data-testid="weather-current-location-badge">Current location</span>}
+                          {usingDeviceLocation && <span className="ml-1 rounded-full border border-current/40 px-1.5 text-[10px] uppercase tracking-wide opacity-80" title="Weather for where this device is right now — press ↻ to go back to the department city" data-testid="weather-current-location-badge">Current location</span>}
+                          {override?.type === 'city' && <span className="ml-1 rounded-full border border-current/40 px-1.5 text-[10px] uppercase tracking-wide opacity-80" title="Custom city on this device — press ↻ to go back to the department city" data-testid="weather-custom-city-badge">Custom</span>}
                         </p>
                       )}
                       <div className="flex items-baseline gap-1">
@@ -681,10 +660,10 @@ export const WeatherWidget = () => {
                 <Button 
                   variant="ghost" 
                   size="sm"
-                  onClick={() => loadDeviceWeather(true)}
+                  onClick={resetToDepartment}
                   disabled={loading}
                   data-testid="weather-refresh-btn"
-                  title="Refresh — switch back to this device's current location"
+                  title={override ? "Refresh — back to the department's saved city" : 'Refresh weather'}
                 >
                   <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
                 </Button>
@@ -723,11 +702,17 @@ export const WeatherWidget = () => {
               Weather Location Settings
             </DialogTitle>
             <DialogDescription>
-              Set the weather location for your department&apos;s Daily Worksheet.
+              Your department&apos;s saved city is the default. Pick a different view for this device — it sticks through page refreshes until you press ↻ on the widget.
             </DialogDescription>
           </DialogHeader>
           
           <div className="space-y-4 py-4">
+            {override && (
+              <div className="flex items-center justify-between rounded-md border border-sky-500/40 bg-sky-500/5 px-3 py-2 text-sm" data-testid="weather-override-status">
+                <span>Showing: <span className="font-medium">{override.type === 'device' ? 'your current location' : override.name}</span></span>
+                <Button size="sm" variant="ghost" onClick={() => { resetToDepartment(); setLocationDialog(false); }} data-testid="weather-back-to-department-btn"><RefreshCw className="h-3.5 w-3.5 mr-1" /> Department city</Button>
+              </div>
+            )}
             {/* Auto-detect option */}
             <div className="space-y-2">
               <Label>Auto-Detect Location</Label>
@@ -736,6 +721,7 @@ export const WeatherWidget = () => {
                 disabled={detecting}
                 className="w-full"
                 variant="outline"
+                data-testid="weather-use-current-location-btn"
               >
                 {detecting ? (
                   <>
@@ -770,10 +756,12 @@ export const WeatherWidget = () => {
                   value={locationName}
                   onChange={(e) => setLocationName(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSaveManualLocation()}
+                  data-testid="weather-city-input"
                 />
                 <Button 
                   onClick={handleSaveManualLocation}
                   disabled={detecting || !locationName.trim()}
+                  data-testid="weather-set-city-btn"
                 >
                   {detecting ? <RefreshCw className="h-4 w-4 animate-spin" /> : 'Set'}
                 </Button>
@@ -781,6 +769,12 @@ export const WeatherWidget = () => {
               <p className="text-xs text-muted-foreground">
                 Enter a city name, ZIP code, or address
               </p>
+              {isAdmin && (
+                <label className="flex items-center gap-2 text-sm cursor-pointer" data-testid="weather-save-default-label">
+                  <input type="checkbox" className="h-4 w-4 accent-sky-600" checked={saveAsDefault} onChange={(e) => setSaveAsDefault(e.target.checked)} data-testid="weather-save-default-checkbox" />
+                  Save as the department&apos;s default city (everyone)
+                </label>
+              )}
             </div>
           </div>
 

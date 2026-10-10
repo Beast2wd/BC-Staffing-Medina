@@ -1406,3 +1406,11 @@ NOTE: auth changes require integration_expert playbook first.
 
 ## Chief™ branding decision — 2026-10-10
 - Product/brand name: **Chief™** (shown with ™ in dialog title, Settings card, Reports "Chief™ Voice Command"). Wake phrase / marketing feature name: **"Hey Chief"** (FAB label when listening, Day of Staffing header button, all example prompts, Settings copy). User intends to trademark "Hey Chief" — advised: trademark (not patent) covers the name; patent would cover the confirm-before-execute voice staffing method; consult IP attorney before wide public demo.
+
+## Weather location model — REVISED 2026-10-10 (replaces auto-GPS-on-login + sticky manual; agent-tested e2e in preview)
+- Default on login/reload: department's saved city (no automatic GPS).
+- Weather Location Settings → "Use My Current Location": per-device view override `localStorage weather.override={type:'device'}` — does NOT overwrite department city; sticks through browser refresh/swipe-down. Badge "Current location".
+- Manual city entry: per-device override `{type:'city',lat,lon,name}` (badge "Custom"); admins get a checkbox "Save as the department's default city" which PUTs /weather/location and clears the override.
+- Widget ↻ button (and "Department city" button inside the dialog): clears override → back to department city. 30-min auto-refresh respects the override.
+- Chief™ reads the same location (`weatherWidgetLocation()` in chiefUtils reads weather.override / weather.deviceLocation).
+- Old keys `weather.manualLocation` no longer used.

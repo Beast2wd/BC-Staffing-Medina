@@ -49,12 +49,16 @@ export const blobToFile = (blob) => {
   return new File([blob], `chief.${ext}`, { type: blob.type || 'audio/webm' });
 };
 
-// Same location the weather widget is showing: device GPS by default, or none (department/manual city) when the
-// user pinned a location themselves — so Chief and the widget always report the same weather.
+// Same location the weather widget is showing: department city by default, or this device's override
+// ({type:'device'} GPS / {type:'city'} custom) — so Chief and the widget always report the same weather.
 export const weatherWidgetLocation = () => {
-  if (localStorage.getItem('weather.manualLocation') === '1') return null;
   try {
-    const c = JSON.parse(localStorage.getItem('weather.deviceLocation') || 'null');
-    return c?.latitude && c?.longitude ? { latitude: c.latitude, longitude: c.longitude } : null;
-  } catch { return null; }
+    const o = JSON.parse(localStorage.getItem('weather.override') || 'null');
+    if (o?.type === 'city' && o.latitude && o.longitude) return { latitude: o.latitude, longitude: o.longitude };
+    if (o?.type === 'device') {
+      const c = JSON.parse(localStorage.getItem('weather.deviceLocation') || 'null');
+      return c?.latitude && c?.longitude ? { latitude: c.latitude, longitude: c.longitude } : null;
+    }
+  } catch { /* ignore */ }
+  return null;
 };
