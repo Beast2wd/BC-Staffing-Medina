@@ -183,17 +183,20 @@ export const WeatherWidget = () => {
   };
 
   const DEVICE_LOC_KEY = 'weather.deviceLocation';
+  const MANUAL_LOC_KEY = 'weather.manualLocation';
   const [usingDeviceLocation, setUsingDeviceLocation] = useState(false);
 
-  // On login/load: show weather for where this device actually is (no refresh needed). The department's saved
-  // location stays untouched — it's only the fallback when location access is denied/unavailable.
-  const loadDeviceWeather = () => {
-    if (!navigator.geolocation) { fetchWeather(); return; }
+  // On login/load: show weather for where this device actually is (no refresh needed) — UNLESS the user has set a
+  // location themselves; that choice sticks across reloads / pull-to-refresh until they press the weather refresh button.
+  const loadDeviceWeather = (force = false) => {
+    if (!force && localStorage.getItem(MANUAL_LOC_KEY) === '1') { setUsingDeviceLocation(false); fetchWeather(); return; }
+    if (force) localStorage.removeItem(MANUAL_LOC_KEY);
+    if (!navigator.geolocation) { fetchWeather(undefined, undefined, force); return; }
     let cached = null;
     try { cached = JSON.parse(localStorage.getItem(DEVICE_LOC_KEY) || 'null'); } catch { cached = null; }
-    if (cached?.latitude && Date.now() - (cached.at || 0) < 24 * 60 * 60 * 1000) {
+    if (cached?.latitude && Date.now() - (cached.at || 0) < 24 * 60 * 60 * 1000 && !force) {
       fetchWeather(cached.latitude, cached.longitude); setUsingDeviceLocation(true);   // instant, then refine below
-    } else {
+    } else if (!force) {
       fetchWeather();
     }
     navigator.geolocation.getCurrentPosition(
@@ -202,10 +205,10 @@ export const WeatherWidget = () => {
         const moved = !cached || Math.abs(cached.latitude - latitude) > 0.01 || Math.abs(cached.longitude - longitude) > 0.01;
         localStorage.setItem(DEVICE_LOC_KEY, JSON.stringify({ latitude, longitude, at: Date.now() }));
         setUsingDeviceLocation(true);
-        if (moved) fetchWeather(latitude, longitude);
+        if (moved || force) fetchWeather(latitude, longitude, force);
       },
-      () => { /* denied/unavailable → department location already shown */ },
-      { enableHighAccuracy: false, timeout: 10000, maximumAge: 10 * 60 * 1000 }
+      () => { if (force) fetchWeather(undefined, undefined, true); /* denied/unavailable → department location */ },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: force ? 0 : 10 * 60 * 1000 }
     );
   };
 
@@ -248,6 +251,8 @@ export const WeatherWidget = () => {
           
           toast.success(`Weather location set to ${locationDisplayName}`);
           setLocationDialog(false);
+          localStorage.setItem(MANUAL_LOC_KEY, '1');
+          setUsingDeviceLocation(false);
           
           // Refresh weather with new location
           await fetchWeather(latitude, longitude);
@@ -311,6 +316,8 @@ export const WeatherWidget = () => {
       toast.success(`Weather location set to ${locationDisplayName}`);
       setLocationDialog(false);
       setLocationName('');
+      localStorage.setItem(MANUAL_LOC_KEY, '1');
+      setUsingDeviceLocation(false);
       
       // Refresh weather with new location
       await fetchWeather(latitude, longitude);
@@ -345,7 +352,7 @@ export const WeatherWidget = () => {
         <CardContent className="p-4">
           <div className="flex items-center justify-between">
             <span className="text-sm text-muted-foreground">{error}</span>
-            <Button variant="ghost" size="sm" onClick={() => fetchWeather()}>
+            <Button variant="ghost" size="sm" onClick={() => loadDeviceWeather(true)}>
               <RefreshCw className="h-4 w-4" />
             </Button>
           </div>
@@ -674,10 +681,10 @@ export const WeatherWidget = () => {
                 <Button 
                   variant="ghost" 
                   size="sm"
-                  onClick={() => fetchWeather(undefined, undefined, true)}
+                  onClick={() => loadDeviceWeather(true)}
                   disabled={loading}
                   data-testid="weather-refresh-btn"
-                  title="Refresh weather data"
+                  title="Refresh — switch back to this device's current location"
                 >
                   <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
                 </Button>
