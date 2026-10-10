@@ -1414,3 +1414,4 @@ NOTE: auth changes require integration_expert playbook first.
 - Widget ↻ button (and "Department city" button inside the dialog): clears override → back to department city. 30-min auto-refresh respects the override.
 - Chief™ reads the same location (`weatherWidgetLocation()` in chiefUtils reads weather.override / weather.deviceLocation).
 - Old keys `weather.manualLocation` no longer used.
+- 2026-10-10 fix: user got "Location unavailable" (POSITION_UNAVAILABLE, code 2) on iPhone/iPad for "Use My Current Location". `locateDevice` now tries low-accuracy (network) fix first → precise retry → last known device position (<24h, "last known location" toast); error toasts name the iOS Settings path. Agent-tested with mocked geolocation (fail→retry success; all-fail→guidance toast).

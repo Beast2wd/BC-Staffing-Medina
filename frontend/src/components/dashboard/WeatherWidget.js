@@ -191,14 +191,26 @@ export const WeatherWidget = () => {
   const setOverride = (o) => { if (o) localStorage.setItem(OVERRIDE_KEY, JSON.stringify(o)); else localStorage.removeItem(OVERRIDE_KEY); setOverrideState(o); };
   const usingDeviceLocation = override?.type === 'device';
 
-  const locateDevice = (opts = {}) => new Promise((resolve, reject) => {
-    if (!navigator.geolocation) { reject(new Error('unsupported')); return; }
-    navigator.geolocation.getCurrentPosition((pos) => {
-      const { latitude, longitude } = pos.coords;
-      localStorage.setItem(DEVICE_LOC_KEY, JSON.stringify({ latitude, longitude, at: Date.now() }));
-      resolve({ latitude, longitude });
-    }, reject, { enableHighAccuracy: false, timeout: 15000, maximumAge: 10 * 60 * 1000, ...opts });
-  });
+  const locateOnce = (opts) => new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, opts));
+
+  // Wi-Fi-only iPads have no GPS chip: a precise fix often fails with POSITION_UNAVAILABLE, so try the
+  // network/low-accuracy fix first, then a precise retry, then the last known position on this device.
+  const locateDevice = async (opts = {}) => {
+    if (!navigator.geolocation) throw new Error('unsupported');
+    let lastErr = null;
+    for (const o of [{ enableHighAccuracy: false, timeout: 20000, maximumAge: 5 * 60 * 1000 }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }]) {
+      try {
+        const pos = await locateOnce({ ...o, ...opts });
+        const { latitude, longitude } = pos.coords;
+        localStorage.setItem(DEVICE_LOC_KEY, JSON.stringify({ latitude, longitude, at: Date.now() }));
+        return { latitude, longitude };
+      } catch (e) { lastErr = e; if (e?.code === 1) break; }
+    }
+    let cached = null;
+    try { cached = JSON.parse(localStorage.getItem(DEVICE_LOC_KEY) || 'null'); } catch { cached = null; }
+    if (cached?.latitude && Date.now() - (cached.at || 0) < 24 * 60 * 60 * 1000 && lastErr?.code !== 1) return { latitude: cached.latitude, longitude: cached.longitude, stale: true };
+    throw lastErr || new Error('unavailable');
+  };
 
   const loadWeather = async (showToast = false) => {
     const o = readOverride();
@@ -243,16 +255,16 @@ export const WeatherWidget = () => {
     setDetecting(true);
     toast.info('Detecting your location...');
     try {
-      const { latitude, longitude } = await locateDevice({ enableHighAccuracy: true, maximumAge: 0 });
+      const { latitude, longitude, stale } = await locateDevice();
       setOverride({ type: 'device' });
       setLocationDialog(false);
-      toast.success('Showing weather for your current location');
+      toast.success(stale ? 'Using your last known location (GPS fix unavailable right now)' : 'Showing weather for your current location');
       await fetchWeather(latitude, longitude);
     } catch (err) {
       console.error('Geolocation error:', err);
-      if (err.code === 1) toast.error('Location access denied. Please enable location permissions or use manual entry.');
-      else if (err.code === 2) toast.error('Location unavailable. Please try manual entry.');
-      else toast.error('Location request timed out. Please try manual entry.');
+      if (err.code === 1) toast.error('Location access denied', { description: 'iPhone/iPad: Settings → Privacy & Security → Location Services → Safari Websites → “While Using”. Then reload and try again.', duration: 10000 });
+      else if (err.code === 2) toast.error('Location unavailable', { description: 'Your device couldn’t get a position fix. Check that Location Services is on (Settings → Privacy & Security → Location Services) and Wi-Fi is connected, then try again — or enter the city below.', duration: 10000 });
+      else toast.error('Location request timed out. Try again, or enter the city below.');
     } finally {
       setDetecting(false);
     }
