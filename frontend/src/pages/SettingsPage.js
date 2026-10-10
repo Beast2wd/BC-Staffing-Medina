@@ -199,7 +199,7 @@ export const SettingsPage = () => {
                 <div className="flex items-center justify-between border-t pt-4">
                   <div className="space-y-0.5">
                     <Label htmlFor="chief-wake-word-toggle" className="text-base">“Hey Chief” wake word</Label>
-                    <p className="text-sm text-muted-foreground">On every page, say “Hey Chief…” and Chief opens and listens — no button needed. You can also say the whole order in one breath (“Hey Chief, move Castillo to Engine 10”). Needs mic permission; on iPad, tap anywhere once after loading to arm it. On by default.</p>
+                    <p className="text-sm text-muted-foreground">On every page, say “Hey Chief…” and Chief opens and listens — no button needed. You can also say the whole order in one breath (“Hey Chief, move Castillo to Engine 10”). Needs mic permission. To avoid the mic pop-up on every reload, Chief only starts listening once your browser already remembers the mic — on iPad, tap Chief once and allow it, then set this site's Microphone to Allow (aA → Website Settings) or add the app to your Home Screen. On by default.</p>
                   </div>
                   <Switch id="chief-wake-word-toggle" checked={prefs.chief_wake_word !== false} onCheckedChange={(c) => savePrefs({ chief_wake_word: c }, c ? 'Wake word on — say “Hey Chief” on any page' : 'Wake word off — press the Chief button to talk')} data-testid="chief-wake-word-toggle" />
                 </div>

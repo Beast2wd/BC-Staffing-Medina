@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
 import { pickMimeType, blobToFile } from './chiefUtils';
+import { markMicGranted } from './micPermission';
 
 const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
 
@@ -62,6 +63,7 @@ export const useChiefAudio = (sensitivity = 'normal') => {
   // Resolves with the recorded Blob when the speaker goes quiet, stop() is called, or maxMs elapses.
   const record = useCallback(async ({ maxMs = 30000, silenceMs = 1500, graceMs = 7000 } = {}) => {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    markMicGranted();
     const mimeType = pickMimeType();
     const rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
     chunksRef.current = [];
