@@ -1415,3 +1415,10 @@ NOTE: auth changes require integration_expert playbook first.
 - Chief™ reads the same location (`weatherWidgetLocation()` in chiefUtils reads weather.override / weather.deviceLocation).
 - Old keys `weather.manualLocation` no longer used.
 - 2026-10-10 fix: user got "Location unavailable" (POSITION_UNAVAILABLE, code 2) on iPhone/iPad for "Use My Current Location". `locateDevice` now tries low-accuracy (network) fix first → precise retry → last known device position (<24h, "last known location" toast); error toasts name the iOS Settings path. Agent-tested with mocked geolocation (fail→retry success; all-fail→guidance toast).
+
+## Competitive note — EmergencyOps (emergencyops.net), reviewed 2026-10-10
+- Positioning: all-in-one emergency ops/RMS for fire, EMS, police. Core: incidents, ICS command board, mapping/pre-plans, NERIS V1 reporting, hydrants, check sheets, training/ISO, ePCR (FIRE), code enforcement, public portal, LOSAP, health & wellness. React (Tailwind/lucide) SPA, Mapbox, REST + CAD API; 2-hour sandbox demo.
+- Pricing: free core + $6/module/month flat + $2/seat/month + 1 GB storage ($0.50/GB). Scheduling module = "Shift scheduling, time-off requests, and trades" ($6). Weather module requires Incident Management. No published staffing depth.
+- Overlap with BC Staffing 360: scheduling/time-off/trades (generic), push/email notifications, role-based access, audit logging, weather (incident-oriented), reports builder, mobile-responsive.
+- NOT offered (our differentiators): daily staffing worksheet by tour/battalion/station, apparatus riding assignments & seat-level moves, Fill-In/Detail drag/tap workflow w/ remarks & worksheet reconciliation, minimum-staffing warn engine, tour-aware overtime rules (one/day, not on own 48), deployment tracking/reimbursement, Deputy Chief Day of Staffing, Chief™ "Hey Chief" voice assistant (moves, briefings, reports, heat safety), heat-index safety callouts, Make.com webhooks.
+- They have what we don't: incident/NERIS reporting, mapping/pre-plans, hydrants, check sheets, training, ePCR, inspections, LOSAP, time clock/payroll.
