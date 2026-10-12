@@ -1424,3 +1424,9 @@ NOTE: auth changes require integration_expert playbook first.
 - They have what we don't: incident/NERIS reporting, mapping/pre-plans, hydrants, check sheets, training, ePCR, inspections, LOSAP, time clock/payroll.
 
 ## REMINDER (2nd request, 2026-10-10): SOC 2 — user parked it again. When resumed, re-ask the exact 4 questions: (1) scope Phase 1 / 1+2 / everything + evidence pack, (2) MFA type, (3) password/lockout/session defaults, (4) immutable vs archivable audit log. Context: EmergencyOps competitor has NO own SOC 2 (only "SOC 2 compliant infrastructure" via Supabase) — a Type I would be a differentiator.
+
+## Competitive note — HEN Technologies STAR-IQ (hentechnologies.com/star-iq), reviewed 2026-10-10
+- HEN = nozzle/hardware company (BLADE, TITAN IoT monitors, Crux AI pump control; NSF-backed). STAR-IQ = "application layer": real-time tactical command board on iPads, pilots include tablets, no public pricing, demo via HubSpot form.
+- Features claimed: live board replacing T-cards (channels, supervisors, units, assignments, real-time multi-iPad), crew accountability at division level (entry time, air status, PAR, location, rotation needs), span-of-control delegation to division supervisors, Status/Assignments/Time/Resources "four signals", benchmarks, PAR checks, time on scene, mutual-aid units, equipment/channel tracking, "scored against NIOSH 5", anomaly flags/best-practice prompts, predictive intelligence from FLUID-IQ hardware telemetry (flow/pressure/GPS) when HEN hardware present.
+- Gaps/our edge: no pre-populated crews from a staffing system (we have seat-level riding assignments), no voice (Chief™), no staffing/overtime/fill-in context, hardware-flywheel pitch irrelevant without HEN nozzles, no public pricing/self-serve.
+- User considering building a Tactical Worksheet / ICS command board in BC Staffing 360 — proposed 4-phase plan (core board → benchmarks/PAR/mayday → live sync/delegation → Chief voice + AAR export).
