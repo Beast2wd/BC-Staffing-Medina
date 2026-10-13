@@ -2,9 +2,8 @@ import { useEffect, useState } from 'react';
 import { Input } from '../ui/input';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
-import { AlertTriangle, CheckSquare, Square, CloudSun, Plus, Flame, ChevronDown, ChevronUp, ClipboardList, BookOpen } from 'lucide-react';
+import { AlertTriangle, CheckSquare, Square, CloudSun, Plus, Flame, ChevronDown, ChevronUp, ClipboardList, CloudDownload, Loader2 } from 'lucide-react';
 import { fmtClock } from './tacticalUtils';
-import { IrpgPhone } from './IrpgPhone';
 
 export const BRUSH_CHECKLIST = [
   ['iap', 'IAP communicated'], ['staging', 'Staging area established'], ['preplans', 'Pre-plans / IRPG used'], ['weather', 'Weather updates to all personnel'],
@@ -43,11 +42,16 @@ const Checklist = ({ brush, act, closed }) => (
 
 const WeatherLog = ({ brush, act, closed }) => {
   const [f, setF] = useState({ temp: '', rh: '', wind: '', change: '' });
+  const [auto, setAuto] = useState(false);
   const add = async () => { if (await act('post', '/brush/weather', f)) setF({ temp: '', rh: '', wind: '', change: '' }); };
+  const pull = async () => { setAuto(true); await act('post', '/brush/weather/auto'); setAuto(false); };
   const log = [...(brush.weather_log || [])].reverse();
   return (
     <div className="space-y-2" data-testid="brush-weather">
-      <p className="text-[11px] text-muted-foreground">Base all actions on current and expected fire behavior — log each weather update.</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[11px] text-muted-foreground">Base all actions on current and expected fire behavior — log each weather update.</p>
+        {!closed && <Button size="sm" onClick={pull} disabled={auto} className="h-8 shrink-0 bg-sky-700 hover:bg-sky-600" data-testid="wx-auto">{auto ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <CloudDownload className="h-4 w-4 mr-1" />} Pull current weather</Button>}
+      </div>
       {!closed && (
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
           <Input value={f.temp} onChange={e => setF({ ...f, temp: e.target.value })} placeholder="Temp °F" className="h-9" data-testid="wx-temp" />
@@ -60,7 +64,7 @@ const WeatherLog = ({ brush, act, closed }) => {
       {log.length > 0 && (
         <table className="w-full text-xs" data-testid="wx-table">
           <thead><tr className="text-left text-muted-foreground"><th className="py-1 pr-2 font-normal">Time</th><th className="pr-2 font-normal">Temp</th><th className="pr-2 font-normal">RH</th><th className="pr-2 font-normal">Winds</th><th className="font-normal">Upcoming change</th></tr></thead>
-          <tbody>{log.map(w => <tr key={w.id} className="border-t border-zinc-800" data-testid={`wx-row-${w.id}`}><td className="py-1 pr-2 tabular-nums">{fmtClock(w.at)}</td><td className="pr-2">{w.temp || '—'}</td><td className="pr-2">{w.rh || '—'}</td><td className="pr-2">{w.wind || '—'}</td><td>{w.change || '—'}</td></tr>)}</tbody>
+          <tbody>{log.map(w => <tr key={w.id} className="border-t border-zinc-800" data-testid={`wx-row-${w.id}`}><td className="py-1 pr-2 tabular-nums">{fmtClock(w.at)}{w.source && <span className="ml-1 text-[9px] uppercase text-sky-400" title={w.condition || w.source}>auto</span>}</td><td className="pr-2">{w.temp || '—'}</td><td className="pr-2">{w.rh || '—'}</td><td className="pr-2">{w.wind || '—'}</td><td>{w.change || w.condition || '—'}</td></tr>)}</tbody>
         </table>
       )}
     </div>
@@ -105,15 +109,12 @@ const Block = ({ title, icon: Icon, children, testid, defaultOpen = true }) => {
 export const BrushPanel = ({ incident, act }) => {
   const brush = incident.brush || { checklist: {}, weather_log: [], briefing: {} };
   const closed = incident.status !== 'active';
-  const [irpg, setIrpg] = useState(false);
   return (
     <div className="space-y-2" data-testid="brush-panel">
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-red-500/60 bg-red-950/40 px-3 py-2" data-testid="brush-watch-outs">
         <span className="inline-flex items-center gap-1 font-heading uppercase tracking-wide text-red-300 text-sm"><AlertTriangle className="h-4 w-4" /> IC watch out</span>
         {WATCH_OUTS.map((w, i) => <span key={w} className="rounded-md bg-red-900/50 px-2 py-0.5 text-xs text-red-100"><span className="font-semibold mr-1">{i + 1}.</span>{w}</span>)}
-        <Button size="sm" onClick={() => setIrpg(true)} className="ml-auto h-8 bg-orange-600 hover:bg-orange-500 font-heading uppercase tracking-wider" data-testid="irpg-btn"><BookOpen className="h-4 w-4 mr-1.5" /> IRPG</Button>
       </div>
-      <IrpgPhone open={irpg} onOpenChange={setIrpg} />
       <div className="grid gap-2 lg:grid-cols-2">
         <Block title="Wildland checklist" icon={ClipboardList} testid="brush-checklist-block"><Checklist brush={brush} act={act} closed={closed} /></Block>
         <Block title="Weather log" icon={CloudSun} testid="brush-weather-block"><WeatherLog brush={brush} act={act} closed={closed} /></Block>

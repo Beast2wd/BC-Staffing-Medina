@@ -2,6 +2,7 @@
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import FileResponse
 from pathlib import Path
+import os
 from pydantic import BaseModel
 from typing import Optional, List
 from datetime import datetime, timezone
@@ -740,6 +741,38 @@ async def brush_weather(incident_id: str, data: WeatherObs, user: dict = Depends
     b["weather_log"].append({"id": str(uuid.uuid4()), "at": now_iso(), "by": who(user), **obs})
     parts = [f"{k.upper() if k == 'rh' else k}: {v}" for k, v in obs.items() if v]
     return await save(inc, user, entry("note", "WEATHER — " + ", ".join(parts), who(user)))
+
+
+@router.post("/incidents/{incident_id}/brush/weather/auto")
+async def brush_weather_auto(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
+    """One tap: pull current temp / RH / wind for the incident location (or the department's weather city) into the log."""
+    import httpx
+    inc = await load_incident(incident_id, user)
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+    b = brush_state(inc)
+    lat, lon = inc.get("latitude"), inc.get("longitude")
+    if lat is None or lon is None:
+        tenant = await db.tenants.find_one({"id": get_tenant_id(user)}, {"_id": 0, "settings": 1})
+        s = (tenant or {}).get("settings") or {}
+        lat, lon = s.get("weather_latitude"), s.get("weather_longitude")
+    if lat is None or lon is None:
+        raise HTTPException(status_code=400, detail="No incident location — set the address/GPS on the board first")
+    key = os.environ.get("WEATHER_API_KEY", "")
+    if not key:
+        raise HTTPException(status_code=503, detail="Weather service not configured")
+    try:
+        async with httpx.AsyncClient(timeout=10) as c:
+            r = await c.get("https://api.weatherapi.com/v1/current.json", params={"key": key, "q": f"{lat},{lon}", "aqi": "no"})
+            r.raise_for_status()
+        cur = r.json()["current"]
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Weather lookup failed: {e}")
+    gust = f" g{round(cur['gust_mph'])}" if cur.get("gust_mph") and cur["gust_mph"] > cur.get("wind_mph", 0) + 3 else ""
+    obs = {"temp": f"{round(cur['temp_f'])}°F", "rh": f"{cur['humidity']}%", "wind": f"{cur.get('wind_dir', '')} {round(cur['wind_mph'])}{gust} mph".strip(), "change": None,
+           "source": "WeatherAPI", "condition": (cur.get("condition") or {}).get("text")}
+    b["weather_log"].append({"id": str(uuid.uuid4()), "at": now_iso(), "by": who(user), **obs})
+    return await save(inc, user, entry("note", f"WEATHER (auto) — temp: {obs['temp']}, RH: {obs['rh']}, wind: {obs['wind']}" + (f", {obs['condition']}" if obs["condition"] else ""), who(user)))
 
 
 @router.patch("/incidents/{incident_id}/brush/briefing")

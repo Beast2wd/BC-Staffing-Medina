@@ -3,12 +3,15 @@ import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/TextLayer.css';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../ui/dialog';
-import { ChevronLeft, ChevronRight, X, Loader2, BookOpen, ZoomIn, ZoomOut } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X, Loader2, BookOpen, ZoomIn, ZoomOut, Search } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
 pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
 
 const PAGE_W = 350;
+// Printed IRPG page N = PDF page N + 16 (Jan 2025 edition). Back covers carry the 10 & 18 and the briefing checklist.
+export const IRPG_JUMPS = [['LCES', 21], ['10 & 18', 140], ['Fire Behavior', 49], ['Medical / IWI', 136], ['Briefing', 139], ['Risk Mgmt', 17]];
+let textIndex = null; // [{page, text}] — built once per session
 
 // NWCG Incident Response Pocket Guide (PMS 461) shown inside an iPhone-style frame on the brush board.
 export const IrpgPhone = ({ open, onOpenChange }) => {
@@ -19,6 +22,27 @@ export const IrpgPhone = ({ open, onOpenChange }) => {
   const [page, setPage] = useState(1);
   const [jump, setJump] = useState('');
   const [zoom, setZoom] = useState(1);
+  const [q, setQ] = useState('');
+  const [hits, setHits] = useState(null);
+  const [indexing, setIndexing] = useState(0);
+  const pdfRef = useRef(null);
+  const buildIndex = async () => {
+    if (textIndex || !pdfRef.current) return textIndex;
+    const pdf = pdfRef.current; const out = [];
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const tc = await (await pdf.getPage(i)).getTextContent();
+      out.push({ page: i, text: tc.items.map(it => it.str).join(' ').replace(/\s+/g, ' ') });
+      if (i % 10 === 0) setIndexing(i);
+    }
+    textIndex = out; setIndexing(0); return out;
+  };
+  const search = async (e) => {
+    e?.preventDefault();
+    const term = q.trim().toLowerCase();
+    if (term.length < 2) { setHits(null); return; }
+    const idx = await buildIndex();
+    setHits(idx.filter(p => p.text.toLowerCase().includes(term)).slice(0, 40).map(p => { const i = p.text.toLowerCase().indexOf(term); return { page: p.page, snippet: p.text.slice(Math.max(0, i - 40), i + 60) }; }));
+  };
   const touch = useRef(null);
   useEffect(() => {
     if (!open || file) return;
@@ -51,11 +75,27 @@ export const IrpgPhone = ({ open, onOpenChange }) => {
                 <button type="button" onClick={() => onOpenChange(false)} className="rounded-full bg-zinc-800 p-1.5 text-zinc-300 hover:bg-zinc-700" data-testid="irpg-close"><X className="h-4 w-4" /></button>
               </div>
             </div>
+            <div className="flex gap-1.5 overflow-x-auto px-3 pb-2" data-testid="irpg-jumps">
+              {IRPG_JUMPS.map(([label, p]) => <button key={label} type="button" onClick={() => { setHits(null); go(p); }} className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-heading uppercase tracking-wide ${page === p ? 'border-orange-500 bg-orange-500/20 text-orange-200' : 'border-zinc-700 text-zinc-300 hover:border-zinc-500'}`} data-testid={`irpg-jump-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}>{label}</button>)}
+            </div>
+            <form onSubmit={search} className="flex items-center gap-1.5 px-3 pb-2" data-testid="irpg-search-form">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                <input value={q} onChange={e => { setQ(e.target.value); if (!e.target.value) setHits(null); }} placeholder="Search the IRPG…" className="h-8 w-full rounded-full border border-zinc-700 bg-zinc-900 pl-7 pr-2 text-xs text-zinc-100 placeholder:text-zinc-500" data-testid="irpg-search" />
+              </div>
+              <button type="submit" className="h-8 rounded-full bg-zinc-800 px-3 text-xs text-zinc-200 hover:bg-zinc-700" data-testid="irpg-search-go">{indexing ? `${indexing}/${pages}` : 'Find'}</button>
+            </form>
+            {hits && (
+              <div className="max-h-56 overflow-y-auto border-y border-zinc-800 bg-zinc-900/95 text-xs" data-testid="irpg-hits">
+                {hits.length === 0 && <p className="px-3 py-2 text-zinc-400">No pages mention “{q}”.</p>}
+                {hits.map(h => <button key={h.page} type="button" onClick={() => { go(h.page); setHits(null); }} className="block w-full border-b border-zinc-800 px-3 py-1.5 text-left hover:bg-zinc-800" data-testid={`irpg-hit-${h.page}`}><span className="font-semibold text-orange-300 mr-2">p.{h.page}</span><span className="text-zinc-300">…{h.snippet}…</span></button>)}
+              </div>
+            )}
             <div className="flex-1 overflow-auto bg-white" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} data-testid="irpg-page-area">
               {err && <p className="p-6 text-sm text-red-600" data-testid="irpg-error">{err}</p>}
               {!err && !file && <div className="flex h-full items-center justify-center text-zinc-500"><Loader2 className="h-6 w-6 animate-spin" /></div>}
               {file && (
-                <Document file={file} onLoadSuccess={({ numPages }) => setPages(numPages)} onLoadError={() => setErr('This PDF could not be opened.')} loading={<div className="flex h-full items-center justify-center text-zinc-500 py-20"><Loader2 className="h-6 w-6 animate-spin" /></div>}>
+                <Document file={file} onLoadSuccess={(pdf) => { pdfRef.current = pdf; setPages(pdf.numPages); }} onLoadError={() => setErr('This PDF could not be opened.')} loading={<div className="flex h-full items-center justify-center text-zinc-500 py-20"><Loader2 className="h-6 w-6 animate-spin" /></div>}>
                   <Page pageNumber={page} width={PAGE_W * zoom} renderTextLayer={false} renderAnnotationLayer={false} loading={<div className="h-[500px]" />} />
                 </Document>
               )}

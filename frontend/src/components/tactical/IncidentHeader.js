@@ -14,7 +14,7 @@ const useTick = (active) => {
 };
 
 // Incident header: address/type/alarm, IC, strategy, elapsed timer + PAR prompt, Tap Out.
-export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, onMayday, onLock, commandCard }) => {
+export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, onMayday, onLock, commandCard, rowExtra }) => {
   const closed = inc.status === 'closed';
   const locked = !!inc.locked;
   const tappedOut = !!inc.tapped_out_at;
@@ -123,6 +123,7 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
         {lastRun?.result === 'missed' && !parOpen && (
           <span className="ml-auto inline-flex items-center gap-1 rounded-md border border-red-500 bg-red-500/15 px-2 py-1 text-xs font-semibold text-red-300" data-testid="par-missed-alert"><Timer className="h-3.5 w-3.5" /> Last PAR missing: {lastRun.missed.join(', ')}</span>
         )}
+        {rowExtra && <div className={lastRun?.result === 'missed' && !parOpen ? '' : 'ml-auto'} data-testid="header-row-extra">{rowExtra}</div>}
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5 border-t border-zinc-800 pt-2" data-testid="priorities-strip">
