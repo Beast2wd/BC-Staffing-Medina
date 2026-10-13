@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { Button } from '../ui/button';
 import { Printer, Flame, Clock, Users, ClipboardCheck, Siren, CheckCircle2, Radio } from 'lucide-react';
 import { fmtClock, fmtClockSec, elapsedSec, fmtElapsed } from '../tactical/tacticalUtils';
+import { BRUSH_CHECKLIST, BRIEFING } from '../tactical/BrushPanel';
 
 const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' }) : '';
 const inRange = (i, start, end) => (!start || i.created_at.slice(0, 10) >= start) && (!end || i.created_at.slice(0, 10) <= end);
@@ -43,6 +44,19 @@ const AfterActionReport = ({ inc }) => {
       <Section title="Benchmarks" icon={CheckCircle2} testid="aar-benchmarks">
         {inc.benchmarks?.length ? <ul className="grid sm:grid-cols-2 gap-1 text-sm">{[...inc.benchmarks].sort((a, b) => a.at.localeCompare(b.at)).map(b => <li key={b.key} className="tabular-nums">{fmtClock(b.at)} — {b.label} <span className="text-muted-foreground print:text-black">({b.by})</span></li>)}</ul> : <p className="text-sm text-muted-foreground">No benchmarks stamped.</p>}
       </Section>
+
+      {inc.brush && (
+        <Section title="Wildland checklist, weather & briefing" icon={Flame} testid="aar-brush">
+          <ul className="grid sm:grid-cols-2 gap-1 text-sm">{BRUSH_CHECKLIST.map(([k, label]) => { const c = inc.brush.checklist?.[k]; return <li key={k} className={c ? '' : 'text-muted-foreground print:text-black'}>{c ? '☑' : '☐'} {label}{c ? <span className="tabular-nums text-muted-foreground print:text-black"> — {fmtClock(c.at)} ({c.by})</span> : ''}</li>; })}</ul>
+          {inc.brush.weather_log?.length > 0 && (
+            <table className="w-full text-sm mt-2"><thead><tr className="text-left text-muted-foreground print:text-black"><th className="font-normal pr-2">Time</th><th className="font-normal pr-2">Temp</th><th className="font-normal pr-2">RH</th><th className="font-normal pr-2">Winds</th><th className="font-normal">Upcoming change</th></tr></thead>
+              <tbody>{inc.brush.weather_log.map(w => <tr key={w.id} className="border-t border-zinc-700 print:border-black"><td className="pr-2 tabular-nums">{fmtClock(w.at)}</td><td className="pr-2">{w.temp || '—'}</td><td className="pr-2">{w.rh || '—'}</td><td className="pr-2">{w.wind || '—'}</td><td>{w.change || '—'}</td></tr>)}</tbody></table>
+          )}
+          {BRIEFING.some(([k]) => inc.brush.briefing?.[k]) && (
+            <dl className="grid sm:grid-cols-2 gap-x-4 gap-y-1 text-sm mt-2">{BRIEFING.filter(([k]) => inc.brush.briefing?.[k]).map(([k, label]) => <div key={k}><dt className="text-[10px] uppercase tracking-wider text-muted-foreground print:text-black">{label}</dt><dd className="whitespace-pre-wrap">{inc.brush.briefing[k]}</dd></div>)}</dl>
+          )}
+        </Section>
+      )}
 
       <Section title="Units & Crews" icon={Users} testid="aar-units">
         <table className="w-full text-sm">

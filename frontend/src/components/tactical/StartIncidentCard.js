@@ -10,7 +10,12 @@ const TYPES = ['Structure Fire', 'Commercial Fire', 'Vehicle Fire', 'Brush / Gra
 // "Tones drop" card: everything optional except the template — the IC can fill details in later.
 export const StartIncidentCard = ({ templates, defaultTemplate, onStart, starting }) => {
   const [form, setForm] = useState({ address: '', latitude: null, longitude: null, incident_type: 'Structure Fire', alarm_level: 1, template: defaultTemplate || 'standard', start_timer: true });
-  const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  const set = (k, v) => setForm(f => {
+    if (k !== 'incident_type') return { ...f, [k]: v };
+    const brush = /brush|grass|wildland/i.test(v);
+    // Brush/grass boards get the flank-based layout automatically (still changeable below)
+    return { ...f, incident_type: v, template: brush ? 'brush' : f.template === 'brush' ? (defaultTemplate || 'standard') : f.template };
+  });
   return (
     <div className="rounded-xl border border-red-500/40 bg-gradient-to-br from-red-950/40 via-card to-card p-6 space-y-5" data-testid="start-incident-card">
       <div className="flex items-center gap-3">
@@ -42,11 +47,11 @@ export const StartIncidentCard = ({ templates, defaultTemplate, onStart, startin
         </div>
         <div className="space-y-1.5 sm:col-span-2">
           <Label>Board layout</Label>
-          <div className="grid gap-2 sm:grid-cols-2" data-testid="incident-template-picker">
+          <div className="grid gap-2 sm:grid-cols-3" data-testid="incident-template-picker">
             {Object.entries(templates || {}).map(([key, groups]) => (
               <button key={key} type="button" onClick={() => set('template', key)} data-testid={`template-${key}`}
                 className={`rounded-md border p-3 text-left transition-colors ${form.template === key ? 'border-red-500 bg-red-500/10' : 'border-input hover:bg-muted'}`}>
-                <p className="font-heading uppercase tracking-wide">{key === 'standard' ? 'Standard structure fire' : 'Minimal'}</p>
+                <p className="font-heading uppercase tracking-wide">{{ standard: 'Standard structure fire', minimal: 'Minimal', brush: 'Brush / grass fire' }[key] || key}</p>
                 <p className="text-xs text-muted-foreground">{groups.join(' · ')}</p>
               </button>
             ))}

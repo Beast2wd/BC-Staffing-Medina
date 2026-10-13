@@ -16,7 +16,8 @@ import { TimelinePanel } from '../../components/tactical/TimelinePanel';
 import { BoardSettingsDialog } from '../../components/tactical/BoardSettingsDialog';
 import { LockDialog } from '../../components/tactical/LockDialog';
 import { IncidentRow } from '../../components/tactical/IncidentRow';
-import { BenchmarksBar } from '../../components/tactical/BenchmarksBar';
+import { BenchmarksBar, isBrush } from '../../components/tactical/BenchmarksBar';
+import { BrushPanel } from '../../components/tactical/BrushPanel';
 import { ParRunner } from '../../components/tactical/ParRunner';
 import { MaydayDialog, MaydayBanner } from '../../components/tactical/MaydayPanel';
 import { Plus, ArrowLeft, Flame, History } from 'lucide-react';
@@ -66,6 +67,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       <MaydayBanner incident={incident} act={act} onRunPar={() => setParOpen(true)} />
       <IncidentHeader incident={incident} act={act} onOpenSettings={() => setSettingsOpen(true)} onRunPar={() => setParOpen(true)} onMayday={() => setMaydayOpen(true)} onLock={() => setLockOpen(true)} commandCard={commandCard} />
       <BenchmarksBar incident={incident} act={act} />
+      {isBrush(incident) && <BrushPanel incident={incident} act={act} />}
       <div className="flex gap-3 overflow-x-auto pb-3 items-stretch min-h-[60vh]" data-testid="board-columns">
         <AvailablePanel units={incident.units} groups={groups} onMove={move} onCommand={command} onTask={setTask} commandUnitId={commandUnitId} drag={drag} act={act} disabled={closed} />
         {visibleGroups.map(g => (

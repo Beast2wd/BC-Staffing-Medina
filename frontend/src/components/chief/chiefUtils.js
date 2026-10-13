@@ -1,5 +1,5 @@
 import { tourRangeFrom } from '../../utils/tourUtils';
-import { BENCHMARKS } from '../tactical/BenchmarksBar';
+import { benchmarksFor } from '../tactical/BenchmarksBar';
 
 // Runs one validated Chief order through the regular endpoints (same paths as drag / right-click).
 export const executeOrder = async (api, o) => {
@@ -38,7 +38,7 @@ export const tapOutAnnouncement = (inc) => {
   const stamp = inc.tapped_out_at || new Date().toISOString();
   const elapsed = inc.started_at ? `Tapped out at ${spokenElapsed(Math.max(0, Math.floor((new Date(stamp) - new Date(inc.started_at)) / 1000)))} elapsed.` : 'Tapped out. The incident timer was never started.';
   const done = new Set((inc.benchmarks || []).map(b => b.key));
-  const open = BENCHMARKS.filter(([key]) => !done.has(key)).map(([, label]) => label);
+  const open = benchmarksFor(inc).filter(([key]) => !done.has(key)).map(([, label]) => label);
   return `${elapsed} ${open.length ? `Benchmarks still open: ${open.join(', ')}.` : 'All tactical benchmarks are complete.'}`;
 };
 

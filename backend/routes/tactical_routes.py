@@ -19,7 +19,13 @@ SETTINGS_EDITORS = [UserRole.ADMIN, UserRole.BATTALION_CHIEF]
 TEMPLATES = {
     "standard": ["Staging", "Fire Attack", "Search & Rescue", "Ventilation", "Water Supply", "RIT", "Rehab", "Medical", "Division A", "Division B", "Division C", "Division D"],
     "minimal": ["Staging", "Fire Attack", "Search", "RIT", "Rehab"],
+    "brush": ["Staging", "Left Flank", "Right Flank", "Head", "Structure Protection", "Water Supply / Tenders", "Lookout", "Rehab", "Medical"],
 }
+BRUSH_TYPES = ("brush", "grass", "wildland", "vegetation")
+
+
+def is_brush(inc: dict) -> bool:
+    return any(w in (inc.get("incident_type") or "").lower() for w in BRUSH_TYPES)
 DEFAULT_SETTINGS = {"par_interval_min": 30, "default_template": "standard", "custom_groups": []}
 STRATEGIES = {"offensive", "defensive", "transitional"}
 
@@ -256,6 +262,8 @@ async def create_incident(data: IncidentCreate, user: dict = Depends(require_rol
     tenant_id = get_tenant_id(user)
     settings = await get_settings(tenant_id)
     names = TEMPLATES.get(data.template) or (settings.get("custom_groups") if data.template == "custom" else None) or TEMPLATES["standard"]
+    if data.template == "standard" and any(w in data.incident_type.lower() for w in BRUSH_TYPES):
+        names = TEMPLATES["brush"]  # brush/grass boards get flank-based divisions
     year = datetime.now(timezone.utc).year
     last = await db.tactical_incidents.find_one({"tenant_id": tenant_id, "number": {"$regex": f"^{year}-"}}, {"_id": 0, "number": 1}, sort=[("number", -1)])
     count = int(last["number"].split("-")[1]) if last else 0
@@ -271,6 +279,7 @@ async def create_incident(data: IncidentCreate, user: dict = Depends(require_rol
         "units": await worksheet_units(data.date, user),
         "timeline": [entry("board", f"Command board opened by {by}" + (f" — {data.address.strip()}" if data.address.strip() else ""), by)],
         "benchmarks": [], "par_runs": [], "mayday": None, "mayday_history": [], "strategy_history": [], "strategy_changed_at": None, "command_unit": None, "priority_focus": None, "updated_at": ts,
+        "brush": {"checklist": {}, "weather_log": [], "briefing": {}} if any(w in data.incident_type.lower() for w in BRUSH_TYPES) else None,
     }
     if data.start_timer:
         inc["timeline"].append(entry("timer", "Incident timer started", by))
@@ -618,6 +627,20 @@ async def reverse_geocode(lat: float, lon: float, user: dict = Depends(require_r
 BENCHMARKS = [("360", "360° Complete"), ("supply", "Water Supply Established"), ("water", "Water on Fire"), ("primary", "Primary All Clear"),
               ("secondary", "Secondary All Clear"), ("control", "Under Control"), ("utilities", "Utilities Secured"), ("loss", "Loss Stopped")]
 BENCH_LABEL = dict(BENCHMARKS)
+# Brush / grass fire benchmarks — wildland tactics (anchor → flank → contain → mop-up → customer)
+BRUSH_BENCHMARKS = [("recon", "Recon Done"), ("life", "Life Safety Addressed"), ("anchor", "Anchor Point Established"), ("flanks", "All Flanks Contained"),
+                    ("mopup", "Mop-Up Done"), ("customer", "Customer OK")]
+BRUSH_LABEL = dict(BRUSH_BENCHMARKS)
+BRUSH_CHECKLIST = [("iap", "IAP communicated"), ("staging", "Staging area established"), ("preplans", "Pre-plans / IRPG used"), ("weather", "Weather updates to all personnel"),
+                   ("boundaries", "Division boundaries communicated"), ("lookouts", "Lookouts / patrol downwind"), ("complexity", "Incident complexity analysis done"),
+                   ("origin", "Protect area of origin"), ("redflag", "Red-flag tactical pause (1330–1630)"), ("briefings", "Frequent briefings"), ("logistics", "Logistical support"),
+                   ("projection", "30-minute projection")]
+BRUSH_CHECK_LABEL = dict(BRUSH_CHECKLIST)
+BRIEFING_FIELDS = ("situation", "mission", "communication", "service", "risk", "questions")
+
+
+def bench_labels(inc: dict) -> dict:
+    return BRUSH_LABEL if is_brush(inc) else BENCH_LABEL
 # A benchmark can only be stamped once a company is working the matching task (group name keywords); [] = any assigned company.
 BENCH_REQUIRES = {"360": [], "supply": ["water supply", "supply"], "water": ["fire attack", "attack"], "primary": ["search"], "secondary": ["search"],
                   "control": ["fire attack", "attack"], "utilities": ["utilit"], "loss": ["salvage", "loss", "overhaul"]}
@@ -628,6 +651,8 @@ def benchmark_blocker(inc: dict, key: str) -> Optional[str]:
     working = [u for u in inc.get("units", []) if u.get("status") == "assigned" and u.get("group_id") in groups]
     if not working:
         return "Assign a company to the board first"
+    if is_brush(inc):
+        return None  # brush benchmarks only need a company working
     keys = BENCH_REQUIRES.get(key, [])
     if not keys:
         return None
@@ -646,20 +671,83 @@ async def toggle_benchmark(incident_id: str, key: str, user: dict = Depends(requ
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
-    if key not in BENCH_LABEL:
+    labels = bench_labels(inc)
+    if key not in labels:
         raise HTTPException(status_code=404, detail="Unknown benchmark")
     marks = inc.setdefault("benchmarks", [])
     existing = next((b for b in marks if b["key"] == key), None)
     if existing:
         marks.remove(existing)
-        log = entry("benchmark", f"Benchmark cleared: {BENCH_LABEL[key]}", who(user))
+        log = entry("benchmark", f"Benchmark cleared: {labels[key]}", who(user))
     else:
         blocker = benchmark_blocker(inc, key)
         if blocker:
             raise HTTPException(status_code=400, detail=blocker)
-        marks.append({"key": key, "label": BENCH_LABEL[key], "at": now_iso(), "by": who(user)})
-        log = entry("benchmark", f"BENCHMARK — {BENCH_LABEL[key]}", who(user))
+        marks.append({"key": key, "label": labels[key], "at": now_iso(), "by": who(user)})
+        log = entry("benchmark", f"BENCHMARK — {labels[key]}", who(user))
     return await save(inc, user, log)
+
+
+# ---------- brush / grass fire panel: checklist, weather log, briefing notes ----------
+class WeatherObs(BaseModel):
+    temp: Optional[str] = None
+    rh: Optional[str] = None
+    wind: Optional[str] = None
+    change: Optional[str] = None
+
+
+class BriefingPatch(BaseModel):
+    field: str
+    text: str = ""
+
+
+def brush_state(inc: dict) -> dict:
+    if not is_brush(inc):
+        raise HTTPException(status_code=400, detail="Not a brush / grass fire board")
+    if not inc.get("brush"):
+        inc["brush"] = {"checklist": {}, "weather_log": [], "briefing": {}}
+    return inc["brush"]
+
+
+@router.post("/incidents/{incident_id}/brush/checklist/{key}/toggle")
+async def brush_check(incident_id: str, key: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+    if key not in BRUSH_CHECK_LABEL:
+        raise HTTPException(status_code=404, detail="Unknown checklist item")
+    b = brush_state(inc)
+    if key in b["checklist"]:
+        del b["checklist"][key]
+        log = entry("benchmark", f"Checklist cleared: {BRUSH_CHECK_LABEL[key]}", who(user))
+    else:
+        b["checklist"][key] = {"at": now_iso(), "by": who(user)}
+        log = entry("benchmark", f"CHECKLIST — {BRUSH_CHECK_LABEL[key]}", who(user))
+    return await save(inc, user, log)
+
+
+@router.post("/incidents/{incident_id}/brush/weather")
+async def brush_weather(incident_id: str, data: WeatherObs, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+    obs = {k: (v or "").strip()[:40] or None for k, v in data.model_dump().items()}
+    if not any(obs.values()):
+        raise HTTPException(status_code=400, detail="Enter at least one reading")
+    b = brush_state(inc)
+    b["weather_log"].append({"id": str(uuid.uuid4()), "at": now_iso(), "by": who(user), **obs})
+    parts = [f"{k.upper() if k == 'rh' else k}: {v}" for k, v in obs.items() if v]
+    return await save(inc, user, entry("note", "WEATHER — " + ", ".join(parts), who(user)))
+
+
+@router.patch("/incidents/{incident_id}/brush/briefing")
+async def brush_briefing(incident_id: str, data: BriefingPatch, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if data.field not in BRIEFING_FIELDS:
+        raise HTTPException(status_code=404, detail="Unknown briefing field")
+    b = brush_state(inc)
+    b["briefing"][data.field] = data.text.strip()[:600]
+    return await save(inc, user)
 
 
 # ---------- PAR runner ----------

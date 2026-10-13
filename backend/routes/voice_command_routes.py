@@ -256,7 +256,7 @@ TACTICAL WORKSHEET (ICS command board) orders — only when the officer is talki
 - {{"type":"tactical_assign", "unit_id", "group_id"}}  — "assign/move/send Engine 10 to fire attack", "put Ladder 10 in staging", "Engine 11 to RIT"
 - {{"type":"tactical_release", "unit_id"}}  — "release Engine 10", "Engine 10 is available / cleared"
 - {{"type":"tactical_par"}}  — "run a PAR", "start PAR", "personnel accountability report"
-- {{"type":"tactical_benchmark", "key": one of {json.dumps([k for k, _ in TACTICAL_BENCHMARKS])}}}  — "360 complete", "water supply established / hydrant secured / supply line charged" => "supply", "water on the fire" => "water", "primary all clear", "secondary all clear", "fire under control", "utilities secured", "loss stopped"
+- {{"type":"tactical_benchmark", "key": one of {json.dumps([k for k, _ in TACTICAL_BENCHMARKS])}}}  — "360 complete", "water supply established / hydrant secured / supply line charged" => "supply", "water on the fire" => "water", "primary all clear", "secondary all clear", "fire under control", "utilities secured", "loss stopped". On a BRUSH / GRASS fire board the keys are instead {json.dumps([k for k, _ in BRUSH_BENCHMARKS_VOICE])}: "recon done/complete" => "recon", "life safety addressed" => "life", "anchor point established" => "anchor", "all flanks contained / fire contained" => "flanks", "mop-up done/complete" => "mopup", "customer okay / homeowner contacted" => "customer"
 - {{"type":"tactical_strategy", "strategy":"offensive"|"defensive"|"transitional"}}  — "go defensive", "switch to offensive"
 - {{"type":"tactical_mayday", "unit_id"|null, "member": string|null}}  — "mayday", "mayday Engine 10", "mayday, firefighter Lopez down"
 - {{"type":"tactical_command", "unit_id"}}  — "Engine 11 assume command", "Engine 11 has command", "put Ladder 10 in command"
@@ -283,6 +283,8 @@ Rules:
 
 TACTICAL_BENCHMARKS = [("360", "360° Complete"), ("supply", "Water Supply Established"), ("water", "Water on Fire"), ("primary", "Primary All Clear"),
                        ("secondary", "Secondary All Clear"), ("control", "Under Control"), ("utilities", "Utilities Secured"), ("loss", "Loss Stopped")]
+BRUSH_BENCHMARKS_VOICE = [("recon", "Recon Done"), ("life", "Life Safety Addressed"), ("anchor", "Anchor Point Established"), ("flanks", "All Flanks Contained"),
+                          ("mopup", "Mop-Up Done"), ("customer", "Customer OK")]
 
 
 def tactical_block(ctx: dict) -> str:
@@ -299,7 +301,7 @@ def tactical_block(ctx: dict) -> str:
     groups = "\n".join(f"  - group_id={g['id']} | {g['name']}" + (f" | supervisor {g['supervisor']}" if g.get("supervisor") else "") for g in t.get("groups", []))
     marks = ", ".join(b["label"] for b in t.get("benchmarks", [])) or "none yet"
     open_par = any(not r.get("completed_at") for r in t.get("par_runs", []))
-    return mode + (f"TACTICAL WORKSHEET — ACTIVE command board #{t.get('number')} at {t.get('address') or 'unknown address'} (incident_id={t['id']}), strategy {t.get('strategy') or 'not set'}, "
+    return mode + (f"TACTICAL WORKSHEET — ACTIVE command board #{t.get('number')} ({t.get('incident_type') or 'incident'}) at {t.get('address') or 'unknown address'} (incident_id={t['id']}), strategy {t.get('strategy') or 'not set'}, "
             f"benchmarks done: {marks}{'; a PAR is in progress' if open_par else ''}{'; MAYDAY ACTIVE' if (t.get('mayday') or {}).get('active') else ''}{'; TAPPED OUT at ' + t['tapped_out_at'][11:16] + ' UTC (fire stopped, crews still on scene)' if t.get('tapped_out_at') else ''}.\nGROUPS:\n{groups}\nUNITS:\n{units}\n"
             "Questions about the fireground ('who is in fire attack', 'how many units on scene', 'what benchmarks are done', 'who is in RIT') => intent question answered from this block.")
 
@@ -339,9 +341,12 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
     if typ == "tactical_par":
         return {**base, "type": "tactical_par", "summary": f"Run a PAR on {sum(1 for u in units.values() if u.get('status') in ('staging', 'assigned', 'command'))} units on scene"}
     if typ == "tactical_benchmark":
-        label = dict(TACTICAL_BENCHMARKS).get(o.get("key"))
+        brush = any(w in (t.get("incident_type") or "").lower() for w in ("brush", "grass", "wildland", "vegetation"))
+        table = dict(BRUSH_BENCHMARKS_VOICE if brush else TACTICAL_BENCHMARKS)
+        label = table.get(o.get("key"))
         if not label:
-            return {"type": "invalid", "problem": "Which benchmark — 360, water on fire, primary or secondary all clear, under control, utilities, or loss stopped?"}
+            hint = "recon done, life safety, anchor point, all flanks contained, mop-up done, or customer OK" if brush else "360, water on fire, primary or secondary all clear, under control, utilities, or loss stopped"
+            return {"type": "invalid", "problem": f"Which benchmark — {hint}?"}
         return {**base, "type": "tactical_benchmark", "key": o["key"], "summary": f"Mark benchmark: {label}"}
     if typ == "tactical_strategy":
         st = o.get("strategy")
@@ -350,7 +355,8 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
         return {**base, "type": "tactical_strategy", "strategy": st, "summary": f"Switch strategy to {st.upper()}"}
     if typ == "tactical_tapout":
         done_keys = {b["key"] for b in t.get("benchmarks", [])}
-        open_marks = [label for key, label in TACTICAL_BENCHMARKS if key not in done_keys]
+        brush = any(w in (t.get("incident_type") or "").lower() for w in ("brush", "grass", "wildland", "vegetation"))
+        open_marks = [label for key, label in (BRUSH_BENCHMARKS_VOICE if brush else TACTICAL_BENCHMARKS) if key not in done_keys]
         mins = None
         if t.get("started_at"):
             try:
@@ -489,7 +495,7 @@ async def parse_command(
         raise HTTPException(status_code=400, detail="Invalid date")
     scope = add_tenant_to_query({}, current_user)
     ctx = await load_context(scope, date)
-    tproj = {"_id": 0, "id": 1, "number": 1, "address": 1, "groups": 1, "units": 1, "benchmarks": 1, "strategy": 1, "par_runs": 1, "mayday": 1, "status": 1, "command_unit": 1, "priority_focus": 1, "tapped_out_at": 1, "started_at": 1}
+    tproj = {"_id": 0, "id": 1, "number": 1, "address": 1, "groups": 1, "units": 1, "benchmarks": 1, "strategy": 1, "par_runs": 1, "mayday": 1, "status": 1, "command_unit": 1, "priority_focus": 1, "tapped_out_at": 1, "started_at": 1, "incident_type": 1}
     # On the tactical worksheet Chief is scoped to THAT incident (fireground mode); elsewhere, the latest active board.
     ctx["tactical_only"] = bool(incident_id)
     ctx["tactical"] = (await db.tactical_incidents.find_one({**scope, "id": incident_id}, tproj)) if incident_id else await db.tactical_incidents.find_one({**scope, "status": "active"}, tproj, sort=[("created_at", -1)])
