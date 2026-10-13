@@ -1,4 +1,5 @@
 import { tourRangeFrom } from '../../utils/tourUtils';
+import { BENCHMARKS } from '../tactical/BenchmarksBar';
 
 // Runs one validated Chief order through the regular endpoints (same paths as drag / right-click).
 export const executeOrder = async (api, o) => {
@@ -31,6 +32,16 @@ export const executeOrder = async (api, o) => {
 };
 
 // Fireground orders hit the Tactical Worksheet board; the board listens for 'tactical-updated' to refresh instantly.
+const spokenElapsed = (sec) => { const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60; return [h ? `${h} hour${h > 1 ? 's' : ''}` : '', m ? `${m} minute${m > 1 ? 's' : ''}` : '', (!h && s) || (!h && !m) ? `${s} second${s === 1 ? '' : 's'}` : ''].filter(Boolean).join(' '); };
+// "Tapped out at 18 minutes 34 seconds. Still open: Primary All Clear, Loss Stopped."
+export const tapOutAnnouncement = (inc) => {
+  const stamp = inc.tapped_out_at || new Date().toISOString();
+  const elapsed = inc.started_at ? `Tapped out at ${spokenElapsed(Math.max(0, Math.floor((new Date(stamp) - new Date(inc.started_at)) / 1000)))} elapsed.` : 'Tapped out. The incident timer was never started.';
+  const done = new Set((inc.benchmarks || []).map(b => b.key));
+  const open = BENCHMARKS.filter(([key]) => !done.has(key)).map(([, label]) => label);
+  return `${elapsed} ${open.length ? `Benchmarks still open: ${open.join(', ')}.` : 'All tactical benchmarks are complete.'}`;
+};
+
 const executeTactical = async (api, o) => {
   const done = (data, extra = {}) => { window.dispatchEvent(new CustomEvent('tactical-updated', { detail: data })); return { record_type: 'tactical', record_id: data?.id || o.incident_id, ...extra }; };
   if (o.type === 'tactical_start') {
@@ -47,7 +58,7 @@ const executeTactical = async (api, o) => {
   if (o.type === 'tactical_strategy') return done((await api.patch(base, { strategy: o.strategy })).data, { ...nav, open: 'par' });
   if (o.type === 'tactical_mayday') { const { data } = await api.post(`${base}/mayday`, { unit_id: o.unit_id, member: o.member }); await api.post(`${base}/par/start`).catch(() => {}); return done(data, { ...nav, open: 'par' }); }
   if (o.type === 'tactical_command') return done((await api.post(`${base}/command`, { unit_id: o.unit_id })).data);
-  if (o.type === 'tactical_tapout') return done((await api.post(`${base}/tap-out`)).data);
+  if (o.type === 'tactical_tapout') { const { data } = await api.post(`${base}/tap-out`); return done(data, { announce: tapOutAnnouncement(data) }); }
   if (o.type === 'tactical_terminate') return done((await api.post(`${base}/terminate`)).data);
   if (o.type === 'tactical_note') return done((await api.post(`${base}/notes`, { text: o.text })).data);
   throw new Error('Unknown tactical order');

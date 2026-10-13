@@ -349,7 +349,16 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
             return {"type": "invalid", "problem": "Offensive, defensive or transitional?"}
         return {**base, "type": "tactical_strategy", "strategy": st, "summary": f"Switch strategy to {st.upper()}"}
     if typ == "tactical_tapout":
-        return {**base, "type": "tactical_tapout", "summary": f"Tap out incident #{t.get('number')} — fire/emergency stopped, crews stay where they are"}
+        done_keys = {b["key"] for b in t.get("benchmarks", [])}
+        open_marks = [label for key, label in TACTICAL_BENCHMARKS if key not in done_keys]
+        mins = None
+        if t.get("started_at"):
+            try:
+                mins = int((datetime.now(timezone.utc) - datetime.fromisoformat(t["started_at"])).total_seconds() // 60)
+            except Exception:
+                mins = None
+        status = (f"{mins} minute{'' if mins == 1 else 's'} elapsed" if mins is not None else "timer not started") + (f"; still open: {', '.join(open_marks)}" if open_marks else "; all benchmarks complete")
+        return {**base, "type": "tactical_tapout", "summary": f"Tap out incident #{t.get('number')} — fire/emergency stopped, crews stay where they are ({status})"}
     if typ == "tactical_terminate":
         return {**base, "type": "tactical_terminate", "summary": f"Terminate command on incident #{t.get('number')} — stop the clock, close the board, release all units"}
     if typ == "tactical_note":
@@ -480,7 +489,7 @@ async def parse_command(
         raise HTTPException(status_code=400, detail="Invalid date")
     scope = add_tenant_to_query({}, current_user)
     ctx = await load_context(scope, date)
-    tproj = {"_id": 0, "id": 1, "number": 1, "address": 1, "groups": 1, "units": 1, "benchmarks": 1, "strategy": 1, "par_runs": 1, "mayday": 1, "status": 1, "command_unit": 1, "priority_focus": 1, "tapped_out_at": 1}
+    tproj = {"_id": 0, "id": 1, "number": 1, "address": 1, "groups": 1, "units": 1, "benchmarks": 1, "strategy": 1, "par_runs": 1, "mayday": 1, "status": 1, "command_unit": 1, "priority_focus": 1, "tapped_out_at": 1, "started_at": 1}
     # On the tactical worksheet Chief is scoped to THAT incident (fireground mode); elsewhere, the latest active board.
     ctx["tactical_only"] = bool(incident_id)
     ctx["tactical"] = (await db.tactical_incidents.find_one({**scope, "id": incident_id}, tproj)) if incident_id else await db.tactical_incidents.find_one({**scope, "status": "active"}, tproj, sort=[("created_at", -1)])

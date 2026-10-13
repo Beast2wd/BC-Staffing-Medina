@@ -54,6 +54,7 @@ const OrderCard = ({ o, result }) => {
       {o.notes && <p className="text-xs text-muted-foreground">Notes: <span className="text-foreground">{o.notes}</span></p>}
       {result?.error && <p className="text-xs text-red-500" data-testid="chief-order-error">{result.error}</p>}
       {result && !result.error && <p className="text-xs text-green-600 dark:text-green-400">Recorded{result.warning ? ` — ${result.warning}` : ''}</p>}
+      {result?.announce && <p className="text-xs text-amber-300" data-testid="chief-order-announce">{result.announce}</p>}
     </div>
   );
 };
@@ -219,6 +220,9 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
     onExecuted?.();
     const go = res.find(r => r.navigate_to && !r.error);
     if (go) { const target = go.navigate_to + (go.open ? `&open=${go.open}` : ''); if (!window.location.pathname.startsWith('/command/tactical') || go.open || !window.location.search.includes(go.record_id)) navigate(target); }
+    const announce = res.filter(r => r.announce && !r.error).map(r => r.announce).join(' ');
+    if (announce) await audio.speak(announce + (talksBackRef.current ? '' : ' Next order, or say close out.'));
+    if (!aliveRef.current || phaseRef.current !== 'saving') return;
     if (talksBackRef.current) await audio.speak(failed === 0 ? 'Order recorded — next order, or say close out.' : `${failed} order${failed > 1 ? 's' : ''} could not be recorded. Check the card.`);
     if (!aliveRef.current || phaseRef.current !== 'saving') return;
     setPhaseSafe('done');
