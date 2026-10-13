@@ -3,7 +3,7 @@ import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/TextLayer.css';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../ui/dialog';
-import { ChevronLeft, ChevronRight, X, Loader2, BookOpen, ZoomIn, ZoomOut, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X, Loader2, ZoomIn, ZoomOut, Search } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
 pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
@@ -93,7 +93,7 @@ export const IrpgPhone = ({ open, onOpenChange, target }) => {
               <span className="text-zinc-500">IRPG · PMS 461</span>
             </div>
             <div className="flex items-center justify-between px-4 pb-2 pt-2">
-              <p className="inline-flex items-center gap-1.5 font-heading uppercase tracking-wide text-orange-400"><BookOpen className="h-4 w-4" /> IRPG</p>
+              <p className="inline-flex items-center gap-2 font-heading uppercase tracking-wide text-orange-400"><img src="/irpg-icon.png" alt="" className="h-7 w-7" /> IRPG</p>
               <div className="flex items-center gap-1.5">
                 <button type="button" onClick={() => setZoom(z => z >= 1.8 ? 1 : +(z + 0.4).toFixed(1))} className="rounded-full bg-zinc-800 p-1.5 text-zinc-300 hover:bg-zinc-700" title="Zoom" data-testid="irpg-zoom">{zoom >= 1.8 ? <ZoomOut className="h-4 w-4" /> : <ZoomIn className="h-4 w-4" />}</button>
                 <button type="button" onClick={() => onOpenChange(false)} className="rounded-full bg-zinc-800 p-1.5 text-zinc-300 hover:bg-zinc-700" data-testid="irpg-close"><X className="h-4 w-4" /></button>

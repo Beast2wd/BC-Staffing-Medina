@@ -22,7 +22,7 @@ import { IrpgPhone } from '../../components/tactical/IrpgPhone';
 import { WeatherReminder } from '../../components/tactical/WeatherReminder';
 import { ParRunner } from '../../components/tactical/ParRunner';
 import { MaydayDialog, MaydayBanner } from '../../components/tactical/MaydayPanel';
-import { Plus, ArrowLeft, Flame, History, BookOpen } from 'lucide-react';
+import { Plus, ArrowLeft, Flame, History } from 'lucide-react';
 
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -74,7 +74,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       )}
       <MaydayBanner incident={incident} act={act} onRunPar={() => setParOpen(true)} />
       <IncidentHeader incident={incident} act={act} onOpenSettings={() => setSettingsOpen(true)} onRunPar={() => setParOpen(true)} onMayday={() => setMaydayOpen(true)} onLock={() => setLockOpen(true)} commandCard={commandCard}
-        rowExtra={isBrush(incident) ? <Button size="sm" onClick={() => setIrpgOpen(true)} className="h-9 bg-orange-600 hover:bg-orange-500 font-heading uppercase tracking-wider" data-testid="irpg-btn"><BookOpen className="h-4 w-4 mr-1.5" /> IRPG</Button> : null} />
+        rowExtra={isBrush(incident) ? <Button size="sm" onClick={() => setIrpgOpen(true)} className="h-10 gap-2 bg-zinc-900 hover:bg-zinc-800 border border-orange-500/60 text-orange-200 font-heading uppercase tracking-wider" data-testid="irpg-btn"><img src="/irpg-icon.png" alt="" className="h-7 w-7" data-testid="irpg-icon" /> IRPG</Button> : null} />
       <IrpgPhone open={irpgOpen} onOpenChange={(o) => { setIrpgOpen(o); if (!o) setIrpgTarget(''); }} target={irpgTarget} />
       {isBrush(incident) && <WeatherReminder incident={incident} act={act} />}
       <BenchmarksBar incident={incident} act={act} />
