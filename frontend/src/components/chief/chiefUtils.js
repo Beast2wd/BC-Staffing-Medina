@@ -46,6 +46,7 @@ const executeTactical = async (api, o) => {
   if (o.type === 'tactical_benchmark') return done((await api.post(`${base}/benchmarks/${o.key}/toggle`)).data);
   if (o.type === 'tactical_strategy') return done((await api.patch(base, { strategy: o.strategy })).data);
   if (o.type === 'tactical_mayday') { const { data } = await api.post(`${base}/mayday`, { unit_id: o.unit_id, member: o.member }); await api.post(`${base}/par/start`).catch(() => {}); return done(data, { ...nav, open: 'par' }); }
+  if (o.type === 'tactical_command') return done((await api.post(`${base}/command`, { unit_id: o.unit_id })).data);
   if (o.type === 'tactical_tapout') return done((await api.post(`${base}/tap-out`)).data);
   if (o.type === 'tactical_note') return done((await api.post(`${base}/notes`, { text: o.text })).data);
   throw new Error('Unknown tactical order');

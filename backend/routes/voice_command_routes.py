@@ -259,6 +259,7 @@ TACTICAL WORKSHEET (ICS command board) orders — only when the officer is talki
 - {{"type":"tactical_benchmark", "key": one of {json.dumps([k for k, _ in TACTICAL_BENCHMARKS])}}}  — "360 complete", "water supply established / hydrant secured / supply line charged" => "supply", "water on the fire" => "water", "primary all clear", "secondary all clear", "fire under control", "utilities secured", "loss stopped"
 - {{"type":"tactical_strategy", "strategy":"offensive"|"defensive"|"transitional"}}  — "go defensive", "switch to offensive"
 - {{"type":"tactical_mayday", "unit_id"|null, "member": string|null}}  — "mayday", "mayday Engine 10", "mayday, firefighter Lopez down"
+- {{"type":"tactical_command", "unit_id"}}  — "Engine 11 assume command", "Engine 11 has command", "put Ladder 10 in command"
 - {{"type":"tactical_tapout"}}  — "tap out the incident", "terminate command", "incident is over"
 - {{"type":"tactical_note", "text"}}  — "note: second line stretched", "log that the roof is sagging"
 
@@ -284,6 +285,11 @@ TACTICAL_BENCHMARKS = [("360", "360° Complete"), ("supply", "Water Supply Estab
 
 def tactical_block(ctx: dict) -> str:
     t = ctx.get("tactical")
+    mode = ("FIREGROUND MODE: the officer is standing on the Tactical Worksheet for THIS incident. Interpret EVERY order as a fireground order (tactical_*) for this incident only — "
+            "never emit fill_in/return/leave/overtime/report orders here (if asked, intent 'unknown' with clarification 'Leave the tactical worksheet to give staffing orders'). "
+            "Questions about the incident, crews, benchmarks, weather or the platform are fine.\n") if ctx.get("tactical_only") else ""
+    if t and t.get("status") == "closed":
+        return mode + f"TACTICAL WORKSHEET: incident #{t.get('number')} is CLOSED (tapped out). Only questions about it are possible; any order => clarification 'This incident is tapped out — reopen it on the board first'."
     if not t:
         return "TACTICAL WORKSHEET: no active command board. Only tactical_start is possible (any other tactical order => clarification 'There is no active command board — say start a tactical worksheet first')."
     gname = {g["id"]: g["name"] for g in t.get("groups", [])}
@@ -291,7 +297,7 @@ def tactical_block(ctx: dict) -> str:
     groups = "\n".join(f"  - group_id={g['id']} | {g['name']}" + (f" | supervisor {g['supervisor']}" if g.get("supervisor") else "") for g in t.get("groups", []))
     marks = ", ".join(b["label"] for b in t.get("benchmarks", [])) or "none yet"
     open_par = any(not r.get("completed_at") for r in t.get("par_runs", []))
-    return (f"TACTICAL WORKSHEET — ACTIVE command board #{t.get('number')} at {t.get('address') or 'unknown address'} (incident_id={t['id']}), strategy {t.get('strategy') or 'not set'}, "
+    return mode + (f"TACTICAL WORKSHEET — ACTIVE command board #{t.get('number')} at {t.get('address') or 'unknown address'} (incident_id={t['id']}), strategy {t.get('strategy') or 'not set'}, "
             f"benchmarks done: {marks}{'; a PAR is in progress' if open_par else ''}{'; MAYDAY ACTIVE' if (t.get('mayday') or {}).get('active') else ''}.\nGROUPS:\n{groups}\nUNITS:\n{units}\n"
             "Questions about the fireground ('who is in fire attack', 'how many units on scene', 'what benchmarks are done', 'who is in RIT') => intent question answered from this block.")
 
@@ -300,6 +306,8 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
     t = ctx.get("tactical")
     typ = o.get("type")
     if typ == "tactical_start":
+        if ctx.get("tactical_only") and t:
+            return {"type": "invalid", "problem": f"You're already on command board #{t.get('number')}. Tap “Another incident” to open a second board."}
         addr = (o.get("address") or "").strip()
         return {"type": "tactical_start", "address": addr, "date": ctx["date"], "summary": f"Open a command board{' at ' + addr if addr else ''} with today's rigs"}
     if not t:
@@ -308,10 +316,12 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
     units = {u["id"]: u for u in t.get("units", [])}
     groups = {g["id"]: g for g in t.get("groups", [])}
     ulabel = lambda u: f"{u.get('agency') + ' ' if u.get('agency') else ''}{u['name']}"
-    if typ in ("tactical_assign", "tactical_release", "tactical_mayday"):
+    if typ in ("tactical_assign", "tactical_release", "tactical_mayday", "tactical_command"):
         u = units.get(o.get("unit_id"))
         if typ != "tactical_mayday" and not u:
             return {"type": "invalid", "problem": "Which unit? I couldn't match that rig on the board."}
+        if typ == "tactical_command":
+            return {**base, "type": "tactical_command", "unit_id": u["id"], "summary": f"{ulabel(u)} assumes command"}
         if typ == "tactical_assign":
             g = groups.get(o.get("group_id"))
             if not g:
@@ -373,6 +383,8 @@ def validate_order(o: dict, ctx: dict) -> dict:
     """Never let the client act on an invented id. Returns an enriched order or {"type":"invalid", "problem": ...}."""
     if str(o.get("type", "")).startswith("tactical_"):
         return validate_tactical(o, ctx)
+    if ctx.get("tactical_only"):
+        return {"type": "invalid", "problem": "You're on the tactical worksheet — Chief only takes fireground orders here. Leave the board to give staffing orders."}
     by_station = {s["id"]: s for s in ctx["stations"]}
     by_person = {p["id"]: p for p in ctx["everyone"]}
     label = lambda s: f"Station {s['station_number']}" if s else "?"
@@ -456,6 +468,7 @@ async def parse_command(
     page: Optional[str] = Form(None),
     latitude: Optional[float] = Form(None),
     longitude: Optional[float] = Form(None),
+    incident_id: Optional[str] = Form(None),
     audio: Optional[UploadFile] = File(None),
     current_user: dict = Depends(require_role(OFFICER_ROLES)),
 ):
@@ -463,7 +476,10 @@ async def parse_command(
         raise HTTPException(status_code=400, detail="Invalid date")
     scope = add_tenant_to_query({}, current_user)
     ctx = await load_context(scope, date)
-    ctx["tactical"] = await db.tactical_incidents.find_one({**scope, "status": "active"}, {"_id": 0, "id": 1, "number": 1, "address": 1, "groups": 1, "units": 1, "benchmarks": 1, "strategy": 1, "par_runs": 1, "mayday": 1}, sort=[("created_at", -1)])
+    tproj = {"_id": 0, "id": 1, "number": 1, "address": 1, "groups": 1, "units": 1, "benchmarks": 1, "strategy": 1, "par_runs": 1, "mayday": 1, "status": 1, "command_unit": 1, "priority_focus": 1}
+    # On the tactical worksheet Chief is scoped to THAT incident (fireground mode); elsewhere, the latest active board.
+    ctx["tactical_only"] = bool(incident_id)
+    ctx["tactical"] = (await db.tactical_incidents.find_one({**scope, "id": incident_id}, tproj)) if incident_id else await db.tactical_incidents.find_one({**scope, "status": "active"}, tproj, sort=[("created_at", -1)])
     ctx["weather"], heat = await load_weather(current_user, latitude, longitude)
 
     text = (transcript or "").strip()

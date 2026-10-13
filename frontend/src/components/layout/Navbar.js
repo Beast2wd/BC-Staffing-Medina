@@ -50,7 +50,7 @@ const DEFAULT_LOGO = "https://customer-assets-jai6qajn.emergentagent.net/job_med
 const NavLink = ({ to, children, active, disabled, primaryColor }) => (
   <Link
     to={disabled ? '#' : to}
-    className={`px-2 xl:px-3 py-2 font-heading text-sm uppercase tracking-wider transition-colors whitespace-nowrap ${
+    className={`px-1.5 xl:px-3 py-2 font-heading text-xs xl:text-sm uppercase tracking-wider transition-colors whitespace-nowrap ${
       active 
         ? 'border-b-2' 
         : disabled
@@ -103,7 +103,7 @@ export const Navbar = () => {
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/60">
-      <div className="container mx-auto flex h-16 items-center justify-between px-4">
+      <div className="mx-auto flex h-16 w-full max-w-[1800px] items-center justify-between gap-2 px-3 xl:px-4">
         {/* Logo */}
         <Link to="/dashboard" className="flex items-center gap-3 shrink-0" data-testid="navbar-logo">
           <img src={logoUrl} alt="Logo" className="h-12 w-auto" />
@@ -116,10 +116,10 @@ export const Navbar = () => {
         </Link>
 
         {/* Desktop Navigation */}
-        <nav className="hidden lg:flex items-center gap-0.5 xl:gap-2 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <nav className="hidden lg:flex items-center gap-0 xl:gap-2 flex-nowrap">
           {/* Daily Worksheet - Available to all users (view-only for firefighters, volunteers, part-time, engineers) */}
           <NavLink to="/dashboard" active={isActive('/dashboard')} primaryColor={primaryColor}>
-            Daily Worksheet {isViewOnly && <span className="text-xs ml-1">(View)</span>}
+            <span className="xl:hidden">Worksheet</span><span className="hidden xl:inline">Daily Worksheet</span> {isViewOnly && <span className="text-xs ml-1">(View)</span>}
           </NavLink>
 
           {/* On Duty - Available to ALL users */}
@@ -130,7 +130,7 @@ export const Navbar = () => {
           {/* Command — tactical worksheet (officers) */}
           {canAccessFullMenu && (
             <Link to="/command/tactical" data-testid="nav-link-command"
-              className={`px-2 xl:px-3 py-2 font-heading text-sm uppercase tracking-wider whitespace-nowrap flex items-center gap-1.5 transition-colors ${isActive('/command') ? 'border-b-2 border-red-500 text-red-500' : 'text-red-400/90 hover:text-red-300'}`}>
+              className={`px-1.5 xl:px-3 py-2 font-heading text-xs xl:text-sm uppercase tracking-wider whitespace-nowrap flex items-center gap-1 transition-colors ${isActive('/command') ? 'border-b-2 border-red-500 text-red-500' : 'text-red-400/90 hover:text-red-300'}`}>
               <Flame className="h-4 w-4" /> Command
             </Link>
           )}
@@ -141,7 +141,7 @@ export const Navbar = () => {
               <DropdownMenuTrigger asChild>
                 <Button 
                   variant="ghost" 
-                  className="font-heading text-sm uppercase tracking-wider gap-1 px-2 xl:px-4"
+                  className="font-heading text-xs xl:text-sm uppercase tracking-wider gap-1 px-1.5 xl:px-4"
                   data-testid="battalion-chief-dropdown"
                 >
                   Battalion Chief <ChevronDown className="h-4 w-4" />
@@ -247,7 +247,7 @@ export const Navbar = () => {
               <DropdownMenuTrigger asChild>
                 <Button 
                   variant="ghost" 
-                  className="font-heading text-sm uppercase tracking-wider gap-1 px-2 xl:px-4"
+                  className="font-heading text-xs xl:text-sm uppercase tracking-wider gap-1 px-1.5 xl:px-4"
                   data-testid="deputy-chief-dropdown"
                 >
                   Deputy Chief <ChevronDown className="h-4 w-4" />
@@ -288,7 +288,7 @@ export const Navbar = () => {
             <DropdownMenuTrigger asChild>
               <Button 
                 variant="ghost" 
-                className="font-heading text-sm uppercase tracking-wider gap-1 px-2 xl:px-4"
+                className="font-heading text-xs xl:text-sm uppercase tracking-wider gap-1 px-1.5 xl:px-4"
                 data-testid="personnel-dropdown"
               >
                 Personnel <ChevronDown className="h-4 w-4" />
@@ -327,7 +327,7 @@ export const Navbar = () => {
               <DropdownMenuTrigger asChild>
                 <Button 
                   variant="ghost" 
-                  className="font-heading text-sm uppercase tracking-wider gap-1 px-2 xl:px-4"
+                  className="font-heading text-xs xl:text-sm uppercase tracking-wider gap-1 px-1.5 xl:px-4"
                   data-testid="tools-dropdown"
                 >
                   Tools <ChevronDown className="h-4 w-4" />
@@ -402,7 +402,7 @@ export const Navbar = () => {
                 <div className="h-8 w-8 rounded-full bg-red-500 flex items-center justify-center text-white font-bold">
                   {user?.name?.charAt(0) || 'U'}
                 </div>
-                <span className="hidden md:inline lg:hidden xl:inline text-sm">{user?.name}</span>
+                <span className="hidden md:inline lg:hidden 2xl:inline text-sm">{user?.name}</span>
                 <ChevronDown className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>

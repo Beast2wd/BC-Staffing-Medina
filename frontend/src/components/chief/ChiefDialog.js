@@ -105,6 +105,7 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
       const fd = new FormData();
       fd.append('date', date);
       fd.append('page', page || '');
+      if ((page || '').startsWith('/command/tactical')) { const iid = new URLSearchParams(window.location.search).get('id'); if (iid) fd.append('incident_id', iid); }
       const loc = weatherWidgetLocation();
       if (loc) { fd.append('latitude', loc.latitude); fd.append('longitude', loc.longitude); }
       if (transcript) fd.append('transcript', transcript);
@@ -197,7 +198,11 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
       <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto" data-testid="chief-dialog">
         <DialogHeader>
           <DialogTitle className="font-heading uppercase flex items-center gap-2"><Volume2 className="h-5 w-5 text-teal-500" /> Chief<sup className="text-[10px] font-normal normal-case ml-0.5">™</sup></DialogTitle>
-          <DialogDescription>Say “Hey Chief…” on any page, or tap the Chief button. Say who, where, and why — or ask a staffing question. Chief stops listening when you pause. Nothing is recorded until you confirm (say “confirm” or tap).</DialogDescription>
+          {(page || '').startsWith('/command/tactical') && new URLSearchParams(window.location.search).get('id') ? (
+            <DialogDescription data-testid="chief-fireground-mode"><span className="font-semibold text-red-400">Fireground mode</span> — orders apply to this incident only: “assign Engine 10 to fire attack”, “run a PAR”, “water on the fire”, “go defensive”, “mayday Engine 15”, “Engine 11 assume command”. Nothing happens until you confirm.</DialogDescription>
+          ) : (
+            <DialogDescription>Say “Hey Chief…” on any page, or tap the Chief button. Say who, where, and why — or ask a staffing question. Chief stops listening when you pause. Nothing is recorded until you confirm (say “confirm” or tap).</DialogDescription>
+          )}
         </DialogHeader>
 
         {!audio.supported && <p className="text-sm text-red-500" data-testid="chief-unsupported">This browser can't record audio. Use Safari on iPad or Chrome/Edge on desktop.</p>}
