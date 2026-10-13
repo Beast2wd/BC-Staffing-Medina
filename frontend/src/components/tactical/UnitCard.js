@@ -16,7 +16,7 @@ export const UnitCard = ({ unit, groups, onMove, dragProps, compact, disabled })
     <DropdownMenu>
       <DropdownMenuTrigger asChild disabled={disabled}>
         <div {...dragProps} role="button" tabIndex={0} data-testid={`unit-card-${unit.id}`}
-          className={`group relative rounded-lg border px-3 py-2 cursor-grab active:cursor-grabbing select-none transition-colors ${unit.source === 'manual' ? 'border-sky-500/50 bg-sky-950/30' : 'border-zinc-700 bg-zinc-900/80'} hover:border-red-500/60 ${longHaul ? 'ring-1 ring-amber-500/70' : ''}`}>
+          className={`group relative rounded-lg border px-3 py-2 cursor-grab active:cursor-grabbing select-none transition-colors ${unit.source === 'manual' ? 'border-sky-500/50 bg-sky-950/30' : 'border-zinc-700 bg-zinc-900/80'} hover:border-red-500/60 ${unit.par_missed ? 'ring-2 ring-red-500 border-red-500' : longHaul ? 'ring-1 ring-amber-500/70' : ''}`} data-par-missed={unit.par_missed ? 'true' : 'false'}>
           <div className="flex items-center gap-2">
             <GripVertical className="h-4 w-4 text-muted-foreground/60 shrink-0" />
             <div className="min-w-0 flex-1">
@@ -24,6 +24,7 @@ export const UnitCard = ({ unit, groups, onMove, dragProps, compact, disabled })
                 <span className="font-heading text-lg uppercase tracking-wide leading-none truncate">{unitLabel(unit)}</span>
                 <span className="inline-flex items-center gap-1 rounded bg-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-300" data-testid={`unit-crew-count-${unit.id}`}><Users className="h-3 w-3" /> {unit.crew_count}</span>
               </div>
+              {unit.par_missed && <p className="text-[11px] font-semibold text-red-400">MISSED LAST PAR</p>}
               {!compact && (
                 <p className="text-xs text-muted-foreground truncate" title={unit.crew?.map(c => `${c.rank || ''} ${c.name}`.trim()).join(', ')}>
                   {crewNames || (unit.station_number ? `Station ${unit.station_number} · no crew on worksheet` : 'crew not listed')}

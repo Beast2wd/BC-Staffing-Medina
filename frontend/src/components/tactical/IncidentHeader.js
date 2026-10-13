@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ui/alert-dialog';
-import { Timer, Play, RotateCcw, PhoneOff, Pencil, Check, Radio, Settings } from 'lucide-react';
+import { Timer, Play, RotateCcw, PhoneOff, Pencil, Check, Radio, Settings, Siren, ClipboardCheck } from 'lucide-react';
+import { AddressInput } from './AddressInput';
 import { elapsedSec, fmtElapsed, fmtClock, STRATEGY_STYLE, chime } from './tacticalUtils';
 
 const useTick = (active) => {
@@ -11,22 +12,25 @@ const useTick = (active) => {
 };
 
 // Incident header: address/type/alarm, IC, strategy, elapsed timer + PAR prompt, Tap Out.
-export const IncidentHeader = ({ incident: inc, act, onOpenSettings }) => {
+export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, onMayday }) => {
   const closed = inc.status === 'closed';
   useTick(!closed && !!inc.started_at);
   const sec = elapsedSec(inc.started_at, inc.ended_at);
   const parEvery = (inc.par_interval_min || 30) * 60;
-  const parDueCount = inc.started_at ? Math.floor(sec / parEvery) : 0;
-  const [parAck, setParAck] = useState(0);
+  // PAR clock restarts from the last PAR (or from incident start)
+  const lastPar = (inc.par_runs || []).reduce((m, r) => (r.started_at > (m || '') ? r.started_at : m), null);
+  const parAnchor = lastPar && (!inc.started_at || lastPar > inc.started_at) ? lastPar : inc.started_at;
+  const sincePar = parAnchor ? elapsedSec(parAnchor) : null;
+  const parOpen = (inc.par_runs || []).some(r => !r.completed_at);
+  const lastRun = (inc.par_runs || []).filter(r => r.completed_at).slice(-1)[0];
   const [tapOut, setTapOut] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState({ address: inc.address || '', ic_name: inc.ic_name || '', tactical_channel: inc.tactical_channel || '' });
-  const chimed = useRef(0);
-  const parDue = !closed && parDueCount > parAck;
-  useEffect(() => { if (parDue && chimed.current !== parDueCount) { chimed.current = parDueCount; chime(); } }, [parDue, parDueCount]);
-  const nextParIn = inc.started_at ? parEvery - (sec % parEvery) : null;
+  const [draft, setDraft] = useState({ address: inc.address || '', latitude: inc.latitude ?? null, longitude: inc.longitude ?? null, ic_name: inc.ic_name || '', tactical_channel: inc.tactical_channel || '' });
+  const chimed = useRef(null);
+  const parDue = !closed && sincePar != null && sincePar >= parEvery && !parOpen;
+  useEffect(() => { if (parDue && chimed.current !== parAnchor) { chimed.current = parAnchor; chime(); } }, [parDue, parAnchor]);
+  const nextParIn = sincePar != null ? Math.max(0, parEvery - sincePar) : null;
 
-  const ackPar = async () => { setParAck(parDueCount); await act('post', '/notes', { text: `PAR acknowledged — all units accounted for (${fmtElapsed(sec)} elapsed)` }); };
   const saveEdit = async () => { await act('patch', '', draft); setEditing(false); };
 
   return (
@@ -40,8 +44,8 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings }) => {
             {closed && <span className="rounded bg-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-200" data-testid="incident-closed-badge">CLOSED</span>}
           </div>
           {editing ? (
-            <div className="mt-1 flex flex-wrap gap-2">
-              <Input value={draft.address} onChange={e => setDraft(d => ({ ...d, address: e.target.value }))} placeholder="Address" className="h-9 w-64" data-testid="edit-address-input" />
+            <div className="mt-1 flex flex-wrap gap-2 w-full max-w-2xl">
+              <div className="w-full"><AddressInput compact value={draft} onChange={(patch) => setDraft(d => ({ ...d, ...patch }))} inputTestId="edit-address-input" /></div>
               <Input value={draft.ic_name} onChange={e => setDraft(d => ({ ...d, ic_name: e.target.value }))} placeholder="Incident Commander" className="h-9 w-48" data-testid="edit-ic-input" />
               <Input value={draft.tactical_channel} onChange={e => setDraft(d => ({ ...d, tactical_channel: e.target.value }))} placeholder="Tac channel" className="h-9 w-32" data-testid="edit-channel-input" />
               <Button size="sm" onClick={saveEdit} data-testid="edit-save-btn"><Check className="h-4 w-4" /></Button>
@@ -71,6 +75,8 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings }) => {
             </Button>
           )}
           {!closed && <Button variant="ghost" size="icon" className="h-12 w-12" onClick={onOpenSettings} title="Board settings" data-testid="board-settings-btn"><Settings className="h-5 w-5" /></Button>}
+          {!closed && <Button onClick={onRunPar} className={`h-12 font-heading uppercase tracking-wider ${parDue ? 'bg-fuchsia-600 hover:bg-fuchsia-500' : 'bg-zinc-800 hover:bg-fuchsia-700 border border-fuchsia-500/50'}`} data-testid="run-par-btn"><ClipboardCheck className="h-4 w-4 mr-2" /> {parOpen ? 'PAR in progress' : parDue ? 'PAR DUE' : 'PAR'}</Button>}
+          {!closed && !inc.mayday?.active && <Button onClick={onMayday} className="h-12 bg-red-600 hover:bg-red-500 font-heading uppercase tracking-widest shadow-lg shadow-red-900/40" data-testid="mayday-btn"><Siren className="h-5 w-5 mr-2" /> Mayday</Button>}
           {!closed ? (
             <Button onClick={() => setTapOut(true)} className="h-12 bg-zinc-800 hover:bg-red-700 border border-red-500/50 font-heading uppercase tracking-wider" data-testid="tap-out-btn"><PhoneOff className="h-4 w-4 mr-2" /> Tap Out</Button>
           ) : (
@@ -91,10 +97,8 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings }) => {
           <button key={n} type="button" disabled={closed} onClick={() => act('patch', '', { alarm_level: n })} data-testid={`alarm-${n}`}
             className={`h-7 w-7 rounded border font-heading text-sm ${inc.alarm_level === n ? 'bg-red-600 border-red-500 text-white' : 'border-input text-muted-foreground hover:bg-muted'}`}>{n}</button>
         ))}
-        {parDue && (
-          <Button onClick={ackPar} className="ml-auto bg-fuchsia-600 hover:bg-fuchsia-500 font-heading uppercase tracking-wider" data-testid="par-ack-btn">
-            <Timer className="h-4 w-4 mr-2" /> PAR due — all accounted
-          </Button>
+        {lastRun?.result === 'missed' && !parOpen && (
+          <span className="ml-auto inline-flex items-center gap-1 rounded-md border border-red-500 bg-red-500/15 px-2 py-1 text-xs font-semibold text-red-300" data-testid="par-missed-alert"><Timer className="h-3.5 w-3.5" /> Last PAR missing: {lastRun.missed.join(', ')}</span>
         )}
       </div>
 

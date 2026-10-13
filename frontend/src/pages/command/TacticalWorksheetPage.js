@@ -13,6 +13,9 @@ import { GroupColumn } from '../../components/tactical/GroupColumn';
 import { AvailablePanel } from '../../components/tactical/AvailablePanel';
 import { TimelinePanel } from '../../components/tactical/TimelinePanel';
 import { BoardSettingsDialog } from '../../components/tactical/BoardSettingsDialog';
+import { BenchmarksBar } from '../../components/tactical/BenchmarksBar';
+import { ParRunner } from '../../components/tactical/ParRunner';
+import { MaydayDialog, MaydayBanner } from '../../components/tactical/MaydayPanel';
 import { fmtClock } from '../../components/tactical/tacticalUtils';
 import { Plus, ArrowLeft, Flame, History } from 'lucide-react';
 
@@ -36,11 +39,14 @@ const IncidentList = ({ title, icon: Icon, items, onOpen, testid }) => items.len
   </div>
 ) : null;
 
-const Board = ({ incident, act, busy, settings, onSettingsSaved }) => {
+const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPanelHandled }) => {
   const boardRef = useRef(null);
   const closed = incident.status === 'closed';
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [parOpen, setParOpen] = useState(false);
+  const [maydayOpen, setMaydayOpen] = useState(false);
   const [newGroup, setNewGroup] = useState('');
+  useEffect(() => { if (openPanel === 'par') { setParOpen(true); onPanelHandled?.(); } }, [openPanel, onPanelHandled]);
   const move = useCallback((unit, groupId) => act('post', `/units/${unit.id}/assign`, { group_id: groupId }), [act]);
   const drag = usePersonDrag(boardRef, !closed, (d, target) => {
     const unit = incident.units.find(u => u.id === d.personnelId);
@@ -51,7 +57,9 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved }) => {
   const groups = [...incident.groups].sort((a, b) => a.order - b.order);
   return (
     <div className="space-y-3" data-testid="tactical-board">
-      <IncidentHeader incident={incident} act={act} onOpenSettings={() => setSettingsOpen(true)} />
+      <MaydayBanner incident={incident} act={act} onRunPar={() => setParOpen(true)} />
+      <IncidentHeader incident={incident} act={act} onOpenSettings={() => setSettingsOpen(true)} onRunPar={() => setParOpen(true)} onMayday={() => setMaydayOpen(true)} />
+      <BenchmarksBar incident={incident} act={act} />
       <div ref={boardRef} className="flex gap-3 overflow-x-auto pb-3 items-stretch min-h-[60vh]" data-testid="board-columns">
         <AvailablePanel units={incident.units} groups={groups} onMove={move} drag={drag} act={act} disabled={closed} />
         {groups.map(g => (
@@ -69,6 +77,8 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved }) => {
       {drag.ghost && drag.dragging && (
         <div className="pointer-events-none fixed z-50 rounded-md bg-red-600 px-3 py-1.5 font-heading uppercase text-white shadow-xl" style={{ left: drag.ghost.x + 12, top: drag.ghost.y - 20 }}>{drag.dragging.label}</div>
       )}
+      <ParRunner open={parOpen} onOpenChange={setParOpen} incident={incident} act={act} />
+      <MaydayDialog open={maydayOpen} onOpenChange={setMaydayOpen} incident={incident} act={act} onDeclared={() => setParOpen(true)} />
       <BoardSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} settings={settings} onSettingsSaved={onSettingsSaved} incident={incident} act={act} />
     </div>
   );
@@ -79,7 +89,11 @@ export default function TacticalWorksheetPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const incidentId = params.get('id');
-  const { incident, loading, busy, act } = useIncident(incidentId);
+  const openPanel = params.get('open');
+  const { incident, loading, busy, act, reload } = useIncident(incidentId);
+  // Chief™ voice orders update the board out-of-band → refresh right away
+  useEffect(() => { const h = () => reload(); window.addEventListener('tactical-updated', h); return () => window.removeEventListener('tactical-updated', h); }, [reload]);
+  const clearPanel = useCallback(() => { const p = new URLSearchParams(params); p.delete('open'); setParams(p, { replace: true }); }, [params, setParams]);
   const [settings, setSettings] = useState(null);
   const [active, setActive] = useState([]);
   const [recent, setRecent] = useState([]);
@@ -120,7 +134,7 @@ export default function TacticalWorksheetPage() {
 
         {incidentId ? (
           loading || !incident ? <p className="text-muted-foreground" data-testid="board-loading">Loading board…</p>
-            : <Board incident={incident} act={act} busy={busy} settings={settings} onSettingsSaved={setSettings} />
+            : <Board incident={incident} act={act} busy={busy} settings={settings} onSettingsSaved={setSettings} openPanel={openPanel} onPanelHandled={clearPanel} />
         ) : (
           <div className="grid gap-6 lg:grid-cols-[minmax(0,560px)_1fr]">
             <StartIncidentCard templates={settings?.templates} defaultTemplate={settings?.default_template} onStart={start} starting={starting} />

@@ -26,7 +26,29 @@ export const executeOrder = async (api, o) => {
     const { data } = await api.post('/overtime', { personnel_id: o.personnel_id, date: o.date, hours: o.hours, station_id: o.station_id, battalion_id: o.battalion_id, status: o.status, notes: o.notes || '' });
     return { record_type: 'overtime', record_id: data.id };
   }
+  if (o.type?.startsWith('tactical_')) return executeTactical(api, o);
   throw new Error('Unknown order type');
+};
+
+// Fireground orders hit the Tactical Worksheet board; the board listens for 'tactical-updated' to refresh instantly.
+const executeTactical = async (api, o) => {
+  const done = (data, extra = {}) => { window.dispatchEvent(new CustomEvent('tactical-updated', { detail: data })); return { record_type: 'tactical', record_id: data?.id || o.incident_id, ...extra }; };
+  if (o.type === 'tactical_start') {
+    const d = new Date(); const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const { data } = await api.post('/tactical/incidents', { date, address: o.address || '', template: 'standard', start_timer: true });
+    return done(data, { navigate_to: `/command/tactical?id=${data.id}` });
+  }
+  const base = `/tactical/incidents/${o.incident_id}`;
+  const nav = { navigate_to: `/command/tactical?id=${o.incident_id}` };
+  if (o.type === 'tactical_assign') return done((await api.post(`${base}/units/${o.unit_id}/assign`, { group_id: o.group_id })).data);
+  if (o.type === 'tactical_release') return done((await api.post(`${base}/units/${o.unit_id}/assign`, { group_id: 'released' })).data);
+  if (o.type === 'tactical_par') return done((await api.post(`${base}/par/start`)).data, { ...nav, open: 'par' });
+  if (o.type === 'tactical_benchmark') return done((await api.post(`${base}/benchmarks/${o.key}/toggle`)).data);
+  if (o.type === 'tactical_strategy') return done((await api.patch(base, { strategy: o.strategy })).data);
+  if (o.type === 'tactical_mayday') { const { data } = await api.post(`${base}/mayday`, { unit_id: o.unit_id, member: o.member }); await api.post(`${base}/par/start`).catch(() => {}); return done(data, { ...nav, open: 'par' }); }
+  if (o.type === 'tactical_tapout') return done((await api.post(`${base}/tap-out`)).data);
+  if (o.type === 'tactical_note') return done((await api.post(`${base}/notes`, { text: o.text })).data);
+  throw new Error('Unknown tactical order');
 };
 
 export const matchVoiceAnswer = (text) => {

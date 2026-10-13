@@ -146,6 +146,8 @@ async def available_units(date: str, user: dict = Depends(require_role(OFFICERS)
 class IncidentCreate(BaseModel):
     date: str
     address: str = ""
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
     incident_type: str = "Structure Fire"
     alarm_level: int = 1
     template: str = "standard"
@@ -155,6 +157,8 @@ class IncidentCreate(BaseModel):
 
 class IncidentPatch(BaseModel):
     address: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
     incident_type: Optional[str] = None
     alarm_level: Optional[int] = None
     strategy: Optional[str] = None
@@ -218,14 +222,14 @@ async def create_incident(data: IncidentCreate, user: dict = Depends(require_rol
     by = who(user)
     inc = {
         "id": str(uuid.uuid4()), "tenant_id": tenant_id, "number": f"{year}-{count + 1:04d}", "date": data.date,
-        "address": data.address.strip(), "incident_type": data.incident_type, "alarm_level": data.alarm_level,
+        "address": data.address.strip(), "latitude": data.latitude, "longitude": data.longitude, "incident_type": data.incident_type, "alarm_level": data.alarm_level,
         "ic_name": data.ic_name or by, "ic_user_id": user.get("id"), "status": "active", "strategy": None,
         "command_post": None, "tactical_channel": None, "par_interval_min": settings["par_interval_min"],
         "created_at": ts, "started_at": ts if data.start_timer else None, "ended_at": None, "shift": get_shift_for_date(data.date),
         "groups": [{"id": str(uuid.uuid4()), "name": n, "supervisor": None, "channel": None, "order": i} for i, n in enumerate(names)],
         "units": await worksheet_units(data.date, user),
         "timeline": [entry("board", f"Command board opened by {by}" + (f" — {data.address.strip()}" if data.address.strip() else ""), by)],
-        "benchmarks": [], "par_runs": [], "updated_at": ts,
+        "benchmarks": [], "par_runs": [], "mayday": None, "mayday_history": [], "updated_at": ts,
     }
     if data.start_timer:
         inc["timeline"].append(entry("timer", "Incident timer started", by))
@@ -380,3 +384,191 @@ async def add_note(incident_id: str, data: NoteBody, user: dict = Depends(requir
     if not text:
         raise HTTPException(status_code=400, detail="Note text required")
     return await save(inc, user, entry("note", text, who(user)))
+
+
+# ---------- address autocomplete / reverse geocode (Photon — OpenStreetMap, keyless) ----------
+PHOTON = "https://photon.komoot.io"
+GEO_HEADERS = {"User-Agent": "BCStaffing360-TacticalWorksheet/1.0 (fire department command board)", "Accept": "application/json"}
+
+
+def fmt_place(p: dict) -> str:
+    street = " ".join(x for x in [p.get("housenumber"), p.get("street")] if x)
+    parts = [street or p.get("name"), p.get("city") or p.get("town") or p.get("village") or p.get("county"), p.get("state")]
+    label = ", ".join(x for x in parts if x)
+    return f"{label} {p.get('postcode')}".strip() if p.get("postcode") and label else label
+
+
+@router.get("/geocode")
+async def geocode(q: str, lat: Optional[float] = None, lon: Optional[float] = None, user: dict = Depends(require_role(OFFICERS))):
+    import httpx
+    if len(q.strip()) < 3:
+        return []
+    params = {"q": q.strip(), "limit": 6, "lang": "en"}
+    if lat is not None and lon is not None:
+        params.update(lat=lat, lon=lon, location_bias_scale=0.6, zoom=12)
+    try:
+        async with httpx.AsyncClient(timeout=6, headers=GEO_HEADERS) as c:
+            r = await c.get(f"{PHOTON}/api/", params=params)
+            r.raise_for_status()
+    except Exception as e:
+        print(f"Photon geocode failed: {e}")
+        return []
+    out = []
+    for f in r.json().get("features", []):
+        p, (x, y) = f.get("properties", {}), f["geometry"]["coordinates"]
+        label = fmt_place(p)
+        if label and label not in [o["label"] for o in out]:
+            out.append({"label": label, "latitude": y, "longitude": x, "kind": p.get("osm_value") or p.get("type")})
+    return out
+
+
+@router.get("/reverse-geocode")
+async def reverse_geocode(lat: float, lon: float, user: dict = Depends(require_role(OFFICERS))):
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=6, headers=GEO_HEADERS) as c:
+            r = await c.get(f"{PHOTON}/reverse", params={"lat": lat, "lon": lon, "lang": "en"})
+            r.raise_for_status()
+        feats = r.json().get("features", [])
+        p = feats[0]["properties"] if feats else {}
+    except Exception as e:
+        print(f"Photon reverse failed: {e}")
+        p = {}
+    return {"label": fmt_place(p) or f"{lat:.5f}, {lon:.5f}", "latitude": lat, "longitude": lon}
+
+
+# ---------- benchmarks ----------
+BENCHMARKS = [("360", "360° Complete"), ("water", "Water on Fire"), ("primary", "Primary All Clear"), ("secondary", "Secondary All Clear"),
+              ("control", "Under Control"), ("utilities", "Utilities Secured"), ("loss", "Loss Stopped")]
+BENCH_LABEL = dict(BENCHMARKS)
+
+
+@router.post("/incidents/{incident_id}/benchmarks/{key}/toggle")
+async def toggle_benchmark(incident_id: str, key: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+    if key not in BENCH_LABEL:
+        raise HTTPException(status_code=404, detail="Unknown benchmark")
+    marks = inc.setdefault("benchmarks", [])
+    existing = next((b for b in marks if b["key"] == key), None)
+    if existing:
+        marks.remove(existing)
+        log = entry("benchmark", f"Benchmark cleared: {BENCH_LABEL[key]}", who(user))
+    else:
+        marks.append({"key": key, "label": BENCH_LABEL[key], "at": now_iso(), "by": who(user)})
+        log = entry("benchmark", f"BENCHMARK — {BENCH_LABEL[key]}", who(user))
+    return await save(inc, user, log)
+
+
+# ---------- PAR runner ----------
+class ParUnitBody(BaseModel):
+    status: str  # ok | missed | pending
+
+
+def on_scene(inc: dict) -> List[dict]:
+    return [u for u in inc.get("units", []) if u.get("status") in ("staging", "assigned")]
+
+
+@router.post("/incidents/{incident_id}/par/start")
+async def par_start(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+    open_run = next((r for r in inc.get("par_runs", []) if not r.get("completed_at")), None)
+    if open_run:
+        return inc
+    gname = {g["id"]: g["name"] for g in inc.get("groups", [])}
+    run = {"id": str(uuid.uuid4()), "started_at": now_iso(), "started_by": who(user), "completed_at": None, "result": None,
+           "units": [{"unit_id": u["id"], "name": f"{u.get('agency') + ' ' if u.get('agency') else ''}{u['name']}", "group": gname.get(u.get("group_id")), "crew_count": u.get("crew_count", 0), "status": "pending", "at": None} for u in on_scene(inc)]}
+    inc.setdefault("par_runs", []).append(run)
+    return await save(inc, user, entry("par", f"PAR started — {len(run['units'])} units to account for", who(user)))
+
+
+@router.post("/incidents/{incident_id}/par/{run_id}/unit/{unit_id}")
+async def par_mark(incident_id: str, run_id: str, unit_id: str, data: ParUnitBody, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    run = next((r for r in inc.get("par_runs", []) if r["id"] == run_id), None)
+    if not run or run.get("completed_at"):
+        raise HTTPException(status_code=404, detail="No open PAR run")
+    pu = next((x for x in run["units"] if x["unit_id"] == unit_id), None)
+    if not pu:
+        raise HTTPException(status_code=404, detail="Unit not in this PAR")
+    if data.status not in ("ok", "missed", "pending"):
+        raise HTTPException(status_code=400, detail="status must be ok, missed or pending")
+    pu["status"], pu["at"] = data.status, now_iso() if data.status != "pending" else None
+    return await save(inc, user)
+
+
+@router.post("/incidents/{incident_id}/par/{run_id}/complete")
+async def par_complete(incident_id: str, run_id: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    run = next((r for r in inc.get("par_runs", []) if r["id"] == run_id), None)
+    if not run or run.get("completed_at"):
+        raise HTTPException(status_code=404, detail="No open PAR run")
+    for x in run["units"]:
+        if x["status"] == "pending":
+            x["status"] = "missed"
+    missed = [x["name"] for x in run["units"] if x["status"] == "missed"]
+    run["completed_at"], run["result"] = now_iso(), ("missed" if missed else "complete")
+    run["missed"] = missed
+    for u in inc.get("units", []):
+        u["par_missed"] = u["id"] in {x["unit_id"] for x in run["units"] if x["status"] == "missed"}
+    total = len(run["units"])
+    text = f"PAR COMPLETE — {total}/{total} accounted for" if not missed else f"PAR INCOMPLETE — {total - len(missed)}/{total} accounted — MISSING: {', '.join(missed)}"
+    return await save(inc, user, entry("par", text, who(user)))
+
+
+# ---------- Mayday ----------
+class MaydayBody(BaseModel):
+    unit_id: Optional[str] = None
+    member: Optional[str] = None
+    notes: Optional[str] = None
+
+
+@router.post("/incidents/{incident_id}/mayday")
+async def declare_mayday(incident_id: str, data: MaydayBody, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+    u = next((u for u in inc.get("units", []) if u["id"] == data.unit_id), None) if data.unit_id else None
+    gname = {g["id"]: g["name"] for g in inc.get("groups", [])}
+    rit = next((g for g in inc.get("groups", []) if g["name"].upper() in ("RIT", "RIC", "FAST")), None)
+    ts = now_iso()
+    inc["mayday"] = {
+        "active": True, "declared_at": ts, "declared_by": who(user), "unit_id": u["id"] if u else None,
+        "unit_name": (f"{u.get('agency') + ' ' if u.get('agency') else ''}{u['name']}") if u else None,
+        "crew": u.get("crew", []) if u else [], "crew_count": u.get("crew_count") if u else None,
+        "last_group": gname.get(u.get("group_id")) if u else None, "assigned_at": u.get("assigned_at") if u else None,
+        "member": (data.member or "").strip() or None, "notes": (data.notes or "").strip() or None,
+        "rit_group_id": rit["id"] if rit else None, "rit_units": [f"{x.get('agency') + ' ' if x.get('agency') else ''}{x['name']}" for x in inc.get("units", []) if rit and x.get("group_id") == rit["id"] and x.get("status") != "released"],
+        "cleared_at": None, "resolution": None,
+    }
+    if rit:
+        rit["activated_at"] = ts
+    whom = inc["mayday"]["unit_name"] or inc["mayday"]["member"] or "unknown unit"
+    logs = [entry("mayday", f"MAYDAY — {whom}" + (f" ({inc['mayday']['member']})" if inc["mayday"]["member"] and inc["mayday"]["unit_name"] else "") + (f" — last assignment {inc['mayday']['last_group']}" if inc["mayday"]["last_group"] else ""), who(user))]
+    logs.append(entry("mayday", "RIT ACTIVATED" + (f" — {', '.join(inc['mayday']['rit_units'])}" if inc["mayday"]["rit_units"] else " — no units staged in RIT") if rit else "No RIT group on the board", who(user)))
+    inc.setdefault("timeline", []).append(logs[0])
+    return await save(inc, user, logs[1])
+
+
+class MaydayClear(BaseModel):
+    resolution: str = ""
+
+
+@router.post("/incidents/{incident_id}/mayday/clear")
+async def clear_mayday(incident_id: str, data: MaydayClear, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    m = inc.get("mayday")
+    if not m or not m.get("active"):
+        return inc
+    m["active"], m["cleared_at"], m["resolution"] = False, now_iso(), data.resolution.strip() or None
+    inc.setdefault("mayday_history", []).append(m)
+    inc["mayday"] = None
+    return await save(inc, user, entry("mayday", "MAYDAY CLEARED" + (f" — {m['resolution']}" if m["resolution"] else ""), who(user)))
+
+
+@router.get("/benchmark-keys")
+async def benchmark_keys(user: dict = Depends(require_role(OFFICERS))):
+    return [{"key": k, "label": v} for k, v in BENCHMARKS]

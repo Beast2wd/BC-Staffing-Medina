@@ -180,6 +180,8 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
     else toast.error(`${failed} of ${res.length} orders could not be recorded`);
     res.filter(r => r.warning).forEach(r => toast.warning(r.warning, { duration: 8000, icon: <AlertTriangle className="h-4 w-4" /> }));
     onExecuted?.();
+    const go = res.find(r => r.navigate_to && !r.error);
+    if (go) { const target = go.navigate_to + (go.open ? `&open=${go.open}` : ''); if (!window.location.pathname.startsWith('/command/tactical') || go.open || !window.location.search.includes(go.record_id)) navigate(target); }
     if (talksBackRef.current) audio.speak(failed === 0 ? 'Recorded.' : `${failed} order${failed > 1 ? 's' : ''} could not be recorded. Check the card.`);
     setPhaseSafe('done');
   };

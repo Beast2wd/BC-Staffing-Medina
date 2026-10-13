@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { Button } from '../ui/button';
-import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Switch } from '../ui/switch';
 import { Flame, Play } from 'lucide-react';
+import { AddressInput } from './AddressInput';
 
 const TYPES = ['Structure Fire', 'Commercial Fire', 'Vehicle Fire', 'Brush / Grass Fire', 'MVC / Extrication', 'Hazmat', 'Technical Rescue', 'Medical', 'Alarm Investigation', 'Other'];
 
 // "Tones drop" card: everything optional except the template — the IC can fill details in later.
 export const StartIncidentCard = ({ templates, defaultTemplate, onStart, starting }) => {
-  const [form, setForm] = useState({ address: '', incident_type: 'Structure Fire', alarm_level: 1, template: defaultTemplate || 'standard', start_timer: true });
+  const [form, setForm] = useState({ address: '', latitude: null, longitude: null, incident_type: 'Structure Fire', alarm_level: 1, template: defaultTemplate || 'standard', start_timer: true });
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   return (
     <div className="rounded-xl border border-red-500/40 bg-gradient-to-br from-red-950/40 via-card to-card p-6 space-y-5" data-testid="start-incident-card">
@@ -23,7 +23,7 @@ export const StartIncidentCard = ({ templates, defaultTemplate, onStart, startin
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5 sm:col-span-2">
           <Label>Address / Location</Label>
-          <Input value={form.address} onChange={e => set('address', e.target.value)} placeholder="1400 Main St" className="text-lg h-12" data-testid="incident-address-input" />
+          <AddressInput value={form} onChange={(patch) => setForm(f => ({ ...f, ...patch }))} />
         </div>
         <div className="space-y-1.5">
           <Label>Incident type</Label>

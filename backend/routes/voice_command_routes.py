@@ -227,6 +227,8 @@ ACTIVE FILL-INS on {date} (people detailed away from home):
 STAFFING SNAPSHOT for {date} (count/minimum):
 {staffing_snapshot(ctx)}
 
+{tactical_block(ctx)}
+
 {ctx.get('weather', '')}
 
 Return exactly this shape:
@@ -249,6 +251,16 @@ Order objects (one per action; a single utterance may contain several, e.g. "mov
 - {{"type":"return", "personnel_id", "fill_in_id", "apparatus_name"|null, "position"|null, "notes"|null, "date"}}
 - {{"type":"leave", "personnel_id", "leave_type":"sick"|"vacation"|"holiday", "date", "end_date"|null, "notes"|null}}
 - {{"type":"overtime", "personnel_id", "station_id", "hours": 12|24, "status":"assigned"|"available", "date", "notes"|null}}
+TACTICAL WORKSHEET (ICS command board) orders — only when the officer is talking about the incident/fireground:
+- {{"type":"tactical_start", "address": string|null}}  — "start a tactical worksheet / command board / incident at <address>"
+- {{"type":"tactical_assign", "unit_id", "group_id"}}  — "assign/move/send Engine 10 to fire attack", "put Ladder 10 in staging", "Engine 11 to RIT"
+- {{"type":"tactical_release", "unit_id"}}  — "release Engine 10", "Engine 10 is available / cleared"
+- {{"type":"tactical_par"}}  — "run a PAR", "start PAR", "personnel accountability report"
+- {{"type":"tactical_benchmark", "key": one of {json.dumps([k for k, _ in TACTICAL_BENCHMARKS])}}}  — "360 complete", "water on the fire", "primary all clear", "secondary all clear", "fire under control", "utilities secured", "loss stopped"
+- {{"type":"tactical_strategy", "strategy":"offensive"|"defensive"|"transitional"}}  — "go defensive", "switch to offensive"
+- {{"type":"tactical_mayday", "unit_id"|null, "member": string|null}}  — "mayday", "mayday Engine 10", "mayday, firefighter Lopez down"
+- {{"type":"tactical_tapout"}}  — "tap out the incident", "terminate command", "incident is over"
+- {{"type":"tactical_note", "text"}}  — "note: second line stretched", "log that the roof is sagging"
 
 Rules:
 - Match people by last name, first name, or rank+name; tolerate transcription errors ("Castio" ≈ "Castillo"). If several people match, intent "unknown" + clarification.
@@ -262,7 +274,76 @@ Rules:
 - notes: ONLY extra detail not already captured; never repeat person/stations/apparatus/seat/reason; null if nothing extra.
 - Questions ("who's short", "what's Station 10 at", "where is Castillo", "who's on Engine 10", "who's available for overtime", "how many people are off", "what's the weather / forecast / heat index", "how do I …" platform questions) => intent "question" with a concise answer (1-4 sentences) from the data above. Never invent data; if it isn't above, say so.
 - "daily briefing" / "brief me" / "morning report" / "give me the rundown" => intent "question"; answer is a spoken briefing (6-10 sentences) in this order: date + shift, weather and any alerts, stations below minimum with counts, active fill-ins, who is on leave, overtime assigned and available, then one closing line. Say numbers plainly.
+- Tactical orders need an ACTIVE board (listed below) except tactical_start. Match units by name ("Engine 10", "E10", "Ladder 10", "Truck 10", mutual-aid "Castroville Engine 1") and groups by name ("fire attack", "attack", "search", "vent", "water", "RIT", "rehab", "medical", "division A/alpha", "staging"). If the unit or group can't be matched, intent "unknown" + clarification. A "mayday" utterance ALWAYS => tactical_mayday (never a question).
 - Never invent ids. Use only ids listed above."""
+
+
+TACTICAL_BENCHMARKS = [("360", "360° Complete"), ("water", "Water on Fire"), ("primary", "Primary All Clear"), ("secondary", "Secondary All Clear"),
+                       ("control", "Under Control"), ("utilities", "Utilities Secured"), ("loss", "Loss Stopped")]
+
+
+def tactical_block(ctx: dict) -> str:
+    t = ctx.get("tactical")
+    if not t:
+        return "TACTICAL WORKSHEET: no active command board. Only tactical_start is possible (any other tactical order => clarification 'There is no active command board — say start a tactical worksheet first')."
+    gname = {g["id"]: g["name"] for g in t.get("groups", [])}
+    units = "\n".join(f"  - unit_id={u['id']} | {(u.get('agency') + ' ') if u.get('agency') else ''}{u['name']}" + (f" (Sta {u['station_number']})" if u.get("station_number") else "") + f" | crew {u.get('crew_count', 0)}: {', '.join(c['name'] for c in u.get('crew', [])) or 'n/a'} | status={u.get('status')} | group={gname.get(u.get('group_id')) or '-'}" for u in t.get("units", []))
+    groups = "\n".join(f"  - group_id={g['id']} | {g['name']}" + (f" | supervisor {g['supervisor']}" if g.get("supervisor") else "") for g in t.get("groups", []))
+    marks = ", ".join(b["label"] for b in t.get("benchmarks", [])) or "none yet"
+    open_par = any(not r.get("completed_at") for r in t.get("par_runs", []))
+    return (f"TACTICAL WORKSHEET — ACTIVE command board #{t.get('number')} at {t.get('address') or 'unknown address'} (incident_id={t['id']}), strategy {t.get('strategy') or 'not set'}, "
+            f"benchmarks done: {marks}{'; a PAR is in progress' if open_par else ''}{'; MAYDAY ACTIVE' if (t.get('mayday') or {}).get('active') else ''}.\nGROUPS:\n{groups}\nUNITS:\n{units}\n"
+            "Questions about the fireground ('who is in fire attack', 'how many units on scene', 'what benchmarks are done', 'who is in RIT') => intent question answered from this block.")
+
+
+def validate_tactical(o: dict, ctx: dict) -> dict:
+    t = ctx.get("tactical")
+    typ = o.get("type")
+    if typ == "tactical_start":
+        addr = (o.get("address") or "").strip()
+        return {"type": "tactical_start", "address": addr, "date": ctx["date"], "summary": f"Open a command board{' at ' + addr if addr else ''} with today's rigs"}
+    if not t:
+        return {"type": "invalid", "problem": "There is no active command board — say “start a tactical worksheet” first."}
+    base = {"incident_id": t["id"]}
+    units = {u["id"]: u for u in t.get("units", [])}
+    groups = {g["id"]: g for g in t.get("groups", [])}
+    ulabel = lambda u: f"{u.get('agency') + ' ' if u.get('agency') else ''}{u['name']}"
+    if typ in ("tactical_assign", "tactical_release", "tactical_mayday"):
+        u = units.get(o.get("unit_id"))
+        if typ != "tactical_mayday" and not u:
+            return {"type": "invalid", "problem": "Which unit? I couldn't match that rig on the board."}
+        if typ == "tactical_assign":
+            g = groups.get(o.get("group_id"))
+            if not g:
+                return {"type": "invalid", "problem": f"Which group should {ulabel(u)} go to?"}
+            if u.get("group_id") == g["id"]:
+                return {"type": "invalid", "problem": f"{ulabel(u)} is already in {g['name']}."}
+            return {**base, "type": "tactical_assign", "unit_id": u["id"], "group_id": g["id"], "summary": f"Assign {ulabel(u)} to {g['name']}" + (f" (crew: {', '.join(c['name'] for c in u.get('crew', []))})" if u.get("crew") else "")}
+        if typ == "tactical_release":
+            return {**base, "type": "tactical_release", "unit_id": u["id"], "summary": f"Release {ulabel(u)} from the incident"}
+        member = (o.get("member") or "").strip() or None
+        return {**base, "type": "tactical_mayday", "unit_id": u["id"] if u else None, "member": member,
+                "summary": "DECLARE MAYDAY" + (f" — {ulabel(u)}" if u else "") + (f" — {member}" if member else "") + " — RIT activates, PAR starts"}
+    if typ == "tactical_par":
+        return {**base, "type": "tactical_par", "summary": f"Run a PAR on {sum(1 for u in units.values() if u.get('status') in ('staging', 'assigned'))} units on scene"}
+    if typ == "tactical_benchmark":
+        label = dict(TACTICAL_BENCHMARKS).get(o.get("key"))
+        if not label:
+            return {"type": "invalid", "problem": "Which benchmark — 360, water on fire, primary or secondary all clear, under control, utilities, or loss stopped?"}
+        return {**base, "type": "tactical_benchmark", "key": o["key"], "summary": f"Mark benchmark: {label}"}
+    if typ == "tactical_strategy":
+        st = o.get("strategy")
+        if st not in ("offensive", "defensive", "transitional"):
+            return {"type": "invalid", "problem": "Offensive, defensive or transitional?"}
+        return {**base, "type": "tactical_strategy", "strategy": st, "summary": f"Switch strategy to {st.upper()}"}
+    if typ == "tactical_tapout":
+        return {**base, "type": "tactical_tapout", "summary": f"Tap out incident #{t.get('number')} — terminate command and release all units"}
+    if typ == "tactical_note":
+        text = (o.get("text") or "").strip()
+        if not text:
+            return {"type": "invalid", "problem": "What should the note say?"}
+        return {**base, "type": "tactical_note", "text": text, "summary": f"Log note: “{text}”"}
+    return {"type": "invalid", "problem": "I didn't understand that fireground order."}
 
 
 REPORT_TYPES = {
@@ -290,6 +371,8 @@ def valid_date(s) -> bool:
 
 def validate_order(o: dict, ctx: dict) -> dict:
     """Never let the client act on an invented id. Returns an enriched order or {"type":"invalid", "problem": ...}."""
+    if str(o.get("type", "")).startswith("tactical_"):
+        return validate_tactical(o, ctx)
     by_station = {s["id"]: s for s in ctx["stations"]}
     by_person = {p["id"]: p for p in ctx["everyone"]}
     label = lambda s: f"Station {s['station_number']}" if s else "?"
@@ -380,6 +463,7 @@ async def parse_command(
         raise HTTPException(status_code=400, detail="Invalid date")
     scope = add_tenant_to_query({}, current_user)
     ctx = await load_context(scope, date)
+    ctx["tactical"] = await db.tactical_incidents.find_one({**scope, "status": "active"}, {"_id": 0, "id": 1, "number": 1, "address": 1, "groups": 1, "units": 1, "benchmarks": 1, "strategy": 1, "par_runs": 1, "mayday": 1}, sort=[("created_at", -1)])
     ctx["weather"], heat = await load_weather(current_user, latitude, longitude)
 
     text = (transcript or "").strip()
