@@ -1,0 +1,24 @@
+{
+  "summary": "Tactical Worksheet Phase 3 — command unit, division officer picker, strategy→PAR rule, mouse-drag. BACKEND: 13/13 pytest in /app/backend/tests/test_tactical_phase3.py — assume-command from Available (unit→status='command', group_id=None, command_unit set), drag-command-to-group (via /units/{id}/assign → command_unit cleared + timeline '— released command'), clear-command (unit back to available), officer picker: 400 for non-chief available unit with exact detail 'Only a unit operating in Division A or a chief officer can be its officer', PATCH with in-group unit → supervisor set, PATCH with chief from Available → chief moves into division (group_id, status=assigned, supervisor_unit_id set), clear_supervisor:true clears both fields, officer who assumes command leaves division & group officer fields cleared, officer moved to another group clears first officer fields, PAR start includes command unit with group label 'Command', tap-out releases command unit (status=released, command_unit=None), incidents list units_on_scene counts command unit, benchmarks still blocked without company. FRONTEND (Playwright, admin 100001/admin123, viewport 1920x900): logged in, opened /command/tactical, started board 'QA TEST BOARD' → Ladder 10 Assume Command → command-card appeared in header (data-testid=command-card), unit vanished from Available & all columns, menu on command-card had exactly 3 items: command-release-{id}, release-{id}, unassign-{id}. Strategy: first click 'offensive' did NOT open PAR dialog (par-select-all missing); then click 'defensive' DID open PAR dialog with par-select-all + par-deselect-all. Mouse drags (page.mouse down/move/up, 25 steps, viewport scroll kept at 0): Engine 11 Available → Search & Rescue → data-status='assigned', timeline mentions Engine 11+Search. Command card drag → Fire Attack → command-card removed, Ladder 10 data-status='assigned'. Officer picker on Division A: menu listed 'Battalion 15' under CHIEF OFFICERS/AVAILABLE; picking it moved Battalion 15 into Division A with unit-officer-{id} badge text 'DIVISION A OFFICER', Division A header shows 'Officer: Battalion 15'; officer-clear-{divA} present and works. Unit task via task-{id} dialog saved → unit-task-{id} rendered. CLEANUP: 5 QA TEST BOARD incidents deleted via Mongo; pre-existing 2026-0001 preserved.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_tactical_phase3.py",
+    "/app/test_reports/pytest/tactical_phase3.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "tactical_routes.patch_group: supervisor label stays as plain string in g['supervisor'] but the UI header 'Officer: Battalion 15' is sourced from this — works, but keeping a derived label in Mongo denormalises. Minor.",
+    "patch_group sets 'supervisor_since' only on the branch where unit was outside the group (line 383); when the unit was already inside the group, supervisor_since is still set via the same line but 'extra' message is empty — correct, just noted.",
+    "set_command_unit when previous command unit exists but new unit was in a division: cur_unit falls back to available (lines 729-730) — the previous command unit does NOT go through clear_officer or reset arrived_at; acceptable since status becomes 'available' and group_id=None, but keep eye out for stale task on that unit (task is NOT cleared when it is bumped out of command).",
+    "Carried over from iter_54: patch_incident uses elif chain so only ONE timeline entry per PATCH even if caller changes multiple fields."
+  ],
+  "updated_files": ["/app/backend/tests/test_tactical_phase3.py"],
+  "success_rate": {"backend": "100% (13/13)", "frontend": "100% (all listed Phase 3 flows)"},
+  "test_credentials": "admin 100001/admin123",
+  "seed_data_creation": "Several QA TEST BOARD tactical incidents created during Playwright runs — ALL deleted (5 total) at the end. Pre-existing 2026-0001 at '31 Foxfire Drive' preserved.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "test_tactical_phase3.py (13 tests, ~5s) covers Phase 3 command-unit + officer picker + PAR-with-command + tap-out-releases-command. Phase 1 (test_tactical_worksheet.py) and Phase 2 (test_tactical_phase2.py) still pass. For future mouse-drag Playwright tests on tactical board: reset both board-columns.scrollLeft=0 and window.scrollTo(0,0) BEFORE picking source/target bounding boxes; use document.querySelector('[data-testid=\"board-columns\"]').children for column lookup by text content; do not call element.scrollIntoView() because it scrolls the window AND pushes the sticky header off-screen, which invalidates command-card coords.",
+  "rca of the issue": "N/A — no bugs found. Phase 3 production-ready."
+}
