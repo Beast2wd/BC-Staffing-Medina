@@ -1,5 +1,7 @@
 """Tactical Worksheet — ICS command board (Phase 1: incidents, units, groups, timer, timeline)."""
 from fastapi import APIRouter, HTTPException, Depends
+from fastapi.responses import FileResponse
+from pathlib import Path
 from pydantic import BaseModel
 from typing import Optional, List
 from datetime import datetime, timezone
@@ -925,6 +927,27 @@ async def set_priority(incident_id: str, data: PriorityBody, user: dict = Depend
         raise HTTPException(status_code=400, detail="Unknown tactical priority")
     inc["priority_focus"] = data.priority
     return await save(inc, user, entry("priority", f"TACTICAL PRIORITY — {data.priority.upper()}" if data.priority else "Tactical priority cleared", who(user)))
+
+
+# ---------- IRPG (NWCG PMS 461) — public-domain reference, cached locally and served from here so iPads can page through it ----------
+IRPG_URL = "https://fs-prod-nwcg.s3.us-gov-west-1.amazonaws.com/s3fs-public/publication/pms461.pdf"
+IRPG_PATH = Path(__file__).resolve().parent.parent / "cache" / "irpg_pms461.pdf"
+
+
+@router.get("/irpg")
+async def irpg_pdf(user: dict = Depends(require_role(OFFICERS))):
+    import httpx
+    if not IRPG_PATH.exists() or IRPG_PATH.stat().st_size < 100_000:
+        IRPG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            async with httpx.AsyncClient(timeout=60, follow_redirects=True) as c:
+                r = await c.get(IRPG_URL)
+                r.raise_for_status()
+            IRPG_PATH.write_bytes(r.content)
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"Could not fetch the IRPG from NWCG: {e}")
+    return FileResponse(str(IRPG_PATH), media_type="application/pdf", filename="IRPG-PMS461.pdf", headers={"Cache-Control": "private, max-age=86400"})
+
 
 
 @router.get("/benchmark-keys")
