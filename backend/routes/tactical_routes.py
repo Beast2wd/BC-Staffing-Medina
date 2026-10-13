@@ -257,7 +257,8 @@ async def create_incident(data: IncidentCreate, user: dict = Depends(require_rol
     settings = await get_settings(tenant_id)
     names = TEMPLATES.get(data.template) or (settings.get("custom_groups") if data.template == "custom" else None) or TEMPLATES["standard"]
     year = datetime.now(timezone.utc).year
-    count = await db.tactical_incidents.count_documents({"tenant_id": tenant_id, "created_at": {"$gte": f"{year}-01-01"}})
+    last = await db.tactical_incidents.find_one({"tenant_id": tenant_id, "number": {"$regex": f"^{year}-"}}, {"_id": 0, "number": 1}, sort=[("number", -1)])
+    count = int(last["number"].split("-")[1]) if last else 0
     ts = now_iso()
     by = who(user)
     inc = {

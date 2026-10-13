@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { Button } from '../ui/button';
-import { Printer, Flame, Clock, Users, ClipboardCheck, Siren, CheckCircle2 } from 'lucide-react';
+import { Printer, Flame, Clock, Users, ClipboardCheck, Siren, CheckCircle2, Radio } from 'lucide-react';
 import { fmtClock, fmtClockSec, elapsedSec, fmtElapsed } from '../tactical/tacticalUtils';
 
 const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' }) : '';
@@ -19,14 +19,21 @@ const AfterActionReport = ({ inc }) => {
   const total = inc.started_at ? elapsedSec(inc.started_at, inc.ended_at || undefined) : 0;
   const gname = Object.fromEntries((inc.groups || []).map(g => [g.id, g.name]));
   const onScene = (inc.units || []).filter(u => u.status !== 'available');
+  const channels = [...(inc.tactical_channel ? [['Tactical', inc.tactical_channel]] : []), ...(inc.groups || []).filter(g => g.channel).map(g => [g.name, g.channel])];
   return (
     <div className="space-y-6 print:text-black" id="aar-print" data-testid="aar-report">
       <header className="space-y-1">
         <p className="text-[11px] uppercase tracking-[0.2em] text-red-500 font-semibold">After-Action Report · Incident #{inc.number}</p>
         <h2 className="font-heading text-3xl md:text-4xl uppercase tracking-wide">{inc.address || 'Unnamed incident'}</h2>
         <p className="text-sm text-muted-foreground print:text-black">{inc.incident_type} · Alarm {inc.alarm_level} · {fmtDate(inc.created_at)} · {inc.shift} shift · IC {inc.ic_name}{inc.command_unit ? ` · ${inc.command_unit.name} in command` : ''}{inc.latitude != null ? ` · ${inc.latitude.toFixed(5)}, ${inc.longitude.toFixed(5)}` : ''}</p>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2">
-          {[['Board opened', fmtClock(inc.created_at)], ['Timer started', fmtClock(inc.started_at)], ['Tapped out', inc.ended_at ? fmtClock(inc.ended_at) : 'active'], ['Total time', inc.started_at ? fmtElapsed(total) : '—']].map(([k, v]) => (
+        {channels.length > 0 && (
+          <p className="text-sm print:text-black" data-testid="aar-channels">
+            <span className="text-[10px] uppercase tracking-wider text-muted-foreground print:text-black mr-2">Radio</span>
+            {channels.map(([label, ch]) => <span key={label} className="mr-3 inline-flex items-center gap-1"><Radio className="h-3.5 w-3.5 text-sky-400 print:text-black" /><span className="text-muted-foreground print:text-black">{label}:</span> <span className="font-semibold">{ch}</span></span>)}
+          </p>
+        )}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2">
+          {[['Board opened', fmtClock(inc.created_at)], ['Timer started', fmtClock(inc.started_at)], ['Tapped out', inc.tapped_out_at ? fmtClock(inc.tapped_out_at) : '—'], ['Command terminated', inc.ended_at ? fmtClock(inc.ended_at) : 'active'], ['Total time', inc.started_at ? fmtElapsed(total) : '—']].map(([k, v]) => (
             <div key={k} className="rounded-md border border-zinc-700 px-3 py-2 print:border-black"><p className="text-[10px] uppercase tracking-wider text-muted-foreground print:text-black">{k}</p><p className="font-heading text-xl tabular-nums">{v}</p></div>
           ))}
         </div>
