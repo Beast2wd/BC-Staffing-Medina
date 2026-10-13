@@ -260,8 +260,10 @@ TACTICAL WORKSHEET (ICS command board) orders — only when the officer is talki
 - {{"type":"tactical_strategy", "strategy":"offensive"|"defensive"|"transitional"}}  — "go defensive", "switch to offensive"
 - {{"type":"tactical_mayday", "unit_id"|null, "member": string|null}}  — "mayday", "mayday Engine 10", "mayday, firefighter Lopez down"
 - {{"type":"tactical_command", "unit_id"}}  — "Engine 11 assume command", "Engine 11 has command", "put Ladder 10 in command"
-- {{"type":"tactical_tapout"}}  — "tap out the incident", "terminate command", "incident is over"
+- {{"type":"tactical_tapout"}}  — "tap out", "fire is out", "fire's knocked down / extinguished" (fire stopped; crews stay on scene, clock keeps running)
+- {{"type":"tactical_terminate"}}  — "terminate command", "incident is over", "close the incident", "all units released" (stops the clock and closes the board)
 - {{"type":"tactical_note", "text"}}  — "note: second line stretched", "log that the roof is sagging"
+- "close out" / "close" / "that's all" / "never mind" on its own is NOT an order — it dismisses Chief: intent "unknown", clarification "Closing out." Never map it to tactical_terminate.
 
 Rules:
 - Match people by last name, first name, or rank+name; tolerate transcription errors ("Castio" ≈ "Castillo"). If several people match, intent "unknown" + clarification.
@@ -289,7 +291,7 @@ def tactical_block(ctx: dict) -> str:
             "never emit fill_in/return/leave/overtime/report orders here (if asked, intent 'unknown' with clarification 'Leave the tactical worksheet to give staffing orders'). "
             "Questions about the incident, crews, benchmarks, weather or the platform are fine.\n") if ctx.get("tactical_only") else ""
     if t and t.get("status") == "closed":
-        return mode + f"TACTICAL WORKSHEET: incident #{t.get('number')} is CLOSED (tapped out). Only questions about it are possible; any order => clarification 'This incident is tapped out — reopen it on the board first'."
+        return mode + f"TACTICAL WORKSHEET: incident #{t.get('number')} is CLOSED (command terminated). Only questions about it are possible; any order => clarification 'Command was terminated on this incident — reopen it on the board first'."
     if not t:
         return "TACTICAL WORKSHEET: no active command board. Only tactical_start is possible (any other tactical order => clarification 'There is no active command board — say start a tactical worksheet first')."
     gname = {g["id"]: g["name"] for g in t.get("groups", [])}
@@ -298,7 +300,7 @@ def tactical_block(ctx: dict) -> str:
     marks = ", ".join(b["label"] for b in t.get("benchmarks", [])) or "none yet"
     open_par = any(not r.get("completed_at") for r in t.get("par_runs", []))
     return mode + (f"TACTICAL WORKSHEET — ACTIVE command board #{t.get('number')} at {t.get('address') or 'unknown address'} (incident_id={t['id']}), strategy {t.get('strategy') or 'not set'}, "
-            f"benchmarks done: {marks}{'; a PAR is in progress' if open_par else ''}{'; MAYDAY ACTIVE' if (t.get('mayday') or {}).get('active') else ''}.\nGROUPS:\n{groups}\nUNITS:\n{units}\n"
+            f"benchmarks done: {marks}{'; a PAR is in progress' if open_par else ''}{'; MAYDAY ACTIVE' if (t.get('mayday') or {}).get('active') else ''}{'; TAPPED OUT at ' + t['tapped_out_at'][11:16] + ' UTC (fire stopped, crews still on scene)' if t.get('tapped_out_at') else ''}.\nGROUPS:\n{groups}\nUNITS:\n{units}\n"
             "Questions about the fireground ('who is in fire attack', 'how many units on scene', 'what benchmarks are done', 'who is in RIT') => intent question answered from this block.")
 
 
@@ -347,7 +349,9 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
             return {"type": "invalid", "problem": "Offensive, defensive or transitional?"}
         return {**base, "type": "tactical_strategy", "strategy": st, "summary": f"Switch strategy to {st.upper()}"}
     if typ == "tactical_tapout":
-        return {**base, "type": "tactical_tapout", "summary": f"Tap out incident #{t.get('number')} — terminate command and release all units"}
+        return {**base, "type": "tactical_tapout", "summary": f"Tap out incident #{t.get('number')} — fire/emergency stopped, crews stay where they are"}
+    if typ == "tactical_terminate":
+        return {**base, "type": "tactical_terminate", "summary": f"Terminate command on incident #{t.get('number')} — stop the clock, close the board, release all units"}
     if typ == "tactical_note":
         text = (o.get("text") or "").strip()
         if not text:
@@ -476,7 +480,7 @@ async def parse_command(
         raise HTTPException(status_code=400, detail="Invalid date")
     scope = add_tenant_to_query({}, current_user)
     ctx = await load_context(scope, date)
-    tproj = {"_id": 0, "id": 1, "number": 1, "address": 1, "groups": 1, "units": 1, "benchmarks": 1, "strategy": 1, "par_runs": 1, "mayday": 1, "status": 1, "command_unit": 1, "priority_focus": 1}
+    tproj = {"_id": 0, "id": 1, "number": 1, "address": 1, "groups": 1, "units": 1, "benchmarks": 1, "strategy": 1, "par_runs": 1, "mayday": 1, "status": 1, "command_unit": 1, "priority_focus": 1, "tapped_out_at": 1}
     # On the tactical worksheet Chief is scoped to THAT incident (fireground mode); elsewhere, the latest active board.
     ctx["tactical_only"] = bool(incident_id)
     ctx["tactical"] = (await db.tactical_incidents.find_one({**scope, "id": incident_id}, tproj)) if incident_id else await db.tactical_incidents.find_one({**scope, "status": "active"}, tproj, sort=[("created_at", -1)])
@@ -524,9 +528,13 @@ async def parse_command(
                 result["answer"] = {"print": f"Printing the {title}.", "export_csv": f"Exporting the {title} to CSV.", "export_pdf": f"Exporting the {title} to PDF."}[action]
             result.update(intent="report", report={"type": rtype, "title": title, "start_date": start, "end_date": end, "action": action})
         elif intent == "orders":
-            orders, problems = [], []
+            orders, problems, seen = [], [], set()
             for o in (parsed.get("orders") or [])[:10]:
                 v = validate_order(o, ctx)
+                key = json.dumps({k: val for k, val in v.items() if k != "summary"}, sort_keys=True, default=str)
+                if key in seen:
+                    continue  # "tap out, fire is out" => one tap-out, not two
+                seen.add(key)
                 (problems if v["type"] == "invalid" else orders).append(v)
             if orders and not problems:
                 result.update(intent="orders", orders=orders)

@@ -14,29 +14,19 @@ import { UnitCard } from '../../components/tactical/UnitCard';
 import { AvailablePanel } from '../../components/tactical/AvailablePanel';
 import { TimelinePanel } from '../../components/tactical/TimelinePanel';
 import { BoardSettingsDialog } from '../../components/tactical/BoardSettingsDialog';
+import { LockDialog } from '../../components/tactical/LockDialog';
+import { IncidentRow } from '../../components/tactical/IncidentRow';
 import { BenchmarksBar } from '../../components/tactical/BenchmarksBar';
 import { ParRunner } from '../../components/tactical/ParRunner';
 import { MaydayDialog, MaydayBanner } from '../../components/tactical/MaydayPanel';
-import { fmtClock } from '../../components/tactical/tacticalUtils';
 import { Plus, ArrowLeft, Flame, History } from 'lucide-react';
 
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
-const IncidentList = ({ title, icon: Icon, items, onOpen, testid }) => items.length ? (
+const IncidentList = ({ title, icon: Icon, items, onOpen, onDelete, testid }) => items.length ? (
   <div className="space-y-2" data-testid={testid}>
-    <h3 className="font-heading text-lg uppercase tracking-wide flex items-center gap-2 text-muted-foreground"><Icon className="h-4 w-4" /> {title}</h3>
-    {items.map(i => (
-      <button key={i.id} type="button" onClick={() => onOpen(i.id)} data-testid={`incident-row-${i.id}`}
-        className="w-full rounded-lg border border-zinc-800 bg-card px-4 py-3 text-left hover:border-red-500/60 transition-colors">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="font-heading text-xl uppercase tracking-wide truncate">{i.address || 'Unnamed incident'}</p>
-            <p className="text-xs text-muted-foreground">#{i.number} · {i.incident_type} · Alarm {i.alarm_level} · IC {i.ic_name} · {fmtClock(i.created_at)}{i.ended_at ? ` – ${fmtClock(i.ended_at)}` : ''}</p>
-          </div>
-          <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap">{i.units_on_scene} units · {i.personnel_on_scene} FF</span>
-        </div>
-      </button>
-    ))}
+    <h3 className="font-heading text-lg uppercase tracking-wide flex items-center gap-2 text-muted-foreground"><Icon className="h-4 w-4" /> {title}{onDelete && <span className="text-[10px] normal-case tracking-normal font-sans">· swipe left to delete</span>}</h3>
+    {items.map(i => <IncidentRow key={i.id} incident={i} onOpen={onOpen} onDelete={onDelete} />)}
   </div>
 ) : null;
 
@@ -46,6 +36,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [parOpen, setParOpen] = useState(false);
   const [maydayOpen, setMaydayOpen] = useState(false);
+  const [lockOpen, setLockOpen] = useState(false);
   const [newGroup, setNewGroup] = useState('');
   useEffect(() => { if (openPanel === 'par') { setParOpen(true); onPanelHandled?.(); } }, [openPanel, onPanelHandled]);
   const move = useCallback((unit, groupId) => act('post', `/units/${unit.id}/assign`, { group_id: groupId }), [act]);
@@ -73,7 +64,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
         </div>
       )}
       <MaydayBanner incident={incident} act={act} onRunPar={() => setParOpen(true)} />
-      <IncidentHeader incident={incident} act={act} onOpenSettings={() => setSettingsOpen(true)} onRunPar={() => setParOpen(true)} onMayday={() => setMaydayOpen(true)} commandCard={commandCard} />
+      <IncidentHeader incident={incident} act={act} onOpenSettings={() => setSettingsOpen(true)} onRunPar={() => setParOpen(true)} onMayday={() => setMaydayOpen(true)} onLock={() => setLockOpen(true)} commandCard={commandCard} />
       <BenchmarksBar incident={incident} act={act} />
       <div className="flex gap-3 overflow-x-auto pb-3 items-stretch min-h-[60vh]" data-testid="board-columns">
         <AvailablePanel units={incident.units} groups={groups} onMove={move} onCommand={command} onTask={setTask} commandUnitId={commandUnitId} drag={drag} act={act} disabled={closed} />
@@ -95,6 +86,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       <ParRunner open={parOpen} onOpenChange={setParOpen} incident={incident} act={act} />
       <MaydayDialog open={maydayOpen} onOpenChange={setMaydayOpen} incident={incident} act={act} onDeclared={() => setParOpen(true)} />
       <BoardSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} settings={settings} onSettingsSaved={onSettingsSaved} incident={incident} act={act} />
+      <LockDialog open={lockOpen} onOpenChange={setLockOpen} incident={incident} act={act} />
     </div>
   );
 };
@@ -131,6 +123,10 @@ export default function TacticalWorksheetPage() {
     catch (e) { toast.error(e?.response?.data?.detail || 'Could not open the board'); }
     finally { setStarting(false); }
   };
+  const remove = async (inc) => {
+    try { await api.delete(`/tactical/incidents/${inc.id}`); toast.success(`Incident #${inc.number} deleted`); loadLists(); }
+    catch (e) { toast.error(e?.response?.data?.detail || 'Could not delete the incident'); }
+  };
 
   return (
     <div className="min-h-screen bg-background" data-testid="tactical-page">
@@ -140,8 +136,8 @@ export default function TacticalWorksheetPage() {
           <div className="flex items-center gap-3">
             {incidentId && <Button variant="ghost" size="icon" onClick={() => setParams({})} title="All incidents" data-testid="back-to-incidents-btn"><ArrowLeft className="h-5 w-5" /></Button>}
             <div>
-              <p className="text-[11px] uppercase tracking-[0.2em] text-red-500 font-semibold">Command</p>
-              <h1 className="font-heading text-3xl md:text-4xl uppercase tracking-wide leading-none">Tactical Worksheet</h1>
+              <p className="text-[11px] uppercase tracking-[0.2em] text-red-500 font-semibold">Tactical Worksheet</p>
+              <h1 className="font-heading text-3xl md:text-4xl uppercase tracking-wide leading-none" data-testid="command-title">BC Staffing 360 Command</h1>
             </div>
           </div>
           {incidentId && !loading && incident?.status === 'active' && (
@@ -156,7 +152,7 @@ export default function TacticalWorksheetPage() {
           <div className="grid gap-6 lg:grid-cols-[minmax(0,560px)_1fr]">
             <StartIncidentCard templates={settings?.templates} defaultTemplate={settings?.default_template} onStart={start} starting={starting} />
             <div className="space-y-6">
-              <IncidentList title="Active incidents" icon={Flame} items={active} onOpen={(id) => setParams({ id })} testid="active-incidents" />
+              <IncidentList title="Active incidents" icon={Flame} items={active} onOpen={(id) => setParams({ id })} onDelete={remove} testid="active-incidents" />
               <IncidentList title="Recent" icon={History} items={recent} onOpen={(id) => setParams({ id })} testid="recent-incidents" />
               {!active.length && !recent.length && <p className="text-sm text-muted-foreground" data-testid="no-incidents">No incidents yet. Open a board when tones drop — it loads today's rigs and crews automatically.</p>}
               <button type="button" onClick={() => navigate('/reports?type=tactical&start=2026-01-01&auto=1')} className="block text-xs text-sky-400 underline-offset-2 hover:underline" data-testid="go-incident-history">All closed incidents & after-action reports → Reports › Incident History</button>

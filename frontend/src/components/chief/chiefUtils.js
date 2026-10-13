@@ -48,6 +48,7 @@ const executeTactical = async (api, o) => {
   if (o.type === 'tactical_mayday') { const { data } = await api.post(`${base}/mayday`, { unit_id: o.unit_id, member: o.member }); await api.post(`${base}/par/start`).catch(() => {}); return done(data, { ...nav, open: 'par' }); }
   if (o.type === 'tactical_command') return done((await api.post(`${base}/command`, { unit_id: o.unit_id })).data);
   if (o.type === 'tactical_tapout') return done((await api.post(`${base}/tap-out`)).data);
+  if (o.type === 'tactical_terminate') return done((await api.post(`${base}/terminate`)).data);
   if (o.type === 'tactical_note') return done((await api.post(`${base}/notes`, { text: o.text })).data);
   throw new Error('Unknown tactical order');
 };
@@ -58,6 +59,25 @@ export const matchVoiceAnswer = (text) => {
   if (/\b(edit|change|adjust|modify)/.test(t)) return 'edit';
   if (/\b(confirm|yes|yep|yeah|affirmative|go ahead|do it|record it|make it so|correct|roger|10-4|ten four|approved?)\b/.test(t)) return 'confirm';
   return null;
+};
+
+// Hands-free follow-up after a clarification or a recorded order:
+// 'close' → dismiss Chief · 'retry' → reopen the mic · 'confirm' → accept Chief's suggestion · 'command' → treat as the next order
+export const classifyFollowUp = (text) => {
+  const t = (text || '').toLowerCase().replace(/[^a-z0-9' -]/g, ' ').trim();
+  if (!t) return null;
+  const words = t.split(/\s+/).filter(Boolean);
+  if (/\b(close ?out|close (it|the window|chief)|that'?s all|that is all|that'?s it|we'?re done|all done|all set|dismiss|goodbye|good ?bye)\b/.test(t) || (words.length <= 2 && /\bclose\b/.test(t))) return 'close';
+  if (/\b(try again|say again|start over|redo|repeat that|again)\b/.test(t) && words.length <= 4) return 'retry';
+  if (words.length <= 3 && /\b(no|nope|negative|cancel|never ?mind|wrong)\b/.test(t)) return 'retry';
+  if (words.length <= 4 && /\b(confirm|yes|yep|yeah|affirmative|go ahead|do it|correct|roger|10-4|ten four|approved?|that'?s right)\b/.test(t)) return 'confirm';
+  return 'command';
+};
+
+// "Do you want Medic 41 moved to Staging?" → "Medic 41 moved to Staging" (so a spoken "yes" can be turned back into an order)
+export const proposalFromClarification = (text) => {
+  const m = (text || '').trim().match(/^(?:do you (?:want|mean)(?: me to)?|did you mean|should i|would you like(?: me)? to|shall i|do you want me to)\s+(.+?)\??$/i);
+  return m ? m[1].trim() : null;
 };
 
 export const pickMimeType = () => {

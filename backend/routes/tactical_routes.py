@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import uuid
 
 from database import db
-from auth import require_role, get_shift_for_date
+from auth import require_role, get_shift_for_date, hash_password, verify_password
 from models import UserRole
 from tenant_utils import add_tenant_to_query, get_tenant_id
 from websocket_manager import manager
@@ -77,7 +77,9 @@ async def load_incident(incident_id: str, user: dict) -> dict:
     return clean(doc)
 
 
-async def save(inc: dict, user: dict, log: Optional[dict] = None) -> dict:
+async def save(inc: dict, user: dict, log: Optional[dict] = None, allow_locked: bool = False) -> dict:
+    if inc.get("locked") and not allow_locked:
+        raise HTTPException(status_code=423, detail="Worksheet is locked — unlock it with the IC password first")
     if log:
         inc.setdefault("timeline", []).append(log)
     inc["updated_at"] = now_iso()
@@ -86,6 +88,13 @@ async def save(inc: dict, user: dict, log: Optional[dict] = None) -> dict:
         await manager.broadcast({"type": "tactical_update", "incident_id": inc["id"], "status": inc.get("status"), "by": who(user), "event": (log or {}).get("type")}, tenant_id=get_tenant_id(user))
     except Exception as e:
         print(f"tactical broadcast failed: {e}")
+    return public(inc)
+
+
+def public(inc: dict) -> dict:
+    """API copy — never ship the lock password hash."""
+    if inc.get("lock"):
+        return {**inc, "lock": {k: v for k, v in inc["lock"].items() if k != "hash"}}
     return inc
 
 
@@ -227,7 +236,7 @@ class NoteBody(BaseModel):
 
 def summarize(inc: dict) -> dict:
     units = inc.get("units", [])
-    return {k: inc.get(k) for k in ("id", "number", "address", "incident_type", "alarm_level", "status", "ic_name", "strategy", "created_at", "started_at", "ended_at", "date")} | {
+    return {k: inc.get(k) for k in ("id", "number", "address", "incident_type", "alarm_level", "status", "ic_name", "strategy", "created_at", "started_at", "ended_at", "date", "tapped_out_at", "locked")} | {
         "units_on_scene": sum(1 for u in units if u.get("status") in ON_SCENE),
         "personnel_on_scene": sum(u.get("crew_count", 0) for u in units if u.get("status") in ON_SCENE),
     }
@@ -274,7 +283,7 @@ async def create_incident(data: IncidentCreate, user: dict = Depends(require_rol
 
 @router.get("/incidents/{incident_id}")
 async def read_incident(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
-    return await load_incident(incident_id, user)
+    return public(await load_incident(incident_id, user))
 
 
 @router.patch("/incidents/{incident_id}")
@@ -311,9 +320,26 @@ async def start_timer(incident_id: str, user: dict = Depends(require_role(OFFICE
 
 @router.post("/incidents/{incident_id}/tap-out")
 async def tap_out(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
+    """Tap Out = fire/emergency stopped. Clock keeps running, units stay where they are, board stays live."""
+    inc = await load_incident(incident_id, user)
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+    if inc.get("tapped_out_at"):
+        return public(inc)
+    ts = now_iso()
+    inc["tapped_out_at"] = ts
+    mins = None
+    if inc.get("started_at"):
+        mins = int((datetime.fromisoformat(ts) - datetime.fromisoformat(inc["started_at"])).total_seconds() // 60)
+    return await save(inc, user, entry("tapout", "TAPPED OUT — fire/emergency stopped, crews remain on scene" + (f" (at {mins} min)" if mins is not None else ""), who(user)))
+
+
+@router.post("/incidents/{incident_id}/terminate")
+async def terminate_command(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
+    """Terminate Command = incident over. Clock stops, incident closes, every unit is released."""
     inc = await load_incident(incident_id, user)
     if inc.get("status") == "closed":
-        return inc
+        return public(inc)
     ts = now_iso()
     inc["ended_at"] = ts
     inc["status"] = "closed"
@@ -327,14 +353,70 @@ async def tap_out(incident_id: str, user: dict = Depends(require_role(OFFICERS))
     mins = None
     if inc.get("started_at"):
         mins = int((datetime.fromisoformat(ts) - datetime.fromisoformat(inc["started_at"])).total_seconds() // 60)
-    return await save(inc, user, entry("tapout", "Incident TAPPED OUT — command terminated" + (f" after {mins} min" if mins is not None else ""), who(user)))
+    return await save(inc, user, entry("tapout", "COMMAND TERMINATED — incident closed, all units released" + (f" after {mins} min" if mins is not None else ""), who(user)))
 
 
 @router.post("/incidents/{incident_id}/reopen")
 async def reopen(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
     inc = await load_incident(incident_id, user)
+    if inc.get("locked"):
+        raise HTTPException(status_code=423, detail="Worksheet is locked — unlock it with the IC password first")
     inc["status"], inc["ended_at"] = "active", None
     return await save(inc, user, entry("board", "Incident reopened", who(user)))
+
+
+class LockBody(BaseModel):
+    password: str
+
+
+@router.post("/incidents/{incident_id}/lock")
+async def lock_incident(incident_id: str, data: LockBody, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if inc.get("status") != "closed":
+        raise HTTPException(status_code=400, detail="Terminate command first — only a completed incident can be locked")
+    if inc.get("locked"):
+        raise HTTPException(status_code=400, detail="Worksheet is already locked")
+    if len(data.password.strip()) < 4:
+        raise HTTPException(status_code=400, detail="Lock password must be at least 4 characters")
+    inc["locked"] = True
+    inc["lock"] = {"hash": hash_password(data.password.strip()), "locked_at": now_iso(), "by": who(user), "by_user_id": user.get("id")}
+    return await save(inc, user, entry("lock", f"WORKSHEET LOCKED by {who(user)}", who(user)), allow_locked=True)
+
+
+class UnlockBody(BaseModel):
+    password: Optional[str] = None
+    force: bool = False
+
+
+@router.post("/incidents/{incident_id}/unlock")
+async def unlock_incident(incident_id: str, data: UnlockBody, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if not inc.get("locked"):
+        return public(inc)
+    if data.force:
+        if user.get("role") != UserRole.ADMIN:
+            raise HTTPException(status_code=403, detail="Only a department admin can force-unlock")
+        how = "force-unlocked by admin"
+    else:
+        if not data.password or not verify_password(data.password.strip(), (inc.get("lock") or {}).get("hash", "")):
+            raise HTTPException(status_code=403, detail="Wrong lock password")
+        how = "unlocked with IC password"
+    inc["locked"] = False
+    inc["lock"] = None
+    return await save(inc, user, entry("lock", f"WORKSHEET UNLOCKED — {how} ({who(user)})", who(user)), allow_locked=True)
+
+
+@router.delete("/incidents/{incident_id}")
+async def delete_incident(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Only active incidents can be deleted — closed incidents stay in Incident History")
+    await db.tactical_incidents.delete_one(add_tenant_to_query({"id": incident_id}, user))
+    try:
+        await manager.broadcast({"type": "tactical_update", "incident_id": incident_id, "status": "deleted", "by": who(user), "event": "deleted"}, tenant_id=get_tenant_id(user))
+    except Exception as e:
+        print(f"tactical broadcast failed: {e}")
+    return {"deleted": True, "id": incident_id}
 
 
 # ---------- groups ----------
@@ -595,7 +677,7 @@ async def par_start(incident_id: str, user: dict = Depends(require_role(OFFICERS
         raise HTTPException(status_code=400, detail="Incident is closed")
     open_run = next((r for r in inc.get("par_runs", []) if not r.get("completed_at")), None)
     if open_run:
-        return inc
+        return public(inc)
     gname = {g["id"]: g["name"] for g in inc.get("groups", [])}
     gname[None] = None
     run = {"id": str(uuid.uuid4()), "started_at": now_iso(), "started_by": who(user), "completed_at": None, "result": None,
@@ -695,7 +777,7 @@ async def clear_mayday(incident_id: str, data: MaydayClear, user: dict = Depends
     inc = await load_incident(incident_id, user)
     m = inc.get("mayday")
     if not m or not m.get("active"):
-        return inc
+        return public(inc)
     m["active"], m["cleared_at"], m["resolution"] = False, now_iso(), data.resolution.strip() or None
     inc.setdefault("mayday_history", []).append(m)
     inc["mayday"] = None

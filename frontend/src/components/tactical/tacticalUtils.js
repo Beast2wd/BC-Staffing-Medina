@@ -29,7 +29,7 @@ export const STRATEGY_STYLE = {
 
 export const TIMELINE_ICON_COLOR = {
   tapout: 'text-red-500', timer: 'text-amber-400', strategy: 'text-sky-400', assign: 'text-emerald-400',
-  par: 'text-fuchsia-400', note: 'text-zinc-300', group: 'text-violet-400', unit: 'text-emerald-300', alarm: 'text-orange-400', command: 'text-yellow-300', board: 'text-zinc-400',
+  par: 'text-fuchsia-400', note: 'text-zinc-300', group: 'text-violet-400', unit: 'text-emerald-300', alarm: 'text-orange-400', command: 'text-yellow-300', board: 'text-zinc-400', lock: 'text-amber-400',
 };
 
 // Short chime for PAR prompts (no asset needed)

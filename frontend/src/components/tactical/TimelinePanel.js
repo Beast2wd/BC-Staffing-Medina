@@ -13,7 +13,7 @@ export const TimelinePanel = ({ timeline, act, disabled }) => {
     <aside className="flex w-80 shrink-0 flex-col rounded-xl border border-zinc-800 bg-zinc-950/60" data-testid="timeline-panel">
       <div className="border-b border-zinc-800 px-3 py-2">
         <h3 className="font-heading text-xl uppercase tracking-wide leading-none flex items-center gap-2"><ScrollText className="h-4 w-4 text-muted-foreground" /> Timeline</h3>
-        <p className="text-[11px] text-muted-foreground">{items.length} entries · locked after tap out</p>
+        <p className="text-[11px] text-muted-foreground">{items.length} entries · kept for the after-action report</p>
       </div>
       {!disabled && (
         <div className="flex gap-1 border-b border-zinc-800 p-2">
