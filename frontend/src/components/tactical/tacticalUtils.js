@@ -12,6 +12,15 @@ export const fmtMinutes = (sec) => `${Math.floor(sec / 60)} min`;
 
 export const unitLabel = (u) => `${u.agency ? u.agency + ' ' : ''}${u.name}`;
 
+const CHIEF_WORDS = ['chief', 'battalion', 'deputy', 'command', 'bc'];
+// Mirrors backend is_chief_unit: rig name (BC 1, Battalion 15, Deputy 2…) or a crew member whose rank is a Chief
+export const isChiefUnit = (u) => {
+  const words = u.name.toLowerCase().replace(/-/g, ' ').split(/\s+/);
+  if (words.some(w => CHIEF_WORDS.includes(w) || (w.startsWith('bc') && /^\d+$/.test(w.slice(2))))) return true;
+  return (u.crew || []).some(c => String(c.rank || '').toLowerCase().includes('chief'));
+};
+export const ON_SCENE = ['staging', 'assigned', 'command'];
+
 export const STRATEGY_STYLE = {
   offensive: 'bg-red-600 text-white border-red-500',
   defensive: 'bg-amber-500 text-black border-amber-400',

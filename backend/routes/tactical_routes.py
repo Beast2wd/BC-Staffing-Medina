@@ -41,6 +41,30 @@ def clean(doc: dict) -> dict:
     return doc
 
 
+ON_SCENE = ("staging", "assigned", "command")
+CHIEF_WORDS = ("chief", "battalion", "deputy", "command", "bc")
+
+
+def ulabel(u: dict) -> str:
+    return f"{u.get('agency') + ' ' if u.get('agency') else ''}{u['name']}"
+
+
+def is_chief_unit(u: dict) -> bool:
+    words = set(u["name"].lower().replace("-", " ").split())
+    if any(w in words for w in CHIEF_WORDS) or any(w.startswith("bc") and w[2:].isdigit() for w in words):
+        return True
+    return any("chief" in str(c.get("rank") or "").lower() for c in u.get("crew", []))
+
+
+def clear_officer(inc: dict, unit_id: str) -> Optional[str]:
+    """Unit leaves a division → it is no longer that division's officer. Returns the group name if cleared."""
+    for g in inc.get("groups", []):
+        if g.get("supervisor_unit_id") == unit_id:
+            g["supervisor_unit_id"], g["supervisor"] = None, None
+            return g["name"]
+    return None
+
+
 async def get_settings(tenant_id: Optional[str]) -> dict:
     s = await db.tactical_settings.find_one({"tenant_id": tenant_id}, {"_id": 0}) or {}
     return {**DEFAULT_SETTINGS, **s}
@@ -180,6 +204,8 @@ class GroupCreate(BaseModel):
 class GroupPatch(BaseModel):
     name: Optional[str] = None
     supervisor: Optional[str] = None
+    supervisor_unit_id: Optional[str] = None  # unit becomes the division officer (moves into the group)
+    clear_supervisor: bool = False
     channel: Optional[str] = None
 
 
@@ -202,8 +228,8 @@ class NoteBody(BaseModel):
 def summarize(inc: dict) -> dict:
     units = inc.get("units", [])
     return {k: inc.get(k) for k in ("id", "number", "address", "incident_type", "alarm_level", "status", "ic_name", "strategy", "created_at", "started_at", "ended_at", "date")} | {
-        "units_on_scene": sum(1 for u in units if u.get("status") in ("staging", "assigned")),
-        "personnel_on_scene": sum(u.get("crew_count", 0) for u in units if u.get("status") in ("staging", "assigned")),
+        "units_on_scene": sum(1 for u in units if u.get("status") in ON_SCENE),
+        "personnel_on_scene": sum(u.get("crew_count", 0) for u in units if u.get("status") in ON_SCENE),
     }
 
 
@@ -292,9 +318,12 @@ async def tap_out(incident_id: str, user: dict = Depends(require_role(OFFICERS))
     inc["ended_at"] = ts
     inc["status"] = "closed"
     for u in inc.get("units", []):
-        if u.get("status") in ("staging", "assigned"):
+        if u.get("status") in ON_SCENE:
             u["status"] = "released"
             u["released_at"] = ts
+    inc["command_unit"] = None
+    for g in inc.get("groups", []):
+        g["supervisor_unit_id"] = None
     mins = None
     if inc.get("started_at"):
         mins = int((datetime.fromisoformat(ts) - datetime.fromisoformat(inc["started_at"])).total_seconds() // 60)
@@ -325,9 +354,34 @@ async def patch_group(incident_id: str, group_id: str, data: GroupPatch, user: d
     g = next((g for g in inc["groups"] if g["id"] == group_id), None)
     if not g:
         raise HTTPException(status_code=404, detail="Group not found")
-    upd = {k: v for k, v in data.model_dump().items() if v is not None}
+    upd = {k: v for k, v in data.model_dump().items() if v is not None and k not in ("supervisor_unit_id", "clear_supervisor")}
     log = entry("group", f"{g['name']} supervisor: {upd['supervisor']}", who(user)) if upd.get("supervisor") and upd["supervisor"] != g.get("supervisor") else None
     g.update(upd)
+    if data.clear_supervisor:
+        prev = g.get("supervisor")
+        g["supervisor_unit_id"], g["supervisor"] = None, None
+        log = entry("group", f"{g['name']} officer cleared" + (f" ({prev})" if prev else ""), who(user))
+    elif data.supervisor_unit_id:
+        if inc.get("status") != "active":
+            raise HTTPException(status_code=400, detail="Incident is closed")
+        u = next((u for u in inc["units"] if u["id"] == data.supervisor_unit_id), None)
+        if not u or u.get("status") == "released":
+            raise HTTPException(status_code=404, detail="Unit not found on the board")
+        if u.get("group_id") != g["id"] and not is_chief_unit(u):
+            raise HTTPException(status_code=400, detail=f"Only a unit operating in {g['name']} or a chief officer can be its officer")
+        ts = now_iso()
+        extra = ""
+        if u.get("group_id") != g["id"]:
+            if u.get("status") == "command":
+                inc["command_unit"] = None
+                extra = " — released command"
+            clear_officer(inc, u["id"])
+            u.update(group_id=g["id"], status="assigned", assigned_at=ts, arrived_at=u.get("arrived_at") or ts)
+        for other in inc["groups"]:
+            if other.get("supervisor_unit_id") == u["id"] and other["id"] != g["id"]:
+                other["supervisor_unit_id"], other["supervisor"] = None, None
+        g["supervisor_unit_id"], g["supervisor"], g["supervisor_since"] = u["id"], ulabel(u), ts
+        log = entry("group", f"{g['name'].upper()} OFFICER — {ulabel(u)}{extra}", who(user))
     return await save(inc, user, log)
 
 
@@ -371,13 +425,20 @@ async def assign_unit(incident_id: str, unit_id: str, data: AssignBody, user: di
     u = next((u for u in inc["units"] if u["id"] == unit_id), None)
     if not u:
         raise HTTPException(status_code=404, detail="Unit not found")
-    label = f"{u.get('agency') + ' ' if u.get('agency') else ''}{u['name']}"
+    label = ulabel(u)
     ts = now_iso()
+    notes = []
+    if u.get("status") == "command":
+        inc["command_unit"] = None
+        notes.append("released command")
+    officer_of = clear_officer(inc, u["id"])
+    if officer_of and data.group_id != u.get("group_id"):
+        notes.append(f"no longer {officer_of} officer")
     if data.group_id == "released" or data.status == "released":
         u.update(group_id=None, status="released", released_at=ts, task=None)
         text = f"{label} released from incident"
     elif data.group_id is None:
-        u.update(group_id=None, status="available")
+        u.update(group_id=None, status="available", task=None)
         text = f"{label} removed from board (available)"
     else:
         g = next((g for g in inc["groups"] if g["id"] == data.group_id), None)
@@ -386,6 +447,8 @@ async def assign_unit(incident_id: str, unit_id: str, data: AssignBody, user: di
         prev = next((x["name"] for x in inc["groups"] if x["id"] == u.get("group_id")), None)
         u.update(group_id=g["id"], status="staging" if g["name"].lower() == "staging" else "assigned", assigned_at=ts, arrived_at=u.get("arrived_at") or ts)
         text = f"{label} → {g['name']}" + (f" (from {prev})" if prev and prev != g["name"] else "")
+    if notes:
+        text += " — " + ", ".join(notes)
     return await save(inc, user, entry("assign", text, who(user)))
 
 
@@ -522,7 +585,7 @@ class ParUnitBody(BaseModel):
 
 
 def on_scene(inc: dict) -> List[dict]:
-    return [u for u in inc.get("units", []) if u.get("status") in ("staging", "assigned")]
+    return [u for u in inc.get("units", []) if u.get("status") in ON_SCENE]
 
 
 @router.post("/incidents/{incident_id}/par/start")
@@ -534,8 +597,9 @@ async def par_start(incident_id: str, user: dict = Depends(require_role(OFFICERS
     if open_run:
         return inc
     gname = {g["id"]: g["name"] for g in inc.get("groups", [])}
+    gname[None] = None
     run = {"id": str(uuid.uuid4()), "started_at": now_iso(), "started_by": who(user), "completed_at": None, "result": None,
-           "units": [{"unit_id": u["id"], "name": f"{u.get('agency') + ' ' if u.get('agency') else ''}{u['name']}", "group": gname.get(u.get("group_id")), "crew_count": u.get("crew_count", 0), "status": "pending", "at": None} for u in on_scene(inc)]}
+           "units": [{"unit_id": u["id"], "name": ulabel(u), "group": "Command" if u.get("status") == "command" else gname.get(u.get("group_id")), "crew_count": u.get("crew_count", 0), "status": "pending", "at": None} for u in on_scene(inc)]}
     inc.setdefault("par_runs", []).append(run)
     return await save(inc, user, entry("par", f"PAR started — {len(run['units'])} units to account for", who(user)))
 
@@ -648,20 +712,30 @@ async def set_command_unit(incident_id: str, data: CommandBody, user: dict = Dep
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
+    ts = now_iso()
+    cur = inc.get("command_unit") or {}
+    cur_unit = next((u for u in inc.get("units", []) if u["id"] == cur.get("unit_id")), None)
     if not data.unit_id:
-        prev = (inc.get("command_unit") or {}).get("name")
         inc["command_unit"] = None
-        return await save(inc, user, entry("command", f"{prev} released command" if prev else "Command unit cleared", who(user)))
+        if cur_unit and cur_unit.get("status") == "command":
+            cur_unit.update(status="available", group_id=None, task=None)
+        return await save(inc, user, entry("command", f"{cur.get('name')} released command — back to available" if cur else "Command unit cleared", who(user)))
     u = next((u for u in inc.get("units", []) if u["id"] == data.unit_id), None)
     if not u:
         raise HTTPException(status_code=404, detail="Unit not found")
-    label = f"{u.get('agency') + ' ' if u.get('agency') else ''}{u['name']}"
-    prev = (inc.get("command_unit") or {}).get("name")
-    inc["command_unit"] = {"unit_id": u["id"], "name": label, "crew": u.get("crew", []), "since": now_iso(), "by": who(user)}
-    if u.get("status") == "available":
-        staging = next((g for g in inc.get("groups", []) if g["name"].lower() == "staging"), None)
-        u.update(status="staging" if staging else "assigned", group_id=staging["id"] if staging else u.get("group_id"), arrived_at=u.get("arrived_at") or now_iso(), assigned_at=now_iso())
-    return await save(inc, user, entry("command", f"COMMAND — {label} assumed command" + (f" (from {prev})" if prev and prev != label else ""), who(user)))
+    if u.get("status") == "released":
+        raise HTTPException(status_code=400, detail=f"{ulabel(u)} was released from the incident — bring it back to available first")
+    label = ulabel(u)
+    if cur_unit and cur_unit["id"] != u["id"] and cur_unit.get("status") == "command":
+        cur_unit.update(status="available", group_id=None)
+    officer_of = clear_officer(inc, u["id"])
+    prev_group = next((g["name"] for g in inc["groups"] if g["id"] == u.get("group_id")), None)
+    inc["command_unit"] = {"unit_id": u["id"], "name": label, "crew": u.get("crew", []), "since": ts, "by": who(user)}
+    u.update(status="command", group_id=None, task=None, arrived_at=u.get("arrived_at") or ts, assigned_at=ts)
+    text = f"COMMAND — {label} assumed command" + (f" (from {cur['name']})" if cur.get("name") and cur["name"] != label else "")
+    if prev_group:
+        text += f" — left {prev_group}" + (" as officer" if officer_of else "")
+    return await save(inc, user, entry("command", text, who(user)))
 
 
 PRIORITIES = ["Rescue", "Exposure", "Confine", "Extinguish", "Overhaul", "Ventilate", "Salvage"]  # RECEO-VS

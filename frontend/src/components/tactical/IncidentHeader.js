@@ -14,7 +14,7 @@ const useTick = (active) => {
 };
 
 // Incident header: address/type/alarm, IC, strategy, elapsed timer + PAR prompt, Tap Out.
-export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, onMayday }) => {
+export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, onMayday, commandCard }) => {
   const closed = inc.status === 'closed';
   useTick(!closed && !!inc.started_at);
   const sec = elapsedSec(inc.started_at, inc.ended_at);
@@ -59,11 +59,14 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
             </button>
           )}
           {inc.command_unit && (
-            <p className="mt-1 inline-flex items-center gap-2 rounded-md border border-amber-500/60 bg-amber-500/10 px-2 py-1 text-sm" data-testid="command-unit">
-              <Star className="h-4 w-4 fill-amber-400 text-amber-400" /> <span className="font-heading uppercase tracking-wide">{inc.command_unit.name} in Command</span>
-              {inc.command_unit.crew?.length > 0 && <span className="text-xs text-muted-foreground">· {inc.command_unit.crew.map(c => c.name).join(', ')}</span>}
-              <span className="text-xs text-muted-foreground tabular-nums">· since {fmtClock(inc.command_unit.since)}</span>
-            </p>
+            <div className="mt-1 flex flex-wrap items-center gap-2" data-testid="command-slot">
+              <p className="inline-flex items-center gap-2 rounded-md border border-amber-500/60 bg-amber-500/10 px-2 py-1 text-sm" data-testid="command-unit">
+                <Star className="h-4 w-4 fill-amber-400 text-amber-400" /> <span className="font-heading uppercase tracking-wide">{inc.command_unit.name} in Command</span>
+                {inc.command_unit.crew?.length > 0 && <span className="text-xs text-muted-foreground">· {inc.command_unit.crew.map(c => c.name).join(', ')}</span>}
+                <span className="text-xs text-muted-foreground tabular-nums">· since {fmtClock(inc.command_unit.since)}</span>
+              </p>
+              {commandCard && <div className="w-64" data-testid="command-card">{commandCard}</div>}
+            </div>
           )}
           <p className="text-sm text-muted-foreground mt-1" data-testid="incident-ic">
             IC: <span className="text-foreground font-medium">{inc.ic_name}</span>
@@ -97,7 +100,7 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[10px] uppercase tracking-wider text-muted-foreground mr-1">Strategy</span>
         {['offensive', 'transitional', 'defensive'].map(s => (
-          <button key={s} type="button" disabled={closed} onClick={async () => { if (inc.strategy !== s && await act('patch', '', { strategy: s })) onRunPar?.(); }} data-testid={`strategy-${s}`}
+          <button key={s} type="button" disabled={closed} onClick={async () => { if (inc.strategy === s) return; const isChange = !!inc.strategy; if (await act('patch', '', { strategy: s }) && isChange) onRunPar?.(); }} data-testid={`strategy-${s}`}
             className={`rounded-full border px-3 py-1 text-xs font-heading uppercase tracking-wider transition-colors ${inc.strategy === s ? STRATEGY_STYLE[s] : 'border-input text-muted-foreground hover:bg-muted'}`}>{s}</button>
         ))}
         {inc.strategy_changed_at && <span className="text-[11px] text-muted-foreground tabular-nums" data-testid="strategy-since">since {fmtClock(inc.strategy_changed_at)}{inc.strategy_history?.length > 1 ? ` · ${inc.strategy_history.length} changes` : ''}</span>}

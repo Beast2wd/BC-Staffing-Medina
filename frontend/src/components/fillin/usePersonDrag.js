@@ -25,7 +25,7 @@ export const usePersonDrag = (containerRef, enabled, onDrop) => {
   // HTML5 (mouse) handlers to spread on tiles / targets
   const tileProps = (tile) => enabled ? {
     draggable: true,
-    onDragStart: () => setDragging(tile),
+    onDragStart: (e) => { try { e.dataTransfer.setData('text/plain', String(tile.personnelId)); e.dataTransfer.effectAllowed = 'move'; } catch { /* older browsers */ } setDragging(tile); },
     onDragEnd: () => { setDragging(null); setOver(null); },
     'data-drag-person': tile.personnelId, 'data-drag-from': tile.fromStationId, 'data-drag-label': tile.label,
     'data-drag-fillin': tile.fillIn ? JSON.stringify(tile.fillIn) : undefined,
@@ -43,7 +43,7 @@ export const usePersonDrag = (containerRef, enabled, onDrop) => {
     const el = containerRef.current;
     if (!el || !enabled) return;
     const s = t.current;
-    const reset = () => { clearTimeout(s.timer); clearInterval(s.scroller); s.timer = s.scroller = null; s.start = s.drag = s.over = s.last = null; };
+    const reset = () => { clearTimeout(s.timer); clearInterval(s.scroller); s.timer = s.scroller = null; s.start = s.drag = s.over = s.last = null; if (s.tile) { s.tile.draggable = true; s.tile = null; } };
     const autoScroll = () => {
       if (!s.drag || !s.last) return;
       const edge = 90, h = window.innerHeight, y = s.last.y;
@@ -56,12 +56,13 @@ export const usePersonDrag = (containerRef, enabled, onDrop) => {
       if (!tile || e.target.closest('button')) return;
       const touch = e.touches[0];
       const drag = readTile(tile);
+      s.tile = tile; tile.draggable = false; // touch is handled here — keep iPadOS' native long-press drag from racing us
       s.start = { x: touch.clientX, y: touch.clientY };
       s.timer = setTimeout(() => {
         s.timer = null; s.drag = drag; s.last = { ...s.start }; s.scroller = setInterval(autoScroll, 16);
         setDragging(drag); setGhost({ ...s.start });
         if (navigator.vibrate) navigator.vibrate(15);
-      }, 220);
+      }, 180);
     };
     const onMove = (e) => {
       const touch = e.touches[0]; if (!touch) return;

@@ -13,7 +13,7 @@ export const MaydayDialog = ({ open, onOpenChange, incident, act, onDeclared }) 
   const [unitId, setUnitId] = useState('');
   const [member, setMember] = useState('');
   const [notes, setNotes] = useState('');
-  const onScene = incident.units.filter(u => u.status === 'staging' || u.status === 'assigned');
+  const onScene = incident.units.filter(u => u.status === 'staging' || u.status === 'assigned' || u.status === 'command');
   const declare = async () => {
     const ok = await act('post', '/mayday', { unit_id: unitId || null, member: member || null, notes: notes || null });
     if (ok) { await act('post', '/par/start'); onOpenChange(false); onDeclared?.(); }

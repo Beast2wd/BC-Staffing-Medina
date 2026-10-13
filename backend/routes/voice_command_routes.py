@@ -335,7 +335,7 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
         return {**base, "type": "tactical_mayday", "unit_id": u["id"] if u else None, "member": member,
                 "summary": "DECLARE MAYDAY" + (f" — {ulabel(u)}" if u else "") + (f" — {member}" if member else "") + " — RIT activates, PAR starts"}
     if typ == "tactical_par":
-        return {**base, "type": "tactical_par", "summary": f"Run a PAR on {sum(1 for u in units.values() if u.get('status') in ('staging', 'assigned'))} units on scene"}
+        return {**base, "type": "tactical_par", "summary": f"Run a PAR on {sum(1 for u in units.values() if u.get('status') in ('staging', 'assigned', 'command'))} units on scene"}
     if typ == "tactical_benchmark":
         label = dict(TACTICAL_BENCHMARKS).get(o.get("key"))
         if not label:
