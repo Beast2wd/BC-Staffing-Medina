@@ -1,0 +1,153 @@
+"""FIRESCOPE ICS forms: cached PDFs, per-incident field values, filled-PDF export."""
+import io
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, Optional
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel
+from pypdf import PdfReader, PdfWriter
+
+from auth import require_role
+from models import UserRole
+from database import db
+from tenant_utils import add_tenant_to_query
+
+router = APIRouter(prefix="/tactical", tags=["ics-forms"])
+OFFICERS = [UserRole.ADMIN, UserRole.BATTALION_CHIEF, UserRole.CAPTAIN, UserRole.LIEUTENANT]
+BASE = "https://firescope.caloes.ca.gov/ICS%20Documents/"
+CACHE = Path(__file__).resolve().parent.parent / "cache" / "ics"
+
+# code → (title, file name on firescope.caloes.ca.gov)
+ICS_FORMS = {
+    "201": ("Incident Briefing", "ICS 201.pdf"), "202": ("Incident Objectives", "ICS 202.pdf"),
+    "203": ("Organization Assignment List", "ICS 203 FIRESCOPE Organization Assignment List.pdf"),
+    "203UC": ("Organization Assignment List (Unified Command)", "ICS 203 UC FIRESCOPE Organization Assignment List.pdf"),
+    "204": ("Assignment List", "ICS 204 FIRESCOPE Assignment List.pdf"),
+    "205": ("Incident Radio Communication Plan", "ICS 205 FIRESCOPE Incident Radio Communication Plan.pdf"),
+    "206": ("Medical Plan", "ICS 206 FIRESCOPE Medical Plan.pdf"), "207": ("Organizational Chart", "ICS 207 FIRESCOPE Organizational Chart.pdf"),
+    "208HM": ("HM Site Safety and Control Plan", "ICS 208 HM Site Safety and Control Plan.pdf"),
+    "208AH": ("Safety Message Plan", "ICS Form 208AH FIRESCOPE Safety Message Plan.pdf"),
+    "209": ("Incident Status Summary", "ICS 209 FIRESCOPE Incident Status Summary (fillable).pdf"),
+    "209WF": ("Incident Status Report Summary (Wildfire)", "ICS 209WF FIRESCOPE Incident Status Report Summary (fillable).pdf"),
+    "211": ("Incident Check-In List", "ICS 211 FIRESCOPE Incident Check-In List.pdf"), "213": ("General Message", "ICS 213 General Message Form.pdf"),
+    "214": ("Activity Log", "ICS 214 FIRESCOPE Activity Log.pdf"),
+    "215A": ("IAP Safety Analysis", "ICS 215A FIRESCOPE Incident Action Plan Safety Analysis.pdf"),
+    "215AG": ("IAP Safety Analysis (Generic)", "ICS 215AG FIRESCOPE Incident Action Plan Safety Generic.pdf"),
+    "215AWL": ("IAP Safety Analysis (Wildland)", "ICS 215AWL FIRESCOPE Incident Action Plan Safety Analysis Wildland.pdf"),
+    "215G": ("Operational Planning Worksheet (Generic)", "ICS 215G FIRESCOPE Operational Planning Work Sheet Generic.pdf"),
+    "215WL": ("Operational Planning Worksheet (Wildland)", "ICS 215WL FIRESCOPE Operational Planning Worksheet Wildland.pdf"),
+    "217A": ("Comm Resource Available Worksheet", "ICS 217A Comm Resource Available Worksheet.pdf"),
+    "218": ("Support Vehicle Inventory", "ICS 218 FIRESCOPE Support Vehicle Inventory.pdf"), "220": ("Air Operations Summary", "ICS 220 FIRESCOPE Air Operations Summary.pdf"),
+    "221": ("Demobilization Checkout", "ICS 221 FIRESCOPE Demobilization Checkout.pdf"), "224": ("Crew Performance Rating", "ICS 224 FIRESCOPE Crew Performance Rating.pdf"),
+    "225AH": ("Personnel Performance Rating (All Hazard)", "ICS 225AH FIRESCOPE Incident Personnel Performance Rating All Hazard.pdf"),
+    "225G": ("Personnel Performance Rating", "ICS 225G FIRESCOPE Incident Personnel Performance Rating.pdf"),
+    "225W": ("Personnel Performance Rating (Wildland)", "ICS 225W FIRESCOPE Incident Personnel Performance Rating Wildland.pdf"),
+    "232": ("Contingency Planning Analysis", "ICS 232 FIRESCOPE Contingency Planning Analysis.pdf"), "256": ("WUI Structure Placard", "ICS 256 FIRESCOPE WUI Structure Placard.pdf"),
+    "259": ("Serious Incident / Fatality Checklist", "ICS 259 FIRESCOPE Serious Incident Fatality Checklist.pdf"),
+    "267": ("UAS Mission Request Checklist", "ICS 267 FIRESCOPE UAS Mission Request Checklist - Fillable.pdf"),
+}
+
+
+async def form_path(code: str) -> Path:
+    if code not in ICS_FORMS:
+        raise HTTPException(status_code=404, detail="Unknown ICS form")
+    p = CACHE / f"ICS-{code}.pdf"
+    if not p.exists() or p.stat().st_size < 10_000:
+        CACHE.mkdir(parents=True, exist_ok=True)
+        try:
+            async with httpx.AsyncClient(timeout=60, follow_redirects=True, headers={"User-Agent": "BCStaffing360/1.0"}) as c:
+                r = await c.get(BASE + ICS_FORMS[code][1].replace(" ", "%20"))
+                r.raise_for_status()
+            p.write_bytes(r.content)
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"Could not fetch ICS {code} from FIRESCOPE: {e}")
+    return p
+
+
+@router.get("/ics-forms")
+async def list_forms(user: dict = Depends(require_role(OFFICERS))):
+    return [{"code": c, "title": t} for c, (t, _) in ICS_FORMS.items()]
+
+
+@router.get("/ics-forms/{code}/pdf")
+async def form_pdf(code: str, user: dict = Depends(require_role(OFFICERS))):
+    return FileResponse(str(await form_path(code)), media_type="application/pdf", headers={"Cache-Control": "private, max-age=86400"})
+
+
+class FormValues(BaseModel):
+    values: Dict[str, Optional[str]]
+
+
+async def load_incident(incident_id: str, user: dict) -> dict:
+    inc = await db.tactical_incidents.find_one(add_tenant_to_query({"id": incident_id}, user), {"_id": 0})
+    if not inc:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return inc
+
+
+def prefill(inc: dict, fields: dict, user: dict) -> dict:
+    """Common header fields from the board when the form has never been saved."""
+    now = datetime.now(timezone.utc)
+    name = inc.get("address") or f"Incident {inc.get('number')}"
+    out = {}
+    for f in fields:
+        low = f.lower()
+        if "incident name" in low:
+            out[f] = name
+        elif low.startswith("date") and "time" not in low or low in ("date prepared", "date 1"):
+            out[f] = inc.get("date") or now.date().isoformat()
+        elif "prepared by" in low and "name" in low:
+            out[f] = user.get("name") or ""
+    return out
+
+
+@router.get("/incidents/{incident_id}/ics-forms")
+async def incident_forms(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
+    await load_incident(incident_id, user)
+    docs = db.tactical_ics_forms.find(add_tenant_to_query({"incident_id": incident_id}, user), {"_id": 0, "code": 1, "updated_at": 1, "updated_by": 1, "filled": 1})
+    return [d async for d in docs]
+
+
+@router.get("/incidents/{incident_id}/ics-forms/{code}")
+async def get_form_values(incident_id: str, code: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    doc = await db.tactical_ics_forms.find_one(add_tenant_to_query({"incident_id": incident_id, "code": code}, user), {"_id": 0})
+    if doc:
+        return doc
+    fields = PdfReader(str(await form_path(code))).get_fields() or {}
+    return {"incident_id": incident_id, "code": code, "values": prefill(inc, fields, user), "prefilled": True}
+
+
+@router.put("/incidents/{incident_id}/ics-forms/{code}")
+async def save_form_values(incident_id: str, code: str, data: FormValues, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if inc.get("locked"):
+        raise HTTPException(status_code=423, detail="Worksheet is locked")
+    if code not in ICS_FORMS:
+        raise HTTPException(status_code=404, detail="Unknown ICS form")
+    values = {k: v for k, v in data.values.items() if v not in (None, "")}
+    doc = {"incident_id": incident_id, "code": code, "title": ICS_FORMS[code][0], "values": values, "filled": len(values),
+           "updated_at": datetime.now(timezone.utc).isoformat(), "updated_by": user.get("name"), "tenant_id": inc.get("tenant_id")}
+    await db.tactical_ics_forms.update_one(add_tenant_to_query({"incident_id": incident_id, "code": code}, user), {"$set": doc}, upsert=True)
+    return doc
+
+
+@router.get("/incidents/{incident_id}/ics-forms/{code}/filled.pdf")
+async def filled_pdf(incident_id: str, code: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    doc = await db.tactical_ics_forms.find_one(add_tenant_to_query({"incident_id": incident_id, "code": code}, user), {"_id": 0})
+    reader = PdfReader(str(await form_path(code)))
+    writer = PdfWriter()
+    writer.append(reader)
+    values = (doc or {}).get("values") or prefill(inc, reader.get_fields() or {}, user)
+    for page in writer.pages:
+        writer.update_page_form_field_values(page, values, auto_regenerate=False)
+    writer.set_need_appearances_writer(True)
+    buf = io.BytesIO()
+    writer.write(buf)
+    buf.seek(0)
+    fname = f"ICS-{code}-{inc.get('number', incident_id)}.pdf"
+    return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{fname}"'})

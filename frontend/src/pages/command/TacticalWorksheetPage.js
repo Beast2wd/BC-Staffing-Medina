@@ -20,9 +20,10 @@ import { BenchmarksBar, isBrush } from '../../components/tactical/BenchmarksBar'
 import { BrushPanel } from '../../components/tactical/BrushPanel';
 import { IrpgPhone } from '../../components/tactical/IrpgPhone';
 import { WeatherReminder } from '../../components/tactical/WeatherReminder';
+import { IcsFormsDialog } from '../../components/tactical/IcsFormsDialog';
 import { ParRunner } from '../../components/tactical/ParRunner';
 import { MaydayDialog, MaydayBanner } from '../../components/tactical/MaydayPanel';
-import { Plus, ArrowLeft, Flame, History } from 'lucide-react';
+import { Plus, ArrowLeft, Flame, History, FileText } from 'lucide-react';
 
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -42,6 +43,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
   const [lockOpen, setLockOpen] = useState(false);
   const [irpgOpen, setIrpgOpen] = useState(false);
   const [irpgTarget, setIrpgTarget] = useState('');
+  const [icsOpen, setIcsOpen] = useState(false);
   useEffect(() => {
     const h = (e) => { setIrpgTarget(e.detail?.target || ''); setIrpgOpen(true); };
     window.addEventListener('tactical-irpg', h); return () => window.removeEventListener('tactical-irpg', h);
@@ -74,9 +76,13 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       )}
       <MaydayBanner incident={incident} act={act} onRunPar={() => setParOpen(true)} />
       <IncidentHeader incident={incident} act={act} onOpenSettings={() => setSettingsOpen(true)} onRunPar={() => setParOpen(true)} onMayday={() => setMaydayOpen(true)} onLock={() => setLockOpen(true)} commandCard={commandCard}
-        rowExtra={isBrush(incident) ? <Button size="sm" onClick={() => setIrpgOpen(true)} className="h-10 gap-2 bg-zinc-900 hover:bg-zinc-800 border border-orange-500/60 text-orange-200 font-heading uppercase tracking-wider" data-testid="irpg-btn"><img src="/irpg-icon.png" alt="" className="h-7 w-7" data-testid="irpg-icon" /> IRPG</Button> : null} />
+        rowExtra={<div className="flex items-center gap-2">
+          {isBrush(incident) && <Button size="sm" onClick={() => setIrpgOpen(true)} className="h-10 gap-2 bg-zinc-900 hover:bg-zinc-800 border border-orange-500/60 text-orange-200 font-heading uppercase tracking-wider" data-testid="irpg-btn"><img src="/irpg-icon.png" alt="" className="h-7 w-7" data-testid="irpg-icon" /> IRPG</Button>}
+          <Button size="sm" onClick={() => setIcsOpen(true)} className="h-10 gap-2 bg-zinc-900 hover:bg-zinc-800 border border-sky-500/60 text-sky-200 font-heading uppercase tracking-wider" data-testid="ics-btn"><FileText className="h-4 w-4" /> ICS</Button>
+        </div>} />
       <IrpgPhone open={irpgOpen} onOpenChange={(o) => { setIrpgOpen(o); if (!o) setIrpgTarget(''); }} target={irpgTarget} />
       {isBrush(incident) && <WeatherReminder incident={incident} act={act} />}
+      <IcsFormsDialog open={icsOpen} onOpenChange={setIcsOpen} incident={incident} />
       <BenchmarksBar incident={incident} act={act} />
       {isBrush(incident) && <BrushPanel incident={incident} act={act} />}
       <div className="flex gap-3 overflow-x-auto pb-3 items-stretch min-h-[60vh]" data-testid="board-columns">

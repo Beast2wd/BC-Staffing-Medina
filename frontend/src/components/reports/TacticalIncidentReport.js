@@ -1,9 +1,28 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { Button } from '../ui/button';
-import { Printer, Flame, Clock, Users, ClipboardCheck, Siren, CheckCircle2, Radio } from 'lucide-react';
+import { Printer, Flame, Clock, Users, ClipboardCheck, Siren, CheckCircle2, Radio, FileText } from 'lucide-react';
 import { fmtClock, fmtClockSec, elapsedSec, fmtElapsed } from '../tactical/tacticalUtils';
 import { BRUSH_CHECKLIST, BRIEFING } from '../tactical/BrushPanel';
+
+// ICS forms filled on this incident — each opens the filled FIRESCOPE PDF
+const IcsFormsList = ({ incidentId }) => {
+  const { api } = useAuth();
+  const [forms, setForms] = useState([]);
+  useEffect(() => { api.get(`/tactical/incidents/${incidentId}/ics-forms`).then(r => setForms(r.data)).catch(() => setForms([])); }, [api, incidentId]);
+  const open = async (code) => {
+    const r = await api.get(`/tactical/incidents/${incidentId}/ics-forms/${code}/filled.pdf`, { responseType: 'blob' });
+    const url = URL.createObjectURL(r.data); window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+  if (!forms.length) return null;
+  return (
+    <Section title="ICS Forms" icon={FileText} testid="aar-ics-forms">
+      <ul className="grid sm:grid-cols-2 gap-1 text-sm">
+        {forms.map(f => <li key={f.code}><button type="button" onClick={() => open(f.code)} className="text-left hover:underline print:no-underline" data-testid={`aar-ics-${f.code}`}>ICS {f.code}</button> <span className="text-muted-foreground print:text-black">— {f.filled} fields · {f.updated_by} · {fmtClock(f.updated_at)}</span></li>)}
+      </ul>
+    </Section>
+  );
+};
 
 const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' }) : '';
 const inRange = (i, start, end) => (!start || i.created_at.slice(0, 10) >= start) && (!end || i.created_at.slice(0, 10) <= end);
@@ -57,6 +76,8 @@ const AfterActionReport = ({ inc }) => {
           )}
         </Section>
       )}
+
+      <IcsFormsList incidentId={inc.id} />
 
       <Section title="Units & Crews" icon={Users} testid="aar-units">
         <table className="w-full text-sm">
