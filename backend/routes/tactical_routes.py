@@ -374,7 +374,7 @@ async def assign_unit(incident_id: str, unit_id: str, data: AssignBody, user: di
     label = f"{u.get('agency') + ' ' if u.get('agency') else ''}{u['name']}"
     ts = now_iso()
     if data.group_id == "released" or data.status == "released":
-        u.update(group_id=None, status="released", released_at=ts)
+        u.update(group_id=None, status="released", released_at=ts, task=None)
         text = f"{label} released from incident"
     elif data.group_id is None:
         u.update(group_id=None, status="available")
@@ -387,6 +387,25 @@ async def assign_unit(incident_id: str, unit_id: str, data: AssignBody, user: di
         u.update(group_id=g["id"], status="staging" if g["name"].lower() == "staging" else "assigned", assigned_at=ts, arrived_at=u.get("arrived_at") or ts)
         text = f"{label} → {g['name']}" + (f" (from {prev})" if prev and prev != g["name"] else "")
     return await save(inc, user, entry("assign", text, who(user)))
+
+
+class TaskBody(BaseModel):
+    task: Optional[str] = None
+
+
+@router.post("/incidents/{incident_id}/units/{unit_id}/task")
+async def set_unit_task(incident_id: str, unit_id: str, data: TaskBody, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+    u = next((u for u in inc["units"] if u["id"] == unit_id), None)
+    if not u:
+        raise HTTPException(status_code=404, detail="Unit not found")
+    task = (data.task or "").strip()[:60] or None
+    u["task"], u["task_at"] = task, now_iso() if task else None
+    gname = next((g["name"] for g in inc["groups"] if g["id"] == u.get("group_id")), None)
+    label = f"{u.get('agency') + ' ' if u.get('agency') else ''}{u['name']}"
+    return await save(inc, user, entry("assign", f"{label}{' (' + gname + ')' if gname else ''} — task: {task}" if task else f"{label} — task cleared", who(user)))
 
 
 @router.post("/incidents/{incident_id}/notes")
@@ -466,12 +485,14 @@ def benchmark_blocker(inc: dict, key: str) -> Optional[str]:
     keys = BENCH_REQUIRES.get(key, [])
     if not keys:
         return None
+    if any(any(k in (u.get("task") or "").lower() for k in keys) for u in working):
+        return None  # a company inside a division is tasked with it
     matching_groups = [g for g in groups.values() if any(k in g["name"].lower() for k in keys)]
     if not matching_groups:
         return None  # board has no such group — any working company satisfies it
     if any(u.get("group_id") in {g["id"] for g in matching_groups} for u in working):
         return None
-    return f"Assign a company to {matching_groups[0]['name']} before marking {BENCH_LABEL[key]}"
+    return f"Assign a company to {matching_groups[0]['name']} (or task one with it) before marking {BENCH_LABEL[key]}"
 
 
 @router.post("/incidents/{incident_id}/benchmarks/{key}/toggle")
@@ -531,6 +552,20 @@ async def par_mark(incident_id: str, run_id: str, unit_id: str, data: ParUnitBod
     if data.status not in ("ok", "missed", "pending"):
         raise HTTPException(status_code=400, detail="status must be ok, missed or pending")
     pu["status"], pu["at"] = data.status, now_iso() if data.status != "pending" else None
+    return await save(inc, user)
+
+
+@router.post("/incidents/{incident_id}/par/{run_id}/mark-all")
+async def par_mark_all(incident_id: str, run_id: str, data: ParUnitBody, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    run = next((r for r in inc.get("par_runs", []) if r["id"] == run_id), None)
+    if not run or run.get("completed_at"):
+        raise HTTPException(status_code=404, detail="No open PAR run")
+    if data.status not in ("ok", "pending"):
+        raise HTTPException(status_code=400, detail="status must be ok or pending")
+    ts = now_iso() if data.status == "ok" else None
+    for x in run["units"]:
+        x["status"], x["at"] = data.status, ts
     return await save(inc, user)
 
 

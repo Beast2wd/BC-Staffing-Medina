@@ -14,6 +14,7 @@ export const benchmarkBlocker = (incident, keys) => {
   const working = (incident.units || []).filter(u => u.status === 'assigned');
   if (!working.length) return 'Assign a company first';
   if (!keys.length) return null;
+  if (working.some(u => keys.some(k => (u.task || '').toLowerCase().includes(k)))) return null;
   const match = groups.filter(g => keys.some(k => g.name.toLowerCase().includes(k)));
   if (!match.length) return null;
   return working.some(u => match.some(g => g.id === u.group_id)) ? null : `Needs a company in ${match[0].name}`;

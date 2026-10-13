@@ -97,7 +97,7 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[10px] uppercase tracking-wider text-muted-foreground mr-1">Strategy</span>
         {['offensive', 'transitional', 'defensive'].map(s => (
-          <button key={s} type="button" disabled={closed} onClick={() => act('patch', '', { strategy: s })} data-testid={`strategy-${s}`}
+          <button key={s} type="button" disabled={closed} onClick={async () => { if (inc.strategy !== s && await act('patch', '', { strategy: s })) onRunPar?.(); }} data-testid={`strategy-${s}`}
             className={`rounded-full border px-3 py-1 text-xs font-heading uppercase tracking-wider transition-colors ${inc.strategy === s ? STRATEGY_STYLE[s] : 'border-input text-muted-foreground hover:bg-muted'}`}>{s}</button>
         ))}
         {inc.strategy_changed_at && <span className="text-[11px] text-muted-foreground tabular-nums" data-testid="strategy-since">since {fmtClock(inc.strategy_changed_at)}{inc.strategy_history?.length > 1 ? ` · ${inc.strategy_history.length} changes` : ''}</span>}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../ui/dialog';
 import { Button } from '../ui/button';
-import { Check, X, Users, ClipboardCheck, History } from 'lucide-react';
+import { Check, X, Users, ClipboardCheck, History, CheckCheck, RotateCcw } from 'lucide-react';
 import { fmtClock, elapsedSec, fmtElapsed } from './tacticalUtils';
 
 const useTick = (on) => { const [, s] = useState(0); useEffect(() => { if (!on) return undefined; const t = setInterval(() => s(n => n + 1), 1000); return () => clearInterval(t); }, [on]); };
@@ -27,6 +27,12 @@ export const ParRunner = ({ open, onOpenChange, incident, act }) => {
           <DialogTitle className="font-heading text-2xl uppercase tracking-wide flex items-center gap-2"><ClipboardCheck className="h-6 w-6 text-fuchsia-400" /> PAR — Personnel Accountability</DialogTitle>
           <DialogDescription>{run ? <>Started {fmtClock(run.started_at)} · <span className="tabular-nums">{fmtElapsed(elapsedSec(run.started_at))}</span> · {ok}/{run.units.length} accounted · {pending} pending</> : 'No units on scene to account for.'}</DialogDescription>
         </DialogHeader>
+        {run && run.units.length > 0 && (
+          <div className="flex gap-2" data-testid="par-bulk">
+            <Button variant="outline" size="sm" onClick={() => act('post', `/par/${run.id}/mark-all`, { status: 'ok' })} className="border-emerald-500/60 text-emerald-300 hover:bg-emerald-500/10" data-testid="par-select-all"><CheckCheck className="h-4 w-4 mr-1" /> Select all — accounted</Button>
+            <Button variant="outline" size="sm" onClick={() => act('post', `/par/${run.id}/mark-all`, { status: 'pending' })} data-testid="par-deselect-all"><RotateCcw className="h-4 w-4 mr-1" /> Deselect all</Button>
+          </div>
+        )}
         {run && (
           <div className="grid gap-2 sm:grid-cols-2" data-testid="par-units">
             {run.units.map(u => (

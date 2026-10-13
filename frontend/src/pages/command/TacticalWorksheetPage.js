@@ -49,6 +49,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
   useEffect(() => { if (openPanel === 'par') { setParOpen(true); onPanelHandled?.(); } }, [openPanel, onPanelHandled]);
   const move = useCallback((unit, groupId) => act('post', `/units/${unit.id}/assign`, { group_id: groupId }), [act]);
   const command = useCallback((unit) => act('post', '/command', { unit_id: unit ? unit.id : null }), [act]);
+  const setTask = useCallback((unit, task) => act('post', `/units/${unit.id}/task`, { task }), [act]);
   const commandUnitId = incident.command_unit?.unit_id || null;
   const drag = usePersonDrag(boardRef, !closed, (d, target) => {
     const unit = incident.units.find(u => u.id === d.personnelId);
@@ -71,9 +72,9 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       <IncidentHeader incident={incident} act={act} onOpenSettings={() => setSettingsOpen(true)} onRunPar={() => setParOpen(true)} onMayday={() => setMaydayOpen(true)} />
       <BenchmarksBar incident={incident} act={act} />
       <div ref={boardRef} className="flex gap-3 overflow-x-auto pb-3 items-stretch min-h-[60vh]" data-testid="board-columns">
-        <AvailablePanel units={incident.units} groups={groups} onMove={move} onCommand={command} commandUnitId={commandUnitId} drag={drag} act={act} disabled={closed} />
+        <AvailablePanel units={incident.units} groups={groups} onMove={move} onCommand={command} onTask={setTask} commandUnitId={commandUnitId} drag={drag} act={act} disabled={closed} />
         {visibleGroups.map(g => (
-          <GroupColumn key={g.id} group={g} units={incident.units.filter(u => u.group_id === g.id && u.status !== 'released')} allGroups={groups} onMove={move} onCommand={command} commandUnitId={commandUnitId} drag={drag} act={act} disabled={closed} onFocus={onFocus} focused={focused?.id === g.id} />
+          <GroupColumn key={g.id} group={g} units={incident.units.filter(u => u.group_id === g.id && u.status !== 'released')} allGroups={groups} onMove={move} onCommand={command} onTask={setTask} commandUnitId={commandUnitId} drag={drag} act={act} disabled={closed} onFocus={onFocus} focused={focused?.id === g.id} />
         ))}
         {!closed && !focused && (
           <div className="flex w-56 shrink-0 flex-col justify-start gap-2 rounded-xl border border-dashed border-zinc-700 p-3" data-testid="add-group-column">

@@ -1,22 +1,55 @@
 import { useEffect, useState } from 'react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/dropdown-menu';
-import { GripVertical, Users, Clock, ArrowRight, Undo2, LogOut, Star } from 'lucide-react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../ui/dialog';
+import { Input } from '../ui/input';
+import { Button } from '../ui/button';
+import { GripVertical, Users, Clock, ArrowRight, Undo2, LogOut, Star, Wrench } from 'lucide-react';
 import { elapsedSec, unitLabel } from './tacticalUtils';
 
 const useMinuteTick = () => { const [, s] = useState(0); useEffect(() => { const t = setInterval(() => s(n => n + 1), 15000); return () => clearInterval(t); }, []); };
+const TASKS = ['Fire Attack', 'Search', 'Ventilation', 'Water Supply', 'Exposure', 'Overhaul', 'Salvage', 'Utilities', 'RIT', 'Rehab', 'Medical', 'Backup Line'];
 
-// One rig on the board. Drag it (mouse / press-and-hold) or tap it for the move menu.
-export const UnitCard = ({ unit, groups, onMove, onCommand, isCommand, dragProps, compact, disabled }) => {
+const TaskDialog = ({ unit, groupName, open, onOpenChange, onSave }) => {
+  const [task, setTask] = useState(unit.task || '');
+  useEffect(() => { if (open) setTask(unit.task || ''); }, [open, unit.task]);
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md" data-testid="task-dialog">
+        <DialogHeader>
+          <DialogTitle className="font-heading uppercase tracking-wide">Task for {unitLabel(unit)}</DialogTitle>
+          <DialogDescription>{groupName ? `Working in ${groupName}. ` : ''}What is this company doing?</DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-wrap gap-1.5" data-testid="task-quick-picks">
+          {TASKS.map(t => <button key={t} type="button" onClick={() => setTask(t)} data-testid={`task-pick-${t.toLowerCase().replace(/\s+/g, '-')}`} className={`rounded-md border px-2.5 py-1 text-sm ${task === t ? 'border-red-500 bg-red-500/15' : 'border-zinc-700 hover:border-zinc-500'}`}>{t}</button>)}
+        </div>
+        <Input value={task} onChange={e => setTask(e.target.value)} placeholder="Or type a task (e.g., 2nd line to Division 2)" onKeyDown={e => e.key === 'Enter' && onSave(task)} data-testid="task-input" />
+        <div className="flex justify-between">
+          <Button variant="ghost" onClick={() => onSave('')} disabled={!unit.task} data-testid="task-clear-btn">Clear task</Button>
+          <Button onClick={() => onSave(task)} className="bg-red-600 hover:bg-red-500" data-testid="task-save-btn">Save task</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+// One rig on the board. Mouse: drag natively, click for the menu. Touch: press-and-hold drags, tap opens the menu.
+// The menu is opened on click (not pointerdown) so Radix never swallows the drag start.
+export const UnitCard = ({ unit, groups, onMove, onCommand, isCommand, onTask, dragProps, compact, disabled }) => {
   useMinuteTick();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [taskOpen, setTaskOpen] = useState(false);
   const onScene = unit.status === 'staging' || unit.status === 'assigned';
   const inAssignment = unit.assigned_at && onScene ? elapsedSec(unit.assigned_at) : null;
   const longHaul = inAssignment != null && inAssignment >= 20 * 60;
   const crewNames = unit.crew?.length ? unit.crew.map(c => c.name.split(' ').slice(-1)[0]).join(', ') : null;
+  const group = groups.find(g => g.id === unit.group_id);
+  const inDivision = unit.status === 'assigned' && !!group;
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild disabled={disabled}>
-        <div {...dragProps} role="button" tabIndex={0} data-testid={`unit-card-${unit.id}`}
+    <>
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+        <div {...dragProps} role="button" tabIndex={0} data-testid={`unit-card-${unit.id}`} onClick={() => !disabled && setMenuOpen(true)} onKeyDown={(e) => e.key === 'Enter' && !disabled && setMenuOpen(true)}
           className={`group relative rounded-lg border px-3 py-2 cursor-grab active:cursor-grabbing select-none transition-colors ${unit.source === 'manual' ? 'border-sky-500/50 bg-sky-950/30' : 'border-zinc-700 bg-zinc-900/80'} hover:border-red-500/60 ${unit.par_missed ? 'ring-2 ring-red-500 border-red-500' : longHaul ? 'ring-1 ring-amber-500/70' : ''}`} data-par-missed={unit.par_missed ? 'true' : 'false'}>
+          <DropdownMenuTrigger asChild><span className="absolute inset-x-0 bottom-0 h-px pointer-events-none" aria-hidden /></DropdownMenuTrigger>
           <div className="flex items-center gap-2">
             <GripVertical className="h-4 w-4 text-muted-foreground/60 shrink-0" />
             <div className="min-w-0 flex-1">
@@ -25,6 +58,7 @@ export const UnitCard = ({ unit, groups, onMove, onCommand, isCommand, dragProps
                 <span className="font-heading text-lg uppercase tracking-wide leading-none truncate">{unitLabel(unit)}</span>
                 <span className="inline-flex items-center gap-1 rounded bg-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-300" data-testid={`unit-crew-count-${unit.id}`}><Users className="h-3 w-3" /> {unit.crew_count}</span>
               </div>
+              {unit.task && onScene && <p className="text-xs text-amber-300 font-semibold flex items-center gap-1" data-testid={`unit-task-${unit.id}`}><Wrench className="h-3 w-3" /> {unit.task}</p>}
               {unit.par_missed && <p className="text-[11px] font-semibold text-red-400">MISSED LAST PAR</p>}
               {!compact && (
                 <p className="text-xs text-muted-foreground truncate" title={unit.crew?.map(c => `${c.rank || ''} ${c.name}`.trim()).join(', ')}>
@@ -38,19 +72,22 @@ export const UnitCard = ({ unit, groups, onMove, onCommand, isCommand, dragProps
             )}
           </div>
         </div>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-56" data-testid={`unit-menu-${unit.id}`}>
-        <DropdownMenuLabel className="font-heading uppercase tracking-wide">{unitLabel(unit)}{unit.station_number ? ` · Sta ${unit.station_number}` : ''}</DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        {groups.filter(g => g.id !== unit.group_id).map(g => (
-          <DropdownMenuItem key={g.id} onClick={() => onMove(unit, g.id)} data-testid={`move-${unit.id}-${g.id}`}><ArrowRight className="h-4 w-4 mr-2" /> {g.name}</DropdownMenuItem>
-        ))}
-        <DropdownMenuSeparator />
-        {onCommand && !isCommand && <DropdownMenuItem onClick={() => onCommand(unit)} data-testid={`command-${unit.id}`}><Star className="h-4 w-4 mr-2 text-amber-400" /> Assume Command</DropdownMenuItem>}
-        {onCommand && isCommand && <DropdownMenuItem onClick={() => onCommand(null)} data-testid={`command-release-${unit.id}`}><Star className="h-4 w-4 mr-2" /> Release Command</DropdownMenuItem>}
-        {onScene && <DropdownMenuItem onClick={() => onMove(unit, 'released')} data-testid={`release-${unit.id}`}><LogOut className="h-4 w-4 mr-2" /> Release from incident</DropdownMenuItem>}
-        {onScene && <DropdownMenuItem onClick={() => onMove(unit, null)} data-testid={`unassign-${unit.id}`}><Undo2 className="h-4 w-4 mr-2" /> Back to available</DropdownMenuItem>}
-      </DropdownMenuContent>
-    </DropdownMenu>
+        <DropdownMenuContent align="start" className="w-60" data-testid={`unit-menu-${unit.id}`}>
+          <DropdownMenuLabel className="font-heading uppercase tracking-wide">{unitLabel(unit)}{unit.station_number ? ` · Sta ${unit.station_number}` : ''}{group ? ` · ${group.name}` : ''}</DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          {inDivision && onTask && <DropdownMenuItem onClick={() => setTaskOpen(true)} data-testid={`task-${unit.id}`}><Wrench className="h-4 w-4 mr-2 text-amber-400" /> {unit.task ? `Task: ${unit.task}` : 'Assign task in ' + group.name}</DropdownMenuItem>}
+          {inDivision && onTask && <DropdownMenuSeparator />}
+          {groups.filter(g => g.id !== unit.group_id).map(g => (
+            <DropdownMenuItem key={g.id} onClick={() => onMove(unit, g.id)} data-testid={`move-${unit.id}-${g.id}`}><ArrowRight className="h-4 w-4 mr-2" /> {g.name}</DropdownMenuItem>
+          ))}
+          <DropdownMenuSeparator />
+          {onCommand && !isCommand && <DropdownMenuItem onClick={() => onCommand(unit)} data-testid={`command-${unit.id}`}><Star className="h-4 w-4 mr-2 text-amber-400" /> Assume Command</DropdownMenuItem>}
+          {onCommand && isCommand && <DropdownMenuItem onClick={() => onCommand(null)} data-testid={`command-release-${unit.id}`}><Star className="h-4 w-4 mr-2" /> Release Command</DropdownMenuItem>}
+          {onScene && <DropdownMenuItem onClick={() => onMove(unit, 'released')} data-testid={`release-${unit.id}`}><LogOut className="h-4 w-4 mr-2" /> Release from incident</DropdownMenuItem>}
+          {onScene && <DropdownMenuItem onClick={() => onMove(unit, null)} data-testid={`unassign-${unit.id}`}><Undo2 className="h-4 w-4 mr-2" /> Back to available</DropdownMenuItem>}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {onTask && <TaskDialog unit={unit} groupName={group?.name} open={taskOpen} onOpenChange={setTaskOpen} onSave={async (t) => { await onTask(unit, t); setTaskOpen(false); }} />}
+    </>
   );
 };
