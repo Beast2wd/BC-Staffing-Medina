@@ -119,6 +119,7 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
       if (!aliveRef.current) return;
       if (classifyFollowUp(data.transcript) === 'close') { if (talksBackRef.current) audio.speak('Closing out.'); close(); return; }
       setResult(data); setPhaseSafe('review');
+      if (data.orders?.length && data.orders.every(o => o.type === 'tactical_irpg')) { confirm(data); return; } // read-only lookup: no confirmation needed
       if (data.intent === 'report') { openReport(data); return; }
       // Answers are always read aloud (hands-free); order read-back follows the Talks Back setting
       if (data.intent === 'question' || talksBackRef.current) await audio.speak(data.spoken);
@@ -214,6 +215,7 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
     const failed = res.filter(r => r.error).length;
     setResults(res);
     await logOutcome(data, failed === 0 ? 'confirmed' : failed === res.length ? 'failed' : 'partial', res, byVoice);
+    if (res.length && res.every(r => r.lookup)) { if (talksBackRef.current) audio.speak(res[0].summary.replace(/^Open/, 'Opening')); close(); return; } // IRPG lookup: get out of the way
     if (failed === 0) toast.success(res.length === 1 ? res[0].summary : `${res.length} orders recorded`);
     else toast.error(`${failed} of ${res.length} orders could not be recorded`);
     res.filter(r => r.warning).forEach(r => toast.warning(r.warning, { duration: 8000, icon: <AlertTriangle className="h-4 w-4" /> }));

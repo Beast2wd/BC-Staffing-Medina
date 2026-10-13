@@ -14,7 +14,21 @@ export const IRPG_JUMPS = [['LCES', 21], ['10 & 18', 140], ['Fire Behavior', 49]
 let textIndex = null; // [{page, text}] — built once per session
 
 // NWCG Incident Response Pocket Guide (PMS 461) shown inside an iPhone-style frame on the brush board.
-export const IrpgPhone = ({ open, onOpenChange }) => {
+// Voice/other callers pass a target: a jump label ("LCES", "10 and 18"), a page number, or search words.
+const resolveJump = (target) => {
+  const t = (target || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9 ]/g, ' ').trim();
+  if (!t) return null;
+  const n = t.match(/^(?:page\s*)?(\d{1,3})$/); if (n) return { page: parseInt(n[1], 10) };
+  if (/\blces\b|lookouts|escape route|safety zone/.test(t)) return { page: 21 };
+  if (/10\s*(and)?\s*18|standard (firefighting )?orders|watch ?out/.test(t)) return { page: 140 };
+  if (/fire behavior|fire environment|fuel|weather|hauling/.test(t)) return { page: 49 };
+  if (/medical|iwi|incident within|injur|emergency/.test(t)) return { page: 136 };
+  if (/briefing/.test(t)) return { page: 139 };
+  if (/risk/.test(t)) return { page: 17 };
+  return { search: target };
+};
+
+export const IrpgPhone = ({ open, onOpenChange, target }) => {
   const { api } = useAuth();
   const [file, setFile] = useState(null);
   const [err, setErr] = useState('');
@@ -36,13 +50,23 @@ export const IrpgPhone = ({ open, onOpenChange }) => {
     }
     textIndex = out; setIndexing(0); return out;
   };
-  const search = async (e) => {
-    e?.preventDefault();
-    const term = q.trim().toLowerCase();
+  const runSearch = async (raw) => {
+    const term = raw.trim().toLowerCase();
     if (term.length < 2) { setHits(null); return; }
     const idx = await buildIndex();
-    setHits(idx.filter(p => p.text.toLowerCase().includes(term)).slice(0, 40).map(p => { const i = p.text.toLowerCase().indexOf(term); return { page: p.page, snippet: p.text.slice(Math.max(0, i - 40), i + 60) }; }));
+    const found = idx.filter(p => p.text.toLowerCase().includes(term)).slice(0, 40).map(p => { const i = p.text.toLowerCase().indexOf(term); return { page: p.page, snippet: p.text.slice(Math.max(0, i - 40), i + 60) }; });
+    setHits(found);
+    if (found.length) setPage(found[0].page); // land on the first hit right away (voice flow)
   };
+  // Apply a voice target once the document is ready
+  useEffect(() => {
+    if (!open || !target || !pages) return;
+    const r = resolveJump(target);
+    if (!r) return;
+    if (r.page) { setHits(null); go(r.page); } else { setQ(r.search); runSearch(r.search); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, target, pages]);
+  const search = (e) => { e?.preventDefault(); runSearch(q); };
   const touch = useRef(null);
   useEffect(() => {
     if (!open || file) return;

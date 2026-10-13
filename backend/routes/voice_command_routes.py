@@ -263,6 +263,7 @@ TACTICAL WORKSHEET (ICS command board) orders — only when the officer is talki
 - {{"type":"tactical_tapout"}}  — "tap out", "fire is out", "fire's knocked down / extinguished" (fire stopped; crews stay on scene, clock keeps running)
 - {{"type":"tactical_terminate"}}  — "terminate command", "incident is over", "close the incident", "all units released" (stops the clock and closes the board)
 - {{"type":"tactical_note", "text"}}  — "note: second line stretched", "log that the roof is sagging"
+- {{"type":"tactical_irpg", "target"}}  — "open the IRPG", "open the IRPG to LCES", "pull up the 10 and 18", "IRPG fire behavior", "show me the medical incident report", "IRPG page 45", "look up escape routes in the IRPG". target = section name ("LCES", "10 & 18", "Fire Behavior", "Medical", "Briefing", "Risk Management"), a page number, or the search words; empty if just "open the IRPG". This is a read-only lookup on brush/grass fire boards.
 - "close out" / "close" / "that's all" / "never mind" on its own is NOT an order — it dismisses Chief: intent "unknown", clarification "Closing out." Never map it to tactical_terminate.
 
 Rules:
@@ -372,6 +373,9 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
         if not text:
             return {"type": "invalid", "problem": "What should the note say?"}
         return {**base, "type": "tactical_note", "text": text, "summary": f"Log note: “{text}”"}
+    if typ == "tactical_irpg":
+        target = (o.get("target") or "").strip()
+        return {**base, "type": "tactical_irpg", "target": target, "summary": f"Open the IRPG{' to ' + target if target else ''}"}
     return {"type": "invalid", "problem": "I didn't understand that fireground order."}
 
 

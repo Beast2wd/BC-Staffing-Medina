@@ -1,0 +1,48 @@
+import { useEffect, useRef, useState } from 'react';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ui/alert-dialog';
+import { CloudSun, CloudDownload, PencilLine } from 'lucide-react';
+import { chime } from './tacticalUtils';
+
+const INTERVAL_MIN = 30;
+
+// Brush/grass boards: every 30 min without a weather observation, prompt the IC to pull or log one.
+export const WeatherReminder = ({ incident, act }) => {
+  const [open, setOpen] = useState(false);
+  const [snoozedUntil, setSnoozedUntil] = useState(0);
+  const lastPrompt = useRef(0);
+  const log = incident.brush?.weather_log || [];
+  const lastObs = log.length ? log[log.length - 1].at : null;
+  const anchor = lastObs || incident.started_at || incident.created_at;
+  useEffect(() => {
+    if (incident.status !== 'active') return undefined;
+    const check = () => {
+      const now = Date.now();
+      const due = new Date(anchor).getTime() + INTERVAL_MIN * 60000;
+      if (now >= due && now >= snoozedUntil && now - lastPrompt.current > 60000 && !open) { lastPrompt.current = now; setOpen(true); chime(); }
+    };
+    check();
+    const t = setInterval(check, 15000);
+    return () => clearInterval(t);
+  }, [anchor, snoozedUntil, open, incident.status]);
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(anchor).getTime()) / 60000));
+  const scrollToLog = () => { setOpen(false); document.querySelector('[data-testid="wx-temp"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => document.querySelector('[data-testid="wx-temp"]')?.focus(), 400); };
+  return (
+    <AlertDialog open={open} onOpenChange={setOpen}>
+      <AlertDialogContent data-testid="weather-reminder">
+        <AlertDialogHeader>
+          <AlertDialogTitle className="flex items-center gap-2 font-heading uppercase tracking-wide"><CloudSun className="h-5 w-5 text-sky-400" /> Weather check</AlertDialogTitle>
+          <AlertDialogDescription>
+            {lastObs ? `Last weather observation was ${minutes} minutes ago.` : `No weather logged yet — ${minutes} minutes into the incident.`} Base all actions on current and expected fire behavior: pull or log fresh temp, RH and winds and pass them to all personnel.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter className="sm:justify-between">
+          <AlertDialogCancel onClick={() => setSnoozedUntil(Date.now() + 10 * 60000)} data-testid="weather-reminder-snooze">Snooze 10 min</AlertDialogCancel>
+          <div className="flex gap-2">
+            <AlertDialogAction onClick={scrollToLog} className="bg-zinc-700 hover:bg-zinc-600" data-testid="weather-reminder-manual"><PencilLine className="h-4 w-4 mr-1.5" /> Log manually</AlertDialogAction>
+            <AlertDialogAction onClick={() => act('post', '/brush/weather/auto')} className="bg-sky-700 hover:bg-sky-600" data-testid="weather-reminder-pull"><CloudDownload className="h-4 w-4 mr-1.5" /> Pull current weather</AlertDialogAction>
+          </div>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+};

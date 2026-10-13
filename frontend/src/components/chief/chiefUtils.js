@@ -61,6 +61,7 @@ const executeTactical = async (api, o) => {
   if (o.type === 'tactical_tapout') { const { data } = await api.post(`${base}/tap-out`); return done(data, { announce: tapOutAnnouncement(data) }); }
   if (o.type === 'tactical_terminate') return done((await api.post(`${base}/terminate`)).data);
   if (o.type === 'tactical_note') return done((await api.post(`${base}/notes`, { text: o.text })).data);
+  if (o.type === 'tactical_irpg') { window.dispatchEvent(new CustomEvent('tactical-irpg', { detail: { target: o.target || '' } })); return { record_type: 'tactical', record_id: o.incident_id, lookup: true }; }
   throw new Error('Unknown tactical order');
 };
 

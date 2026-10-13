@@ -19,6 +19,7 @@ import { IncidentRow } from '../../components/tactical/IncidentRow';
 import { BenchmarksBar, isBrush } from '../../components/tactical/BenchmarksBar';
 import { BrushPanel } from '../../components/tactical/BrushPanel';
 import { IrpgPhone } from '../../components/tactical/IrpgPhone';
+import { WeatherReminder } from '../../components/tactical/WeatherReminder';
 import { ParRunner } from '../../components/tactical/ParRunner';
 import { MaydayDialog, MaydayBanner } from '../../components/tactical/MaydayPanel';
 import { Plus, ArrowLeft, Flame, History, BookOpen } from 'lucide-react';
@@ -40,6 +41,11 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
   const [maydayOpen, setMaydayOpen] = useState(false);
   const [lockOpen, setLockOpen] = useState(false);
   const [irpgOpen, setIrpgOpen] = useState(false);
+  const [irpgTarget, setIrpgTarget] = useState('');
+  useEffect(() => {
+    const h = (e) => { setIrpgTarget(e.detail?.target || ''); setIrpgOpen(true); };
+    window.addEventListener('tactical-irpg', h); return () => window.removeEventListener('tactical-irpg', h);
+  }, []);
   const [newGroup, setNewGroup] = useState('');
   useEffect(() => { if (openPanel === 'par') { setParOpen(true); onPanelHandled?.(); } }, [openPanel, onPanelHandled]);
   const move = useCallback((unit, groupId) => act('post', `/units/${unit.id}/assign`, { group_id: groupId }), [act]);
@@ -69,7 +75,8 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       <MaydayBanner incident={incident} act={act} onRunPar={() => setParOpen(true)} />
       <IncidentHeader incident={incident} act={act} onOpenSettings={() => setSettingsOpen(true)} onRunPar={() => setParOpen(true)} onMayday={() => setMaydayOpen(true)} onLock={() => setLockOpen(true)} commandCard={commandCard}
         rowExtra={isBrush(incident) ? <Button size="sm" onClick={() => setIrpgOpen(true)} className="h-9 bg-orange-600 hover:bg-orange-500 font-heading uppercase tracking-wider" data-testid="irpg-btn"><BookOpen className="h-4 w-4 mr-1.5" /> IRPG</Button> : null} />
-      {isBrush(incident) && <IrpgPhone open={irpgOpen} onOpenChange={setIrpgOpen} />}
+      <IrpgPhone open={irpgOpen} onOpenChange={(o) => { setIrpgOpen(o); if (!o) setIrpgTarget(''); }} target={irpgTarget} />
+      {isBrush(incident) && <WeatherReminder incident={incident} act={act} />}
       <BenchmarksBar incident={incident} act={act} />
       {isBrush(incident) && <BrushPanel incident={incident} act={act} />}
       <div className="flex gap-3 overflow-x-auto pb-3 items-stretch min-h-[60vh]" data-testid="board-columns">
