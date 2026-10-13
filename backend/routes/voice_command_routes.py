@@ -241,7 +241,7 @@ Return exactly this shape:
 }}
 
 Report requests ("run / show / open / pull up the overtime report for September", "fill-in report for last month", "print it", "export that to CSV", "show me August instead") => intent "report".
-- type aliases: overtime/OT => "overtime"; fill-in/detail => "fill-in"; deployment/strike team => "deployment"; daily/staffing summary/worksheet summary => "daily"; chief log/voice log => "chief-voice"; volunteer => "volunteer-hours"; part-time => "part-time-hours"; time off/leave summary => "time-off"; accrual/leave audit => "leave-accrual-audit"; heatmap/coverage => "shift-coverage-heatmap".
+- type aliases: overtime/OT => "overtime"; fill-in/detail => "fill-in"; deployment/strike team => "deployment"; daily/staffing summary/worksheet summary => "daily"; chief log/voice log => "chief-voice"; incident history/after action/tactical worksheet report/AAR => "tactical"; volunteer => "volunteer-hours"; part-time => "part-time-hours"; time off/leave summary => "time-off"; accrual/leave audit => "leave-accrual-audit"; heatmap/coverage => "shift-coverage-heatmap".
 - Resolve date words against the REAL current date given in the weather block (not the working date) unless a specific month/year is spoken: "last month" = full previous calendar month, "this month" = 1st..today, "September" = Sep 1..Sep 30 of the current year (previous year if that month is in the future), "year to date" = Jan 1..today, "this tour" = working date and the next day, "today" = working date. Daily report: start_date = end_date = the day asked (default working date). Other reports default to the last 30 days if no range spoken.
 - "print it" / "export it" / "show me <other range>" with no report type named => type null (the app keeps the report that is already on screen), action accordingly. Default action "show".
 
@@ -349,7 +349,7 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
 REPORT_TYPES = {
     "daily": "Daily Staffing Summary", "overtime": "Overtime Summary", "deployment": "Deployment Summary", "fill-in": "Fill-In / Detail Summary",
     "chief-voice": "Chief Voice Command", "volunteer-hours": "Volunteer Hours Summary", "part-time-hours": "Part-Time Hours Report", "time-off": "Time Off Summary",
-    "leave-accrual-audit": "Leave Accrual Audit", "shift-coverage-heatmap": "Shift Coverage Heatmap",
+    "leave-accrual-audit": "Leave Accrual Audit", "shift-coverage-heatmap": "Shift Coverage Heatmap", "tactical": "Incident History (Tactical Worksheet)",
 }
 REPORT_ACTIONS = ("show", "print", "export_csv", "export_pdf")
 

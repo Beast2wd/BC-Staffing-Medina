@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ui/alert-dialog';
-import { Timer, Play, RotateCcw, PhoneOff, Pencil, Check, Radio, Settings, Siren, ClipboardCheck } from 'lucide-react';
+import { Timer, Play, RotateCcw, PhoneOff, Pencil, Check, Radio, Settings, Siren, ClipboardCheck, Star } from 'lucide-react';
+
+const PRIORITIES = ['Rescue', 'Exposure', 'Confine', 'Extinguish', 'Overhaul', 'Ventilate', 'Salvage']; // RECEO-VS
 import { AddressInput } from './AddressInput';
 import { elapsedSec, fmtElapsed, fmtClock, STRATEGY_STYLE, chime } from './tacticalUtils';
 
@@ -56,6 +58,13 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
               {!closed && <Pencil className="h-4 w-4 text-muted-foreground opacity-0 group-hover:opacity-100" />}
             </button>
           )}
+          {inc.command_unit && (
+            <p className="mt-1 inline-flex items-center gap-2 rounded-md border border-amber-500/60 bg-amber-500/10 px-2 py-1 text-sm" data-testid="command-unit">
+              <Star className="h-4 w-4 fill-amber-400 text-amber-400" /> <span className="font-heading uppercase tracking-wide">{inc.command_unit.name} in Command</span>
+              {inc.command_unit.crew?.length > 0 && <span className="text-xs text-muted-foreground">· {inc.command_unit.crew.map(c => c.name).join(', ')}</span>}
+              <span className="text-xs text-muted-foreground tabular-nums">· since {fmtClock(inc.command_unit.since)}</span>
+            </p>
+          )}
           <p className="text-sm text-muted-foreground mt-1" data-testid="incident-ic">
             IC: <span className="text-foreground font-medium">{inc.ic_name}</span>
             {inc.tactical_channel && <> · <Radio className="inline h-3.5 w-3.5" /> {inc.tactical_channel}</>}
@@ -101,6 +110,17 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
         {lastRun?.result === 'missed' && !parOpen && (
           <span className="ml-auto inline-flex items-center gap-1 rounded-md border border-red-500 bg-red-500/15 px-2 py-1 text-xs font-semibold text-red-300" data-testid="par-missed-alert"><Timer className="h-3.5 w-3.5" /> Last PAR missing: {lastRun.missed.join(', ')}</span>
         )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5 border-t border-zinc-800 pt-2" data-testid="priorities-strip">
+        <span className="text-[10px] uppercase tracking-wider text-muted-foreground mr-1" title="RECEO-VS tactical priorities">Priorities</span>
+        {PRIORITIES.map((p, i) => (
+          <button key={p} type="button" disabled={closed} onClick={() => act('post', '/priority', { priority: inc.priority_focus === p ? null : p })} data-testid={`priority-${p.toLowerCase()}`}
+            className={`rounded-md border px-2 py-0.5 text-xs font-heading uppercase tracking-wider transition-colors ${inc.priority_focus === p ? 'bg-amber-500 text-black border-amber-400' : 'border-zinc-700 text-zinc-400 hover:border-zinc-500'}`}>
+            <span className="text-[10px] opacity-70 mr-1">{i < 5 ? p[0] : p[0]}</span>{p}
+          </button>
+        ))}
+        {inc.priority_focus && <span className="text-[11px] text-amber-300 ml-1" data-testid="priority-current">Current: {inc.priority_focus}</span>}
       </div>
 
       <AlertDialog open={tapOut} onOpenChange={setTapOut}>

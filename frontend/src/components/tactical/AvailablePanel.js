@@ -32,7 +32,7 @@ const AddUnitDialog = ({ open, onOpenChange, act }) => {
 };
 
 // Left rail: today's rigs not yet on the board, grouped by station. Drop zone = back to available.
-export const AvailablePanel = ({ units, groups, onMove, drag, act, disabled }) => {
+export const AvailablePanel = ({ units, groups, onMove, onCommand, commandUnitId, drag, act, disabled }) => {
   const [adding, setAdding] = useState(false);
   const available = units.filter(u => u.status === 'available');
   const released = units.filter(u => u.status === 'released');
@@ -53,7 +53,7 @@ export const AvailablePanel = ({ units, groups, onMove, drag, act, disabled }) =
           <div key={k} className="space-y-1.5">
             <p className="px-1 text-[10px] uppercase tracking-wider text-muted-foreground">{k}{list[0]?.battalion ? ` · ${list[0].battalion}` : ''}</p>
             {list.map(u => (
-              <UnitCard key={u.id} unit={u} groups={groups} onMove={onMove} compact disabled={disabled}
+              <UnitCard key={u.id} unit={u} groups={groups} onMove={onMove} onCommand={onCommand} isCommand={commandUnitId === u.id} compact disabled={disabled}
                 dragProps={drag.tileProps({ personnelId: u.id, fromStationId: 'available', label: u.name })} />
             ))}
           </div>
@@ -62,7 +62,7 @@ export const AvailablePanel = ({ units, groups, onMove, drag, act, disabled }) =
         {released.length > 0 && (
           <div className="space-y-1.5 border-t border-zinc-800 pt-2">
             <p className="px-1 text-[10px] uppercase tracking-wider text-muted-foreground">Released</p>
-            {released.map(u => <UnitCard key={u.id} unit={u} groups={groups} onMove={onMove} compact disabled={disabled} dragProps={drag.tileProps({ personnelId: u.id, fromStationId: 'released', label: u.name })} />)}
+            {released.map(u => <UnitCard key={u.id} unit={u} groups={groups} onMove={onMove} onCommand={onCommand} isCommand={commandUnitId === u.id} compact disabled={disabled} dragProps={drag.tileProps({ personnelId: u.id, fromStationId: 'released', label: u.name })} />)}
           </div>
         )}
       </div>

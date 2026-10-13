@@ -290,3 +290,11 @@ input[type="week"]::-webkit-calendar-picker-indicator {
     border-bottom-color: inherit;
   }
 }
+
+/* After-action report printing: only the AAR body prints, in black on white */
+@media print {
+  body * { visibility: hidden; }
+  #aar-print, #aar-print * { visibility: visible; }
+  #aar-print { position: absolute; left: 0; top: 0; width: 100%; padding: 16px; background: #fff !important; color: #000 !important; }
+  #aar-print .text-muted-foreground { color: #333 !important; }
+}

@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/dropdown-menu';
-import { GripVertical, Users, Clock, ArrowRight, Undo2, LogOut } from 'lucide-react';
+import { GripVertical, Users, Clock, ArrowRight, Undo2, LogOut, Star } from 'lucide-react';
 import { elapsedSec, unitLabel } from './tacticalUtils';
 
 const useMinuteTick = () => { const [, s] = useState(0); useEffect(() => { const t = setInterval(() => s(n => n + 1), 15000); return () => clearInterval(t); }, []); };
 
 // One rig on the board. Drag it (mouse / press-and-hold) or tap it for the move menu.
-export const UnitCard = ({ unit, groups, onMove, dragProps, compact, disabled }) => {
+export const UnitCard = ({ unit, groups, onMove, onCommand, isCommand, dragProps, compact, disabled }) => {
   useMinuteTick();
   const onScene = unit.status === 'staging' || unit.status === 'assigned';
   const inAssignment = unit.assigned_at && onScene ? elapsedSec(unit.assigned_at) : null;
@@ -21,6 +21,7 @@ export const UnitCard = ({ unit, groups, onMove, dragProps, compact, disabled })
             <GripVertical className="h-4 w-4 text-muted-foreground/60 shrink-0" />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
+                {isCommand && <Star className="h-4 w-4 fill-amber-400 text-amber-400 shrink-0" title="Unit in command" />}
                 <span className="font-heading text-lg uppercase tracking-wide leading-none truncate">{unitLabel(unit)}</span>
                 <span className="inline-flex items-center gap-1 rounded bg-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-300" data-testid={`unit-crew-count-${unit.id}`}><Users className="h-3 w-3" /> {unit.crew_count}</span>
               </div>
@@ -45,6 +46,8 @@ export const UnitCard = ({ unit, groups, onMove, dragProps, compact, disabled })
           <DropdownMenuItem key={g.id} onClick={() => onMove(unit, g.id)} data-testid={`move-${unit.id}-${g.id}`}><ArrowRight className="h-4 w-4 mr-2" /> {g.name}</DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
+        {onCommand && !isCommand && <DropdownMenuItem onClick={() => onCommand(unit)} data-testid={`command-${unit.id}`}><Star className="h-4 w-4 mr-2 text-amber-400" /> Assume Command</DropdownMenuItem>}
+        {onCommand && isCommand && <DropdownMenuItem onClick={() => onCommand(null)} data-testid={`command-release-${unit.id}`}><Star className="h-4 w-4 mr-2" /> Release Command</DropdownMenuItem>}
         {onScene && <DropdownMenuItem onClick={() => onMove(unit, 'released')} data-testid={`release-${unit.id}`}><LogOut className="h-4 w-4 mr-2" /> Release from incident</DropdownMenuItem>}
         {onScene && <DropdownMenuItem onClick={() => onMove(unit, null)} data-testid={`unassign-${unit.id}`}><Undo2 className="h-4 w-4 mr-2" /> Back to available</DropdownMenuItem>}
       </DropdownMenuContent>

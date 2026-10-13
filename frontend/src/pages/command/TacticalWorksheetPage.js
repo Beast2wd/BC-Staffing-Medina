@@ -39,7 +39,7 @@ const IncidentList = ({ title, icon: Icon, items, onOpen, testid }) => items.len
   </div>
 ) : null;
 
-const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPanelHandled }) => {
+const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPanelHandled, focusGroup, onFocus }) => {
   const boardRef = useRef(null);
   const closed = incident.status === 'closed';
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -48,6 +48,8 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
   const [newGroup, setNewGroup] = useState('');
   useEffect(() => { if (openPanel === 'par') { setParOpen(true); onPanelHandled?.(); } }, [openPanel, onPanelHandled]);
   const move = useCallback((unit, groupId) => act('post', `/units/${unit.id}/assign`, { group_id: groupId }), [act]);
+  const command = useCallback((unit) => act('post', '/command', { unit_id: unit ? unit.id : null }), [act]);
+  const commandUnitId = incident.command_unit?.unit_id || null;
   const drag = usePersonDrag(boardRef, !closed, (d, target) => {
     const unit = incident.units.find(u => u.id === d.personnelId);
     if (!unit) return;
@@ -55,17 +57,25 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
   });
   const addGroup = async () => { const n = newGroup.trim(); if (!n) return; if (await act('post', '/groups', { name: n })) setNewGroup(''); };
   const groups = [...incident.groups].sort((a, b) => a.order - b.order);
+  const focused = focusGroup ? groups.find(g => g.id === focusGroup) : null;
+  const visibleGroups = focused ? [focused] : groups;
   return (
     <div className="space-y-3" data-testid="tactical-board">
+      {focused && (
+        <div className="flex items-center justify-between rounded-md border border-sky-500/50 bg-sky-500/10 px-3 py-2 text-sm" data-testid="focus-banner">
+          <span><span className="font-heading uppercase tracking-wide text-sky-300">Division view</span> — {focused.name}{focused.supervisor ? ` · ${focused.supervisor}` : ''}. Moves you make here show on the IC's board live.</span>
+          <Button size="sm" variant="outline" onClick={() => onFocus(null)} data-testid="focus-exit-btn">Full board</Button>
+        </div>
+      )}
       <MaydayBanner incident={incident} act={act} onRunPar={() => setParOpen(true)} />
       <IncidentHeader incident={incident} act={act} onOpenSettings={() => setSettingsOpen(true)} onRunPar={() => setParOpen(true)} onMayday={() => setMaydayOpen(true)} />
       <BenchmarksBar incident={incident} act={act} />
       <div ref={boardRef} className="flex gap-3 overflow-x-auto pb-3 items-stretch min-h-[60vh]" data-testid="board-columns">
-        <AvailablePanel units={incident.units} groups={groups} onMove={move} drag={drag} act={act} disabled={closed} />
-        {groups.map(g => (
-          <GroupColumn key={g.id} group={g} units={incident.units.filter(u => u.group_id === g.id && u.status !== 'released')} allGroups={groups} onMove={move} drag={drag} act={act} disabled={closed} />
+        <AvailablePanel units={incident.units} groups={groups} onMove={move} onCommand={command} commandUnitId={commandUnitId} drag={drag} act={act} disabled={closed} />
+        {visibleGroups.map(g => (
+          <GroupColumn key={g.id} group={g} units={incident.units.filter(u => u.group_id === g.id && u.status !== 'released')} allGroups={groups} onMove={move} onCommand={command} commandUnitId={commandUnitId} drag={drag} act={act} disabled={closed} onFocus={onFocus} focused={focused?.id === g.id} />
         ))}
-        {!closed && (
+        {!closed && !focused && (
           <div className="flex w-56 shrink-0 flex-col justify-start gap-2 rounded-xl border border-dashed border-zinc-700 p-3" data-testid="add-group-column">
             <p className="font-heading uppercase tracking-wide text-muted-foreground">New group</p>
             <Input value={newGroup} onChange={e => setNewGroup(e.target.value)} onKeyDown={e => e.key === 'Enter' && addGroup()} placeholder="Exposure B, Roof…" className="h-9" data-testid="new-group-input" />
@@ -90,6 +100,8 @@ export default function TacticalWorksheetPage() {
   const [params, setParams] = useSearchParams();
   const incidentId = params.get('id');
   const openPanel = params.get('open');
+  const focusGroup = params.get('focus');
+  const setFocus = useCallback((gid) => { const p = new URLSearchParams(params); if (gid) p.set('focus', gid); else p.delete('focus'); setParams(p, { replace: true }); }, [params, setParams]);
   const { incident, loading, busy, act, reload } = useIncident(incidentId);
   // Chief™ voice orders update the board out-of-band → refresh right away
   useEffect(() => { const h = () => reload(); window.addEventListener('tactical-updated', h); return () => window.removeEventListener('tactical-updated', h); }, [reload]);
@@ -134,7 +146,7 @@ export default function TacticalWorksheetPage() {
 
         {incidentId ? (
           loading || !incident ? <p className="text-muted-foreground" data-testid="board-loading">Loading board…</p>
-            : <Board incident={incident} act={act} busy={busy} settings={settings} onSettingsSaved={setSettings} openPanel={openPanel} onPanelHandled={clearPanel} />
+            : <Board incident={incident} act={act} busy={busy} settings={settings} onSettingsSaved={setSettings} openPanel={openPanel} onPanelHandled={clearPanel} focusGroup={focusGroup} onFocus={setFocus} />
         ) : (
           <div className="grid gap-6 lg:grid-cols-[minmax(0,560px)_1fr]">
             <StartIncidentCard templates={settings?.templates} defaultTemplate={settings?.default_template} onStart={start} starting={starting} />
@@ -142,6 +154,7 @@ export default function TacticalWorksheetPage() {
               <IncidentList title="Active incidents" icon={Flame} items={active} onOpen={(id) => setParams({ id })} testid="active-incidents" />
               <IncidentList title="Recent" icon={History} items={recent} onOpen={(id) => setParams({ id })} testid="recent-incidents" />
               {!active.length && !recent.length && <p className="text-sm text-muted-foreground" data-testid="no-incidents">No incidents yet. Open a board when tones drop — it loads today's rigs and crews automatically.</p>}
+              <button type="button" onClick={() => navigate('/reports?type=tactical&start=2026-01-01&auto=1')} className="block text-xs text-sky-400 underline-offset-2 hover:underline" data-testid="go-incident-history">All closed incidents & after-action reports → Reports › Incident History</button>
               <button type="button" onClick={() => navigate('/deputy-chief/day-of-staffing')} className="text-xs text-muted-foreground underline-offset-2 hover:underline" data-testid="go-day-of-staffing">Crews come from today's riding assignments → Day of Staffing</button>
             </div>
           </div>

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
+import { useWebSocket } from '../../contexts/WebSocketContext';
 
 // Loads one incident and exposes `act` for every board mutation. Polls so a second iPad stays roughly in sync (Phase 3 → live sockets).
 export const useIncident = (incidentId) => {
   const { api } = useAuth();
+  const { lastMessage } = useWebSocket();
   const [incident, setIncident] = useState(null);
   const [loading, setLoading] = useState(!!incidentId);
   const [busy, setBusy] = useState(false);
@@ -20,9 +22,11 @@ export const useIncident = (incidentId) => {
   useEffect(() => { setIncident(null); setLoading(!!incidentId); load(); }, [load, incidentId]);
   useEffect(() => {
     if (!incidentId) return undefined;
-    const t = setInterval(load, 10000);
+    const t = setInterval(load, 30000); // safety net; live updates arrive over the socket
     return () => clearInterval(t);
   }, [load, incidentId]);
+  // Live multi-device sync: any officer's change to this board is pushed to everyone in the tenant
+  useEffect(() => { if (lastMessage?.type === 'tactical_update' && lastMessage.incident_id === incidentId) load(); }, [lastMessage, incidentId, load]);
 
   // act('post'|'patch'|'delete', path-after-/incidents/{id}, body)
   const act = useCallback(async (method, path, body) => {

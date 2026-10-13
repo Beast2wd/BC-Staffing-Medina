@@ -9,6 +9,7 @@ from database import db
 from auth import require_role, get_shift_for_date
 from models import UserRole
 from tenant_utils import add_tenant_to_query, get_tenant_id
+from websocket_manager import manager
 
 router = APIRouter(prefix="/tactical", tags=["tactical"])
 
@@ -57,6 +58,10 @@ async def save(inc: dict, user: dict, log: Optional[dict] = None) -> dict:
         inc.setdefault("timeline", []).append(log)
     inc["updated_at"] = now_iso()
     await db.tactical_incidents.update_one(add_tenant_to_query({"id": inc["id"]}, user), {"$set": {k: v for k, v in inc.items() if k != "_id"}})
+    try:  # live sync to every officer's device in this tenant
+        await manager.broadcast({"type": "tactical_update", "incident_id": inc["id"], "status": inc.get("status"), "by": who(user), "event": (log or {}).get("type")}, tenant_id=get_tenant_id(user))
+    except Exception as e:
+        print(f"tactical broadcast failed: {e}")
     return inc
 
 
@@ -229,11 +234,15 @@ async def create_incident(data: IncidentCreate, user: dict = Depends(require_rol
         "groups": [{"id": str(uuid.uuid4()), "name": n, "supervisor": None, "channel": None, "order": i} for i, n in enumerate(names)],
         "units": await worksheet_units(data.date, user),
         "timeline": [entry("board", f"Command board opened by {by}" + (f" — {data.address.strip()}" if data.address.strip() else ""), by)],
-        "benchmarks": [], "par_runs": [], "mayday": None, "mayday_history": [], "strategy_history": [], "strategy_changed_at": None, "updated_at": ts,
+        "benchmarks": [], "par_runs": [], "mayday": None, "mayday_history": [], "strategy_history": [], "strategy_changed_at": None, "command_unit": None, "priority_focus": None, "updated_at": ts,
     }
     if data.start_timer:
         inc["timeline"].append(entry("timer", "Incident timer started", by))
     await db.tactical_incidents.insert_one(dict(inc))
+    try:
+        await manager.broadcast({"type": "tactical_update", "incident_id": inc["id"], "status": "active", "by": by, "event": "board"}, tenant_id=tenant_id)
+    except Exception as e:
+        print(f"tactical broadcast failed: {e}")
     return clean(inc)
 
 
@@ -592,6 +601,50 @@ async def clear_mayday(incident_id: str, data: MaydayClear, user: dict = Depends
     inc.setdefault("mayday_history", []).append(m)
     inc["mayday"] = None
     return await save(inc, user, entry("mayday", "MAYDAY CLEARED" + (f" — {m['resolution']}" if m["resolution"] else ""), who(user)))
+
+
+# ---------- unit in command / tactical priority ----------
+class CommandBody(BaseModel):
+    unit_id: Optional[str] = None
+
+
+@router.post("/incidents/{incident_id}/command")
+async def set_command_unit(incident_id: str, data: CommandBody, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+    if not data.unit_id:
+        prev = (inc.get("command_unit") or {}).get("name")
+        inc["command_unit"] = None
+        return await save(inc, user, entry("command", f"{prev} released command" if prev else "Command unit cleared", who(user)))
+    u = next((u for u in inc.get("units", []) if u["id"] == data.unit_id), None)
+    if not u:
+        raise HTTPException(status_code=404, detail="Unit not found")
+    label = f"{u.get('agency') + ' ' if u.get('agency') else ''}{u['name']}"
+    prev = (inc.get("command_unit") or {}).get("name")
+    inc["command_unit"] = {"unit_id": u["id"], "name": label, "crew": u.get("crew", []), "since": now_iso(), "by": who(user)}
+    if u.get("status") == "available":
+        staging = next((g for g in inc.get("groups", []) if g["name"].lower() == "staging"), None)
+        u.update(status="staging" if staging else "assigned", group_id=staging["id"] if staging else u.get("group_id"), arrived_at=u.get("arrived_at") or now_iso(), assigned_at=now_iso())
+    return await save(inc, user, entry("command", f"COMMAND — {label} assumed command" + (f" (from {prev})" if prev and prev != label else ""), who(user)))
+
+
+PRIORITIES = ["Rescue", "Exposure", "Confine", "Extinguish", "Overhaul", "Ventilate", "Salvage"]  # RECEO-VS
+
+
+class PriorityBody(BaseModel):
+    priority: Optional[str] = None
+
+
+@router.post("/incidents/{incident_id}/priority")
+async def set_priority(incident_id: str, data: PriorityBody, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+    if data.priority and data.priority not in PRIORITIES:
+        raise HTTPException(status_code=400, detail="Unknown tactical priority")
+    inc["priority_focus"] = data.priority
+    return await save(inc, user, entry("priority", f"TACTICAL PRIORITY — {data.priority.upper()}" if data.priority else "Tactical priority cleared", who(user)))
 
 
 @router.get("/benchmark-keys")
