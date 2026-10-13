@@ -91,6 +91,7 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
           <button key={s} type="button" disabled={closed} onClick={() => act('patch', '', { strategy: s })} data-testid={`strategy-${s}`}
             className={`rounded-full border px-3 py-1 text-xs font-heading uppercase tracking-wider transition-colors ${inc.strategy === s ? STRATEGY_STYLE[s] : 'border-input text-muted-foreground hover:bg-muted'}`}>{s}</button>
         ))}
+        {inc.strategy_changed_at && <span className="text-[11px] text-muted-foreground tabular-nums" data-testid="strategy-since">since {fmtClock(inc.strategy_changed_at)}{inc.strategy_history?.length > 1 ? ` · ${inc.strategy_history.length} changes` : ''}</span>}
         <span className="mx-2 h-4 w-px bg-border" />
         <span className="text-[10px] uppercase tracking-wider text-muted-foreground mr-1">Alarm</span>
         {[1, 2, 3, 4, 5].map(n => (

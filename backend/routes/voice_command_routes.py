@@ -256,7 +256,7 @@ TACTICAL WORKSHEET (ICS command board) orders — only when the officer is talki
 - {{"type":"tactical_assign", "unit_id", "group_id"}}  — "assign/move/send Engine 10 to fire attack", "put Ladder 10 in staging", "Engine 11 to RIT"
 - {{"type":"tactical_release", "unit_id"}}  — "release Engine 10", "Engine 10 is available / cleared"
 - {{"type":"tactical_par"}}  — "run a PAR", "start PAR", "personnel accountability report"
-- {{"type":"tactical_benchmark", "key": one of {json.dumps([k for k, _ in TACTICAL_BENCHMARKS])}}}  — "360 complete", "water on the fire", "primary all clear", "secondary all clear", "fire under control", "utilities secured", "loss stopped"
+- {{"type":"tactical_benchmark", "key": one of {json.dumps([k for k, _ in TACTICAL_BENCHMARKS])}}}  — "360 complete", "water supply established / hydrant secured / supply line charged" => "supply", "water on the fire" => "water", "primary all clear", "secondary all clear", "fire under control", "utilities secured", "loss stopped"
 - {{"type":"tactical_strategy", "strategy":"offensive"|"defensive"|"transitional"}}  — "go defensive", "switch to offensive"
 - {{"type":"tactical_mayday", "unit_id"|null, "member": string|null}}  — "mayday", "mayday Engine 10", "mayday, firefighter Lopez down"
 - {{"type":"tactical_tapout"}}  — "tap out the incident", "terminate command", "incident is over"
@@ -278,8 +278,8 @@ Rules:
 - Never invent ids. Use only ids listed above."""
 
 
-TACTICAL_BENCHMARKS = [("360", "360° Complete"), ("water", "Water on Fire"), ("primary", "Primary All Clear"), ("secondary", "Secondary All Clear"),
-                       ("control", "Under Control"), ("utilities", "Utilities Secured"), ("loss", "Loss Stopped")]
+TACTICAL_BENCHMARKS = [("360", "360° Complete"), ("supply", "Water Supply Established"), ("water", "Water on Fire"), ("primary", "Primary All Clear"),
+                       ("secondary", "Secondary All Clear"), ("control", "Under Control"), ("utilities", "Utilities Secured"), ("loss", "Loss Stopped")]
 
 
 def tactical_block(ctx: dict) -> str:

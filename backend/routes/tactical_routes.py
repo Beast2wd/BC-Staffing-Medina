@@ -229,7 +229,7 @@ async def create_incident(data: IncidentCreate, user: dict = Depends(require_rol
         "groups": [{"id": str(uuid.uuid4()), "name": n, "supervisor": None, "channel": None, "order": i} for i, n in enumerate(names)],
         "units": await worksheet_units(data.date, user),
         "timeline": [entry("board", f"Command board opened by {by}" + (f" — {data.address.strip()}" if data.address.strip() else ""), by)],
-        "benchmarks": [], "par_runs": [], "mayday": None, "mayday_history": [], "updated_at": ts,
+        "benchmarks": [], "par_runs": [], "mayday": None, "mayday_history": [], "strategy_history": [], "strategy_changed_at": None, "updated_at": ts,
     }
     if data.start_timer:
         inc["timeline"].append(entry("timer", "Incident timer started", by))
@@ -252,7 +252,10 @@ async def patch_incident(incident_id: str, data: IncidentPatch, user: dict = Dep
         raise HTTPException(status_code=400, detail="PAR interval must be in steps of 10 minutes")
     log = None
     if "strategy" in upd and upd["strategy"] != inc.get("strategy"):
-        log = entry("strategy", f"Strategy: {upd['strategy'].upper()}", who(user))
+        prev = inc.get("strategy")
+        log = entry("strategy", f"STRATEGY CHANGE — {prev.upper() + ' → ' if prev else ''}{upd['strategy'].upper()}", who(user))
+        inc.setdefault("strategy_history", []).append({"from": prev, "to": upd["strategy"], "at": log["at"], "by": who(user)})
+        inc["strategy_changed_at"] = log["at"]
     elif "ic_name" in upd and upd["ic_name"] != inc.get("ic_name"):
         log = entry("command", f"Command transferred to {upd['ic_name']}", who(user))
     elif "alarm_level" in upd and upd["alarm_level"] != inc.get("alarm_level"):
@@ -438,9 +441,28 @@ async def reverse_geocode(lat: float, lon: float, user: dict = Depends(require_r
 
 
 # ---------- benchmarks ----------
-BENCHMARKS = [("360", "360° Complete"), ("water", "Water on Fire"), ("primary", "Primary All Clear"), ("secondary", "Secondary All Clear"),
-              ("control", "Under Control"), ("utilities", "Utilities Secured"), ("loss", "Loss Stopped")]
+BENCHMARKS = [("360", "360° Complete"), ("supply", "Water Supply Established"), ("water", "Water on Fire"), ("primary", "Primary All Clear"),
+              ("secondary", "Secondary All Clear"), ("control", "Under Control"), ("utilities", "Utilities Secured"), ("loss", "Loss Stopped")]
 BENCH_LABEL = dict(BENCHMARKS)
+# A benchmark can only be stamped once a company is working the matching task (group name keywords); [] = any assigned company.
+BENCH_REQUIRES = {"360": [], "supply": ["water supply", "supply"], "water": ["fire attack", "attack"], "primary": ["search"], "secondary": ["search"],
+                  "control": ["fire attack", "attack"], "utilities": ["utilit"], "loss": ["salvage", "loss", "overhaul"]}
+
+
+def benchmark_blocker(inc: dict, key: str) -> Optional[str]:
+    groups = {g["id"]: g for g in inc.get("groups", [])}
+    working = [u for u in inc.get("units", []) if u.get("status") == "assigned" and u.get("group_id") in groups]
+    if not working:
+        return "Assign a company to the board first"
+    keys = BENCH_REQUIRES.get(key, [])
+    if not keys:
+        return None
+    matching_groups = [g for g in groups.values() if any(k in g["name"].lower() for k in keys)]
+    if not matching_groups:
+        return None  # board has no such group — any working company satisfies it
+    if any(u.get("group_id") in {g["id"] for g in matching_groups} for u in working):
+        return None
+    return f"Assign a company to {matching_groups[0]['name']} before marking {BENCH_LABEL[key]}"
 
 
 @router.post("/incidents/{incident_id}/benchmarks/{key}/toggle")
@@ -456,6 +478,9 @@ async def toggle_benchmark(incident_id: str, key: str, user: dict = Depends(requ
         marks.remove(existing)
         log = entry("benchmark", f"Benchmark cleared: {BENCH_LABEL[key]}", who(user))
     else:
+        blocker = benchmark_blocker(inc, key)
+        if blocker:
+            raise HTTPException(status_code=400, detail=blocker)
         marks.append({"key": key, "label": BENCH_LABEL[key], "at": now_iso(), "by": who(user)})
         log = entry("benchmark", f"BENCHMARK — {BENCH_LABEL[key]}", who(user))
     return await save(inc, user, log)
