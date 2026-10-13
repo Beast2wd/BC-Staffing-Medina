@@ -40,8 +40,8 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
   return (
     <div className={`rounded-xl border p-4 space-y-3 ${closed ? 'border-zinc-700 bg-zinc-900/60' : parDue ? 'border-fuchsia-500 bg-fuchsia-950/30 animate-pulse' : 'border-red-500/40 bg-card'}`} data-testid="incident-header">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground">
+        <div className="min-w-0 max-w-full">
+          <div className="flex flex-wrap items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground">
             <span data-testid="incident-number">#{inc.number}</span>
             <span>·</span><span>{inc.incident_type}</span>
             <span>·</span><span className="text-red-400 font-semibold" data-testid="incident-alarm">Alarm {inc.alarm_level}</span>
@@ -58,7 +58,7 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
             </div>
           ) : (
             <button type="button" onClick={() => !closed && setEditing(true)} className="mt-0.5 flex items-center gap-2 text-left group" data-testid="incident-title-btn">
-              <h1 className="font-heading text-3xl md:text-4xl uppercase tracking-wide leading-none truncate" data-testid="incident-address">{inc.address || 'Unnamed incident'}</h1>
+              <h1 className="font-heading text-2xl sm:text-3xl md:text-4xl uppercase tracking-wide leading-none break-words" data-testid="incident-address">{inc.address || 'Unnamed incident'}</h1>
               {!closed && <Pencil className="h-4 w-4 text-muted-foreground opacity-0 group-hover:opacity-100" />}
             </button>
           )}
@@ -79,8 +79,8 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="text-right">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:gap-3">
+          <div className="text-right mr-auto sm:mr-0">
             <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{closed ? 'Total time' : inc.started_at ? 'Elapsed' : 'Timer not started'}</p>
             <p className={`font-heading text-4xl tabular-nums leading-none ${closed ? 'text-zinc-300' : 'text-amber-400'}`} data-testid="incident-elapsed">{inc.started_at ? fmtElapsed(sec) : '--:--'}</p>
             {!closed && nextParIn != null && <p className="text-[11px] text-muted-foreground" data-testid="par-countdown">PAR in {fmtElapsed(nextParIn)}</p>}
@@ -92,12 +92,12 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
           )}
           {!closed && <Button variant="ghost" size="icon" className="h-12 w-12" onClick={onOpenSettings} title="Board settings" data-testid="board-settings-btn"><Settings className="h-5 w-5" /></Button>}
           {!closed && <Button onClick={onRunPar} className={`h-12 font-heading uppercase tracking-wider ${parDue ? 'bg-fuchsia-600 hover:bg-fuchsia-500' : 'bg-zinc-800 hover:bg-fuchsia-700 border border-fuchsia-500/50'}`} data-testid="run-par-btn"><ClipboardCheck className="h-4 w-4 mr-2" /> {parOpen ? 'PAR in progress' : parDue ? 'PAR DUE' : 'PAR'}</Button>}
-          {!closed && !inc.mayday?.active && <Button onClick={onMayday} className="h-12 bg-red-600 hover:bg-red-500 font-heading uppercase tracking-widest shadow-lg shadow-red-900/40" data-testid="mayday-btn"><Siren className="h-5 w-5 mr-2" /> Mayday</Button>}
+          {!closed && !inc.mayday?.active && <Button onClick={onMayday} className="h-11 sm:h-12 px-3 sm:px-4 bg-red-600 hover:bg-red-500 font-heading uppercase tracking-widest shadow-lg shadow-red-900/40" data-testid="mayday-btn"><Siren className="h-5 w-5 mr-2" /> Mayday</Button>}
           {!closed && (
-            <Button onClick={() => act('post', '/tap-out')} disabled={tappedOut} title={tappedOut ? `Tapped out at ${fmtClock(inc.tapped_out_at)}` : 'Fire / emergency stopped — crews stay on scene, clock keeps running'} className={`h-12 font-heading uppercase tracking-wider border ${tappedOut ? 'bg-emerald-800/60 border-emerald-500/60 text-emerald-100 disabled:opacity-100' : 'bg-zinc-800 hover:bg-emerald-700 border-emerald-500/50'}`} data-testid="tap-out-btn"><FlameKindling className="h-4 w-4 mr-2" /> {tappedOut ? 'Tapped out' : 'Tap Out'}</Button>
+            <Button onClick={() => act('post', '/tap-out')} disabled={tappedOut} title={tappedOut ? `Tapped out at ${fmtClock(inc.tapped_out_at)}` : 'Fire / emergency stopped — crews stay on scene, clock keeps running'} className={`h-11 sm:h-12 px-3 sm:px-4 font-heading uppercase tracking-wider border ${tappedOut ? 'bg-emerald-800/60 border-emerald-500/60 text-emerald-100 disabled:opacity-100' : 'bg-zinc-800 hover:bg-emerald-700 border-emerald-500/50'}`} data-testid="tap-out-btn"><FlameKindling className="h-4 w-4 mr-2" /> {tappedOut ? 'Tapped out' : 'Tap Out'}</Button>
           )}
           {!closed ? (
-            <Button onClick={() => setTerminate(true)} className="h-12 bg-zinc-800 hover:bg-red-700 border border-red-500/50 font-heading uppercase tracking-wider" data-testid="terminate-btn"><PhoneOff className="h-4 w-4 mr-2" /> Terminate Command</Button>
+            <Button onClick={() => setTerminate(true)} className="h-11 sm:h-12 px-3 sm:px-4 bg-zinc-800 hover:bg-red-700 border border-red-500/50 font-heading uppercase tracking-wider" data-testid="terminate-btn"><PhoneOff className="h-4 w-4 mr-2" /> <span className="sm:hidden">Terminate</span><span className="hidden sm:inline">Terminate Command</span></Button>
           ) : (
             <>
               {onLock && <Button variant={locked ? 'default' : 'outline'} onClick={onLock} className={locked ? 'bg-amber-600 hover:bg-amber-500 text-black' : 'border-amber-500/60 text-amber-300 hover:bg-amber-500/10'} data-testid={locked ? 'unlock-btn' : 'lock-btn'}>{locked ? <Unlock className="h-4 w-4 mr-2" /> : <Lock className="h-4 w-4 mr-2" />} {locked ? 'Unlock' : 'Lock worksheet'}</Button>}

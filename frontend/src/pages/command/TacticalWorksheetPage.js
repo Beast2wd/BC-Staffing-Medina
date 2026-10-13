@@ -142,7 +142,7 @@ export default function TacticalWorksheetPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background" data-testid="tactical-page">
+    <div className="min-h-screen bg-background overflow-x-hidden" data-testid="tactical-page">
       <Navbar />
       <main className="mx-auto max-w-[1800px] px-3 py-4 md:px-6 space-y-4">
         <div className="flex items-center justify-between gap-3">
