@@ -35,6 +35,7 @@ from routes.holiday_accrual_routes import router as holiday_accrual_router
 from routes.pto_settings_routes import router as pto_settings_router
 from routes.voice_feedback_routes import router as voice_feedback_router
 from routes.voice_command_routes import router as voice_command_router
+from routes.tactical_routes import router as tactical_router
 
 # Initialize FastAPI app
 app = FastAPI(
@@ -66,6 +67,7 @@ app.include_router(holiday_accrual_router, prefix="/api")
 app.include_router(pto_settings_router, prefix="/api")
 app.include_router(voice_feedback_router, prefix="/api")
 app.include_router(voice_command_router, prefix="/api")
+app.include_router(tactical_router, prefix="/api")
 
 # CORS middleware
 app.add_middleware(

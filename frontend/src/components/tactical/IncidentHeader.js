@@ -1,0 +1,115 @@
+import { useEffect, useRef, useState } from 'react';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ui/alert-dialog';
+import { Timer, Play, RotateCcw, PhoneOff, Pencil, Check, Radio, Settings } from 'lucide-react';
+import { elapsedSec, fmtElapsed, fmtClock, STRATEGY_STYLE, chime } from './tacticalUtils';
+
+const useTick = (active) => {
+  const [, setN] = useState(0);
+  useEffect(() => { if (!active) return undefined; const t = setInterval(() => setN(n => n + 1), 1000); return () => clearInterval(t); }, [active]);
+};
+
+// Incident header: address/type/alarm, IC, strategy, elapsed timer + PAR prompt, Tap Out.
+export const IncidentHeader = ({ incident: inc, act, onOpenSettings }) => {
+  const closed = inc.status === 'closed';
+  useTick(!closed && !!inc.started_at);
+  const sec = elapsedSec(inc.started_at, inc.ended_at);
+  const parEvery = (inc.par_interval_min || 30) * 60;
+  const parDueCount = inc.started_at ? Math.floor(sec / parEvery) : 0;
+  const [parAck, setParAck] = useState(0);
+  const [tapOut, setTapOut] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState({ address: inc.address || '', ic_name: inc.ic_name || '', tactical_channel: inc.tactical_channel || '' });
+  const chimed = useRef(0);
+  const parDue = !closed && parDueCount > parAck;
+  useEffect(() => { if (parDue && chimed.current !== parDueCount) { chimed.current = parDueCount; chime(); } }, [parDue, parDueCount]);
+  const nextParIn = inc.started_at ? parEvery - (sec % parEvery) : null;
+
+  const ackPar = async () => { setParAck(parDueCount); await act('post', '/notes', { text: `PAR acknowledged — all units accounted for (${fmtElapsed(sec)} elapsed)` }); };
+  const saveEdit = async () => { await act('patch', '', draft); setEditing(false); };
+
+  return (
+    <div className={`rounded-xl border p-4 space-y-3 ${closed ? 'border-zinc-700 bg-zinc-900/60' : parDue ? 'border-fuchsia-500 bg-fuchsia-950/30 animate-pulse' : 'border-red-500/40 bg-card'}`} data-testid="incident-header">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground">
+            <span data-testid="incident-number">#{inc.number}</span>
+            <span>·</span><span>{inc.incident_type}</span>
+            <span>·</span><span className="text-red-400 font-semibold" data-testid="incident-alarm">Alarm {inc.alarm_level}</span>
+            {closed && <span className="rounded bg-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-200" data-testid="incident-closed-badge">CLOSED</span>}
+          </div>
+          {editing ? (
+            <div className="mt-1 flex flex-wrap gap-2">
+              <Input value={draft.address} onChange={e => setDraft(d => ({ ...d, address: e.target.value }))} placeholder="Address" className="h-9 w-64" data-testid="edit-address-input" />
+              <Input value={draft.ic_name} onChange={e => setDraft(d => ({ ...d, ic_name: e.target.value }))} placeholder="Incident Commander" className="h-9 w-48" data-testid="edit-ic-input" />
+              <Input value={draft.tactical_channel} onChange={e => setDraft(d => ({ ...d, tactical_channel: e.target.value }))} placeholder="Tac channel" className="h-9 w-32" data-testid="edit-channel-input" />
+              <Button size="sm" onClick={saveEdit} data-testid="edit-save-btn"><Check className="h-4 w-4" /></Button>
+            </div>
+          ) : (
+            <button type="button" onClick={() => !closed && setEditing(true)} className="mt-0.5 flex items-center gap-2 text-left group" data-testid="incident-title-btn">
+              <h1 className="font-heading text-3xl md:text-4xl uppercase tracking-wide leading-none truncate" data-testid="incident-address">{inc.address || 'Unnamed incident'}</h1>
+              {!closed && <Pencil className="h-4 w-4 text-muted-foreground opacity-0 group-hover:opacity-100" />}
+            </button>
+          )}
+          <p className="text-sm text-muted-foreground mt-1" data-testid="incident-ic">
+            IC: <span className="text-foreground font-medium">{inc.ic_name}</span>
+            {inc.tactical_channel && <> · <Radio className="inline h-3.5 w-3.5" /> {inc.tactical_channel}</>}
+            {' '}· Board opened {fmtClock(inc.created_at)}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <div className="text-right">
+            <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{closed ? 'Total time' : inc.started_at ? 'Elapsed' : 'Timer not started'}</p>
+            <p className={`font-heading text-4xl tabular-nums leading-none ${closed ? 'text-zinc-300' : 'text-amber-400'}`} data-testid="incident-elapsed">{inc.started_at ? fmtElapsed(sec) : '--:--'}</p>
+            {!closed && nextParIn != null && <p className="text-[11px] text-muted-foreground" data-testid="par-countdown">PAR in {fmtElapsed(nextParIn)}</p>}
+          </div>
+          {!closed && (
+            <Button variant="outline" size="icon" className="h-12 w-12" onClick={() => act('post', '/timer/start')} title={inc.started_at ? 'Restart incident timer' : 'Start incident timer'} data-testid="timer-start-btn">
+              {inc.started_at ? <RotateCcw className="h-5 w-5" /> : <Play className="h-5 w-5" />}
+            </Button>
+          )}
+          {!closed && <Button variant="ghost" size="icon" className="h-12 w-12" onClick={onOpenSettings} title="Board settings" data-testid="board-settings-btn"><Settings className="h-5 w-5" /></Button>}
+          {!closed ? (
+            <Button onClick={() => setTapOut(true)} className="h-12 bg-zinc-800 hover:bg-red-700 border border-red-500/50 font-heading uppercase tracking-wider" data-testid="tap-out-btn"><PhoneOff className="h-4 w-4 mr-2" /> Tap Out</Button>
+          ) : (
+            <Button variant="outline" onClick={() => act('post', '/reopen')} data-testid="reopen-btn">Reopen</Button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[10px] uppercase tracking-wider text-muted-foreground mr-1">Strategy</span>
+        {['offensive', 'transitional', 'defensive'].map(s => (
+          <button key={s} type="button" disabled={closed} onClick={() => act('patch', '', { strategy: s })} data-testid={`strategy-${s}`}
+            className={`rounded-full border px-3 py-1 text-xs font-heading uppercase tracking-wider transition-colors ${inc.strategy === s ? STRATEGY_STYLE[s] : 'border-input text-muted-foreground hover:bg-muted'}`}>{s}</button>
+        ))}
+        <span className="mx-2 h-4 w-px bg-border" />
+        <span className="text-[10px] uppercase tracking-wider text-muted-foreground mr-1">Alarm</span>
+        {[1, 2, 3, 4, 5].map(n => (
+          <button key={n} type="button" disabled={closed} onClick={() => act('patch', '', { alarm_level: n })} data-testid={`alarm-${n}`}
+            className={`h-7 w-7 rounded border font-heading text-sm ${inc.alarm_level === n ? 'bg-red-600 border-red-500 text-white' : 'border-input text-muted-foreground hover:bg-muted'}`}>{n}</button>
+        ))}
+        {parDue && (
+          <Button onClick={ackPar} className="ml-auto bg-fuchsia-600 hover:bg-fuchsia-500 font-heading uppercase tracking-wider" data-testid="par-ack-btn">
+            <Timer className="h-4 w-4 mr-2" /> PAR due — all accounted
+          </Button>
+        )}
+      </div>
+
+      <AlertDialog open={tapOut} onOpenChange={setTapOut}>
+        <AlertDialogContent data-testid="tap-out-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Tap out this incident?</AlertDialogTitle>
+            <AlertDialogDescription>Command is terminated, the timer stops at {fmtElapsed(sec)}, and all units on the board are released. The timeline is kept for the after-action record.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="tap-out-cancel">Keep running</AlertDialogCancel>
+            <AlertDialogAction onClick={() => act('post', '/tap-out')} className="bg-red-600 hover:bg-red-500" data-testid="tap-out-confirm">Tap Out</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+};

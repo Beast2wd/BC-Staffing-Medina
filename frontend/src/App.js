@@ -29,6 +29,7 @@ import { VolunteerPage } from "./pages/battalion-chief/VolunteerPage";
 import { PartTimeBCPage } from "./pages/battalion-chief/PartTimeBCPage";
 import { DeploymentPage } from "./pages/battalion-chief/DeploymentPage";
 import { DayOfStaffingPage } from "./pages/deputy-chief/DayOfStaffingPage";
+import TacticalWorksheetPage from "./pages/command/TacticalWorksheetPage";
 import { CalendarViewPage } from "./pages/deputy-chief/CalendarViewPage";
 import { DepartmentBoardPage } from "./pages/deputy-chief/DepartmentBoardPage";
 import { TourProjectionsPage } from "./pages/deputy-chief/TourProjectionsPage";
@@ -203,6 +204,9 @@ const AppContent = () => {
           {/* Deputy Chief Routes */}
           <Route path="/deputy-chief/day-of-staffing" element={
             <ProtectedRoute><DayOfStaffingPage /></ProtectedRoute>
+          } />
+          <Route path="/command/tactical" element={
+            <ProtectedRoute><TacticalWorksheetPage /></ProtectedRoute>
           } />
           <Route path="/deputy-chief/fill-ins" element={
             <ProtectedRoute><FillInsPage /></ProtectedRoute>

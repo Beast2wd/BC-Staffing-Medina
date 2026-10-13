@@ -1,0 +1,138 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { toast } from 'sonner';
+import { Navbar } from '../../components/layout/Navbar';
+import { Button } from '../../components/ui/button';
+import { Input } from '../../components/ui/input';
+import { useAuth } from '../../context/AuthContext';
+import { usePersonDrag } from '../../components/fillin/usePersonDrag';
+import { useIncident } from '../../components/tactical/useIncident';
+import { StartIncidentCard } from '../../components/tactical/StartIncidentCard';
+import { IncidentHeader } from '../../components/tactical/IncidentHeader';
+import { GroupColumn } from '../../components/tactical/GroupColumn';
+import { AvailablePanel } from '../../components/tactical/AvailablePanel';
+import { TimelinePanel } from '../../components/tactical/TimelinePanel';
+import { BoardSettingsDialog } from '../../components/tactical/BoardSettingsDialog';
+import { fmtClock } from '../../components/tactical/tacticalUtils';
+import { Plus, ArrowLeft, Flame, History } from 'lucide-react';
+
+const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+const IncidentList = ({ title, icon: Icon, items, onOpen, testid }) => items.length ? (
+  <div className="space-y-2" data-testid={testid}>
+    <h3 className="font-heading text-lg uppercase tracking-wide flex items-center gap-2 text-muted-foreground"><Icon className="h-4 w-4" /> {title}</h3>
+    {items.map(i => (
+      <button key={i.id} type="button" onClick={() => onOpen(i.id)} data-testid={`incident-row-${i.id}`}
+        className="w-full rounded-lg border border-zinc-800 bg-card px-4 py-3 text-left hover:border-red-500/60 transition-colors">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="font-heading text-xl uppercase tracking-wide truncate">{i.address || 'Unnamed incident'}</p>
+            <p className="text-xs text-muted-foreground">#{i.number} · {i.incident_type} · Alarm {i.alarm_level} · IC {i.ic_name} · {fmtClock(i.created_at)}{i.ended_at ? ` – ${fmtClock(i.ended_at)}` : ''}</p>
+          </div>
+          <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap">{i.units_on_scene} units · {i.personnel_on_scene} FF</span>
+        </div>
+      </button>
+    ))}
+  </div>
+) : null;
+
+const Board = ({ incident, act, busy, settings, onSettingsSaved }) => {
+  const boardRef = useRef(null);
+  const closed = incident.status === 'closed';
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [newGroup, setNewGroup] = useState('');
+  const move = useCallback((unit, groupId) => act('post', `/units/${unit.id}/assign`, { group_id: groupId }), [act]);
+  const drag = usePersonDrag(boardRef, !closed, (d, target) => {
+    const unit = incident.units.find(u => u.id === d.personnelId);
+    if (!unit) return;
+    move(unit, target.stationId === 'available' ? null : target.stationId);
+  });
+  const addGroup = async () => { const n = newGroup.trim(); if (!n) return; if (await act('post', '/groups', { name: n })) setNewGroup(''); };
+  const groups = [...incident.groups].sort((a, b) => a.order - b.order);
+  return (
+    <div className="space-y-3" data-testid="tactical-board">
+      <IncidentHeader incident={incident} act={act} onOpenSettings={() => setSettingsOpen(true)} />
+      <div ref={boardRef} className="flex gap-3 overflow-x-auto pb-3 items-stretch min-h-[60vh]" data-testid="board-columns">
+        <AvailablePanel units={incident.units} groups={groups} onMove={move} drag={drag} act={act} disabled={closed} />
+        {groups.map(g => (
+          <GroupColumn key={g.id} group={g} units={incident.units.filter(u => u.group_id === g.id && u.status !== 'released')} allGroups={groups} onMove={move} drag={drag} act={act} disabled={closed} />
+        ))}
+        {!closed && (
+          <div className="flex w-56 shrink-0 flex-col justify-start gap-2 rounded-xl border border-dashed border-zinc-700 p-3" data-testid="add-group-column">
+            <p className="font-heading uppercase tracking-wide text-muted-foreground">New group</p>
+            <Input value={newGroup} onChange={e => setNewGroup(e.target.value)} onKeyDown={e => e.key === 'Enter' && addGroup()} placeholder="Exposure B, Roof…" className="h-9" data-testid="new-group-input" />
+            <Button size="sm" variant="outline" onClick={addGroup} disabled={!newGroup.trim() || busy} data-testid="new-group-btn"><Plus className="h-4 w-4 mr-1" /> Add</Button>
+          </div>
+        )}
+        <TimelinePanel timeline={incident.timeline} act={act} disabled={closed} />
+      </div>
+      {drag.ghost && drag.dragging && (
+        <div className="pointer-events-none fixed z-50 rounded-md bg-red-600 px-3 py-1.5 font-heading uppercase text-white shadow-xl" style={{ left: drag.ghost.x + 12, top: drag.ghost.y - 20 }}>{drag.dragging.label}</div>
+      )}
+      <BoardSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} settings={settings} onSettingsSaved={onSettingsSaved} incident={incident} act={act} />
+    </div>
+  );
+};
+
+export default function TacticalWorksheetPage() {
+  const { api } = useAuth();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const incidentId = params.get('id');
+  const { incident, loading, busy, act } = useIncident(incidentId);
+  const [settings, setSettings] = useState(null);
+  const [active, setActive] = useState([]);
+  const [recent, setRecent] = useState([]);
+  const [starting, setStarting] = useState(false);
+
+  const loadLists = useCallback(async () => {
+    try {
+      const [a, c] = await Promise.all([api.get('/tactical/incidents', { params: { status: 'active' } }), api.get('/tactical/incidents', { params: { status: 'closed', limit: 8 } })]);
+      setActive(a.data); setRecent(c.data);
+    } catch { /* lists are best-effort */ }
+  }, [api]);
+  useEffect(() => { api.get('/tactical/settings').then(r => setSettings(r.data)).catch(() => {}); }, [api]);
+  useEffect(() => { if (!incidentId) loadLists(); }, [incidentId, loadLists]);
+
+  const start = async (form) => {
+    setStarting(true);
+    try { const r = await api.post('/tactical/incidents', { ...form, date: todayISO() }); toast.success(`Command board #${r.data.number} open`); setParams({ id: r.data.id }); }
+    catch (e) { toast.error(e?.response?.data?.detail || 'Could not open the board'); }
+    finally { setStarting(false); }
+  };
+
+  return (
+    <div className="min-h-screen bg-background" data-testid="tactical-page">
+      <Navbar />
+      <main className="mx-auto max-w-[1800px] px-3 py-4 md:px-6 space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            {incidentId && <Button variant="ghost" size="icon" onClick={() => setParams({})} title="All incidents" data-testid="back-to-incidents-btn"><ArrowLeft className="h-5 w-5" /></Button>}
+            <div>
+              <p className="text-[11px] uppercase tracking-[0.2em] text-red-500 font-semibold">Command</p>
+              <h1 className="font-heading text-3xl md:text-4xl uppercase tracking-wide leading-none">Tactical Worksheet</h1>
+            </div>
+          </div>
+          {incidentId && !loading && incident?.status === 'active' && (
+            <Button variant="outline" onClick={() => setParams({})} data-testid="new-incident-btn"><Plus className="h-4 w-4 mr-1" /> Another incident</Button>
+          )}
+        </div>
+
+        {incidentId ? (
+          loading || !incident ? <p className="text-muted-foreground" data-testid="board-loading">Loading board…</p>
+            : <Board incident={incident} act={act} busy={busy} settings={settings} onSettingsSaved={setSettings} />
+        ) : (
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,560px)_1fr]">
+            <StartIncidentCard templates={settings?.templates} defaultTemplate={settings?.default_template} onStart={start} starting={starting} />
+            <div className="space-y-6">
+              <IncidentList title="Active incidents" icon={Flame} items={active} onOpen={(id) => setParams({ id })} testid="active-incidents" />
+              <IncidentList title="Recent" icon={History} items={recent} onOpen={(id) => setParams({ id })} testid="recent-incidents" />
+              {!active.length && !recent.length && <p className="text-sm text-muted-foreground" data-testid="no-incidents">No incidents yet. Open a board when tones drop — it loads today's rigs and crews automatically.</p>}
+              <button type="button" onClick={() => navigate('/deputy-chief/day-of-staffing')} className="text-xs text-muted-foreground underline-offset-2 hover:underline" data-testid="go-day-of-staffing">Crews come from today's riding assignments → Day of Staffing</button>
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
