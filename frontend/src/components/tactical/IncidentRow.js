@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Trash2, Lock } from 'lucide-react';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ui/alert-dialog';
 import { fmtClock } from './tacticalUtils';
 import { useSwipeReveal } from '../../hooks/useSwipeReveal';
@@ -16,14 +16,17 @@ export const IncidentRow = ({ incident: i, onOpen, onDelete }) => {
           <Trash2 className="h-4 w-4" /> Delete
         </button>
       )}
-      <button type="button" onClick={click} {...handlers} data-testid={`incident-row-${i.id}`} style={style}
-        className={`relative w-full rounded-lg border border-zinc-800 bg-card px-4 py-3 text-left hover:border-red-500/60 ${dx !== 0 ? 'rounded-r-none' : ''}`}>
+      <button type="button" onClick={click} {...handlers} data-testid={`incident-row-${i.id}`} style={style} data-locked={i.locked ? 'true' : 'false'}
+        className={`relative w-full rounded-lg border bg-card px-4 py-3 text-left ${i.locked ? 'border-red-600 ring-1 ring-red-600/60 hover:border-red-500' : 'border-zinc-800 hover:border-red-500/60'} ${dx !== 0 ? 'rounded-r-none' : ''}`}>
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="font-heading text-xl uppercase tracking-wide truncate">{i.address || 'Unnamed incident'}</p>
-            <p className="text-xs text-muted-foreground">#{i.number} · {i.incident_type} · Alarm {i.alarm_level} · IC {i.ic_name} · {fmtClock(i.created_at)}{i.ended_at ? ` – ${fmtClock(i.ended_at)}` : ''}{i.tapped_out_at && !i.ended_at ? ' · tapped out' : ''}{i.locked ? ' · locked' : ''}</p>
+            <p className="text-xs text-muted-foreground">#{i.number} · {i.incident_type} · Alarm {i.alarm_level} · IC {i.ic_name} · {fmtClock(i.created_at)}{i.ended_at ? ` – ${fmtClock(i.ended_at)}` : ''}{i.tapped_out_at && !i.ended_at ? ' · tapped out' : ''}</p>
           </div>
-          <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap">{i.units_on_scene} units · {i.personnel_on_scene} FF</span>
+          <span className="flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground tabular-nums">
+            {i.locked && <span className="inline-flex items-center gap-1 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white" data-testid={`incident-row-locked-${i.id}`}><Lock className="h-3 w-3" /> Locked</span>}
+            {i.units_on_scene} units · {i.personnel_on_scene} FF
+          </span>
         </div>
       </button>
       {canDelete && (
