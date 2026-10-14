@@ -743,6 +743,19 @@ async def brush_weather(incident_id: str, data: WeatherObs, user: dict = Depends
     return await save(inc, user, entry("note", "WEATHER — " + ", ".join(parts), who(user)))
 
 
+@router.post("/incidents/{incident_id}/brush/weather/reminders")
+async def brush_weather_reminders(incident_id: str, data: dict, user: dict = Depends(require_role(OFFICERS))):
+    """IC turns the 30-minute weather check prompts off (or back on) for this incident — applies on every device."""
+    inc = await load_incident(incident_id, user)
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+    b = brush_state(inc)
+    on = bool(data.get("enabled", False))
+    b["weather_reminders_off"] = not on
+    return await save(inc, user, entry("note", "Weather check reminders turned " + ("back on" if on else "off"), who(user)))
+
+
+
 @router.post("/incidents/{incident_id}/brush/weather/auto")
 async def brush_weather_auto(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
     """One tap: pull current temp / RH / wind for the incident location (or the department's weather city) into the log."""
