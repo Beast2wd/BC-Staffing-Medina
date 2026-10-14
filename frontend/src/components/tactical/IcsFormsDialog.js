@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Document, Page } from 'react-pdf';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../ui/dialog';
 import { Button } from '../ui/button';
-import { ArrowLeft, Loader2, Printer, FileText, Check, Search, ExternalLink, Share2 } from 'lucide-react';
+import { ArrowLeft, Loader2, Printer, FileText, Check, Search, ExternalLink, Share2, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { fmtClock } from './tacticalUtils';
@@ -163,6 +163,15 @@ export const FormViewer = ({ form, urls, locked, onBack, onPopout, onShare, api,
 // Second window so the IC can keep the board up (iPad: opens a new tab — drag it into Split View)
 export const openWindow = (incidentId, code) => window.open(`/command/ics?incident=${incidentId}${code ? `&form=${code}` : ''}`, `ics-${incidentId}`, 'noopener,width=1100,height=900');
 
+// A locked worksheet is sealed: no ICS form on it can be opened or changed until the IC (or an admin) unlocks it.
+const LockedNotice = ({ incident }) => (
+  <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 px-6 py-10 text-center" data-testid="ics-locked-notice">
+    <Lock className="h-8 w-8 text-amber-400" />
+    <p className="font-heading text-xl uppercase tracking-wide text-amber-200">Worksheet locked</p>
+    <p className="max-w-md text-sm text-muted-foreground">Incident #{incident.number} is locked, so its ICS forms are closed along with the rest of the worksheet. Unlock the worksheet on the command board to work on them again. Filled forms remain available in the After-Action Report.</p>
+  </div>
+);
+
 // Picker + viewer; used by the dialog on the board and by the stand-alone /command/ics window. initialForm may change while open (Chief: "open ICS 214").
 export const IcsFormsPanel = ({ incident, fullPage, initialForm }) => {
   const { api } = useAuth();
@@ -176,6 +185,7 @@ export const IcsFormsPanel = ({ incident, fullPage, initialForm }) => {
   useEffect(() => { if (initialForm && forms.length) { const f = forms.find(x => x.code === initialForm); if (f) setForm(f); } }, [initialForm, forms]);
   const base = form ? `/tactical/incidents/${incident.id}/ics-forms/${form.code}` : '';
   const urls = useMemo(() => form ? { pdf: `/tactical/ics-forms/${form.code}/pdf`, values: base, filled: `${base}/filled.pdf` } : null, [form, base]);
+  if (incident.locked) return <LockedNotice incident={incident} />;
   return form ? <FormViewer form={form} urls={urls} locked={!!incident.locked} onBack={() => setForm(null)} onPopout={fullPage ? null : () => openWindow(incident.id, form.code)} api={api} fullPage={fullPage} /> : <FormPicker forms={forms} saved={saved} onPick={setForm} />;
 };
 
@@ -184,7 +194,7 @@ export const IcsFormsDialog = ({ open, onOpenChange, incident, initialForm }) =>
     <DialogContent className="max-w-5xl" data-testid="ics-dialog">
       <div className="flex items-center gap-3 pr-8">
         <DialogTitle className="font-heading uppercase tracking-wide">ICS Forms</DialogTitle>
-        <Button size="sm" variant="outline" className="ml-auto" onClick={() => { openWindow(incident.id); onOpenChange(false); }} data-testid="ics-open-window"><ExternalLink className="h-4 w-4 mr-1" /> Open in new window</Button>
+        <Button size="sm" variant="outline" className="ml-auto" disabled={!!incident.locked} onClick={() => { openWindow(incident.id); onOpenChange(false); }} data-testid="ics-open-window"><ExternalLink className="h-4 w-4 mr-1" /> Open in new window</Button>
       </div>
       <DialogDescription className="sr-only">Fillable ICS forms for incident #{incident.number}. Entries save to this incident.</DialogDescription>
       {open && <IcsFormsPanel incident={incident} initialForm={initialForm} />}

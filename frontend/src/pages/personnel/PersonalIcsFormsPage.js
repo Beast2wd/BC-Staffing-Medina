@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Navbar } from '../../components/layout/Navbar';
 import { Button } from '../../components/ui/button';
-import { Loader2, ExternalLink, Share2 } from 'lucide-react';
+import { Loader2, ExternalLink, Share2, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { FormPicker, FormViewer } from '../../components/tactical/IcsFormsDialog';
@@ -79,10 +79,10 @@ export default function PersonalIcsFormsPage({ mode }) {
                   <p className="text-xs text-muted-foreground">Tap to open on the board · swipe left (or hover) to delete the form from that incident.</p>
                   {mine.incidents.map(d => (
                     <MyFormRow key={`${d.incident_id}-${d.code}`} doc={{ ...d, id: `${d.incident_id}-${d.code}`, incident_label: `#${d.incident?.number} · ${d.incident?.address || 'Incident'}` }} testPrefix="my-incident-form" accent="text-emerald-400"
-                      subtitle={`#${d.incident?.number} · ${d.incident?.address || 'Incident'} · ${d.filled} fields · ${fmtClock(d.updated_at)}`}
-                      onOpen={() => window.open(`/command/ics?incident=${d.incident_id}&form=${d.code}`, '_blank', 'noopener')} onDelete={removeIncidentForm}
+                      subtitle={`#${d.incident?.number} · ${d.incident?.address || 'Incident'} · ${d.filled} fields · ${fmtClock(d.updated_at)}${d.incident?.locked ? ' · worksheet locked' : ''}`}
+                      onOpen={() => d.incident?.locked ? toast.error('That worksheet is locked — its ICS forms are closed') : window.open(`/command/ics?incident=${d.incident_id}&form=${d.code}`, '_blank', 'noopener')} onDelete={d.incident?.locked ? null : removeIncidentForm}
                       confirmText={`ICS ${d.code} will be removed from incident #${d.incident?.number} — it disappears from that command board's ICS forms and its After-Action Report too. This cannot be undone.`}
-                      action={<ExternalLink className="h-4 w-4 shrink-0 text-muted-foreground" />} />
+                      action={d.incident?.locked ? <Lock className="h-4 w-4 shrink-0 text-amber-400" data-testid={`my-incident-form-locked-${d.incident_id}-${d.code}`} /> : <ExternalLink className="h-4 w-4 shrink-0 text-muted-foreground" />} />
                   ))}
                 </section>
               )}

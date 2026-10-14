@@ -23,7 +23,7 @@ import { WeatherReminder } from '../../components/tactical/WeatherReminder';
 import { IcsFormsDialog } from '../../components/tactical/IcsFormsDialog';
 import { ParRunner } from '../../components/tactical/ParRunner';
 import { MaydayDialog, MaydayBanner } from '../../components/tactical/MaydayPanel';
-import { Plus, ArrowLeft, Flame, History, FileText } from 'lucide-react';
+import { Plus, ArrowLeft, Flame, History, FileText, Lock } from 'lucide-react';
 
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -44,10 +44,12 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
   const [irpgOpen, setIrpgOpen] = useState(false);
   const [irpgTarget, setIrpgTarget] = useState('');
   const [icsOpen, setIcsOpen] = useState(false);
+  const incidentRef = useRef(incident); incidentRef.current = incident;
+  useEffect(() => { if (incident.locked && icsOpen) setIcsOpen(false); }, [incident.locked, icsOpen]);
   const [icsForm, setIcsForm] = useState(null);
   useEffect(() => {
     const h = (e) => { setIrpgTarget(e.detail?.target || ''); setIrpgOpen(true); };
-    const ics = (e) => { setIcsForm(e.detail?.code || null); setIcsOpen(true); };
+    const ics = (e) => { if (incidentRef.current?.locked) { toast.error('Worksheet is locked — ICS forms are closed'); return; } setIcsForm(e.detail?.code || null); setIcsOpen(true); };
     window.addEventListener('tactical-irpg', h); window.addEventListener('tactical-ics', ics);
     return () => { window.removeEventListener('tactical-irpg', h); window.removeEventListener('tactical-ics', ics); };
   }, []);
@@ -81,7 +83,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       <IncidentHeader incident={incident} act={act} onOpenSettings={() => setSettingsOpen(true)} onRunPar={() => setParOpen(true)} onMayday={() => setMaydayOpen(true)} onLock={() => setLockOpen(true)} commandCard={commandCard}
         rowExtra={<div className="flex items-center gap-2">
           {isBrush(incident) && <Button size="sm" onClick={() => setIrpgOpen(true)} className="h-10 gap-2 bg-zinc-900 hover:bg-zinc-800 border border-orange-500/60 text-orange-200 font-heading uppercase tracking-wider" data-testid="irpg-btn"><img src="/irpg-icon.png" alt="" className="h-7 w-7" data-testid="irpg-icon" /> IRPG</Button>}
-          <Button size="sm" onClick={() => setIcsOpen(true)} className="h-10 gap-2 bg-zinc-900 hover:bg-zinc-800 border border-sky-500/60 text-sky-200 font-heading uppercase tracking-wider" data-testid="ics-btn"><FileText className="h-4 w-4" /> ICS</Button>
+          <Button size="sm" onClick={() => incident.locked ? toast.error('Worksheet is locked — ICS forms are closed') : setIcsOpen(true)} aria-disabled={!!incident.locked} title={incident.locked ? 'Worksheet is locked' : 'ICS forms'} className={`h-10 gap-2 bg-zinc-900 border font-heading uppercase tracking-wider ${incident.locked ? 'border-zinc-700 text-zinc-500 hover:bg-zinc-900 cursor-not-allowed' : 'hover:bg-zinc-800 border-sky-500/60 text-sky-200'}`} data-testid="ics-btn">{incident.locked ? <Lock className="h-4 w-4" /> : <FileText className="h-4 w-4" />} ICS</Button>
         </div>} />
       <IrpgPhone open={irpgOpen} onOpenChange={(o) => { setIrpgOpen(o); if (!o) setIrpgTarget(''); }} target={irpgTarget} />
       {isBrush(incident) && <WeatherReminder incident={incident} act={act} />}

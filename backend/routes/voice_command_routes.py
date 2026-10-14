@@ -325,7 +325,9 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
         code = re.sub(r"[^A-Z0-9]", "", str(o.get("code") or "").upper().replace("ICS", ""))
         if code not in ICS_FORMS:
             return {"type": "invalid", "problem": "Which ICS form? Say the number, like ICS 214."}
-        on_board = bool(ctx.get("tactical_only") and t and t.get("status") != "closed")
+        on_board = bool(ctx.get("tactical_only") and t)
+        if on_board and t.get("locked"):
+            return {"type": "invalid", "problem": "This worksheet is locked — its ICS forms are closed until it is unlocked."}
         return {"type": "tactical_ics", "code": code, "incident_id": t["id"] if on_board else None,
                 "summary": f"Open ICS {code} · {ICS_FORMS[code][0]}" + ("" if on_board else " in My ICS Forms")}
     if not t:
@@ -512,7 +514,7 @@ async def parse_command(
         raise HTTPException(status_code=400, detail="Invalid date")
     scope = add_tenant_to_query({}, current_user)
     ctx = await load_context(scope, date)
-    tproj = {"_id": 0, "id": 1, "number": 1, "address": 1, "groups": 1, "units": 1, "benchmarks": 1, "strategy": 1, "par_runs": 1, "mayday": 1, "status": 1, "command_unit": 1, "priority_focus": 1, "tapped_out_at": 1, "started_at": 1, "incident_type": 1}
+    tproj = {"_id": 0, "id": 1, "number": 1, "address": 1, "groups": 1, "units": 1, "benchmarks": 1, "strategy": 1, "par_runs": 1, "mayday": 1, "status": 1, "command_unit": 1, "priority_focus": 1, "tapped_out_at": 1, "started_at": 1, "incident_type": 1, "locked": 1}
     # On the tactical worksheet Chief is scoped to THAT incident (fireground mode); elsewhere, the latest active board.
     ctx["tactical_only"] = bool(incident_id)
     ctx["tactical"] = (await db.tactical_incidents.find_one({**scope, "id": incident_id}, tproj)) if incident_id else await db.tactical_incidents.find_one({**scope, "status": "active"}, tproj, sort=[("created_at", -1)])

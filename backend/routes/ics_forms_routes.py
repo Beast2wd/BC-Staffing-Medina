@@ -114,6 +114,8 @@ async def incident_forms(incident_id: str, user: dict = Depends(require_role(OFF
 @router.get("/incidents/{incident_id}/ics-forms/{code}")
 async def get_form_values(incident_id: str, code: str, user: dict = Depends(require_role(OFFICERS))):
     inc = await load_incident(incident_id, user)
+    if inc.get("locked"):
+        raise HTTPException(status_code=423, detail="Worksheet is locked — ICS forms can't be opened until it is unlocked")
     doc = await db.tactical_ics_forms.find_one(add_tenant_to_query({"incident_id": incident_id, "code": code}, user), {"_id": 0})
     if doc:
         return doc
@@ -214,7 +216,7 @@ async def my_forms(user: dict = Depends(get_current_user)):
     mine = [d async for d in db.personal_ics_forms.find({"user_id": user.get("id")}, {"_id": 0, "values": 0}).sort("updated_at", -1)]
     on_incidents = [d async for d in db.tactical_ics_forms.find({"tenant_id": user.get("tenant_id"), "updated_by": user.get("name")}, {"_id": 0, "values": 0}).sort("updated_at", -1)]
     for d in on_incidents:
-        inc = await db.tactical_incidents.find_one({"id": d["incident_id"]}, {"_id": 0, "number": 1, "address": 1})
+        inc = await db.tactical_incidents.find_one({"id": d["incident_id"]}, {"_id": 0, "number": 1, "address": 1, "locked": 1})
         d["incident"] = inc
     return {"personal": mine, "incidents": on_incidents}
 
