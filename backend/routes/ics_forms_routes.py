@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Dict, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from pypdf import PdfReader, PdfWriter
@@ -167,6 +167,7 @@ async def filled_pdf(incident_id: str, code: str, user: dict = Depends(require_r
     for page in writer.pages:
         writer.update_page_form_field_values(page, values, auto_regenerate=False)
     writer.set_need_appearances_writer(True)
+    append_attachments(writer, (doc or {}).get("attachments") or [])
     buf = io.BytesIO()
     writer.write(buf)
     buf.seek(0)
@@ -179,16 +180,129 @@ import uuid
 from auth import get_current_user
 
 
-def build_filled(reader: PdfReader, values: dict) -> io.BytesIO:
+def build_filled(reader: PdfReader, values: dict, attachments: Optional[list] = None) -> io.BytesIO:
     writer = PdfWriter()
     writer.append(reader)
     for page in writer.pages:
         writer.update_page_form_field_values(page, values, auto_regenerate=False)
     writer.set_need_appearances_writer(True)
+    append_attachments(writer, attachments or [])
     buf = io.BytesIO()
     writer.write(buf)
     buf.seek(0)
     return buf
+
+
+# ---------- ICS 201 map / sketch attachments (photo or PDF) — stored in Emergent Object Storage ----------
+from routes.platform_routes import put_object, get_object
+
+ATTACH_CODE = "201"
+ATTACH_TYPES = {"application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "image/heif": "heif"}
+ATTACH_MAX = 10 * 1024 * 1024
+ATTACH_LIMIT = 6
+
+
+def append_attachments(writer: PdfWriter, attachments: list) -> None:
+    """Sketch photos become full pages, attached PDFs are merged in — so print / AAR output carries the map."""
+    for a in attachments:
+        try:
+            data, ctype = get_object(a["storage_path"])
+            if (a.get("content_type") or ctype) == "application/pdf":
+                writer.append(PdfReader(io.BytesIO(data)))
+            else:
+                from PIL import Image, ImageOps
+                img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+                pg = io.BytesIO()
+                img.save(pg, format="PDF", resolution=150)
+                writer.append(PdfReader(pg))
+        except Exception as e:  # never let a bad attachment break the form export
+            print(f"ICS attachment skipped ({a.get('name')}): {e}")
+
+
+async def attach_target(scope: str, ref: str, user: dict, write: bool = True):
+    """Resolve where an ICS 201's attachments live: incident board form, personal form or shared form. Returns (collection, query, doc)."""
+    if scope == "incident":
+        inc = await load_incident(ref, user)
+        if user.get("role") not in OFFICERS:
+            raise HTTPException(status_code=403, detail="Officers only")
+        if write and inc.get("locked"):
+            raise HTTPException(status_code=423, detail="Worksheet is locked")
+        q = add_tenant_to_query({"incident_id": ref, "code": ATTACH_CODE}, user)
+        doc = await db.tactical_ics_forms.find_one(q, {"_id": 0})
+        if not doc:
+            now = datetime.now(timezone.utc).isoformat()
+            doc = {"incident_id": ref, "code": ATTACH_CODE, "title": ICS_FORMS[ATTACH_CODE][0], "values": {}, "filled": 0, "tenant_id": inc.get("tenant_id"),
+                   "updated_at": now, "updated_by": user.get("name"), "attachments": []}
+            if write:
+                await db.tactical_ics_forms.insert_one(dict(doc))
+        return db.tactical_ics_forms, q, doc
+    if scope == "personal":
+        doc = await my_doc(ref, user)
+        return db.personal_ics_forms, {"id": ref, "user_id": user.get("id")}, doc
+    if scope == "shared":
+        doc = await shared_doc(ref, user)
+        if write and (doc.get("locked") or doc.get("board_locked")):
+            raise HTTPException(status_code=423, detail="This shared form is locked")
+        return db.shared_ics_forms, add_tenant_to_query({"id": ref}, user), doc
+    raise HTTPException(status_code=404, detail="Unknown scope")
+
+
+def attach_public(a: dict) -> dict:
+    return {k: a.get(k) for k in ("id", "name", "content_type", "size", "uploaded_by", "uploaded_at")}
+
+
+@router.get("/ics-attachments/{scope}/{ref}")
+async def list_attachments(scope: str, ref: str, user: dict = Depends(get_current_user)):
+    _, _, doc = await attach_target(scope, ref, user, write=False)
+    return [attach_public(a) for a in doc.get("attachments") or []]
+
+
+@router.post("/ics-attachments/{scope}/{ref}")
+async def upload_attachment(scope: str, ref: str, file: UploadFile = File(...), user: dict = Depends(get_current_user)):
+    coll, q, doc = await attach_target(scope, ref, user)
+    if doc.get("code") != ATTACH_CODE:
+        raise HTTPException(status_code=400, detail="Map / sketch attachments are only available on ICS 201")
+    ctype = (file.content_type or "").lower()
+    if ctype not in ATTACH_TYPES:
+        raise HTTPException(status_code=400, detail="Upload a PDF or a photo (JPG, PNG, HEIC, WebP)")
+    if len(doc.get("attachments") or []) >= ATTACH_LIMIT:
+        raise HTTPException(status_code=400, detail=f"Up to {ATTACH_LIMIT} attachments per ICS 201")
+    data = await file.read()
+    if len(data) > ATTACH_MAX:
+        raise HTTPException(status_code=400, detail="File too large — 10 MB max")
+    att_id = str(uuid.uuid4())
+    path = f"bc-staffing/ics201/{get_tenant_id(user) or 'default'}/{scope}-{ref}/{att_id}.{ATTACH_TYPES[ctype]}"
+    try:
+        put_object(path, data, ctype)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Could not store the file: {e}")
+    att = {"id": att_id, "name": (file.filename or f"sketch.{ATTACH_TYPES[ctype]}")[:120], "content_type": ctype, "size": len(data), "storage_path": path,
+           "uploaded_by": user.get("name"), "uploaded_at": datetime.now(timezone.utc).isoformat()}
+    await coll.update_one(q, {"$push": {"attachments": att}, "$set": {"updated_at": att["uploaded_at"], "updated_by": user.get("name")}})
+    return attach_public(att)
+
+
+@router.get("/ics-attachments/{scope}/{ref}/{att_id}")
+async def download_attachment(scope: str, ref: str, att_id: str, user: dict = Depends(get_current_user)):
+    coll = {"incident": db.tactical_ics_forms, "personal": db.personal_ics_forms, "shared": db.shared_ics_forms}.get(scope)
+    if coll is None:
+        raise HTTPException(status_code=404, detail="Unknown scope")
+    q = add_tenant_to_query({"incident_id": ref, "code": ATTACH_CODE}, user) if scope == "incident" else ({"id": ref, "user_id": user.get("id")} if scope == "personal" else add_tenant_to_query({"id": ref}, user))
+    doc = await coll.find_one(q, {"_id": 0, "attachments": 1})
+    att = next((a for a in (doc or {}).get("attachments") or [] if a["id"] == att_id), None)
+    if not att:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    data, ctype = get_object(att["storage_path"])
+    return StreamingResponse(io.BytesIO(data), media_type=att.get("content_type") or ctype, headers={"Content-Disposition": f'inline; filename="{att["name"]}"'})
+
+
+@router.delete("/ics-attachments/{scope}/{ref}/{att_id}")
+async def delete_attachment(scope: str, ref: str, att_id: str, user: dict = Depends(get_current_user)):
+    coll, q, doc = await attach_target(scope, ref, user)
+    if not any(a["id"] == att_id for a in doc.get("attachments") or []):
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    await coll.update_one(q, {"$pull": {"attachments": {"id": att_id}}, "$set": {"updated_at": datetime.now(timezone.utc).isoformat(), "updated_by": user.get("name")}})
+    return {"deleted": True}
 
 
 class NewPersonalForm(BaseModel):
@@ -260,7 +374,7 @@ async def delete_personal(doc_id: str, user: dict = Depends(get_current_user)):
 @router.get("/personal-ics-forms/{doc_id}/filled.pdf")
 async def personal_filled(doc_id: str, user: dict = Depends(get_current_user)):
     doc = await my_doc(doc_id, user)
-    buf = build_filled(PdfReader(str(await form_path(doc["code"]))), doc.get("values") or {})
+    buf = build_filled(PdfReader(str(await form_path(doc["code"]))), doc.get("values") or {}, doc.get("attachments"))
     return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="ICS-{doc["code"]}.pdf"'})
 
 
@@ -306,10 +420,10 @@ async def shared_list(incident_id: Optional[str] = None, user: dict = Depends(ge
 @router.post("/shared-ics-forms")
 async def shared_create(data: NewSharedForm, user: dict = Depends(get_current_user)):
     now = datetime.now(timezone.utc).isoformat()
-    values, code = {}, data.code
+    values, code, atts = {}, data.code, []
     if data.from_personal_id:
         src = await my_doc(data.from_personal_id, user)
-        code, values = src["code"], src.get("values") or {}
+        code, values, atts = src["code"], src.get("values") or {}, src.get("attachments") or []
     if code not in ICS_FORMS:
         raise HTTPException(status_code=404, detail="Unknown ICS form")
     inc = await db.tactical_incidents.find_one(add_tenant_to_query({"id": data.incident_id}, user), {"_id": 0, "number": 1, "address": 1}) if data.incident_id else None
@@ -321,7 +435,7 @@ async def shared_create(data: NewSharedForm, user: dict = Depends(get_current_us
         values = {k: v for k, v in prefill({"address": inc.get("address") if inc else label, "number": inc.get("number") if inc else "", "date": now[:10]}, fields, user).items() if v}
     doc = {"id": str(uuid.uuid4()), "tenant_id": get_tenant_id(user), "code": code, "title": ICS_FORMS[code][0], "values": values, "filled": len(values),
            "incident_id": inc and data.incident_id, "incident_label": label, "created_by_id": user.get("id"), "created_by": user.get("name"),
-           "created_at": now, "updated_at": now, "updated_by": user.get("name")}
+           "created_at": now, "updated_at": now, "updated_by": user.get("name"), "attachments": atts}
     await db.shared_ics_forms.insert_one(dict(doc))
     if data.from_personal_id:
         await db.personal_ics_forms.delete_one({"id": data.from_personal_id, "user_id": user.get("id")})
@@ -392,5 +506,5 @@ async def shared_delete(doc_id: str, user: dict = Depends(get_current_user)):
 @router.get("/shared-ics-forms/{doc_id}/filled.pdf")
 async def shared_filled(doc_id: str, user: dict = Depends(get_current_user)):
     doc = await shared_doc(doc_id, user)
-    buf = build_filled(PdfReader(str(await form_path(doc["code"]))), doc.get("values") or {})
+    buf = build_filled(PdfReader(str(await form_path(doc["code"]))), doc.get("values") or {}, doc.get("attachments"))
     return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="ICS-{doc["code"]}-shared.pdf"'})

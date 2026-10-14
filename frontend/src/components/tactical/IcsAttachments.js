@@ -1,0 +1,85 @@
+import { useEffect, useRef, useState } from 'react';
+import { Camera, FileImage, FileText, Loader2, Trash2, Upload, Map } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '../ui/button';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ui/alert-dialog';
+import { fmtClock } from './tacticalUtils';
+
+const ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif';
+const fmtSize = (n) => n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+
+// ICS 201 map / sketch attachments — a photo of the whiteboard sketch or a PDF site plan. Printed with the form.
+export const IcsAttachments = ({ api, baseUrl, locked }) => {
+  const [items, setItems] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(null);
+  const [thumbs, setThumbs] = useState({});
+  const fileRef = useRef(null);
+  const camRef = useRef(null);
+  const load = () => api.get(baseUrl).then(r => setItems(r.data)).catch(() => setItems([]));
+  useEffect(() => { load(); }, [baseUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    (items || []).filter(a => a.content_type.startsWith('image/') && !thumbs[a.id]).forEach(a => {
+      api.get(`${baseUrl}/${a.id}`, { responseType: 'blob' }).then(r => setThumbs(t => ({ ...t, [a.id]: URL.createObjectURL(r.data) }))).catch(() => {});
+    });
+  }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
+  const upload = async (file) => {
+    if (!file) return;
+    setBusy(true);
+    const fd = new FormData(); fd.append('file', file);
+    try { const r = await api.post(baseUrl, fd, { headers: { 'Content-Type': 'multipart/form-data' } }); setItems(l => [...(l || []), r.data]); toast.success(`${r.data.name} attached`); }
+    catch (e) { toast.error(e?.response?.data?.detail || 'Upload failed'); }
+    finally { setBusy(false); }
+  };
+  const open = async (a) => {
+    const r = await api.get(`${baseUrl}/${a.id}`, { responseType: 'blob' });
+    const url = URL.createObjectURL(r.data); window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+  const remove = async (a) => {
+    try { await api.delete(`${baseUrl}/${a.id}`); setItems(l => l.filter(x => x.id !== a.id)); toast.success('Attachment removed'); }
+    catch (e) { toast.error(e?.response?.data?.detail || 'Could not remove'); }
+    setConfirm(null);
+  };
+  return (
+    <div className="rounded-md border border-sky-500/40 bg-sky-500/5 p-3 space-y-2" data-testid="ics-attachments">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="font-heading text-sm uppercase tracking-wide text-sky-200 flex items-center gap-1.5"><Map className="h-4 w-4" /> Map / Sketch attachments</p>
+        <span className="text-xs text-muted-foreground">Photo of the sketch or a PDF site plan · printed with the form · 10 MB each</span>
+        {!locked && (
+          <div className="ml-auto flex gap-2">
+            <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { upload(e.target.files?.[0]); e.target.value = ''; }} data-testid="ics-attach-camera-input" />
+            <input ref={fileRef} type="file" accept={ACCEPT} className="hidden" onChange={e => { upload(e.target.files?.[0]); e.target.value = ''; }} data-testid="ics-attach-file-input" />
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => camRef.current?.click()} className="gap-1.5 sm:hidden" data-testid="ics-attach-camera"><Camera className="h-4 w-4" /> Photo</Button>
+            <Button size="sm" disabled={busy} onClick={() => fileRef.current?.click()} className="gap-1.5 bg-sky-700 hover:bg-sky-600" data-testid="ics-attach-upload">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} Upload PDF / photo</Button>
+          </div>
+        )}
+      </div>
+      {items === null ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /> : items.length === 0 ? (
+        <p className="text-xs text-muted-foreground" data-testid="ics-attachments-empty">No sketch attached yet{locked ? '' : ' — snap a photo of the map sketch or upload a PDF.'}</p>
+      ) : (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" data-testid="ics-attachments-list">
+          {items.map(a => (
+            <div key={a.id} className="group relative overflow-hidden rounded-md border border-zinc-700 bg-zinc-900" data-testid={`ics-attachment-${a.id}`}>
+              <button type="button" onClick={() => open(a)} className="block w-full text-left" data-testid={`ics-attachment-open-${a.id}`}>
+                {thumbs[a.id] ? <img src={thumbs[a.id]} alt={a.name} className="h-28 w-full object-cover" /> : (
+                  <div className="flex h-28 w-full items-center justify-center text-muted-foreground">{a.content_type === 'application/pdf' ? <FileText className="h-10 w-10 text-red-300" /> : <FileImage className="h-10 w-10" />}</div>
+                )}
+                <div className="px-2 py-1.5">
+                  <p className="truncate text-xs font-medium">{a.name}</p>
+                  <p className="truncate text-[10px] text-muted-foreground">{fmtSize(a.size)} · {a.uploaded_by} · {fmtClock(a.uploaded_at)}</p>
+                </div>
+              </button>
+              {!locked && <button type="button" onClick={() => setConfirm(a)} className="absolute right-1 top-1 rounded bg-black/70 p-1 text-red-300 hover:bg-red-600 hover:text-white" title="Remove" data-testid={`ics-attachment-delete-${a.id}`}><Trash2 className="h-4 w-4" /></button>}
+            </div>
+          ))}
+        </div>
+      )}
+      <AlertDialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>
+        <AlertDialogContent data-testid="ics-attachment-delete-dialog">
+          <AlertDialogHeader><AlertDialogTitle>Remove {confirm?.name}?</AlertDialogTitle><AlertDialogDescription>It will no longer print with this ICS 201.</AlertDialogDescription></AlertDialogHeader>
+          <AlertDialogFooter><AlertDialogCancel>Keep</AlertDialogCancel><AlertDialogAction onClick={() => remove(confirm)} className="bg-red-600 hover:bg-red-500" data-testid="ics-attachment-delete-confirm">Remove</AlertDialogAction></AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+};

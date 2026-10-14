@@ -14,7 +14,7 @@ import { deleteWithUndo } from '../../utils/undoDelete';
 const PersonalViewer = ({ docId, api, onBack, onShare }) => {
   const [doc, setDoc] = useState(null);
   useEffect(() => { api.get(`/tactical/personal-ics-forms/${docId}`).then(r => setDoc(r.data)).catch(() => toast.error('Form not found')); }, [api, docId]);
-  const urls = useMemo(() => doc ? { pdf: `/tactical/ics-forms-catalog/${doc.code}/pdf`, values: `/tactical/personal-ics-forms/${docId}`, filled: `/tactical/personal-ics-forms/${docId}/filled.pdf` } : null, [doc, docId]);
+  const urls = useMemo(() => doc ? { pdf: `/tactical/ics-forms-catalog/${doc.code}/pdf`, values: `/tactical/personal-ics-forms/${docId}`, filled: `/tactical/personal-ics-forms/${docId}/filled.pdf`, attachments: `/tactical/ics-attachments/personal/${docId}` } : null, [doc, docId]);
   if (!doc) return <div className="flex h-40 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
   return <FormViewer form={{ code: doc.code, title: doc.title }} urls={urls} onBack={onBack} onShare={() => onShare(doc)} api={api} fullPage />;
 };

@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { fmtClock } from './tacticalUtils';
 import { SharedFormViewer } from '../personnel/SharedFormViewer';
+import { IcsAttachments } from './IcsAttachments';
 import './IrpgPhone';
 
 // FIRESCOPE ICS forms: real AcroForm fields rendered live by pdf.js; values auto-save per incident.
@@ -150,6 +151,7 @@ export const FormViewer = ({ form, urls, locked, lockedReason, onToggleLock, onB
         {onPopout && <Button size="sm" variant="outline" onClick={onPopout} title="Open this form in its own window" data-testid="ics-popout"><ExternalLink className="h-4 w-4 mr-1" /> New window</Button>}
         <Button size="sm" variant="outline" onClick={openFilled} title="Opens the filled PDF in a new tab — print or save from there" data-testid="ics-export"><Printer className="h-4 w-4 mr-1" /> Print / PDF</Button>
       </div>
+      {form.code === '201' && urls.attachments && <IcsAttachments api={api} baseUrl={urls.attachments} locked={isLocked} />}
       <div ref={wrap} onInput={onInput} onChange={onInput} className={`ics-pdf overflow-auto rounded-md bg-zinc-300 p-1 ${fullPage ? 'h-[calc(100vh-120px)]' : 'max-h-[70vh]'}`} data-testid="ics-pdf">
         {!file || !values || !width ? <div className="flex h-64 items-center justify-center text-zinc-600"><Loader2 className="h-6 w-6 animate-spin" /></div> : (
           <Document key={form.code} file={file} onLoadSuccess={onDocLoad} loading={<div className="flex h-64 items-center justify-center text-zinc-600"><Loader2 className="h-6 w-6 animate-spin" /></div>}>
@@ -206,7 +208,7 @@ export const IcsFormsPanel = ({ incident, fullPage, initialForm }) => {
   }, [api, incident.id, form, sharedDoc]);
   useEffect(() => { if (initialForm && forms.length) { const f = forms.find(x => x.code === initialForm); if (f) setForm(f); } }, [initialForm, forms]);
   const base = form ? `/tactical/incidents/${incident.id}/ics-forms/${form.code}` : '';
-  const urls = useMemo(() => form ? { pdf: `/tactical/ics-forms/${form.code}/pdf`, values: base, filled: `${base}/filled.pdf` } : null, [form, base]);
+  const urls = useMemo(() => form ? { pdf: `/tactical/ics-forms/${form.code}/pdf`, values: base, filled: `${base}/filled.pdf`, attachments: `/tactical/ics-attachments/incident/${incident.id}` } : null, [form, base, incident.id]);
   if (incident.locked) return <LockedNotice incident={incident} />;
   if (sharedDoc) return <SharedFormViewer docId={sharedDoc.id} onBack={() => setSharedDoc(null)} fullPage={fullPage} />;
   if (form) return <FormViewer form={form} urls={urls} locked={!!incident.locked} onBack={() => setForm(null)} onPopout={fullPage ? null : () => openWindow(incident.id, form.code)} api={api} fullPage={fullPage} />;

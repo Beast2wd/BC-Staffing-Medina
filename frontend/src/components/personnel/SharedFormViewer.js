@@ -9,7 +9,7 @@ export const SharedFormViewer = ({ docId, onBack, fullPage = true }) => {
   const { api } = useAuth();
   const [doc, setDoc] = useState(null);
   useEffect(() => { api.get(`/tactical/shared-ics-forms/${docId}`).then(r => setDoc(r.data)).catch(() => toast.error('Shared form not found')); }, [api, docId]);
-  const urls = useMemo(() => doc ? { pdf: `/tactical/ics-forms-catalog/${doc.code}/pdf`, values: `/tactical/shared-ics-forms/${docId}`, filled: `/tactical/shared-ics-forms/${docId}/filled.pdf` } : null, [doc, docId]);
+  const urls = useMemo(() => doc ? { pdf: `/tactical/ics-forms-catalog/${doc.code}/pdf`, values: `/tactical/shared-ics-forms/${docId}`, filled: `/tactical/shared-ics-forms/${docId}/filled.pdf`, attachments: `/tactical/ics-attachments/shared/${docId}` } : null, [doc, docId]);
   const toggleLock = async () => {
     try { const r = await api.post(`/tactical/shared-ics-forms/${docId}/lock`, { locked: !doc.locked }); setDoc(d => ({ ...d, ...r.data })); toast.success(r.data.locked ? `ICS ${doc.code} locked` : `ICS ${doc.code} unlocked`); return r.data; }
     catch (e) { toast.error(e?.response?.data?.detail || 'Could not change the lock'); return null; }
