@@ -30,9 +30,10 @@ export const MyFormRow = ({ doc: d, onOpen, onDelete, subtitle, action, testPref
           <Trash2 className="h-4 w-4" /> Delete
         </button>
       )}
-      <div style={{ transform: `translateX(${dx}px)`, transition: t.current.dragging ? 'none' : 'transform 160ms ease-out' }}
-        className={`relative flex w-full items-center gap-3 rounded-lg border border-zinc-800 bg-card px-4 py-3 hover:border-sky-500/60 ${dx !== 0 ? 'rounded-r-none' : ''}`}>
-        <button type="button" onClick={click} onTouchStart={start} onTouchMove={move} onTouchEnd={end} onTouchCancel={end} className="flex min-w-0 flex-1 items-center gap-3 text-left" data-testid={`${testPrefix}-open-${d.id}`}>
+      <div onTouchStart={start} onTouchMove={move} onTouchEnd={end} onTouchCancel={end}
+        style={{ transform: `translateX(${dx}px)`, transition: t.current.dragging ? 'none' : 'transform 160ms ease-out', touchAction: 'pan-y', WebkitTouchCallout: 'none' }}
+        className={`relative flex w-full select-none items-center gap-3 rounded-lg border border-zinc-800 bg-card px-4 py-3 hover:border-sky-500/60 ${dx !== 0 ? 'rounded-r-none' : ''}`}>
+        <button type="button" onClick={click} className="flex min-w-0 flex-1 items-center gap-3 text-left" data-testid={`${testPrefix}-open-${d.id}`}>
           <FileText className={`h-5 w-5 shrink-0 ${accent}`} />
           <span className="min-w-0 flex-1">
             <span className="block font-heading text-lg uppercase tracking-wide">ICS {d.code} <span className="font-sans normal-case tracking-normal text-sm text-muted-foreground">· {d.title}</span></span>

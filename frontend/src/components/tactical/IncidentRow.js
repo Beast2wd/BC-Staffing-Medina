@@ -32,8 +32,8 @@ export const IncidentRow = ({ incident: i, onOpen, onDelete }) => {
         </button>
       )}
       <button type="button" onClick={click} onTouchStart={start} onTouchMove={move} onTouchEnd={end} onTouchCancel={end} data-testid={`incident-row-${i.id}`}
-        style={{ transform: `translateX(${dx}px)`, transition: t.current.dragging ? 'none' : 'transform 160ms ease-out' }}
-        className={`relative w-full rounded-lg border border-zinc-800 bg-card px-4 py-3 text-left hover:border-red-500/60 ${dx !== 0 ? 'rounded-r-none' : ''}`}>
+        style={{ transform: `translateX(${dx}px)`, transition: t.current.dragging ? 'none' : 'transform 160ms ease-out', touchAction: 'pan-y', WebkitTouchCallout: 'none' }}
+        className={`relative w-full select-none rounded-lg border border-zinc-800 bg-card px-4 py-3 text-left hover:border-red-500/60 ${dx !== 0 ? 'rounded-r-none' : ''}`}>
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="font-heading text-xl uppercase tracking-wide truncate">{i.address || 'Unnamed incident'}</p>
