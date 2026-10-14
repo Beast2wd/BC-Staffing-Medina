@@ -1,0 +1,26 @@
+{
+  "summary": "Verified ICS 201 Map/Sketch attachments end-to-end across all three scopes (incident/personal/shared). BACKEND (21/21 pytest in /app/backend/tests/test_ics201_attachments.py, ~12s): (1) incident scope on 008df573-5302-4f06-9dfc-458977edbfa9 — GET [] after baseline clean, POST jpg -> 200 {id,name,content_type,size,uploaded_by}, POST ICS-213.pdf -> 200, POST text/plain -> 400, GET /{att_id} returns image/jpeg with byte-identical size, GET /ics-forms/201/filled.pdf page count == 9 (6 base ICS-201 + 1 jpg page + 2 ICS-213 pages), DELETE both -> list empty. (2) personal scope — create 201, upload jpg -> list 1, filled.pdf grows by exactly 1 page (6 -> 7). (3) shared scope — POST /shared-ics-forms {from_personal_id} copies attachment, GET /ics-attachments/shared/{sid} shows it, GET /{att_id} downloads image, POST /shared-ics-forms/{sid}/lock {locked:true} -> upload=423, delete=423, GET list still 200; unlock -> delete=200. (4) scope-restriction — POST /ics-attachments/personal/<214 doc> -> 400 'only available on ICS 201'. (5) limits — 6 uploads succeed then 7th -> 400 'Up to 6 attachments per ICS 201'; 10.5 MB PNG -> 400 'too large — 10 MB max'. (6) permissions — firefighter 1234 POST /ics-attachments/incident -> 403 'Officers only'; firefighter can upload to own personal 201 and to a BC-created shared 201 -> 200. FRONTEND (Playwright 1920x1080, BC 100002/bc123): (A) /command/ics?incident=008df573&form=201 — ics-attachments panel + ics-attachments-empty visible; set_input_files on ics-attach-file-input w/ jpg -> toast + 1 card in ics-attachments-list with <img> thumbnail; ics-attachment-delete-<id> opens dialog -> ics-attachment-delete-confirm -> card gone, empty text restored. (B) &form=214 — panel absent (null). (C) /personnel/ics-forms -> start new ICS 201 -> viewer shows panel; upload ICS-213.pdf -> card renders without <img> (PDF icon path). (D) Shared viewer /personnel/shared-ics-forms?doc=<sid> on a shared 201 with 1 attachment: pre-lock upload-btn + delete-btn present; click ics-lock-toggle -> upload-btn removed, delete-btn count=0; unlock -> both restored. All data-testids per spec (ics-attachments, ics-attachments-empty, ics-attach-upload, ics-attach-file-input, ics-attachments-list, ics-attachment-<id>, ics-attachment-open-<id>, ics-attachment-delete-<id>, ics-attachment-delete-confirm) resolved correctly.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_ics201_attachments.py",
+    "/app/test_reports/pytest/ics201_attachments.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "ics_forms_routes.py append_attachments swallows per-file exceptions and prints to stdout — good so a corrupt attachment can't block the whole PDF export, but consider structured logging instead of print() for production observability.",
+    "upload_attachment rejects >6 attachments after reading content_type but BEFORE reading file bytes (good — prevents wasting bandwidth); the 10 MB check is after await file.read() which is acceptable since UploadFile streams, though a Content-Length pre-check could reject multi-GB uploads before the full read.",
+    "attach_target for scope='incident' lazily inserts an empty ATTACH_CODE record on first write; because list_attachments uses write=False this leaves no empty record on read-only access (correct). The 'tactical_ics_forms with filled 0 and no attachments is fine to leave' note in review request matches this design.",
+    "download_attachment duplicates the per-scope query logic found in attach_target instead of reusing it (DRY) — low priority but a candidate for a shared helper."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_ics201_attachments.py",
+    "/app/test_reports/iteration_60.json"
+  ],
+  "success_rate": {"backend": "100% (21/21)", "frontend": "100% (A/B/C/D flows)"},
+  "test_credentials": "BC 100002/bc123, firefighter 1234/firefighter123 (both verified working for this suite).",
+  "seed_data_creation": "All test attachments, personal 201s, and shared 201s created during this run were deleted at end of each test class / test flow. Final incident 008df573 /ics-attachments list == []. Empty tactical_ics_forms attach-shell records (filled=0, attachments=[]) left in place per review guidance.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "test_ics201_attachments.py uses REACT_APP_BACKEND_URL from frontend/.env (export it before running). Covers all 4 'bugs/features' in the review request. If re-running, test_02_upload_jpeg stores created_ids in class-level list — don't invoke test_99_cleanup in isolation. For the UI shared-lock test the testid is 'ics-lock-toggle' (not 'inc-lock-toggle'). PDF card uses a FileText icon (no <img>); detect via presence of div[data-testid^='ics-attachment-'] with no child <img>."
+}
