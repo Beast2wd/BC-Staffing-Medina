@@ -135,6 +135,17 @@ async def save_form_values(incident_id: str, code: str, data: FormValues, user: 
     return doc
 
 
+@router.delete("/incidents/{incident_id}/ics-forms/{code}")
+async def delete_form_values(incident_id: str, code: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if inc.get("locked"):
+        raise HTTPException(status_code=423, detail="Worksheet is locked")
+    r = await db.tactical_ics_forms.delete_one(add_tenant_to_query({"incident_id": incident_id, "code": code}, user))
+    if not r.deleted_count:
+        raise HTTPException(status_code=404, detail="Form not found")
+    return {"deleted": True}
+
+
 @router.get("/incidents/{incident_id}/ics-forms/{code}/filled.pdf")
 async def filled_pdf(incident_id: str, code: str, user: dict = Depends(require_role(OFFICERS))):
     inc = await load_incident(incident_id, user)

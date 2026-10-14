@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Navbar } from '../../components/layout/Navbar';
 import { Button } from '../../components/ui/button';
-import { FileText, Loader2, ExternalLink, Share2 } from 'lucide-react';
+import { Loader2, ExternalLink, Share2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { FormPicker, FormViewer } from '../../components/tactical/IcsFormsDialog';
@@ -39,6 +39,10 @@ export default function PersonalIcsFormsPage({ mode }) {
     try { await api.delete(`/tactical/personal-ics-forms/${d.id}`); setMine(m => ({ ...m, personal: m.personal.filter(x => x.id !== d.id) })); toast.success(`ICS ${d.code} deleted`); }
     catch { toast.error('Could not delete the form'); }
   };
+  const removeIncidentForm = async (d) => {
+    try { await api.delete(`/tactical/incidents/${d.incident_id}/ics-forms/${d.code}`); setMine(m => ({ ...m, incidents: m.incidents.filter(x => !(x.incident_id === d.incident_id && x.code === d.code)) })); toast.success(`ICS ${d.code} removed from incident #${d.incident?.number}`); }
+    catch (e) { toast.error(e?.response?.data?.detail || 'Could not delete the form'); }
+  };
   // Move one of my forms to Shared ICS Forms (values carry over; the personal copy is removed)
   const share = async (tag) => {
     try { const r = await api.post('/tactical/shared-ics-forms', { from_personal_id: sharing.id, ...tag }); toast.success(`ICS ${sharing.code} shared`); setSharing(null); navigate(`/personnel/shared-ics-forms?doc=${r.data.id}`); }
@@ -72,12 +76,13 @@ export default function PersonalIcsFormsPage({ mode }) {
               {mine.incidents.length > 0 && (
                 <section className="space-y-2" data-testid="my-incident-forms">
                   <h2 className="font-heading text-lg uppercase tracking-wide text-muted-foreground">Filled on incidents</h2>
+                  <p className="text-xs text-muted-foreground">Tap to open on the board · swipe left (or hover) to delete the form from that incident.</p>
                   {mine.incidents.map(d => (
-                    <a key={`${d.incident_id}-${d.code}`} href={`/command/ics?incident=${d.incident_id}&form=${d.code}`} target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-lg border border-zinc-800 bg-card px-4 py-3 hover:border-sky-500/60" data-testid={`my-incident-form-${d.incident_id}-${d.code}`}>
-                      <FileText className="h-5 w-5 text-emerald-400 shrink-0" />
-                      <span className="min-w-0 flex-1"><span className="font-heading text-lg uppercase tracking-wide">ICS {d.code}</span><span className="block text-xs text-muted-foreground">#{d.incident?.number} · {d.incident?.address} · {d.filled} fields · {fmtClock(d.updated_at)}</span></span>
-                      <ExternalLink className="h-4 w-4 text-muted-foreground" />
-                    </a>
+                    <MyFormRow key={`${d.incident_id}-${d.code}`} doc={{ ...d, id: `${d.incident_id}-${d.code}`, incident_label: `#${d.incident?.number} · ${d.incident?.address || 'Incident'}` }} testPrefix="my-incident-form" accent="text-emerald-400"
+                      subtitle={`#${d.incident?.number} · ${d.incident?.address || 'Incident'} · ${d.filled} fields · ${fmtClock(d.updated_at)}`}
+                      onOpen={() => window.open(`/command/ics?incident=${d.incident_id}&form=${d.code}`, '_blank', 'noopener')} onDelete={removeIncidentForm}
+                      confirmText={`ICS ${d.code} will be removed from incident #${d.incident?.number} — it disappears from that command board's ICS forms and its After-Action Report too. This cannot be undone.`}
+                      action={<ExternalLink className="h-4 w-4 shrink-0 text-muted-foreground" />} />
                   ))}
                 </section>
               )}

@@ -5,7 +5,7 @@ import { fmtClock } from '../tactical/tacticalUtils';
 import { useSwipeReveal } from '../../hooks/useSwipeReveal';
 
 // ICS form row (personal or shared). Swipe left (touch) or hover (mouse) to reveal Delete; tap to open.
-export const MyFormRow = ({ doc: d, onOpen, onDelete, subtitle, action, testPrefix = 'my-form', accent = 'text-sky-400' }) => {
+export const MyFormRow = ({ doc: d, onOpen, onDelete, subtitle, action, confirmText, testPrefix = 'my-form', accent = 'text-sky-400' }) => {
   const [confirm, setConfirm] = useState(false);
   const canDelete = !!onDelete;
   const { dx, handlers, click, mouse, slide, style } = useSwipeReveal({ enabled: canDelete, onTap: () => onOpen(d) });
@@ -31,7 +31,7 @@ export const MyFormRow = ({ doc: d, onOpen, onDelete, subtitle, action, testPref
           <AlertDialogContent data-testid={`${testPrefix}-delete-dialog-${d.id}`}>
             <AlertDialogHeader>
               <AlertDialogTitle>Delete ICS {d.code}?</AlertDialogTitle>
-              <AlertDialogDescription>{d.title}{d.incident_label ? ` for ${d.incident_label}` : ''} and everything typed into it will be removed for good. This cannot be undone.</AlertDialogDescription>
+              <AlertDialogDescription>{confirmText || `${d.title}${d.incident_label ? ` for ${d.incident_label}` : ''} and everything typed into it will be removed for good. This cannot be undone.`}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel onClick={() => slide(0)} data-testid={`${testPrefix}-delete-cancel-${d.id}`}>Keep</AlertDialogCancel>
