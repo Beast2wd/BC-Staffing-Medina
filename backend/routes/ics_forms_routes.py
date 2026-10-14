@@ -91,7 +91,7 @@ async def load_incident(incident_id: str, user: dict) -> dict:
 def prefill(inc: dict, fields: dict, user: dict) -> dict:
     """Common header fields from the board when the form has never been saved."""
     now = datetime.now(timezone.utc)
-    name = inc.get("address") or f"Incident {inc.get('number')}"
+    name = inc.get("address") or (f"Incident {inc['number']}" if inc.get("number") else "")
     out = {}
     for f in fields:
         low = f.lower()
@@ -151,3 +151,93 @@ async def filled_pdf(incident_id: str, code: str, user: dict = Depends(require_r
     buf.seek(0)
     fname = f"ICS-{code}-{inc.get('number', incident_id)}.pdf"
     return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{fname}"'})
+
+
+# ---------- personal ICS forms (any signed-in member, not tied to an incident) ----------
+import uuid
+from auth import get_current_user
+
+
+def build_filled(reader: PdfReader, values: dict) -> io.BytesIO:
+    writer = PdfWriter()
+    writer.append(reader)
+    for page in writer.pages:
+        writer.update_page_form_field_values(page, values, auto_regenerate=False)
+    writer.set_need_appearances_writer(True)
+    buf = io.BytesIO()
+    writer.write(buf)
+    buf.seek(0)
+    return buf
+
+
+class NewPersonalForm(BaseModel):
+    code: str
+
+
+@router.get("/ics-forms-catalog")
+async def catalog(user: dict = Depends(get_current_user)):
+    return [{"code": c, "title": t} for c, (t, _) in ICS_FORMS.items()]
+
+
+@router.get("/ics-forms-catalog/{code}/pdf")
+async def catalog_pdf(code: str, user: dict = Depends(get_current_user)):
+    return FileResponse(str(await form_path(code)), media_type="application/pdf", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.post("/personal-ics-forms")
+async def create_personal(data: NewPersonalForm, user: dict = Depends(get_current_user)):
+    if data.code not in ICS_FORMS:
+        raise HTTPException(status_code=404, detail="Unknown ICS form")
+    fields = PdfReader(str(await form_path(data.code))).get_fields() or {}
+    now = datetime.now(timezone.utc).isoformat()
+    doc = {"id": str(uuid.uuid4()), "user_id": user.get("id"), "tenant_id": user.get("tenant_id"), "code": data.code, "title": ICS_FORMS[data.code][0],
+           "values": prefill({"address": "", "number": "", "date": now[:10]}, fields, user), "filled": 0, "created_at": now, "updated_at": now, "updated_by": user.get("name")}
+    doc["values"] = {k: v for k, v in doc["values"].items() if v}
+    await db.personal_ics_forms.insert_one(dict(doc))
+    doc.pop("_id", None)
+    return doc
+
+
+@router.get("/personal-ics-forms")
+async def my_forms(user: dict = Depends(get_current_user)):
+    mine = [d async for d in db.personal_ics_forms.find({"user_id": user.get("id")}, {"_id": 0, "values": 0}).sort("updated_at", -1)]
+    on_incidents = [d async for d in db.tactical_ics_forms.find({"tenant_id": user.get("tenant_id"), "updated_by": user.get("name")}, {"_id": 0, "values": 0}).sort("updated_at", -1)]
+    for d in on_incidents:
+        inc = await db.tactical_incidents.find_one({"id": d["incident_id"]}, {"_id": 0, "number": 1, "address": 1})
+        d["incident"] = inc
+    return {"personal": mine, "incidents": on_incidents}
+
+
+async def my_doc(doc_id: str, user: dict) -> dict:
+    doc = await db.personal_ics_forms.find_one({"id": doc_id, "user_id": user.get("id")}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Form not found")
+    return doc
+
+
+@router.get("/personal-ics-forms/{doc_id}")
+async def get_personal(doc_id: str, user: dict = Depends(get_current_user)):
+    return await my_doc(doc_id, user)
+
+
+@router.put("/personal-ics-forms/{doc_id}")
+async def save_personal(doc_id: str, data: FormValues, user: dict = Depends(get_current_user)):
+    await my_doc(doc_id, user)
+    values = {k: v for k, v in data.values.items() if v not in (None, "")}
+    upd = {"values": values, "filled": len(values), "updated_at": datetime.now(timezone.utc).isoformat(), "updated_by": user.get("name")}
+    await db.personal_ics_forms.update_one({"id": doc_id, "user_id": user.get("id")}, {"$set": upd})
+    return {"id": doc_id, **upd}
+
+
+@router.delete("/personal-ics-forms/{doc_id}")
+async def delete_personal(doc_id: str, user: dict = Depends(get_current_user)):
+    await my_doc(doc_id, user)
+    await db.personal_ics_forms.delete_one({"id": doc_id, "user_id": user.get("id")})
+    return {"deleted": True}
+
+
+@router.get("/personal-ics-forms/{doc_id}/filled.pdf")
+async def personal_filled(doc_id: str, user: dict = Depends(get_current_user)):
+    doc = await my_doc(doc_id, user)
+    buf = build_filled(PdfReader(str(await form_path(doc["code"]))), doc.get("values") or {})
+    return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="ICS-{doc["code"]}.pdf"'})

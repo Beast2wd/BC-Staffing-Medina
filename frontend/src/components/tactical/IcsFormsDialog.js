@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Document, Page } from 'react-pdf';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../ui/dialog';
 import { Button } from '../ui/button';
@@ -8,7 +8,7 @@ import { useAuth } from '../../context/AuthContext';
 import './IrpgPhone';
 
 // FIRESCOPE ICS forms: real AcroForm fields rendered live by pdf.js; values auto-save per incident.
-const FormPicker = ({ forms, saved, onPick }) => {
+export const FormPicker = ({ forms, saved, onPick }) => {
   const [q, setQ] = useState('');
   const list = forms.filter(f => !q || `${f.code} ${f.title}`.toLowerCase().includes(q.toLowerCase()));
   return (
@@ -34,7 +34,8 @@ const FormPicker = ({ forms, saved, onPick }) => {
   );
 };
 
-const FormViewer = ({ incident, form, onBack, api, fullPage }) => {
+// urls: { pdf, values (GET/PUT), filled } · works for incident-bound and personal forms
+export const FormViewer = ({ form, urls, locked, onBack, onPopout, api, fullPage }) => {
   const [file, setFile] = useState(null);
   const [pages, setPages] = useState(0);
   const [values, setValues] = useState(null);
@@ -42,27 +43,25 @@ const FormViewer = ({ incident, form, onBack, api, fullPage }) => {
   const [width, setWidth] = useState(null);
   const wrap = useRef(null);
   const timer = useRef(null);
-  const base = `/tactical/incidents/${incident.id}/ics-forms/${form.code}`;
-  const locked = !!incident.locked;
   const loaded = useRef(false);
   useEffect(() => {
     if (loaded.current) return undefined;
     loaded.current = true;
-    Promise.all([api.get(`/tactical/ics-forms/${form.code}/pdf`, { responseType: 'blob' }), api.get(base)])
+    Promise.all([api.get(urls.pdf, { responseType: 'blob' }), api.get(urls.values)])
       .then(([pdf, vals]) => { setFile(pdf.data); setValues(vals.data.values || {}); })
       .catch(() => toast.error('Could not load this ICS form'));
     const measure = () => setWidth(Math.max(320, Math.min(1000, (wrap.current?.clientWidth || window.innerWidth) - 12)));
     measure();
     window.addEventListener('orientationchange', measure);
     return () => window.removeEventListener('orientationchange', measure);
-  }, [api, base, form.code]);
+  }, [api, urls, form.code]);
   const persist = useCallback((next) => {
     clearTimeout(timer.current);
     setStatus('saving');
     timer.current = setTimeout(async () => {
-      try { await api.put(base, { values: next }); setStatus('saved'); } catch (e) { setStatus('error'); toast.error(e?.response?.data?.detail || 'Save failed'); }
+      try { await api.put(urls.values, { values: next }); setStatus('saved'); } catch (e) { setStatus('error'); toast.error(e?.response?.data?.detail || 'Save failed'); }
     }, 700);
-  }, [api, base]);
+  }, [api, urls]);
   // pdf.js names every widget input after its field; one delegated listener catches typing on every page
   const onInput = (e) => {
     const el = e.target; const name = el.getAttribute('name') || el.dataset.fieldName;
@@ -102,10 +101,17 @@ const FormViewer = ({ incident, form, onBack, api, fullPage }) => {
     setPages(pdf.numPages);
   };
   const openFilled = async () => {
+    const win = window.open('', '_blank');
+    if (win) win.document.write('<title>ICS ' + form.code + '</title><p style="font:14px sans-serif;padding:24px">Building your filled ICS ' + form.code + ' PDF…</p>');
     try {
-      const r = await api.get(`${base}/filled.pdf`, { responseType: 'blob' });
-      const url = URL.createObjectURL(r.data); window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch { toast.error('Could not build the filled PDF'); }
+      const r = await api.get(urls.filled, { responseType: 'blob' });
+      const url = URL.createObjectURL(new Blob([r.data], { type: 'application/pdf' }));
+      const safari = /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent);
+      if (win && safari) win.location.href = url; // Safari/iPad: native PDF viewer with share/print
+      else if (win) { win.document.open(); win.document.write(`<!doctype html><title>ICS ${form.code}</title><body style="margin:0"><iframe src="${url}" style="border:0;width:100vw;height:100vh" title="ICS ${form.code}"></iframe></body>`); win.document.close(); }
+      else { const a = document.createElement('a'); a.href = url; a.download = `ICS-${form.code}.pdf`; document.body.appendChild(a); a.click(); a.remove(); }
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+    } catch { if (win) win.close(); toast.error('Could not build the filled PDF'); }
   };
   return (
     <div className="space-y-2" data-testid="ics-viewer">
@@ -113,8 +119,8 @@ const FormViewer = ({ incident, form, onBack, api, fullPage }) => {
         <Button variant="ghost" size="sm" onClick={onBack} data-testid="ics-back"><ArrowLeft className="h-4 w-4 mr-1" /> All forms</Button>
         <p className="font-heading uppercase tracking-wide">ICS {form.code} <span className="text-muted-foreground font-sans normal-case tracking-normal text-sm">· {form.title}</span></p>
         <span className="ml-auto text-xs text-muted-foreground" data-testid="ics-save-status">{status === 'saving' ? 'Saving…' : status === 'saved' ? <span className="inline-flex items-center gap-1 text-emerald-400"><Check className="h-3 w-3" /> Saved</span> : status === 'error' ? <span className="text-red-400">Not saved</span> : locked ? 'Worksheet locked — read only' : 'Auto-saves as you type'}</span>
-        {!fullPage && <Button size="sm" variant="outline" onClick={() => openWindow(incident.id, form.code)} title="Open this form in its own window" data-testid="ics-popout"><ExternalLink className="h-4 w-4 mr-1" /> New window</Button>}
-        <Button size="sm" variant="outline" onClick={openFilled} data-testid="ics-export"><Printer className="h-4 w-4 mr-1" /> Print / PDF</Button>
+        {onPopout && <Button size="sm" variant="outline" onClick={onPopout} title="Open this form in its own window" data-testid="ics-popout"><ExternalLink className="h-4 w-4 mr-1" /> New window</Button>}
+        <Button size="sm" variant="outline" onClick={openFilled} title="Opens the filled PDF in a new tab — print or save from there" data-testid="ics-export"><Printer className="h-4 w-4 mr-1" /> Print / PDF</Button>
       </div>
       <div ref={wrap} onInput={onInput} onChange={onInput} className={`ics-pdf overflow-auto rounded-md bg-zinc-300 p-1 ${fullPage ? 'h-[calc(100vh-120px)]' : 'max-h-[70vh]'}`} data-testid="ics-pdf">
         {!file || !values || !width ? <div className="flex h-64 items-center justify-center text-zinc-600"><Loader2 className="h-6 w-6 animate-spin" /></div> : (
@@ -143,14 +149,16 @@ export const IcsFormsPanel = ({ incident, fullPage, initialForm }) => {
     api.get(`/tactical/incidents/${incident.id}/ics-forms`).then(r => setSaved(Object.fromEntries(r.data.map(d => [d.code, d])))).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, incident.id, form, initialForm]);
-  return form ? <FormViewer incident={incident} form={form} onBack={() => setForm(null)} api={api} fullPage={fullPage} /> : <FormPicker forms={forms} saved={saved} onPick={setForm} />;
+  const base = form ? `/tactical/incidents/${incident.id}/ics-forms/${form.code}` : '';
+  const urls = useMemo(() => form ? { pdf: `/tactical/ics-forms/${form.code}/pdf`, values: base, filled: `${base}/filled.pdf` } : null, [form, base]);
+  return form ? <FormViewer form={form} urls={urls} locked={!!incident.locked} onBack={() => setForm(null)} onPopout={fullPage ? null : () => openWindow(incident.id, form.code)} api={api} fullPage={fullPage} /> : <FormPicker forms={forms} saved={saved} onPick={setForm} />;
 };
 
 export const IcsFormsDialog = ({ open, onOpenChange, incident }) => (
   <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="max-w-5xl" data-testid="ics-dialog">
       <div className="flex items-center gap-3 pr-8">
-        <DialogTitle className="font-heading uppercase tracking-wide">ICS Forms — FIRESCOPE</DialogTitle>
+        <DialogTitle className="font-heading uppercase tracking-wide">ICS Forms</DialogTitle>
         <Button size="sm" variant="outline" className="ml-auto" onClick={() => { openWindow(incident.id); onOpenChange(false); }} data-testid="ics-open-window"><ExternalLink className="h-4 w-4 mr-1" /> Open in new window</Button>
       </div>
       <DialogDescription className="sr-only">Fillable ICS forms for incident #{incident.number}. Entries save to this incident.</DialogDescription>

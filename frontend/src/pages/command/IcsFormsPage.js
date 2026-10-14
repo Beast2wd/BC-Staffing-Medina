@@ -21,7 +21,7 @@ export default function IcsFormsPage() {
       <div className="mx-auto max-w-[1100px] space-y-3">
         <div className="flex flex-wrap items-center gap-3">
           <div>
-            <p className="text-[11px] uppercase tracking-[0.2em] text-sky-400 font-semibold">ICS Forms — FIRESCOPE</p>
+            <p className="text-[11px] uppercase tracking-[0.2em] text-sky-400 font-semibold">ICS Forms</p>
             <h1 className="font-heading text-2xl md:text-3xl uppercase tracking-wide leading-none" data-testid="ics-page-title">{incident ? `#${incident.number} · ${incident.address || 'Incident'}` : 'Loading…'}</h1>
           </div>
           {incident && <Link to={`/command/tactical?id=${incident.id}`} className="ml-auto inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground" data-testid="ics-page-board-link"><ArrowLeft className="h-4 w-4" /> Tactical board</Link>}

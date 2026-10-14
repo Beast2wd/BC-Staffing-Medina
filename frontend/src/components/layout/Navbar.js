@@ -312,6 +312,16 @@ export const Navbar = () => {
                   <Hand className="h-4 w-4" /> Volunteer
                 </Link>
               </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to="/personnel/ics-forms" className="flex items-center gap-2" data-testid="nav-ics-forms">
+                  <FileText className="h-4 w-4" /> ICS Forms
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to="/personnel/my-ics-forms" className="flex items-center gap-2" data-testid="nav-my-ics-forms">
+                  <FileText className="h-4 w-4" /> My ICS Forms
+                </Link>
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
 
@@ -575,6 +585,13 @@ export const Navbar = () => {
             </Link>
             <Link to="/volunteer" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-volunteer" onClick={() => setMobileMenuOpen(false)}>
               <Hand className="h-4 w-4 inline mr-2" /> Volunteer
+            </Link>
+
+            <Link to="/personnel/ics-forms" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-ics-forms" onClick={() => setMobileMenuOpen(false)}>
+              <FileText className="h-4 w-4 inline mr-2" /> ICS Forms
+            </Link>
+            <Link to="/personnel/my-ics-forms" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-my-ics-forms" onClick={() => setMobileMenuOpen(false)}>
+              <FileText className="h-4 w-4 inline mr-2" /> My ICS Forms
             </Link>
             
             {/* Reports */}
