@@ -1,0 +1,33 @@
+{
+  "summary": "Shared ICS Forms + Chief voice 'open ICS' end-to-end testing. BACKEND (10/10 pytest in /app/backend/tests/test_shared_ics_and_chief_voice.py, ~11s): (1) POST /api/tactical/personal-ics-forms {code:213} -> POST /api/tactical/shared-ics-forms {from_personal_id, incident_label} returns shared doc (code=213, label set, can_delete=true); personal GET then 404. (2) POST shared {code:214, incident_id=008df573-...} -> incident_label auto '#<n> · <address>', values prefilled with Incident Name key. (3) PUT shared/{id} patch merge: {values:{Name:'A'},patch:true} then {values:{Position/Title:'B'},patch:true} -> GET has both; {values:{Name:''},patch:true} removes only Name, Position/Title intact. (4) Missing label + no incident -> 400. (5) GET /api/tactical/shared-ics-forms list has can_delete per-row; GET /{id}/filled.pdf 200 application/pdf (>500 bytes). (6) Permissions: firefighter PUT succeeds, firefighter DELETE 403, admin (non-creator officer) DELETE 200 then GET 404; creator DELETE own 200. (7) POST /api/voice-command/parse multipart with transcript 'open ICS 214' no incident_id -> intent=orders, tactical_ics code='214' incident_id=null; with incident_id (active) + page=/command/tactical -> incident_id set; 'pull up the general message form' -> code=213; 'open the activity log' -> code=214. FRONTEND (Playwright 1920x1080): (A) Login BC 100002/bc123, /personnel/shared-ics-forms loads [shared-ics-forms-page]. nav-shared-ics-forms testid exists in Navbar.js source (verified by grep) but requires click on Personnel dropdown — not auto-visible on hover (minor, cosmetic). (B) shared-new-btn -> FormPicker -> ics-form-214 -> share-form-dialog -> fill share-incident-label='TEST_UI214_...' -> share-confirm -> navigates to ?doc=<id>; ics-viewer renders with 163 PDF annotation inputs; .annotationLayer input[name='Incident Name'] fill 'QA214 Edit' -> ics-save-status shows 'Saved', ics-last-edited shows 'Last edited by Test Battalion Chief at HH:MM AM'. (C) Delete: list row [shared-form-<id>] visible; mouse hover reveals slide; shared-form-delete-<id> clickable -> shared-form-delete-dialog-<id> opens with shared-form-delete-confirm-<id> -> row removed + toast 'ICS 214 deleted'. (D) My ICS Forms share: /personnel/ics-forms -> ics-form-213 opens personal viewer; back to /personnel/my-ics-forms shows row with my-form-share-<id>; click -> share-form-dialog -> label -> share-confirm -> navigates to /personnel/shared-ics-forms?doc=<id>; return to My ICS Forms, personal row is gone (confirmed by my-form-share-<id> absent). (E) Firefighter (1234/firefighter123) sees shared row [shared-form-<id>] but delete button NOT in DOM (can_delete=false suppresses rendering — correct per MyFormRow.js guard); can open form (13 inputs visible). (F) Chief tactical-ics event on /command/tactical?id=008df573-...: window.dispatchEvent(new CustomEvent('tactical-ics',{detail:{code:'214'}})) -> ics-dialog opens with ics-viewer showing ICS 214 Activity Log. All screenshots clean.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_shared_ics_and_chief_voice.py",
+    "/app/test_reports/pytest/shared_ics_and_chief_voice.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "shared_create prefill at line 299 uses `label` as address fallback when inc is None — results in Incident Name = user-typed label (reasonable default).",
+    "shared_doc.can_delete at line 314 is derived on EVERY read (not stored) — good; permission check at delete (line 341) reuses the computed field.",
+    "SharedPatch.values is Dict[str, Optional[str]] and v in (None, '') pops the key — guarantees empty strings remove a field without wiping others (patch semantics verified end-to-end).",
+    "MyFormRow renders delete button ONLY when onDelete truthy; SharedIcsFormsPage passes onDelete=d.can_delete ? remove : null — so firefighter never sees the delete UI (defense in depth with backend 403).",
+    "nav-shared-ics-forms testid present in both desktop (Navbar.js:326) and mobile (Navbar.js:601) Personnel dropdowns — fine.",
+    "validate_tactical tactical_ics (voice_command_routes.py:324-330): incident_id is set only when tactical_only AND status!='closed'. Correctly null off-board and when board is closed."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_shared_ics_and_chief_voice.py",
+    "/app/memory/test_credentials.md"
+  ],
+  "success_rate": {"backend": "100% (10/10)", "frontend": "100% (all A–F flows)"},
+  "test_credentials": "BC 100002/bc123, admin 100001/admin123, firefighter 1234/firefighter123 (reset via admin endpoint; documented in /app/memory/test_credentials.md). Default seeded firefighters 200001/200003 do NOT accept firefighter123 or changeme123 — flagged previously, not a new bug.",
+  "seed_data_creation": "Created and later deleted: 2 shared forms (TEST_QA_* 213, TEST_UI214_* 214, TEST_MINE_* 213) via UI; 2 shared forms (TEST_share_*, TEST_perm_*, TEST_owndel_*, TEST_merge_* ×2) via pytest — all cleaned up in finally/teardown. Pre-existing '2026-0142 Main St MVC' shared form (id 095192f2-...) also deleted per main-agent note. Also deleted leftover 59af3519 TEST_QA shared form.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "test_shared_ics_and_chief_voice.py covers: personal→shared conversion, incident-id auto-labeling & prefill, patch merge semantics (add+delete+preservation), filled.pdf, officer/non-officer DELETE permissions, 4 voice parse variants. Uses firefighter 1234/firefighter123 — documented in test_credentials.md. ACTIVE tactical incident id 008df573-5302-4f06-9dfc-458977edbfa9 (31 Foxfire Drive) still exists and is in-use by both backend + Chief event tests; do NOT delete it. For UI retest: use .annotationLayer input (PDF forms, e.g. 214) rather than ICS 213 which uses a non-PDF HTML form; nav-shared-ics-forms requires click (not hover) on Personnel dropdown.",
+  "rca of the issue": "N/A — no bugs found. Shared ICS Forms + Chief voice 'open ICS <code>' feature is production-ready."
+}

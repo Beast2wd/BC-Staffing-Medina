@@ -22,6 +22,12 @@
 - **Role**: Firefighter
 - **Note**: View-only access to Daily Worksheet (no edit, no remarks). Must change password on first login.
 
+## Firefighter Account (QA testing, verified 2026-01-14)
+- **Payroll Number**: 1234
+- **Password**: firefighter123
+- **Role**: Firefighter (name: "Test John Doe")
+- **Note**: Password set via admin reset-password endpoint; must_change_password=False. Use this account for non-officer / can_delete=false shared-ics-form tests.
+
 ## View-Only Roles
 The following roles have view-only access to Daily Worksheet (can see staffing grid but cannot edit and cannot see remarks/notes):
 - Firefighter
