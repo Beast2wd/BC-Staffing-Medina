@@ -1511,3 +1511,4 @@ NOTE: auth changes require integration_expert playbook first.
 
 
 - 2026-10-14: **Locked worksheets outlined in red** on the Command landing page (`IncidentRow`): red border + ring and a red LOCKED badge (`incident-row-locked-<id>`, `data-locked`). Screenshot-verified.
+- 2026-10-14: Weather Check reminder dialog (`WeatherReminder.js`) footer overflowed on iPad (blue "Pull current weather" spilled outside). Fixed: `sm:max-w-xl` content, footer `flex-col-reverse` on phones (primary first) / single wrapping row on sm+, no nested flex div. Verified at 1024 and 390 px.

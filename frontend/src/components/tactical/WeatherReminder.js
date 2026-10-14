@@ -28,19 +28,17 @@ export const WeatherReminder = ({ incident, act }) => {
   const scrollToLog = () => { setOpen(false); document.querySelector('[data-testid="wx-temp"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => document.querySelector('[data-testid="wx-temp"]')?.focus(), 400); };
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogContent data-testid="weather-reminder">
+      <AlertDialogContent className="sm:max-w-xl" data-testid="weather-reminder">
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2 font-heading uppercase tracking-wide"><CloudSun className="h-5 w-5 text-sky-400" /> Weather check</AlertDialogTitle>
           <AlertDialogDescription>
             {lastObs ? `Last weather observation was ${minutes} minutes ago.` : `No weather logged yet — ${minutes} minutes into the incident.`} Base all actions on current and expected fire behavior: pull or log fresh temp, RH and winds and pass them to all personnel.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter className="sm:justify-between">
-          <AlertDialogCancel onClick={() => setSnoozedUntil(Date.now() + 10 * 60000)} data-testid="weather-reminder-snooze">Snooze 10 min</AlertDialogCancel>
-          <div className="flex gap-2">
-            <AlertDialogAction onClick={scrollToLog} className="bg-zinc-700 hover:bg-zinc-600" data-testid="weather-reminder-manual"><PencilLine className="h-4 w-4 mr-1.5" /> Log manually</AlertDialogAction>
-            <AlertDialogAction onClick={() => act('post', '/brush/weather/auto')} className="bg-sky-700 hover:bg-sky-600" data-testid="weather-reminder-pull"><CloudDownload className="h-4 w-4 mr-1.5" /> Pull current weather</AlertDialogAction>
-          </div>
+        <AlertDialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+          <AlertDialogCancel onClick={() => setSnoozedUntil(Date.now() + 10 * 60000)} className="mt-0 w-full sm:mr-auto sm:w-auto" data-testid="weather-reminder-snooze">Snooze 10 min</AlertDialogCancel>
+          <AlertDialogAction onClick={scrollToLog} className="w-full bg-zinc-700 hover:bg-zinc-600 sm:w-auto" data-testid="weather-reminder-manual"><PencilLine className="h-4 w-4 mr-1.5" /> Log manually</AlertDialogAction>
+          <AlertDialogAction onClick={() => act('post', '/brush/weather/auto')} className="w-full bg-sky-700 hover:bg-sky-600 sm:w-auto" data-testid="weather-reminder-pull"><CloudDownload className="h-4 w-4 mr-1.5" /> Pull current weather</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
