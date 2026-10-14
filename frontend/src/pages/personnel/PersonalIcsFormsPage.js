@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Navbar } from '../../components/layout/Navbar';
-import { Button } from '../../components/ui/button';
-import { FileText, Trash2, Loader2, ExternalLink } from 'lucide-react';
+import { FileText, Loader2, ExternalLink } from 'lucide-react';
+import { MyFormRow } from '../../components/personnel/MyFormRow';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { FormPicker, FormViewer } from '../../components/tactical/IcsFormsDialog';
@@ -33,8 +33,8 @@ export default function PersonalIcsFormsPage({ mode }) {
     catch (e) { toast.error(e?.response?.data?.detail || 'Could not open the form'); }
   };
   const remove = async (d) => {
-    if (!window.confirm(`Delete your ICS ${d.code}? This cannot be undone.`)) return;
-    await api.delete(`/tactical/personal-ics-forms/${d.id}`); setMine(m => ({ ...m, personal: m.personal.filter(x => x.id !== d.id) }));
+    try { await api.delete(`/tactical/personal-ics-forms/${d.id}`); setMine(m => ({ ...m, personal: m.personal.filter(x => x.id !== d.id) })); toast.success(`ICS ${d.code} deleted`); }
+    catch { toast.error('Could not delete the form'); }
   };
   return (
     <div className="min-h-screen bg-background" data-testid={mode === 'all' ? 'ics-forms-page' : 'my-ics-forms-page'}>
@@ -55,16 +55,8 @@ export default function PersonalIcsFormsPage({ mode }) {
               <section className="space-y-2" data-testid="my-personal-forms">
                 <h2 className="font-heading text-lg uppercase tracking-wide text-muted-foreground">My forms</h2>
                 {mine.personal.length === 0 && <p className="text-sm text-muted-foreground">Nothing saved yet — <Link to="/personnel/ics-forms" className="underline">start a form</Link>.</p>}
-                {mine.personal.map(d => (
-                  <div key={d.id} className="flex items-center gap-3 rounded-lg border border-zinc-800 bg-card px-4 py-3" data-testid={`my-form-${d.id}`}>
-                    <FileText className="h-5 w-5 text-sky-400 shrink-0" />
-                    <button type="button" onClick={() => setParams({ doc: d.id })} className="min-w-0 flex-1 text-left" data-testid={`my-form-open-${d.id}`}>
-                      <p className="font-heading text-lg uppercase tracking-wide">ICS {d.code} <span className="font-sans normal-case tracking-normal text-sm text-muted-foreground">· {d.title}</span></p>
-                      <p className="text-xs text-muted-foreground">{d.filled} fields · updated {fmtClock(d.updated_at)}</p>
-                    </button>
-                    <Button variant="ghost" size="icon" onClick={() => remove(d)} className="text-muted-foreground hover:text-red-400" data-testid={`my-form-delete-${d.id}`}><Trash2 className="h-4 w-4" /></Button>
-                  </div>
-                ))}
+                {mine.personal.length > 0 && <p className="text-xs text-muted-foreground">Swipe left on a form (or hover) to delete it.</p>}
+                {mine.personal.map(d => <MyFormRow key={d.id} doc={d} onOpen={(x) => setParams({ doc: x.id })} onDelete={remove} />)}
               </section>
               {mine.incidents.length > 0 && (
                 <section className="space-y-2" data-testid="my-incident-forms">
