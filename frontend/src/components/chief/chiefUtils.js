@@ -62,6 +62,11 @@ const executeTactical = async (api, o) => {
   if (o.type === 'tactical_terminate') return done((await api.post(`${base}/terminate`)).data);
   if (o.type === 'tactical_note') return done((await api.post(`${base}/notes`, { text: o.text })).data);
   if (o.type === 'tactical_irpg') { window.dispatchEvent(new CustomEvent('tactical-irpg', { detail: { target: o.target || '' } })); return { record_type: 'tactical', record_id: o.incident_id, lookup: true }; }
+  if (o.type === 'tactical_ics') {
+    if (o.incident_id) { window.dispatchEvent(new CustomEvent('tactical-ics', { detail: { code: o.code } })); return { record_type: 'tactical', record_id: o.incident_id, lookup: true }; }
+    const { data } = await api.post('/tactical/personal-ics-forms', { code: o.code }); // off the board: a new form under My ICS Forms
+    return { record_type: 'personal_ics_form', record_id: data.id, lookup: true, navigate_to: `/personnel/my-ics-forms?doc=${data.id}` };
+  }
   throw new Error('Unknown tactical order');
 };
 

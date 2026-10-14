@@ -322,6 +322,11 @@ export const Navbar = () => {
                   <FileText className="h-4 w-4" /> My ICS Forms
                 </Link>
               </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to="/personnel/shared-ics-forms" className="flex items-center gap-2" data-testid="nav-shared-ics-forms">
+                  <FileText className="h-4 w-4" /> Shared ICS Forms
+                </Link>
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
 
@@ -592,6 +597,9 @@ export const Navbar = () => {
             </Link>
             <Link to="/personnel/my-ics-forms" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-my-ics-forms" onClick={() => setMobileMenuOpen(false)}>
               <FileText className="h-4 w-4 inline mr-2" /> My ICS Forms
+            </Link>
+            <Link to="/personnel/shared-ics-forms" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-shared-ics-forms" onClick={() => setMobileMenuOpen(false)}>
+              <FileText className="h-4 w-4 inline mr-2" /> Shared ICS Forms
             </Link>
             
             {/* Reports */}

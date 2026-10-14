@@ -44,9 +44,12 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
   const [irpgOpen, setIrpgOpen] = useState(false);
   const [irpgTarget, setIrpgTarget] = useState('');
   const [icsOpen, setIcsOpen] = useState(false);
+  const [icsForm, setIcsForm] = useState(null);
   useEffect(() => {
     const h = (e) => { setIrpgTarget(e.detail?.target || ''); setIrpgOpen(true); };
-    window.addEventListener('tactical-irpg', h); return () => window.removeEventListener('tactical-irpg', h);
+    const ics = (e) => { setIcsForm(e.detail?.code || null); setIcsOpen(true); };
+    window.addEventListener('tactical-irpg', h); window.addEventListener('tactical-ics', ics);
+    return () => { window.removeEventListener('tactical-irpg', h); window.removeEventListener('tactical-ics', ics); };
   }, []);
   const [newGroup, setNewGroup] = useState('');
   useEffect(() => { if (openPanel === 'par') { setParOpen(true); onPanelHandled?.(); } }, [openPanel, onPanelHandled]);
@@ -82,7 +85,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
         </div>} />
       <IrpgPhone open={irpgOpen} onOpenChange={(o) => { setIrpgOpen(o); if (!o) setIrpgTarget(''); }} target={irpgTarget} />
       {isBrush(incident) && <WeatherReminder incident={incident} act={act} />}
-      <IcsFormsDialog open={icsOpen} onOpenChange={setIcsOpen} incident={incident} />
+      <IcsFormsDialog open={icsOpen} onOpenChange={(o) => { setIcsOpen(o); if (!o) setIcsForm(null); }} incident={incident} initialForm={icsForm} />
       <BenchmarksBar incident={incident} act={act} />
       {isBrush(incident) && <BrushPanel incident={incident} act={act} />}
       <div className="flex gap-3 overflow-x-auto pb-3 items-stretch min-h-[60vh]" data-testid="board-columns">

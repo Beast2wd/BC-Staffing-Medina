@@ -22,6 +22,7 @@ from auth import require_role, get_shift_for_date
 from models import UserRole
 from tenant_utils import add_tenant_to_query, get_tenant_id
 from routes.fillin_routes import dept_now
+from routes.ics_forms_routes import ICS_FORMS
 
 router = APIRouter(prefix="/voice-command", tags=["Voice Command"])
 
@@ -264,6 +265,7 @@ TACTICAL WORKSHEET (ICS command board) orders — only when the officer is talki
 - {{"type":"tactical_terminate"}}  — "terminate command", "incident is over", "close the incident", "all units released" (stops the clock and closes the board)
 - {{"type":"tactical_note", "text"}}  — "note: second line stretched", "log that the roof is sagging"
 - {{"type":"tactical_irpg", "target"}}  — "open the IRPG", "open the IRPG to LCES", "pull up the 10 and 18", "IRPG fire behavior", "show me the medical incident report", "IRPG page 45", "look up escape routes in the IRPG". target = section name ("LCES", "10 & 18", "Fire Behavior", "Medical", "Briefing", "Risk Management"), a page number, or the search words; empty if just "open the IRPG". This is a read-only lookup on brush/grass fire boards.
+- {{"type":"tactical_ics", "code"}}  — "open ICS 214", "pull up the activity log", "open the general message form", "ICS two thirteen", "I need a 204". code is one of {json.dumps(ICS_CODES)} (match by number or by title: {ICS_TITLES}). Works WITH or WITHOUT an active board (never answer 'no active command board' for this one). Read-only lookup, no confirmation.
 - "close out" / "close" / "that's all" / "never mind" on its own is NOT an order — it dismisses Chief: intent "unknown", clarification "Closing out." Never map it to tactical_terminate.
 
 Rules:
@@ -288,15 +290,19 @@ BRUSH_BENCHMARKS_VOICE = [("recon", "Recon Done"), ("life", "Life Safety Address
                           ("mopup", "Mop-Up Done"), ("customer", "Customer OK")]
 
 
+ICS_CODES = list(ICS_FORMS.keys())
+ICS_TITLES = "; ".join(f"{c} = {t}" for c, (t, _) in ICS_FORMS.items())
+
+
 def tactical_block(ctx: dict) -> str:
     t = ctx.get("tactical")
     mode = ("FIREGROUND MODE: the officer is standing on the Tactical Worksheet for THIS incident. Interpret EVERY order as a fireground order (tactical_*) for this incident only — "
             "never emit fill_in/return/leave/overtime/report orders here (if asked, intent 'unknown' with clarification 'Leave the tactical worksheet to give staffing orders'). "
             "Questions about the incident, crews, benchmarks, weather or the platform are fine.\n") if ctx.get("tactical_only") else ""
     if t and t.get("status") == "closed":
-        return mode + f"TACTICAL WORKSHEET: incident #{t.get('number')} is CLOSED (command terminated). Only questions about it are possible; any order => clarification 'Command was terminated on this incident — reopen it on the board first'."
+        return mode + f"TACTICAL WORKSHEET: incident #{t.get('number')} is CLOSED (command terminated). Only questions about it are possible; any order except tactical_ics => clarification 'Command was terminated on this incident — reopen it on the board first'."
     if not t:
-        return "TACTICAL WORKSHEET: no active command board. Only tactical_start is possible (any other tactical order => clarification 'There is no active command board — say start a tactical worksheet first')."
+        return "TACTICAL WORKSHEET: no active command board. Only tactical_start and tactical_ics are possible (any other tactical order => clarification 'There is no active command board — say start a tactical worksheet first')."
     gname = {g["id"]: g["name"] for g in t.get("groups", [])}
     units = "\n".join(f"  - unit_id={u['id']} | {(u.get('agency') + ' ') if u.get('agency') else ''}{u['name']}" + (f" (Sta {u['station_number']})" if u.get("station_number") else "") + f" | crew {u.get('crew_count', 0)}: {', '.join(c['name'] for c in u.get('crew', [])) or 'n/a'} | status={u.get('status')} | group={gname.get(u.get('group_id')) or '-'}" for u in t.get("units", []))
     groups = "\n".join(f"  - group_id={g['id']} | {g['name']}" + (f" | supervisor {g['supervisor']}" if g.get("supervisor") else "") for g in t.get("groups", []))
@@ -315,6 +321,13 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
             return {"type": "invalid", "problem": f"You're already on command board #{t.get('number')}. Tap “Another incident” to open a second board."}
         addr = (o.get("address") or "").strip()
         return {"type": "tactical_start", "address": addr, "date": ctx["date"], "summary": f"Open a command board{' at ' + addr if addr else ''} with today's rigs"}
+    if typ == "tactical_ics":
+        code = re.sub(r"[^A-Z0-9]", "", str(o.get("code") or "").upper().replace("ICS", ""))
+        if code not in ICS_FORMS:
+            return {"type": "invalid", "problem": "Which ICS form? Say the number, like ICS 214."}
+        on_board = bool(ctx.get("tactical_only") and t and t.get("status") != "closed")
+        return {"type": "tactical_ics", "code": code, "incident_id": t["id"] if on_board else None,
+                "summary": f"Open ICS {code} · {ICS_FORMS[code][0]}" + ("" if on_board else " in My ICS Forms")}
     if not t:
         return {"type": "invalid", "problem": "There is no active command board — say “start a tactical worksheet” first."}
     base = {"incident_id": t["id"]}

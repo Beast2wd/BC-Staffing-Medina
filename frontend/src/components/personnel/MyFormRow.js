@@ -5,15 +5,16 @@ import { fmtClock } from '../tactical/tacticalUtils';
 
 const REVEAL = 104;
 
-// Personal ICS form row. Swipe left (touch) or hover (mouse) to reveal Delete; tap to open.
-export const MyFormRow = ({ doc: d, onOpen, onDelete }) => {
+// ICS form row (personal or shared). Swipe left (touch) or hover (mouse) to reveal Delete; tap to open.
+export const MyFormRow = ({ doc: d, onOpen, onDelete, subtitle, action, testPrefix = 'my-form', accent = 'text-sky-400' }) => {
   const [dx, setDx] = useState(0);
   const [confirm, setConfirm] = useState(false);
   const t = useRef({ x: 0, y: 0, dragging: false, moved: false, dx: 0, touchedAt: 0 });
+  const canDelete = !!onDelete;
   const slide = (v) => { t.current.dx = v; setDx(v); };
   const start = (e) => { const p = e.touches[0]; t.current = { ...t.current, x: p.clientX, y: p.clientY, dragging: true, moved: false, base: t.current.dx, touchedAt: Date.now() }; };
   const move = (e) => {
-    if (!t.current.dragging) return;
+    if (!t.current.dragging || !canDelete) return;
     const p = e.touches[0]; const ddx = p.clientX - t.current.x, ddy = p.clientY - t.current.y;
     if (Math.abs(ddy) > Math.abs(ddx) && !t.current.moved) { t.current.dragging = false; return; }
     if (Math.abs(ddx) > 6) t.current.moved = true;
@@ -21,33 +22,39 @@ export const MyFormRow = ({ doc: d, onOpen, onDelete }) => {
   };
   const end = () => { if (!t.current.dragging) return; t.current.dragging = false; t.current.touchedAt = Date.now(); if (!t.current.moved) return; const open = t.current.dx < -REVEAL / 2; t.current.byTouch = open; slide(open ? -REVEAL : 0); };
   const click = () => { if (t.current.moved) { t.current.moved = false; return; } if (t.current.dx !== 0 && t.current.byTouch) { slide(0); return; } onOpen(d); };
-  const mouse = (over) => { if (Date.now() - t.current.touchedAt < 800) return; t.current.byTouch = false; slide(over ? -REVEAL : 0); };
+  const mouse = (over) => { if (!canDelete || Date.now() - t.current.touchedAt < 800) return; t.current.byTouch = false; slide(over ? -REVEAL : 0); };
   return (
-    <div className="relative overflow-hidden rounded-lg" onMouseEnter={() => mouse(true)} onMouseLeave={() => mouse(false)} data-testid={`my-form-${d.id}`}>
-      <button type="button" onClick={() => setConfirm(true)} className="absolute inset-y-0 right-0 flex w-[104px] items-center justify-center gap-1 bg-red-600 text-white font-heading uppercase tracking-wide text-sm hover:bg-red-500" data-testid={`my-form-delete-${d.id}`}>
-        <Trash2 className="h-4 w-4" /> Delete
-      </button>
-      <button type="button" onClick={click} onTouchStart={start} onTouchMove={move} onTouchEnd={end} onTouchCancel={end} data-testid={`my-form-open-${d.id}`}
-        style={{ transform: `translateX(${dx}px)`, transition: t.current.dragging ? 'none' : 'transform 160ms ease-out' }}
-        className={`relative flex w-full items-center gap-3 rounded-lg border border-zinc-800 bg-card px-4 py-3 text-left hover:border-sky-500/60 ${dx !== 0 ? 'rounded-r-none' : ''}`}>
-        <FileText className="h-5 w-5 text-sky-400 shrink-0" />
-        <span className="min-w-0 flex-1">
-          <span className="block font-heading text-lg uppercase tracking-wide">ICS {d.code} <span className="font-sans normal-case tracking-normal text-sm text-muted-foreground">· {d.title}</span></span>
-          <span className="block text-xs text-muted-foreground">{d.filled} fields · updated {fmtClock(d.updated_at)}</span>
-        </span>
-      </button>
-      <AlertDialog open={confirm} onOpenChange={setConfirm}>
-        <AlertDialogContent data-testid={`my-form-delete-dialog-${d.id}`}>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete your ICS {d.code}?</AlertDialogTitle>
-            <AlertDialogDescription>{d.title} and everything you typed into it will be removed for good. This cannot be undone.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => slide(0)} data-testid={`my-form-delete-cancel-${d.id}`}>Keep</AlertDialogCancel>
-            <AlertDialogAction onClick={() => onDelete(d)} className="bg-red-600 hover:bg-red-500" data-testid={`my-form-delete-confirm-${d.id}`}>Delete</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+    <div className="relative overflow-hidden rounded-lg" onMouseEnter={() => mouse(true)} onMouseLeave={() => mouse(false)} data-testid={`${testPrefix}-${d.id}`}>
+      {canDelete && (
+        <button type="button" onClick={() => setConfirm(true)} className="absolute inset-y-0 right-0 flex w-[104px] items-center justify-center gap-1 bg-red-600 text-white font-heading uppercase tracking-wide text-sm hover:bg-red-500" data-testid={`${testPrefix}-delete-${d.id}`}>
+          <Trash2 className="h-4 w-4" /> Delete
+        </button>
+      )}
+      <div style={{ transform: `translateX(${dx}px)`, transition: t.current.dragging ? 'none' : 'transform 160ms ease-out' }}
+        className={`relative flex w-full items-center gap-3 rounded-lg border border-zinc-800 bg-card px-4 py-3 hover:border-sky-500/60 ${dx !== 0 ? 'rounded-r-none' : ''}`}>
+        <button type="button" onClick={click} onTouchStart={start} onTouchMove={move} onTouchEnd={end} onTouchCancel={end} className="flex min-w-0 flex-1 items-center gap-3 text-left" data-testid={`${testPrefix}-open-${d.id}`}>
+          <FileText className={`h-5 w-5 shrink-0 ${accent}`} />
+          <span className="min-w-0 flex-1">
+            <span className="block font-heading text-lg uppercase tracking-wide">ICS {d.code} <span className="font-sans normal-case tracking-normal text-sm text-muted-foreground">· {d.title}</span></span>
+            <span className="block text-xs text-muted-foreground">{subtitle || `${d.filled} fields · updated ${fmtClock(d.updated_at)}`}</span>
+          </span>
+        </button>
+        {action}
+      </div>
+      {canDelete && (
+        <AlertDialog open={confirm} onOpenChange={setConfirm}>
+          <AlertDialogContent data-testid={`${testPrefix}-delete-dialog-${d.id}`}>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete ICS {d.code}?</AlertDialogTitle>
+              <AlertDialogDescription>{d.title}{d.incident_label ? ` for ${d.incident_label}` : ''} and everything typed into it will be removed for good. This cannot be undone.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel onClick={() => slide(0)} data-testid={`${testPrefix}-delete-cancel-${d.id}`}>Keep</AlertDialogCancel>
+              <AlertDialogAction onClick={() => onDelete(d)} className="bg-red-600 hover:bg-red-500" data-testid={`${testPrefix}-delete-confirm-${d.id}`}>Delete</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
     </div>
   );
 };

@@ -241,3 +241,111 @@ async def personal_filled(doc_id: str, user: dict = Depends(get_current_user)):
     doc = await my_doc(doc_id, user)
     buf = build_filled(PdfReader(str(await form_path(doc["code"]))), doc.get("values") or {})
     return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="ICS-{doc["code"]}.pdf"'})
+
+
+# ---------- shared ICS forms (department-wide, tagged to an incident, anyone can edit) ----------
+from tenant_utils import get_tenant_id
+
+LIST_PROJ = {"_id": 0, "values": 0}
+
+
+class NewSharedForm(BaseModel):
+    code: Optional[str] = None
+    from_personal_id: Optional[str] = None
+    incident_id: Optional[str] = None
+    incident_label: Optional[str] = None
+
+
+class SharedPatch(BaseModel):
+    values: Dict[str, Optional[str]]
+    patch: bool = True
+
+
+def is_officer(user: dict) -> bool:
+    return user.get("role") in OFFICERS
+
+
+@router.get("/shared-ics-forms/incidents")
+async def shared_incident_choices(user: dict = Depends(get_current_user)):
+    """Tactical incidents any member may tag a shared form to (officers-only list_incidents is too strict here)."""
+    proj = {"_id": 0, "id": 1, "number": 1, "address": 1, "incident_type": 1, "date": 1, "status": 1}
+    docs = await db.tactical_incidents.find(add_tenant_to_query({}, user), proj).sort("created_at", -1).to_list(40)
+    return docs
+
+
+@router.get("/shared-ics-forms")
+async def shared_list(user: dict = Depends(get_current_user)):
+    docs = [d async for d in db.shared_ics_forms.find(add_tenant_to_query({}, user), LIST_PROJ).sort("updated_at", -1)]
+    for d in docs:
+        d["can_delete"] = is_officer(user) or d.get("created_by_id") == user.get("id")
+    return docs
+
+
+@router.post("/shared-ics-forms")
+async def shared_create(data: NewSharedForm, user: dict = Depends(get_current_user)):
+    now = datetime.now(timezone.utc).isoformat()
+    values, code = {}, data.code
+    if data.from_personal_id:
+        src = await my_doc(data.from_personal_id, user)
+        code, values = src["code"], src.get("values") or {}
+    if code not in ICS_FORMS:
+        raise HTTPException(status_code=404, detail="Unknown ICS form")
+    inc = await db.tactical_incidents.find_one(add_tenant_to_query({"id": data.incident_id}, user), {"_id": 0, "number": 1, "address": 1}) if data.incident_id else None
+    label = (data.incident_label or "").strip() or (f"#{inc['number']} · {inc.get('address') or 'Incident'}" if inc else "")
+    if not label:
+        raise HTTPException(status_code=400, detail="Pick an incident or type an incident name")
+    if not values:
+        fields = PdfReader(str(await form_path(code))).get_fields() or {}
+        values = {k: v for k, v in prefill({"address": inc.get("address") if inc else label, "number": inc.get("number") if inc else "", "date": now[:10]}, fields, user).items() if v}
+    doc = {"id": str(uuid.uuid4()), "tenant_id": get_tenant_id(user), "code": code, "title": ICS_FORMS[code][0], "values": values, "filled": len(values),
+           "incident_id": inc and data.incident_id, "incident_label": label, "created_by_id": user.get("id"), "created_by": user.get("name"),
+           "created_at": now, "updated_at": now, "updated_by": user.get("name")}
+    await db.shared_ics_forms.insert_one(dict(doc))
+    if data.from_personal_id:
+        await db.personal_ics_forms.delete_one({"id": data.from_personal_id, "user_id": user.get("id")})
+    doc["can_delete"] = True
+    return doc
+
+
+async def shared_doc(doc_id: str, user: dict) -> dict:
+    doc = await db.shared_ics_forms.find_one(add_tenant_to_query({"id": doc_id}, user), {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Shared form not found")
+    doc["can_delete"] = is_officer(user) or doc.get("created_by_id") == user.get("id")
+    return doc
+
+
+@router.get("/shared-ics-forms/{doc_id}")
+async def shared_get(doc_id: str, user: dict = Depends(get_current_user)):
+    return await shared_doc(doc_id, user)
+
+
+@router.put("/shared-ics-forms/{doc_id}")
+async def shared_save(doc_id: str, data: SharedPatch, user: dict = Depends(get_current_user)):
+    """Merge only the fields this editor changed so two people typing at once don't wipe each other's entries."""
+    doc = await shared_doc(doc_id, user)
+    values = dict(doc.get("values") or {}) if data.patch else {}
+    for k, v in data.values.items():
+        if v in (None, ""):
+            values.pop(k, None)
+        else:
+            values[k] = v
+    upd = {"values": values, "filled": len(values), "updated_at": datetime.now(timezone.utc).isoformat(), "updated_by": user.get("name")}
+    await db.shared_ics_forms.update_one(add_tenant_to_query({"id": doc_id}, user), {"$set": upd})
+    return {"id": doc_id, **upd}
+
+
+@router.delete("/shared-ics-forms/{doc_id}")
+async def shared_delete(doc_id: str, user: dict = Depends(get_current_user)):
+    doc = await shared_doc(doc_id, user)
+    if not doc["can_delete"]:
+        raise HTTPException(status_code=403, detail="Only the person who shared this form or an officer can delete it")
+    await db.shared_ics_forms.delete_one(add_tenant_to_query({"id": doc_id}, user))
+    return {"deleted": True}
+
+
+@router.get("/shared-ics-forms/{doc_id}/filled.pdf")
+async def shared_filled(doc_id: str, user: dict = Depends(get_current_user)):
+    doc = await shared_doc(doc_id, user)
+    buf = build_filled(PdfReader(str(await form_path(doc["code"]))), doc.get("values") or {})
+    return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="ICS-{doc["code"]}-shared.pdf"'})
