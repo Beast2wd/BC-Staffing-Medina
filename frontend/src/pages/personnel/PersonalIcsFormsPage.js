@@ -66,7 +66,7 @@ export default function PersonalIcsFormsPage({ mode }) {
                 {mine.personal.length > 0 && <p className="text-xs text-muted-foreground">Swipe left on a form (or hover) to delete it. Tap Share to move it to <Link to="/personnel/shared-ics-forms" className="underline">Shared ICS Forms</Link> so others can add to it.</p>}
                 {mine.personal.map(d => (
                   <MyFormRow key={d.id} doc={d} onOpen={(x) => setParams({ doc: x.id })} onDelete={remove}
-                    action={<Button size="sm" variant="outline" onClick={() => setSharing(d)} className="shrink-0 gap-1" data-testid={`my-form-share-${d.id}`}><Share2 className="h-4 w-4" /><span className="hidden sm:inline">Share</span></Button>} />
+                    action={<Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); setSharing(d); }} className="shrink-0 gap-1" data-testid={`my-form-share-${d.id}`}><Share2 className="h-4 w-4" /><span className="hidden sm:inline">Share</span></Button>} />
                 ))}
               </section>
               {mine.incidents.length > 0 && (
