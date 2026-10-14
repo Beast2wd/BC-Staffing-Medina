@@ -41,6 +41,10 @@ export const BoardSettingsDialog = ({ open, onOpenChange, settings, onSettingsSa
             <Label>This incident — PAR every (minutes)</Label>
             <Steps value={incPar} onChange={setIncPar} testPrefix="inc-par" />
             <Button size="sm" onClick={saveIncident} disabled={incPar === incident.par_interval_min} data-testid="inc-par-save">Apply to this incident</Button>
+            <div className="flex items-center justify-between gap-2 border-t border-fuchsia-500/30 pt-2">
+              <span className="text-xs text-muted-foreground">PAR timer prompts {incident.par_reminders_off ? 'are off for this incident' : 'are on'}</span>
+              <Button size="sm" variant="outline" onClick={() => act('post', '/reminders', { kind: 'par', enabled: !!incident.par_reminders_off })} className={incident.par_reminders_off ? 'border-amber-500/60 text-amber-300' : ''} data-testid="inc-par-prompts-toggle">{incident.par_reminders_off ? 'Turn PAR prompts on' : 'Turn PAR prompts off'}</Button>
+            </div>
           </div>
         )}
         <div className={`space-y-3 rounded-md border border-input p-3 ${canEditDept ? '' : 'opacity-70'}`}>

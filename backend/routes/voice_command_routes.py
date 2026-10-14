@@ -252,6 +252,7 @@ Order objects (one per action; a single utterance may contain several, e.g. "mov
 - {{"type":"return", "personnel_id", "fill_in_id", "apparatus_name"|null, "position"|null, "notes"|null, "date"}}
 - {{"type":"leave", "personnel_id", "leave_type":"sick"|"vacation"|"holiday", "date", "end_date"|null, "notes"|null}}
 - {{"type":"overtime", "personnel_id", "station_id", "hours": 12|24, "status":"assigned"|"available", "date", "notes"|null}}
+{share_block(ctx)}
 TACTICAL WORKSHEET (ICS command board) orders — only when the officer is talking about the incident/fireground:
 - {{"type":"tactical_start", "address": string|null}}  — "start a tactical worksheet / command board / incident at <address>"
 - {{"type":"tactical_assign", "unit_id", "group_id"}}  — "assign/move/send Engine 10 to fire attack", "put Ladder 10 in staging", "Engine 11 to RIT"
@@ -266,6 +267,7 @@ TACTICAL WORKSHEET (ICS command board) orders — only when the officer is talki
 - {{"type":"tactical_note", "text"}}  — "note: second line stretched", "log that the roof is sagging"
 - {{"type":"tactical_irpg", "target"}}  — "open the IRPG", "open the IRPG to LCES", "pull up the 10 and 18", "IRPG fire behavior", "show me the medical incident report", "IRPG page 45", "look up escape routes in the IRPG". target = section name ("LCES", "10 & 18", "Fire Behavior", "Medical", "Briefing", "Risk Management"), a page number, or the search words; empty if just "open the IRPG". This is a read-only lookup on brush/grass fire boards.
 - {{"type":"tactical_ics", "code"}}  — "open ICS 214", "pull up the activity log", "open the general message form", "ICS two thirteen", "I need a 204". code is one of {json.dumps(ICS_CODES)} (match by number or by title: {ICS_TITLES}). Works WITH or WITHOUT an active board (never answer 'no active command board' for this one). Read-only lookup, no confirmation.
+- {{"type":"tactical_reminders", "kind", "enabled"}}  — kind "weather" | "par" | "all"; enabled false to cancel, true to turn back on. "cancel weather checks", "stop the weather reminders", "no more weather checks" => weather/false; "weather checks back on", "resume weather checks" => weather/true; "cancel PAR", "cancel the PARs", "stop PAR checks", "turn off the PAR timer", "cancel timer checks", "no more PAR prompts" => par/false; "PAR checks back on", "turn the PAR timer back on" => par/true; "cancel all checks / reminders / prompts" => all/false; "all checks back on" => all/true.
 - "close out" / "close" / "that's all" / "never mind" on its own is NOT an order — it dismisses Chief: intent "unknown", clarification "Closing out." Never map it to tactical_terminate.
 
 Rules:
@@ -292,6 +294,30 @@ BRUSH_BENCHMARKS_VOICE = [("recon", "Recon Done"), ("life", "Life Safety Address
 
 ICS_CODES = list(ICS_FORMS.keys())
 ICS_TITLES = "; ".join(f"{c} = {t}" for c, (t, _) in ICS_FORMS.items())
+
+
+def share_block(ctx: dict) -> str:
+    pf = ctx.get("personal_form")
+    if not pf:
+        return "- (\"share this form\" is only possible while an ICS form is open under My ICS Forms — if asked, intent unknown + clarification 'Open the form under My ICS Forms first, then tell me which incident.')"
+    choices = "; ".join(f"id {i['id']} = #{i['number']} {i.get('address') or ''} ({i.get('incident_type') or 'incident'}, {i.get('status')})" for i in ctx.get("incident_choices", [])) or "none"
+    return (f"- {{\"type\":\"ics_share\", \"incident_id\": string|null, \"incident_label\": string|null}}  — the officer has ICS {pf['code']} ({pf['title']}) open under My ICS Forms. "
+            f"\"share this form to the Main Street MVC\", \"share this to incident 2026-0142\", \"share it with the crew for the Foxfire fire\". Match the spoken incident to one of these command boards by address words or number: {choices}. "
+            f"Use incident_id when one clearly matches; otherwise incident_id null and incident_label = the incident exactly as spoken (e.g. \"Main Street MVC\"). "
+            f"If no incident was spoken at all => intent unknown + clarification 'Which incident should I share it to?'")
+
+
+def validate_share(o: dict, ctx: dict) -> dict:
+    pf = ctx.get("personal_form")
+    if not pf:
+        return {"type": "invalid", "problem": "Open the form under My ICS Forms first, then tell me which incident to share it to."}
+    inc = next((i for i in ctx.get("incident_choices", []) if i["id"] == o.get("incident_id")), None)
+    label = (o.get("incident_label") or "").strip()
+    if not inc and not label:
+        return {"type": "invalid", "problem": "Which incident should I share it to?"}
+    where = f"#{inc['number']} · {inc.get('address') or 'Incident'}" if inc else label
+    return {"type": "ics_share", "form_id": pf["id"], "code": pf["code"], "incident_id": inc["id"] if inc else None, "incident_label": None if inc else label,
+            "summary": f"Share ICS {pf['code']} · {pf['title']} to {where}"}
 
 
 def tactical_block(ctx: dict) -> str:
@@ -333,6 +359,15 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
     if not t:
         return {"type": "invalid", "problem": "There is no active command board — say “start a tactical worksheet” first."}
     base = {"incident_id": t["id"]}
+    if typ == "tactical_reminders":
+        kind = o.get("kind") if o.get("kind") in ("weather", "par", "all") else None
+        if not kind:
+            return {"type": "invalid", "problem": "Cancel which checks — the weather checks, the PAR timer, or all of them?"}
+        if kind == "weather" and "brush" not in (t.get("incident_type") or "").lower() and "grass" not in (t.get("incident_type") or "").lower():
+            return {"type": "invalid", "problem": "Weather checks only run on brush and grass fire boards."}
+        enabled = bool(o.get("enabled"))
+        what = {"weather": "weather checks", "par": "PAR timer prompts", "all": "all weather checks and PAR prompts"}[kind]
+        return {**base, "type": "tactical_reminders", "kind": kind, "enabled": enabled, "summary": f"{'Turn ' + what + ' back on' if enabled else 'Cancel ' + what} for #{t['number']}"}
     units = {u["id"]: u for u in t.get("units", [])}
     groups = {g["id"]: g for g in t.get("groups", [])}
     ulabel = lambda u: f"{u.get('agency') + ' ' if u.get('agency') else ''}{u['name']}"
@@ -421,6 +456,8 @@ def validate_order(o: dict, ctx: dict) -> dict:
     """Never let the client act on an invented id. Returns an enriched order or {"type":"invalid", "problem": ...}."""
     if str(o.get("type", "")).startswith("tactical_"):
         return validate_tactical(o, ctx)
+    if o.get("type") == "ics_share":
+        return validate_share(o, ctx)
     if ctx.get("tactical_only"):
         return {"type": "invalid", "problem": "You're on the tactical worksheet — Chief only takes fireground orders here. Leave the board to give staffing orders."}
     by_station = {s["id"]: s for s in ctx["stations"]}
@@ -507,6 +544,7 @@ async def parse_command(
     latitude: Optional[float] = Form(None),
     longitude: Optional[float] = Form(None),
     incident_id: Optional[str] = Form(None),
+    form_id: Optional[str] = Form(None),
     audio: Optional[UploadFile] = File(None),
     current_user: dict = Depends(require_role(OFFICER_ROLES)),
 ):
@@ -518,6 +556,9 @@ async def parse_command(
     # On the tactical worksheet Chief is scoped to THAT incident (fireground mode); elsewhere, the latest active board.
     ctx["tactical_only"] = bool(incident_id)
     ctx["tactical"] = (await db.tactical_incidents.find_one({**scope, "id": incident_id}, tproj)) if incident_id else await db.tactical_incidents.find_one({**scope, "status": "active"}, tproj, sort=[("created_at", -1)])
+    # "Share this form …" — only while a personal ICS form is open under My ICS Forms
+    ctx["personal_form"] = (await db.personal_ics_forms.find_one({"id": form_id, "user_id": current_user.get("id")}, {"_id": 0, "id": 1, "code": 1, "title": 1})) if form_id else None
+    ctx["incident_choices"] = await db.tactical_incidents.find(scope, {"_id": 0, "id": 1, "number": 1, "address": 1, "incident_type": 1, "status": 1}).sort("created_at", -1).to_list(25) if ctx["personal_form"] else []
     ctx["weather"], heat = await load_weather(current_user, latitude, longitude)
 
     text = (transcript or "").strip()

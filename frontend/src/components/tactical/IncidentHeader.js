@@ -31,7 +31,8 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({ address: inc.address || '', latitude: inc.latitude ?? null, longitude: inc.longitude ?? null, ic_name: inc.ic_name || '', tactical_channel: inc.tactical_channel || '' });
   const chimed = useRef(null);
-  const parDue = !closed && sincePar != null && sincePar >= parEvery && !parOpen;
+  const parOff = !!inc.par_reminders_off;
+  const parDue = !closed && !parOff && sincePar != null && sincePar >= parEvery && !parOpen;
   useEffect(() => { if (parDue && chimed.current !== parAnchor) { chimed.current = parAnchor; chime(); } }, [parDue, parAnchor]);
   const nextParIn = sincePar != null ? Math.max(0, parEvery - sincePar) : null;
 
@@ -83,7 +84,8 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
           <div className="text-right mr-auto sm:mr-0">
             <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{closed ? 'Total time' : inc.started_at ? 'Elapsed' : 'Timer not started'}</p>
             <p className={`font-heading text-4xl tabular-nums leading-none ${closed ? 'text-zinc-300' : 'text-amber-400'}`} data-testid="incident-elapsed">{inc.started_at ? fmtElapsed(sec) : '--:--'}</p>
-            {!closed && nextParIn != null && <p className="text-[11px] text-muted-foreground" data-testid="par-countdown">PAR in {fmtElapsed(nextParIn)}</p>}
+            {!closed && parOff && <p className="text-[11px] text-amber-300" data-testid="par-countdown-off">PAR prompts off</p>}
+            {!closed && !parOff && nextParIn != null && <p className="text-[11px] text-muted-foreground" data-testid="par-countdown">PAR in {fmtElapsed(nextParIn)}</p>}
           </div>
           {!closed && (
             <Button variant="outline" size="icon" className="h-12 w-12" onClick={() => act('post', '/timer/start')} title={inc.started_at ? 'Restart incident timer' : 'Start incident timer'} data-testid="timer-start-btn">

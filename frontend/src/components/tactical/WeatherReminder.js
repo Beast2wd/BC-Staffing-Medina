@@ -27,7 +27,7 @@ export const WeatherReminder = ({ incident, act }) => {
   }, [anchor, snoozedUntil, open, incident.status, off]);
   useEffect(() => { if (off && open) setOpen(false); }, [off, open]);
   const minutes = Math.max(0, Math.round((Date.now() - new Date(anchor).getTime()) / 60000));
-  const cancelFuture = () => { setOpen(false); act('post', '/brush/weather/reminders', { enabled: false }); };
+  const cancelFuture = () => { setOpen(false); act('post', '/reminders', { kind: 'weather', enabled: false }); };
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
       <AlertDialogContent className="sm:max-w-2xl" data-testid="weather-reminder">

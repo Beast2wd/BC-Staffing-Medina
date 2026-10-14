@@ -28,6 +28,10 @@ export const executeOrder = async (api, o) => {
     return { record_type: 'overtime', record_id: data.id };
   }
   if (o.type?.startsWith('tactical_')) return executeTactical(api, o);
+  if (o.type === 'ics_share') { // moves the open personal form to Shared ICS Forms, tagged to the spoken incident
+    const { data } = await api.post('/tactical/shared-ics-forms', { from_personal_id: o.form_id, incident_id: o.incident_id, incident_label: o.incident_label });
+    return { record_type: 'shared_ics_form', record_id: data.id, navigate_to: `/personnel/shared-ics-forms?doc=${data.id}` };
+  }
   throw new Error('Unknown order type');
 };
 
@@ -61,6 +65,7 @@ const executeTactical = async (api, o) => {
   if (o.type === 'tactical_tapout') { const { data } = await api.post(`${base}/tap-out`); return done(data, { announce: tapOutAnnouncement(data) }); }
   if (o.type === 'tactical_terminate') return done((await api.post(`${base}/terminate`)).data);
   if (o.type === 'tactical_note') return done((await api.post(`${base}/notes`, { text: o.text })).data);
+  if (o.type === 'tactical_reminders') return done((await api.post(`${base}/reminders`, { kind: o.kind, enabled: o.enabled })).data);
   if (o.type === 'tactical_irpg') { window.dispatchEvent(new CustomEvent('tactical-irpg', { detail: { target: o.target || '' } })); return { record_type: 'tactical', record_id: o.incident_id, lookup: true }; }
   if (o.type === 'tactical_ics') {
     if (o.incident_id) { window.dispatchEvent(new CustomEvent('tactical-ics', { detail: { code: o.code } })); return { record_type: 'tactical', record_id: o.incident_id, lookup: true }; }
@@ -86,7 +91,7 @@ export const classifyFollowUp = (text) => {
   const words = t.split(/\s+/).filter(Boolean);
   if (/\b(close ?out|close (it|the window|chief)|that'?s all|that is all|that'?s it|we'?re done|all done|all set|dismiss|goodbye|good ?bye)\b/.test(t) || (words.length <= 2 && /\bclose\b/.test(t))) return 'close';
   if (/\b(try again|say again|start over|redo|repeat that|again)\b/.test(t) && words.length <= 4) return 'retry';
-  if (words.length <= 3 && /\b(no|nope|negative|cancel|never ?mind|wrong)\b/.test(t)) return 'retry';
+  if (words.length <= 3 && /^(no|nope|negative|cancel|never ?mind|wrong|no that'?s wrong|that'?s wrong|no no)$/.test(t)) return 'retry'; // bare "no" only — "cancel weather checks" is a command
   if (words.length <= 4 && /\b(confirm|yes|yep|yeah|affirmative|go ahead|do it|correct|roger|10-4|ten four|approved?|that'?s right)\b/.test(t)) return 'confirm';
   return 'command';
 };

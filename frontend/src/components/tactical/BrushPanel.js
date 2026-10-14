@@ -50,7 +50,7 @@ const WeatherLog = ({ brush, act, closed }) => {
     <div className="space-y-2" data-testid="brush-weather">
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] text-muted-foreground">Base all actions on current and expected fire behavior — log each weather update.
-          {!closed && <button type="button" onClick={() => act('post', '/brush/weather/reminders', { enabled: !!brush.weather_reminders_off })} className={`ml-2 underline-offset-2 hover:underline ${brush.weather_reminders_off ? 'text-amber-300' : 'text-sky-300'}`} data-testid="wx-reminders-toggle">
+          {!closed && <button type="button" onClick={() => act('post', '/reminders', { kind: 'weather', enabled: !!brush.weather_reminders_off })} className={`ml-2 underline-offset-2 hover:underline ${brush.weather_reminders_off ? 'text-amber-300' : 'text-sky-300'}`} data-testid="wx-reminders-toggle">
             {brush.weather_reminders_off ? '30-min weather checks are off — turn on' : '30-min weather checks on — turn off'}
           </button>}
         </p>

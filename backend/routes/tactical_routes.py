@@ -743,16 +743,32 @@ async def brush_weather(incident_id: str, data: WeatherObs, user: dict = Depends
     return await save(inc, user, entry("note", "WEATHER — " + ", ".join(parts), who(user)))
 
 
-@router.post("/incidents/{incident_id}/brush/weather/reminders")
-async def brush_weather_reminders(incident_id: str, data: dict, user: dict = Depends(require_role(OFFICERS))):
-    """IC turns the 30-minute weather check prompts off (or back on) for this incident — applies on every device."""
+class ReminderToggle(BaseModel):
+    kind: str  # weather | par | all
+    enabled: bool
+
+
+@router.post("/incidents/{incident_id}/reminders")
+async def toggle_reminders(incident_id: str, data: ReminderToggle, user: dict = Depends(require_role(OFFICERS))):
+    """IC turns the 30-minute weather checks and/or PAR timer prompts off (or back on) — applies on every device."""
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
-    b = brush_state(inc)
-    on = bool(data.get("enabled", False))
-    b["weather_reminders_off"] = not on
-    return await save(inc, user, entry("note", "Weather check reminders turned " + ("back on" if on else "off"), who(user)))
+    if data.kind not in ("weather", "par", "all"):
+        raise HTTPException(status_code=400, detail="kind must be weather, par or all")
+    kinds = {"weather", "par"} if data.kind == "all" else {data.kind}
+    if "weather" in kinds:
+        if is_brush(inc):
+            brush_state(inc)["weather_reminders_off"] = not data.enabled
+        elif data.kind == "weather":
+            raise HTTPException(status_code=400, detail="Weather checks only run on brush / grass fire boards")
+        else:
+            kinds.discard("weather")
+    if "par" in kinds:
+        inc["par_reminders_off"] = not data.enabled
+    label = {"weather": "Weather check reminders", "par": "PAR timer prompts"}
+    what = " and ".join(label[k] for k in sorted(kinds))
+    return await save(inc, user, entry("note", f"{what} turned {'back on' if data.enabled else 'off'}", who(user)))
 
 
 

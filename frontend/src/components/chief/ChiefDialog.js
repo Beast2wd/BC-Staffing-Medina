@@ -5,7 +5,7 @@ import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
-import { Mic, Square, Loader2, ArrowRight, Check, Pencil, RotateCcw, AlertTriangle, Volume2, VolumeX, Ear, MessageCircleQuestion, CalendarOff, Clock, Radio, Thermometer, Flame } from 'lucide-react';
+import { Mic, Square, Loader2, ArrowRight, Check, Pencil, RotateCcw, AlertTriangle, Volume2, VolumeX, Ear, MessageCircleQuestion, CalendarOff, Clock, Radio, Thermometer, Flame, Share2 } from 'lucide-react';
 import { useChiefAudio } from './useChiefAudio';
 import { executeOrder, matchVoiceAnswer, weatherWidgetLocation, classifyFollowUp, proposalFromClarification } from './chiefUtils';
 
@@ -24,16 +24,17 @@ const TYPE_BADGE = {
 
 const OrderCard = ({ o, result }) => {
   const tactical = o.type?.startsWith('tactical_');
-  const [label, color] = tactical ? ['Fireground', 'bg-red-600'] : (TYPE_BADGE[o.type] || ['Order', 'bg-muted']);
-  const Icon = tactical ? Flame : o.type === 'leave' ? CalendarOff : o.type === 'overtime' ? Clock : ArrowRight;
-  const summaryOnly = tactical || o.type === 'leave' || o.type === 'overtime';
+  const share = o.type === 'ics_share';
+  const [label, color] = tactical ? ['Fireground', 'bg-red-600'] : share ? ['ICS Form', 'bg-sky-600'] : (TYPE_BADGE[o.type] || ['Order', 'bg-muted']);
+  const Icon = tactical ? Flame : share ? Share2 : o.type === 'leave' ? CalendarOff : o.type === 'overtime' ? Clock : ArrowRight;
+  const summaryOnly = tactical || share || o.type === 'leave' || o.type === 'overtime';
   return (
     <div className={`rounded-md border p-3 space-y-1.5 ${result?.error ? 'border-red-500/50 bg-red-500/5' : result ? 'border-green-500/50 bg-green-500/5' : tactical ? 'border-red-500/40 bg-red-500/5' : 'border-teal-500/40 bg-teal-500/5'}`} data-testid="chief-order-card">
       <div className="flex items-center justify-between gap-2">
         <Badge className={color}>{label}</Badge>
         <div className="flex items-center gap-1.5">
           {!summaryOnly && o.type !== 'return' && <Badge variant="outline">{o.in_battalion ? 'In battalion' : 'Out of battalion'}</Badge>}
-          {!tactical && <Badge variant="outline">{o.date}</Badge>}
+          {!tactical && !share && <Badge variant="outline">{o.date}</Badge>}
         </div>
       </div>
       {summaryOnly ? (
@@ -111,6 +112,7 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
       fd.append('date', date);
       fd.append('page', page || '');
       if ((page || '').startsWith('/command/tactical')) { const iid = new URLSearchParams(window.location.search).get('id'); if (iid) fd.append('incident_id', iid); }
+      if ((page || '').startsWith('/personnel/my-ics-forms')) { const doc = new URLSearchParams(window.location.search).get('doc'); if (doc) fd.append('form_id', doc); } // "share this form …"
       const loc = weatherWidgetLocation();
       if (loc) { fd.append('latitude', loc.latitude); fd.append('longitude', loc.longitude); }
       if (transcript) fd.append('transcript', transcript);
@@ -243,9 +245,9 @@ export const ChiefDialog = ({ open, onOpenChange, date, page, onExecuted, onEdit
         <DialogHeader>
           <DialogTitle className="font-heading uppercase flex items-center gap-2"><Volume2 className="h-5 w-5 text-teal-500" /> Chief<sup className="text-[10px] font-normal normal-case ml-0.5">™</sup></DialogTitle>
           {(page || '').startsWith('/command/tactical') && new URLSearchParams(window.location.search).get('id') ? (
-            <DialogDescription data-testid="chief-fireground-mode"><span className="font-semibold text-red-400">Fireground mode</span> — orders apply to this incident only: “assign Engine 10 to fire attack”, “run a PAR”, “water on the fire”, “go defensive”, “mayday Engine 15”, “Engine 11 assume command”, “tap out”, “terminate command”. Nothing happens until you confirm. Say “close out” to dismiss.</DialogDescription>
+            <DialogDescription data-testid="chief-fireground-mode"><span className="font-semibold text-red-400">Fireground mode</span> — orders apply to this incident only: “assign Engine 10 to fire attack”, “run a PAR”, “water on the fire”, “go defensive”, “mayday Engine 15”, “Engine 11 assume command”, “open ICS 214”, “cancel weather checks”, “cancel PAR checks”, “tap out”, “terminate command”. Nothing happens until you confirm. Say “close out” to dismiss.</DialogDescription>
           ) : (
-            <DialogDescription>Say “Hey Chief…” on any page, or tap the Chief button. Say who, where, and why — or ask a staffing question. Chief stops listening when you pause. Nothing is recorded until you confirm (say “confirm” or tap).</DialogDescription>
+            <DialogDescription>Say “Hey Chief…” on any page, or tap the Chief button. Say who, where, and why — or ask a staffing question. {(page || '').startsWith('/personnel/my-ics-forms') && window.location.search.includes('doc=') ? 'With this form open you can also say “share this form to the Main Street MVC”. ' : ''}Chief stops listening when you pause. Nothing is recorded until you confirm (say “confirm” or tap).</DialogDescription>
           )}
         </DialogHeader>
 

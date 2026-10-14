@@ -79,6 +79,11 @@ export const ChiefLauncher = () => {
   const showFab = onPage && prefs.chief_everywhere !== false && !FAB_HIDDEN_ON.includes(location.pathname);
   const wakeEnabled = !!onPage && prefs.chief_wake_word !== false;
   const { active: wakeActive, blocked, supported } = useWakeWord(wakeEnabled && micGranted, open, ({ command }) => { setLaunch({ autoStart: !command, command }); setOpen(true); });
+  // Typed / scripted commands (e.g. a "Say it to Chief" button): window.dispatchEvent(new CustomEvent('chief-command', { detail: 'cancel weather checks' }))
+  useEffect(() => {
+    const h = (e) => { if (!onPage || !e.detail) return; setLaunch({ autoStart: false, command: String(e.detail) }); setOpen(true); };
+    window.addEventListener('chief-command', h); return () => window.removeEventListener('chief-command', h);
+  }, [onPage]);
 
   if (!onPage) return null;
   const title = !wakeEnabled ? 'Chief™ — tap to talk (“Hey Chief” wake word is off in Settings)'
