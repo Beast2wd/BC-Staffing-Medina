@@ -111,6 +111,14 @@ async def incident_forms(incident_id: str, user: dict = Depends(require_role(OFF
     return [d async for d in docs]
 
 
+@router.get("/incidents/{incident_id}/shared-ics-forms")
+async def incident_shared_forms(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
+    """Shared ICS forms tagged to this board (for the board's ICS dialog and the AAR)."""
+    await load_incident(incident_id, user)
+    docs = db.shared_ics_forms.find(add_tenant_to_query({"incident_id": incident_id}, user), {"_id": 0, "values": 0}).sort("updated_at", -1)
+    return [d async for d in docs]
+
+
 @router.get("/incidents/{incident_id}/ics-forms/{code}")
 async def get_form_values(incident_id: str, code: str, user: dict = Depends(require_role(OFFICERS))):
     inc = await load_incident(incident_id, user)
@@ -287,8 +295,9 @@ async def shared_incident_choices(user: dict = Depends(get_current_user)):
 
 
 @router.get("/shared-ics-forms")
-async def shared_list(user: dict = Depends(get_current_user)):
-    docs = [d async for d in db.shared_ics_forms.find(add_tenant_to_query({}, user), LIST_PROJ).sort("updated_at", -1)]
+async def shared_list(incident_id: Optional[str] = None, user: dict = Depends(get_current_user)):
+    q = add_tenant_to_query({"incident_id": incident_id} if incident_id else {}, user)
+    docs = [d async for d in db.shared_ics_forms.find(q, LIST_PROJ).sort("updated_at", -1)]
     for d in docs:
         d["can_delete"] = is_officer(user) or d.get("created_by_id") == user.get("id")
     return docs
@@ -325,7 +334,26 @@ async def shared_doc(doc_id: str, user: dict) -> dict:
     if not doc:
         raise HTTPException(status_code=404, detail="Shared form not found")
     doc["can_delete"] = is_officer(user) or doc.get("created_by_id") == user.get("id")
+    doc["can_lock"] = doc["can_delete"]
+    if doc.get("incident_id"):
+        inc = await db.tactical_incidents.find_one({"id": doc["incident_id"]}, {"_id": 0, "locked": 1})
+        doc["board_locked"] = bool(inc and inc.get("locked"))
     return doc
+
+
+class LockShared(BaseModel):
+    locked: bool
+
+
+@router.post("/shared-ics-forms/{doc_id}/lock")
+async def shared_lock(doc_id: str, data: LockShared, user: dict = Depends(get_current_user)):
+    """Sharer or an officer freezes the form once it's final; same people can unlock."""
+    doc = await shared_doc(doc_id, user)
+    if not doc["can_lock"]:
+        raise HTTPException(status_code=403, detail="Only the person who shared this form or an officer can lock it")
+    upd = {"locked": data.locked, "lock": {"by": user.get("name"), "at": datetime.now(timezone.utc).isoformat()} if data.locked else None}
+    await db.shared_ics_forms.update_one(add_tenant_to_query({"id": doc_id}, user), {"$set": upd})
+    return {"id": doc_id, **upd}
 
 
 @router.get("/shared-ics-forms/{doc_id}")
@@ -337,6 +365,10 @@ async def shared_get(doc_id: str, user: dict = Depends(get_current_user)):
 async def shared_save(doc_id: str, data: SharedPatch, user: dict = Depends(get_current_user)):
     """Merge only the fields this editor changed so two people typing at once don't wipe each other's entries."""
     doc = await shared_doc(doc_id, user)
+    if doc.get("locked"):
+        raise HTTPException(status_code=423, detail=f"This shared form was locked by {(doc.get('lock') or {}).get('by', 'an officer')} — unlock it to make changes")
+    if doc.get("board_locked"):
+        raise HTTPException(status_code=423, detail="The command board this form is tagged to is locked")
     values = dict(doc.get("values") or {}) if data.patch else {}
     for k, v in data.values.items():
         if v in (None, ""):

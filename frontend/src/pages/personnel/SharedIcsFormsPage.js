@@ -1,27 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Navbar } from '../../components/layout/Navbar';
 import { Button } from '../../components/ui/button';
-import { Loader2, Plus, Users } from 'lucide-react';
+import { Loader2, Plus, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
-import { FormPicker, FormViewer } from '../../components/tactical/IcsFormsDialog';
+import { FormPicker } from '../../components/tactical/IcsFormsDialog';
+import { SharedFormViewer } from '../../components/personnel/SharedFormViewer';
 import { MyFormRow } from '../../components/personnel/MyFormRow';
 import { ShareFormDialog } from '../../components/personnel/ShareFormDialog';
 import { fmtClock } from '../../components/tactical/tacticalUtils';
-
-const SharedViewer = ({ docId, api, onBack }) => {
-  const [doc, setDoc] = useState(null);
-  useEffect(() => { api.get(`/tactical/shared-ics-forms/${docId}`).then(r => setDoc(r.data)).catch(() => toast.error('Shared form not found')); }, [api, docId]);
-  const urls = useMemo(() => doc ? { pdf: `/tactical/ics-forms-catalog/${doc.code}/pdf`, values: `/tactical/shared-ics-forms/${docId}`, filled: `/tactical/shared-ics-forms/${docId}/filled.pdf` } : null, [doc, docId]);
-  if (!doc) return <div className="flex h-40 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
-  return (
-    <div className="space-y-2">
-      <p className="text-sm text-sky-300" data-testid="shared-viewer-incident"><Users className="mr-1 inline h-4 w-4" />{doc.incident_label} · shared by {doc.created_by}</p>
-      <FormViewer form={{ code: doc.code, title: doc.title }} urls={urls} onBack={onBack} api={api} fullPage patch poll />
-    </div>
-  );
-};
+import { deleteWithUndo } from '../../utils/undoDelete';
 
 // Personnel → Shared ICS Forms: department-wide forms tagged to an incident; anyone can open and add to them.
 export default function SharedIcsFormsPage() {
@@ -32,11 +21,12 @@ export default function SharedIcsFormsPage() {
   const [picking, setPicking] = useState(false);
   const [pending, setPending] = useState(null);
   const [forms, setForms] = useState([]);
+  const load = useCallback(() => api.get('/tactical/shared-ics-forms').then(r => setList(r.data)).catch(() => setList([])), [api]);
   useEffect(() => {
     if (docId) return;
-    api.get('/tactical/shared-ics-forms').then(r => setList(r.data)).catch(() => setList([]));
+    load();
     api.get('/tactical/ics-forms-catalog').then(r => setForms(r.data)).catch(() => {});
-  }, [api, docId]);
+  }, [api, docId, load]);
   const groups = useMemo(() => {
     const m = new Map();
     (list || []).forEach(d => { const k = d.incident_label || 'Unassigned'; if (!m.has(k)) m.set(k, []); m.get(k).push(d); });
@@ -46,9 +36,9 @@ export default function SharedIcsFormsPage() {
     try { const r = await api.post('/tactical/shared-ics-forms', { code: pending.code, ...tag }); setPending(null); setParams({ doc: r.data.id }); }
     catch (e) { toast.error(e?.response?.data?.detail || 'Could not create the shared form'); throw e; }
   };
-  const remove = async (d) => {
-    try { await api.delete(`/tactical/shared-ics-forms/${d.id}`); setList(l => l.filter(x => x.id !== d.id)); toast.success(`ICS ${d.code} deleted`); }
-    catch (e) { toast.error(e?.response?.data?.detail || 'Could not delete the form'); }
+  const remove = (d) => {
+    setList(l => l.filter(x => x.id !== d.id));
+    deleteWithUndo({ api, path: `/tactical/shared-ics-forms/${d.id}`, label: `ICS ${d.code} deleted`, onUndo: load });
   };
   return (
     <div className="min-h-screen bg-background" data-testid="shared-ics-forms-page">
@@ -61,7 +51,7 @@ export default function SharedIcsFormsPage() {
           </div>
           {!docId && <Button onClick={() => setPicking(p => !p)} className="ml-auto bg-sky-600 hover:bg-sky-500 font-heading uppercase tracking-wider" data-testid="shared-new-btn"><Plus className="mr-1 h-4 w-4" /> {picking ? 'Back to list' : 'New shared form'}</Button>}
         </div>
-        {docId && <SharedViewer docId={docId} api={api} onBack={() => setParams({})} />}
+        {docId && <SharedFormViewer docId={docId} onBack={() => setParams({})} />}
         {!docId && picking && <FormPicker forms={forms} saved={{}} onPick={(f) => setPending(f)} />}
         {!docId && !picking && (
           !list ? <div className="flex h-40 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div> : (
@@ -72,8 +62,9 @@ export default function SharedIcsFormsPage() {
                 <section key={label} className="space-y-2" data-testid={`shared-group-${label}`}>
                   <h2 className="font-heading text-lg uppercase tracking-wide text-muted-foreground">{label}</h2>
                   {docs.map(d => (
-                    <MyFormRow key={d.id} doc={d} testPrefix="shared-form" accent="text-sky-300" onOpen={(x) => setParams({ doc: x.id })} onDelete={d.can_delete ? remove : null}
-                      subtitle={`${d.filled} fields · last edited by ${d.updated_by} at ${fmtClock(d.updated_at)} · shared by ${d.created_by}`} />
+                    <MyFormRow key={d.id} doc={d} testPrefix="shared-form" accent={d.locked ? 'text-amber-400' : 'text-sky-300'} onOpen={(x) => setParams({ doc: x.id })} onDelete={d.can_delete ? remove : null}
+                      subtitle={`${d.filled} fields · last edited by ${d.updated_by} at ${fmtClock(d.updated_at)} · shared by ${d.created_by}${d.locked ? ` · LOCKED by ${d.lock?.by || 'officer'}` : ''}`}
+                      action={d.locked ? <Lock className="h-4 w-4 shrink-0 text-amber-400" data-testid={`shared-form-locked-${d.id}`} /> : null} />
                   ))}
                 </section>
               ))}

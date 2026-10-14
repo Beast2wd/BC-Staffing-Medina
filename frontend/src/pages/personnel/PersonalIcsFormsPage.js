@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Navbar } from '../../components/layout/Navbar';
 import { Button } from '../../components/ui/button';
@@ -9,6 +9,7 @@ import { FormPicker, FormViewer } from '../../components/tactical/IcsFormsDialog
 import { MyFormRow } from '../../components/personnel/MyFormRow';
 import { ShareFormDialog } from '../../components/personnel/ShareFormDialog';
 import { fmtClock } from '../../components/tactical/tacticalUtils';
+import { deleteWithUndo } from '../../utils/undoDelete';
 
 const PersonalViewer = ({ docId, api, onBack, onShare }) => {
   const [doc, setDoc] = useState(null);
@@ -35,13 +36,14 @@ export default function PersonalIcsFormsPage({ mode }) {
     try { const r = await api.post('/tactical/personal-ics-forms', { code: f.code }); navigate(`/personnel/my-ics-forms?doc=${r.data.id}`); }
     catch (e) { toast.error(e?.response?.data?.detail || 'Could not open the form'); }
   };
-  const remove = async (d) => {
-    try { await api.delete(`/tactical/personal-ics-forms/${d.id}`); setMine(m => ({ ...m, personal: m.personal.filter(x => x.id !== d.id) })); toast.success(`ICS ${d.code} deleted`); }
-    catch { toast.error('Could not delete the form'); }
+  const reload = useCallback(() => api.get('/tactical/personal-ics-forms').then(r => setMine(r.data)).catch(() => {}), [api]);
+  const remove = (d) => {
+    setMine(m => ({ ...m, personal: m.personal.filter(x => x.id !== d.id) }));
+    deleteWithUndo({ api, path: `/tactical/personal-ics-forms/${d.id}`, label: `ICS ${d.code} deleted`, onUndo: reload });
   };
-  const removeIncidentForm = async (d) => {
-    try { await api.delete(`/tactical/incidents/${d.incident_id}/ics-forms/${d.code}`); setMine(m => ({ ...m, incidents: m.incidents.filter(x => !(x.incident_id === d.incident_id && x.code === d.code)) })); toast.success(`ICS ${d.code} removed from incident #${d.incident?.number}`); }
-    catch (e) { toast.error(e?.response?.data?.detail || 'Could not delete the form'); }
+  const removeIncidentForm = (d) => {
+    setMine(m => ({ ...m, incidents: m.incidents.filter(x => !(x.incident_id === d.incident_id && x.code === d.code)) }));
+    deleteWithUndo({ api, path: `/tactical/incidents/${d.incident_id}/ics-forms/${d.code}`, label: `ICS ${d.code} removed from incident #${d.incident?.number}`, onUndo: reload });
   };
   // Move one of my forms to Shared ICS Forms (values carry over; the personal copy is removed)
   const share = async (tag) => {

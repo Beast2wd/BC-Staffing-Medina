@@ -5,20 +5,25 @@ import { Printer, Flame, Clock, Users, ClipboardCheck, Siren, CheckCircle2, Radi
 import { fmtClock, fmtClockSec, elapsedSec, fmtElapsed } from '../tactical/tacticalUtils';
 import { BRUSH_CHECKLIST, BRIEFING } from '../tactical/BrushPanel';
 
-// ICS forms filled on this incident — each opens the filled FIRESCOPE PDF
+// ICS forms filled on this incident (+ shared forms tagged to it) — each opens the filled FIRESCOPE PDF
 const IcsFormsList = ({ incidentId }) => {
   const { api } = useAuth();
   const [forms, setForms] = useState([]);
-  useEffect(() => { api.get(`/tactical/incidents/${incidentId}/ics-forms`).then(r => setForms(r.data)).catch(() => setForms([])); }, [api, incidentId]);
-  const open = async (code) => {
-    const r = await api.get(`/tactical/incidents/${incidentId}/ics-forms/${code}/filled.pdf`, { responseType: 'blob' });
+  const [shared, setShared] = useState([]);
+  useEffect(() => {
+    api.get(`/tactical/incidents/${incidentId}/ics-forms`).then(r => setForms(r.data)).catch(() => setForms([]));
+    api.get(`/tactical/incidents/${incidentId}/shared-ics-forms`).then(r => setShared(r.data)).catch(() => setShared([]));
+  }, [api, incidentId]);
+  const open = async (path) => {
+    const r = await api.get(path, { responseType: 'blob' });
     const url = URL.createObjectURL(r.data); window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
-  if (!forms.length) return null;
+  if (!forms.length && !shared.length) return null;
   return (
     <Section title="ICS Forms" icon={FileText} testid="aar-ics-forms">
       <ul className="grid sm:grid-cols-2 gap-1 text-sm">
-        {forms.map(f => <li key={f.code}><button type="button" onClick={() => open(f.code)} className="text-left hover:underline print:no-underline" data-testid={`aar-ics-${f.code}`}>ICS {f.code}</button> <span className="text-muted-foreground print:text-black">— {f.filled} fields · {f.updated_by} · {fmtClock(f.updated_at)}</span></li>)}
+        {forms.map(f => <li key={f.code}><button type="button" onClick={() => open(`/tactical/incidents/${incidentId}/ics-forms/${f.code}/filled.pdf`)} className="text-left hover:underline print:no-underline" data-testid={`aar-ics-${f.code}`}>ICS {f.code}</button> <span className="text-muted-foreground print:text-black">— {f.filled} fields · {f.updated_by} · {fmtClock(f.updated_at)}</span></li>)}
+        {shared.map(d => <li key={d.id}><button type="button" onClick={() => open(`/tactical/shared-ics-forms/${d.id}/filled.pdf`)} className="text-left hover:underline print:no-underline" data-testid={`aar-ics-shared-${d.id}`}>ICS {d.code}</button> <span className="text-muted-foreground print:text-black">— shared by {d.created_by} · {d.filled} fields · {d.updated_by} · {fmtClock(d.updated_at)}{d.locked ? ' · locked' : ''}</span></li>)}
       </ul>
     </Section>
   );

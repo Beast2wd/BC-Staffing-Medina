@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Document, Page } from 'react-pdf';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../ui/dialog';
 import { Button } from '../ui/button';
-import { ArrowLeft, Loader2, Printer, FileText, Check, Search, ExternalLink, Share2, Lock } from 'lucide-react';
+import { ArrowLeft, Loader2, Printer, FileText, Check, Search, ExternalLink, Share2, Lock, Unlock, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { fmtClock } from './tacticalUtils';
+import { SharedFormViewer } from '../personnel/SharedFormViewer';
 import './IrpgPhone';
 
 // FIRESCOPE ICS forms: real AcroForm fields rendered live by pdf.js; values auto-save per incident.
@@ -37,7 +38,7 @@ export const FormPicker = ({ forms, saved, onPick }) => {
 
 // urls: { pdf, values (GET/PUT), filled } · works for incident-bound, personal and shared forms
 // patch: send only the fields this editor changed · poll: refetch every few seconds and merge other editors' entries
-export const FormViewer = ({ form, urls, locked, onBack, onPopout, onShare, api, fullPage, patch, poll }) => {
+export const FormViewer = ({ form, urls, locked, lockedReason, onToggleLock, onBack, onPopout, onShare, api, fullPage, patch, poll }) => {
   const [file, setFile] = useState(null);
   const [pages, setPages] = useState(0);
   const [values, setValues] = useState(null);
@@ -48,6 +49,7 @@ export const FormViewer = ({ form, urls, locked, onBack, onPopout, onShare, api,
   const timer = useRef(null);
   const loaded = useRef(false);
   const dirty = useRef(new Set());
+  const isLocked = !!locked || !!meta?.locked || !!meta?.board_locked;
   useEffect(() => {
     if (loaded.current) return undefined;
     loaded.current = true;
@@ -72,7 +74,7 @@ export const FormViewer = ({ form, urls, locked, onBack, onPopout, onShare, api,
   // pdf.js names every widget input after its field; one delegated listener catches typing on every page
   const onInput = (e) => {
     const el = e.target; const name = el.getAttribute('name') || el.dataset.fieldName;
-    if (!name || locked) return;
+    if (!name || isLocked) return;
     let v = el.value;
     if (el.type === 'checkbox') v = el.checked ? (el.getAttribute('exportvalue') || el.value || 'On') : '';
     if (el.type === 'radio') v = el.checked ? el.value : null;
@@ -90,9 +92,9 @@ export const FormViewer = ({ form, urls, locked, onBack, onPopout, onShare, api,
       if (el.type === 'checkbox') el.checked = !!v && v !== 'Off';
       else if (el.type === 'radio') el.checked = el.value === v;
       else if (el.value !== v) el.value = v;
-      if (locked) el.disabled = true;
+      el.disabled = isLocked;
     });
-  }, [values, locked, poll]);
+  }, [values, isLocked, poll]);
   // Shared forms: pull other editors' entries every few seconds; keep what this editor has typed but not yet saved
   useEffect(() => {
     if (!poll || !values) return undefined;
@@ -141,8 +143,9 @@ export const FormViewer = ({ form, urls, locked, onBack, onPopout, onShare, api,
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="ghost" size="sm" onClick={onBack} data-testid="ics-back"><ArrowLeft className="h-4 w-4 mr-1" /> All forms</Button>
         <p className="font-heading uppercase tracking-wide">ICS {form.code} <span className="text-muted-foreground font-sans normal-case tracking-normal text-sm">· {form.title}</span></p>
-        <span className="ml-auto text-xs text-muted-foreground" data-testid="ics-save-status">{status === 'saving' ? 'Saving…' : status === 'saved' ? <span className="inline-flex items-center gap-1 text-emerald-400"><Check className="h-3 w-3" /> Saved</span> : status === 'error' ? <span className="text-red-400">Not saved</span> : locked ? 'Worksheet locked — read only' : 'Auto-saves as you type'}</span>
-        {poll && meta?.updated_by && <span className="text-xs text-sky-300" data-testid="ics-last-edited">Last edited by {meta.updated_by} at {fmtClock(meta.updated_at)}</span>}
+        <span className="ml-auto text-xs text-muted-foreground" data-testid="ics-save-status">{status === 'saving' ? 'Saving…' : status === 'saved' ? <span className="inline-flex items-center gap-1 text-emerald-400"><Check className="h-3 w-3" /> Saved</span> : status === 'error' ? <span className="text-red-400">Not saved</span> : isLocked ? <span className="inline-flex items-center gap-1 text-amber-300"><Lock className="h-3 w-3" /> {meta?.locked ? `Locked by ${meta.lock?.by || 'an officer'} at ${fmtClock(meta.lock?.at)}` : lockedReason || 'Worksheet locked — read only'}</span> : 'Auto-saves as you type'}</span>
+        {poll && meta?.updated_by && !isLocked && <span className="text-xs text-sky-300" data-testid="ics-last-edited">Last edited by {meta.updated_by} at {fmtClock(meta.updated_at)}</span>}
+        {onToggleLock && !locked && <Button size="sm" variant="outline" onClick={async () => { const r = await onToggleLock(); if (r) setMeta(m => ({ ...m, ...r })); }} title={meta?.locked ? 'Unlock so people can edit again' : 'Lock this form so nobody can change it'} className={meta?.locked ? 'border-amber-500/60 text-amber-300' : ''} data-testid="ics-lock-toggle">{meta?.locked ? <><Unlock className="h-4 w-4 mr-1" /> Unlock</> : <><Lock className="h-4 w-4 mr-1" /> Lock</>}</Button>}
         {onShare && <Button size="sm" variant="outline" onClick={onShare} title="Move this form to Shared ICS Forms so others can add to it" data-testid="ics-share"><Share2 className="h-4 w-4 mr-1" /> Share</Button>}
         {onPopout && <Button size="sm" variant="outline" onClick={onPopout} title="Open this form in its own window" data-testid="ics-popout"><ExternalLink className="h-4 w-4 mr-1" /> New window</Button>}
         <Button size="sm" variant="outline" onClick={openFilled} title="Opens the filled PDF in a new tab — print or save from there" data-testid="ics-export"><Printer className="h-4 w-4 mr-1" /> Print / PDF</Button>
@@ -172,21 +175,42 @@ const LockedNotice = ({ incident }) => (
   </div>
 );
 
+// Shared ICS forms tagged to this board — open/edit in place with the same live merge as the Shared page
+const BoardSharedForms = ({ forms, onOpen }) => forms.length ? (
+  <div className="space-y-1.5 border-t border-zinc-800 pt-3" data-testid="ics-board-shared">
+    <p className="font-heading text-sm uppercase tracking-wide text-sky-300 flex items-center gap-1"><Users className="h-4 w-4" /> Shared for this incident</p>
+    <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+      {forms.map(d => (
+        <button key={d.id} type="button" onClick={() => onOpen(d)} data-testid={`ics-board-shared-${d.id}`} className="flex items-start gap-2 rounded-md border border-sky-500/40 bg-sky-500/5 px-3 py-2 text-left transition-colors hover:border-sky-400">
+          {d.locked ? <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" /> : <FileText className="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />}
+          <span className="min-w-0"><span className="font-heading uppercase tracking-wide">ICS {d.code}</span><span className="block truncate text-xs text-muted-foreground">{d.title}</span>
+            <span className="block text-[10px] text-sky-300">{d.filled} fields · shared by {d.created_by} · {d.updated_by} {fmtClock(d.updated_at)}{d.locked ? ' · locked' : ''}</span></span>
+        </button>
+      ))}
+    </div>
+  </div>
+) : null;
+
 // Picker + viewer; used by the dialog on the board and by the stand-alone /command/ics window. initialForm may change while open (Chief: "open ICS 214").
 export const IcsFormsPanel = ({ incident, fullPage, initialForm }) => {
   const { api } = useAuth();
   const [forms, setForms] = useState([]);
   const [saved, setSaved] = useState({});
+  const [shared, setShared] = useState([]);
   const [form, setForm] = useState(null);
+  const [sharedDoc, setSharedDoc] = useState(null);
   useEffect(() => {
     api.get('/tactical/ics-forms').then(r => setForms(r.data)).catch(() => {});
     api.get(`/tactical/incidents/${incident.id}/ics-forms`).then(r => setSaved(Object.fromEntries(r.data.map(d => [d.code, d])))).catch(() => {});
-  }, [api, incident.id, form]);
+    api.get(`/tactical/incidents/${incident.id}/shared-ics-forms`).then(r => setShared(r.data)).catch(() => {});
+  }, [api, incident.id, form, sharedDoc]);
   useEffect(() => { if (initialForm && forms.length) { const f = forms.find(x => x.code === initialForm); if (f) setForm(f); } }, [initialForm, forms]);
   const base = form ? `/tactical/incidents/${incident.id}/ics-forms/${form.code}` : '';
   const urls = useMemo(() => form ? { pdf: `/tactical/ics-forms/${form.code}/pdf`, values: base, filled: `${base}/filled.pdf` } : null, [form, base]);
   if (incident.locked) return <LockedNotice incident={incident} />;
-  return form ? <FormViewer form={form} urls={urls} locked={!!incident.locked} onBack={() => setForm(null)} onPopout={fullPage ? null : () => openWindow(incident.id, form.code)} api={api} fullPage={fullPage} /> : <FormPicker forms={forms} saved={saved} onPick={setForm} />;
+  if (sharedDoc) return <SharedFormViewer docId={sharedDoc.id} onBack={() => setSharedDoc(null)} fullPage={fullPage} />;
+  if (form) return <FormViewer form={form} urls={urls} locked={!!incident.locked} onBack={() => setForm(null)} onPopout={fullPage ? null : () => openWindow(incident.id, form.code)} api={api} fullPage={fullPage} />;
+  return <div className="space-y-3"><FormPicker forms={forms} saved={saved} onPick={setForm} /><BoardSharedForms forms={shared} onOpen={setSharedDoc} /></div>;
 };
 
 export const IcsFormsDialog = ({ open, onOpenChange, incident, initialForm }) => (

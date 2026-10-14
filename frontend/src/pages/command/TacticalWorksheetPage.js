@@ -21,6 +21,7 @@ import { BrushPanel } from '../../components/tactical/BrushPanel';
 import { IrpgPhone } from '../../components/tactical/IrpgPhone';
 import { WeatherReminder } from '../../components/tactical/WeatherReminder';
 import { IcsFormsDialog } from '../../components/tactical/IcsFormsDialog';
+import { deleteWithUndo } from '../../utils/undoDelete';
 import { ParRunner } from '../../components/tactical/ParRunner';
 import { MaydayDialog, MaydayBanner } from '../../components/tactical/MaydayPanel';
 import { Plus, ArrowLeft, Flame, History, FileText, Lock } from 'lucide-react';
@@ -147,9 +148,9 @@ export default function TacticalWorksheetPage() {
     catch (e) { toast.error(e?.response?.data?.detail || 'Could not open the board'); }
     finally { setStarting(false); }
   };
-  const remove = async (inc) => {
-    try { await api.delete(`/tactical/incidents/${inc.id}`); toast.success(`Incident #${inc.number} deleted`); loadLists(); }
-    catch (e) { toast.error(e?.response?.data?.detail || 'Could not delete the incident'); }
+  const remove = (inc) => {
+    setActive(a => a.filter(x => x.id !== inc.id));
+    deleteWithUndo({ api, path: `/tactical/incidents/${inc.id}`, label: `Incident #${inc.number} deleted`, onUndo: loadLists, onDone: loadLists });
   };
 
   return (
