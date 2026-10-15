@@ -161,16 +161,8 @@ async def filled_pdf(incident_id: str, code: str, user: dict = Depends(require_r
     inc = await load_incident(incident_id, user)
     doc = await db.tactical_ics_forms.find_one(add_tenant_to_query({"incident_id": incident_id, "code": code}, user), {"_id": 0})
     reader = PdfReader(str(await form_path(code)))
-    writer = PdfWriter()
-    writer.append(reader)
     values = (doc or {}).get("values") or prefill(inc, reader.get_fields() or {}, user)
-    for page in writer.pages:
-        writer.update_page_form_field_values(page, values, auto_regenerate=False)
-    writer.set_need_appearances_writer(True)
-    append_attachments(writer, (doc or {}).get("attachments") or [])
-    buf = io.BytesIO()
-    writer.write(buf)
-    buf.seek(0)
+    buf = build_filled(reader, values, (doc or {}).get("attachments"), (doc or {}).get("map_attachment_id"))
     fname = f"ICS-{code}-{inc.get('number', incident_id)}.pdf"
     return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{fname}"'})
 
@@ -180,13 +172,13 @@ import uuid
 from auth import get_current_user
 
 
-def build_filled(reader: PdfReader, values: dict, attachments: Optional[list] = None) -> io.BytesIO:
+def build_filled(reader: PdfReader, values: dict, attachments: Optional[list] = None, map_id: Optional[str] = None) -> io.BytesIO:
     writer = PdfWriter()
     writer.append(reader)
     for page in writer.pages:
         writer.update_page_form_field_values(page, values, auto_regenerate=False)
     writer.set_need_appearances_writer(True)
-    rest = stamp_map_sketch(writer, attachments or [])
+    rest = stamp_map_sketch(writer, attachments or [], map_id)
     append_attachments(writer, rest)
     buf = io.BytesIO()
     writer.write(buf)
@@ -208,9 +200,10 @@ def load_image(data: bytes):
     return ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
 
 
-def stamp_map_sketch(writer: PdfWriter, attachments: list) -> list:
-    """Place the first photo / sketch inside box 4 on page 1 (fit, centred). Returns the attachments still to append as pages."""
-    first = next((a for a in attachments if (a.get("content_type") or "") != "application/pdf"), None)
+def stamp_map_sketch(writer: PdfWriter, attachments: list, map_id: Optional[str] = None) -> list:
+    """Place the chosen (or first) photo / sketch inside box 4 on page 1 (fit, centred). Returns the attachments still to append as pages."""
+    images = [a for a in attachments if (a.get("content_type") or "") != "application/pdf"]
+    first = next((a for a in images if a["id"] == map_id), None) or (images[0] if images else None)
     if not first or not writer.pages:
         return attachments
     try:
@@ -293,7 +286,24 @@ def attach_public(a: dict) -> dict:
 @router.get("/ics-attachments/{scope}/{ref}")
 async def list_attachments(scope: str, ref: str, user: dict = Depends(get_current_user)):
     _, _, doc = await attach_target(scope, ref, user, write=False)
-    return [attach_public(a) for a in doc.get("attachments") or []]
+    items = [attach_public(a) for a in doc.get("attachments") or []]
+    images = [a for a in items if a["content_type"] != "application/pdf"]
+    chosen = next((a["id"] for a in images if a["id"] == doc.get("map_attachment_id")), images[0]["id"] if images else None)
+    return {"items": items, "map_id": chosen}
+
+
+@router.post("/ics-attachments/{scope}/{ref}/{att_id}/map")
+async def choose_map_attachment(scope: str, ref: str, att_id: str, user: dict = Depends(get_current_user)):
+    """Pick which photo / sketch fills box 4 on the ICS 201."""
+    coll, q, doc = await attach_target(scope, ref, user)
+    att = next((a for a in doc.get("attachments") or [] if a["id"] == att_id), None)
+    if not att or att.get("content_type") == "application/pdf":
+        raise HTTPException(status_code=400, detail="Pick a photo or sketch (PDFs print as extra pages)")
+    upd = {"map_attachment_id": att_id, "updated_at": datetime.now(timezone.utc).isoformat(), "updated_by": user.get("name")}
+    if scope == "shared":
+        upd["activity"] = log_activity(doc, user, "attach", text=f"Set {att['name']} as the box 4 map")
+    await coll.update_one(q, {"$set": upd})
+    return {"map_id": att_id}
 
 
 @router.post("/ics-attachments/{scope}/{ref}")
@@ -416,7 +426,7 @@ async def delete_personal(doc_id: str, user: dict = Depends(get_current_user)):
 @router.get("/personal-ics-forms/{doc_id}/filled.pdf")
 async def personal_filled(doc_id: str, user: dict = Depends(get_current_user)):
     doc = await my_doc(doc_id, user)
-    buf = build_filled(PdfReader(str(await form_path(doc["code"]))), doc.get("values") or {}, doc.get("attachments"))
+    buf = build_filled(PdfReader(str(await form_path(doc["code"]))), doc.get("values") or {}, doc.get("attachments"), doc.get("map_attachment_id"))
     return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="ICS-{doc["code"]}.pdf"'})
 
 
@@ -585,5 +595,5 @@ async def shared_delete(doc_id: str, user: dict = Depends(get_current_user)):
 @router.get("/shared-ics-forms/{doc_id}/filled.pdf")
 async def shared_filled(doc_id: str, user: dict = Depends(get_current_user)):
     doc = await shared_doc(doc_id, user)
-    buf = build_filled(PdfReader(str(await form_path(doc["code"]))), doc.get("values") or {}, doc.get("attachments"))
+    buf = build_filled(PdfReader(str(await form_path(doc["code"]))), doc.get("values") or {}, doc.get("attachments"), doc.get("map_attachment_id"))
     return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="ICS-{doc["code"]}-shared.pdf"'})

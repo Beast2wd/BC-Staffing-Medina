@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Eraser, Pen, Undo2, Trash2, Save, Loader2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Button } from '../ui/button';
+import { STAMPS, drawStamp } from './sketchStamps';
+
+const previewStamp = (el, kind) => { const c = el.getContext('2d'); c.clearRect(0, 0, 28, 28); drawStamp(c, { kind, x: 14, y: 14, s: kind === 'wind' ? 8 : 16, dx: 10, dy: 0 }); };
 
 const COLORS = [['#111111', 'Black'], ['#dc2626', 'Red'], ['#2563eb', 'Blue'], ['#16a34a', 'Green'], ['#ea580c', 'Orange']];
 const W = 1600, H = 1100; // landscape, letter-ish aspect — exported as the map page
@@ -15,6 +18,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
   const [color, setColor] = useState('#111111');
   const [size, setSize] = useState(4);
   const [eraser, setEraser] = useState(false);
+  const [stamp, setStamp] = useState(null);
   const [saving, setSaving] = useState(false);
   const [count, setCount] = useState(0);
   const [hasBg, setHasBg] = useState(false);
@@ -31,6 +35,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
     c.restore();
   };
   const paint = (c, s) => {
+    if (s.kind) { drawStamp(c, s); return; }
     if (s.pts.length < 1) return;
     c.globalCompositeOperation = s.eraser ? 'destination-out' : 'source-over';
     c.strokeStyle = s.color; c.lineWidth = s.eraser ? s.size * 6 : s.size;
@@ -59,13 +64,19 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
     if (!ctx.current) return;
     if (e.pointerType === 'touch' && cur.current?.pen) return; // palm while the Pencil is drawing
     e.preventDefault(); canvas.current.setPointerCapture(e.pointerId);
+    const p = pos(e);
+    if (stamp) { // tap-to-place symbol; the wind arrow follows the drag for direction
+      cur.current = { kind: stamp, x: p.x, y: p.y, dx: 1, dy: 0, s: size >= 12 ? 84 : size >= 6 ? 64 : 48, id: e.pointerId, stamp: true };
+      strokes.current.push(cur.current); redraw(); return;
+    }
     const pressure = e.pointerType === 'pen' && e.pressure ? 0.6 + e.pressure : 1;
-    cur.current = { color, size: size * pressure, eraser, pts: [pos(e)], pen: e.pointerType === 'pen', id: e.pointerId };
+    cur.current = { color, size: size * pressure, eraser, pts: [p], pen: e.pointerType === 'pen', id: e.pointerId };
     strokes.current.push(cur.current); redraw();
   };
   const move = (e) => {
     const s = cur.current; if (!s || s.id !== e.pointerId || !ctx.current) return;
     e.preventDefault();
+    if (s.stamp) { if (s.kind === 'wind') { const p = pos(e); s.dx = p.x - s.x; s.dy = p.y - s.y; redraw(); } return; }
     const evs = e.nativeEvent.getCoalescedEvents?.() || [e];
     for (const ev of evs) s.pts.push(pos(ev));
     const c = ctx.current; c.lineCap = 'round'; c.lineJoin = 'round'; paint(c, { ...s, pts: s.pts.slice(-Math.max(2, evs.length + 1)) });
@@ -87,13 +98,23 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
           <DialogDescription className="text-xs">Draw with a finger, Apple Pencil or mouse. Saved as a photo on this ICS 201 and printed with the form.</DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap items-center gap-2" data-testid="sketch-tools">
-          {COLORS.map(([c, name]) => <button key={c} type="button" title={name} onClick={() => { setColor(c); setEraser(false); }} className={`h-8 w-8 rounded-full border-2 ${color === c && !eraser ? 'border-white scale-110' : 'border-zinc-700'}`} style={{ background: c }} data-testid={`sketch-color-${name.toLowerCase()}`} />)}
+          {COLORS.map(([c, name]) => <button key={c} type="button" title={name} onClick={() => { setColor(c); setEraser(false); setStamp(null); }} className={`h-8 w-8 rounded-full border-2 ${color === c && !eraser && !stamp ? 'border-white scale-110' : 'border-zinc-700'}`} style={{ background: c }} data-testid={`sketch-color-${name.toLowerCase()}`} />)}
           <span className="mx-1 h-6 w-px bg-zinc-700" />
           {[[3, 'Thin'], [6, 'Medium'], [12, 'Thick']].map(([s, n]) => <button key={s} type="button" title={n} onClick={() => setSize(s)} className={`flex h-8 w-8 items-center justify-center rounded-md border ${size === s ? 'border-sky-400 bg-sky-500/20' : 'border-zinc-700'}`} data-testid={`sketch-size-${n.toLowerCase()}`}><span className="rounded-full bg-current" style={{ width: s + 2, height: s + 2 }} /></button>)}
-          <Button type="button" size="sm" variant={eraser ? 'default' : 'outline'} onClick={() => setEraser(v => !v)} className="gap-1" data-testid="sketch-eraser">{eraser ? <Pen className="h-4 w-4" /> : <Eraser className="h-4 w-4" />} {eraser ? 'Pen' : 'Eraser'}</Button>
+          <Button type="button" size="sm" variant={eraser ? 'default' : 'outline'} onClick={() => { setEraser(v => !v); setStamp(null); }} className="gap-1" data-testid="sketch-eraser">{eraser ? <Pen className="h-4 w-4" /> : <Eraser className="h-4 w-4" />} {eraser ? 'Pen' : 'Eraser'}</Button>
           <Button type="button" size="sm" variant="outline" onClick={undo} disabled={!count} className="gap-1" data-testid="sketch-undo"><Undo2 className="h-4 w-4" /> Undo</Button>
           <Button type="button" size="sm" variant="outline" onClick={clear} disabled={!count} className="gap-1 text-red-300" data-testid="sketch-clear"><Trash2 className="h-4 w-4" /> Clear</Button>
           <Button type="button" size="sm" onClick={save} disabled={saving || (!count && !hasBg)} className="ml-auto gap-1 bg-sky-700 hover:bg-sky-600" data-testid="sketch-save">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save to form</Button>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5" data-testid="sketch-stamps">
+          <span className="mr-1 text-[11px] uppercase tracking-wide text-muted-foreground">Stamps</span>
+          {Object.entries(STAMPS).map(([k, v]) => (
+            <button key={k} type="button" title={v.hint} onClick={() => { setStamp(s => s === k ? null : k); setEraser(false); }}
+              className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${stamp === k ? 'border-sky-400 bg-sky-500/20 text-sky-100' : 'border-zinc-700 text-muted-foreground hover:border-zinc-500'}`} data-testid={`sketch-stamp-${k}`}>
+              <canvas ref={el => el && previewStamp(el, k)} width={28} height={28} className="h-5 w-5" /> {v.label}
+            </button>
+          ))}
+          {stamp && <span className="text-[11px] text-sky-300" data-testid="sketch-stamp-hint">{STAMPS[stamp].hint} · size follows the pen width</span>}
         </div>
         <div className="overflow-hidden rounded-md border border-zinc-700 bg-white">
           <canvas ref={setCanvas} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}

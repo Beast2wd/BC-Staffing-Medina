@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, FileImage, FileText, Loader2, Trash2, Upload, Map, PenTool } from 'lucide-react';
+import { Camera, FileImage, FileText, Loader2, Trash2, Upload, Map, PenTool, Star } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '../ui/button';
 import { SketchPad } from './SketchPad';
@@ -12,15 +12,20 @@ const fmtSize = (n) => n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.
 // ICS 201 map / sketch attachments — a photo of the whiteboard sketch or a PDF site plan. Printed with the form.
 export const IcsAttachments = ({ api, baseUrl, locked, onMapChange }) => {
   const [items, setItems] = useState(null);
+  const [mapId, setMapId] = useState(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(null);
   const [thumbs, setThumbs] = useState({});
   const [sketch, setSketch] = useState(null); // { background?, replace? }
   const fileRef = useRef(null);
   const camRef = useRef(null);
-  const mapId = (items || []).find(a => a.content_type !== 'application/pdf')?.id || null; // first photo / sketch fills box 4 on page 1
+  // chosen (or first) photo / sketch fills box 4 on page 1
   useEffect(() => { onMapChange?.(mapId ? thumbs[mapId] || null : null); }, [mapId, thumbs]); // eslint-disable-line react-hooks/exhaustive-deps
-  const load = () => api.get(baseUrl).then(r => setItems(r.data)).catch(() => setItems([]));
+  const pickAsMap = async (a) => {
+    try { await api.post(`${baseUrl}/${a.id}/map`); setMapId(a.id); toast.success(`${a.name} now fills box 4`); }
+    catch (e) { toast.error(e?.response?.data?.detail || 'Could not set the map'); }
+  };
+  const load = () => api.get(baseUrl).then(r => { setItems(r.data.items); setMapId(r.data.map_id); }).catch(() => setItems([]));
   useEffect(() => { load(); }, [baseUrl]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     (items || []).filter(a => a.content_type.startsWith('image/') && !thumbs[a.id]).forEach(a => {
@@ -33,8 +38,9 @@ export const IcsAttachments = ({ api, baseUrl, locked, onMapChange }) => {
     const fd = new FormData(); fd.append('file', file);
     try {
       const r = await api.post(baseUrl, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
-      if (replaceId) { await api.delete(`${baseUrl}/${replaceId}`).catch(() => {}); setItems(l => [...(l || []).filter(x => x.id !== replaceId), r.data]); }
+      if (replaceId) { await api.delete(`${baseUrl}/${replaceId}`).catch(() => {}); setItems(l => [...(l || []).filter(x => x.id !== replaceId), r.data]); if (replaceId === mapId) await api.post(`${baseUrl}/${r.data.id}/map`).catch(() => {}); }
       else setItems(l => [...(l || []), r.data]);
+      load();
       toast.success(`${r.data.name} attached`);
     }
     catch (e) { toast.error(e?.response?.data?.detail || 'Upload failed'); throw e; }
@@ -49,7 +55,7 @@ export const IcsAttachments = ({ api, baseUrl, locked, onMapChange }) => {
     const url = URL.createObjectURL(r.data); window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
   const remove = async (a) => {
-    try { await api.delete(`${baseUrl}/${a.id}`); setItems(l => l.filter(x => x.id !== a.id)); toast.success('Attachment removed'); }
+    try { await api.delete(`${baseUrl}/${a.id}`); setItems(l => l.filter(x => x.id !== a.id)); toast.success('Attachment removed'); load(); }
     catch (e) { toast.error(e?.response?.data?.detail || 'Could not remove'); }
     setConfirm(null);
   };
@@ -57,7 +63,7 @@ export const IcsAttachments = ({ api, baseUrl, locked, onMapChange }) => {
     <div className="rounded-md border border-sky-500/40 bg-sky-500/5 p-3 space-y-2" data-testid="ics-attachments">
       <div className="flex flex-wrap items-center gap-2">
         <p className="font-heading text-sm uppercase tracking-wide text-sky-200 flex items-center gap-1.5"><Map className="h-4 w-4" /> Map / Sketch attachments</p>
-        <span className="text-xs text-muted-foreground">First photo or sketch fills box 4 on page 1 · extra files print as added pages · 10 MB each</span>
+        <span className="text-xs text-muted-foreground">The starred photo or sketch fills box 4 on page 1 · other files print as added pages · 10 MB each</span>
         {!locked && (
           <div className="ml-auto flex gap-2">
             <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { upload(e.target.files?.[0]).catch(() => {}); e.target.value = ''; }} data-testid="ics-attach-camera-input" />
@@ -74,7 +80,7 @@ export const IcsAttachments = ({ api, baseUrl, locked, onMapChange }) => {
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" data-testid="ics-attachments-list">
         {items.map((a, idx) => (
             <div key={a.id} className={`group relative overflow-hidden rounded-md border bg-zinc-900 ${a.id === mapId ? 'border-sky-400 ring-1 ring-sky-400/60' : 'border-zinc-700'}`} data-testid={`ics-attachment-${a.id}`}>
-              {a.id === mapId && <span className="absolute bottom-12 left-1 z-10 rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white" data-testid="ics-attachment-map-badge">Box 4 map</span>}
+              {a.id === mapId && <span className="absolute bottom-12 left-1 z-10 rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white" data-testid="ics-attachment-map-badge"><Star className="mr-0.5 inline h-3 w-3" /> Box 4 map</span>}
               <button type="button" onClick={() => open(a)} className="block w-full text-left" data-testid={`ics-attachment-open-${a.id}`}>
                 {thumbs[a.id] ? <img src={thumbs[a.id]} alt={a.name} className="h-28 w-full object-cover" /> : (
                   <div className="flex h-28 w-full items-center justify-center text-muted-foreground">{a.content_type === 'application/pdf' ? <FileText className="h-10 w-10 text-red-300" /> : <FileImage className="h-10 w-10" />}</div>
@@ -85,7 +91,8 @@ export const IcsAttachments = ({ api, baseUrl, locked, onMapChange }) => {
                 </div>
               </button>
               {!locked && <button type="button" onClick={() => setConfirm(a)} className="absolute right-1 top-1 rounded bg-black/70 p-1 text-red-300 hover:bg-red-600 hover:text-white" title="Remove" data-testid={`ics-attachment-delete-${a.id}`}><Trash2 className="h-4 w-4" /></button>}
-              {!locked && thumbs[a.id] && <button type="button" onClick={() => setSketch({ background: thumbs[a.id], replace: a.id })} className="absolute left-1 top-1 rounded bg-black/70 p-1 text-sky-200 hover:bg-sky-600 hover:text-white" title="Draw on this" data-testid={`ics-attachment-edit-${a.id}`}><PenTool className="h-4 w-4" /></button>}
+              {!locked && thumbs[a.id] && <button type="button" onClick={() => setSketch({ background: thumbs[a.id], replace: a.id })} className="absolute left-1 top-1 rounded bg-black/70 p-1 text-sky-200 hover:bg-sky-600 hover:text-white" title="Draw on this photo" data-testid={`ics-attachment-edit-${a.id}`}><PenTool className="h-4 w-4" /></button>}
+              {!locked && a.content_type !== 'application/pdf' && a.id !== mapId && <button type="button" onClick={() => pickAsMap(a)} className="absolute bottom-12 left-1 z-10 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-200 hover:bg-sky-600 hover:text-white" data-testid={`ics-attachment-use-map-${a.id}`}><Star className="mr-0.5 inline h-3 w-3" /> Use in box 4</button>}
             </div>
           ))}
         </div>
