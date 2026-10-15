@@ -15,7 +15,7 @@ export const PdfExportDialog = ({ file, name, onClose }) => {
     const u = URL.createObjectURL(file); setUrl(u);
     return () => URL.revokeObjectURL(u);
   }, [file]);
-  const canShare = typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
+  const canShare = (() => { try { return !!file && typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] }); } catch { return false; } })();
   const save = () => { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); toast.success(IOS ? 'Saved — check the Downloads folder in Files' : `Downloading ${name}`); };
   const share = async () => { try { await navigator.share({ files: [file], title: name }); } catch (e) { if (e?.name !== 'AbortError') toast.error('Sharing is not available here'); } };
   const print = () => {
