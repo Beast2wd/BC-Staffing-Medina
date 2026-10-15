@@ -4,6 +4,9 @@ export const STAMPS = {
   engine: { label: 'Engine', group: 'Units', hint: 'Tap to place — type a unit # (e.g. E10)', editable: true },
   truck: { label: 'Truck', group: 'Units', hint: 'Tap to place — type a unit # (e.g. T12)', editable: true },
   command: { label: 'Command', group: 'Units', hint: 'Tap to place — type a label (e.g. BC1 IC)', editable: true },
+  rescue: { label: 'Rescue', group: 'Units', hint: 'Tap to place — type a unit # (e.g. R10)', editable: true },
+  medic: { label: 'Medic', group: 'Units', hint: 'Tap to place — type a unit # (e.g. M12)', editable: true },
+  brush: { label: 'Brush', group: 'Units', hint: 'Tap to place — type a unit # (e.g. BR20)', editable: true },
   ...Object.fromEntries(SIDES.map(l => [`side_${l.toLowerCase()}`, { label: l, group: 'Sides', hint: `Tap to mark side ${l}` }])),
   ...Object.fromEntries(SIDES.map(l => [`exp_${l.toLowerCase()}`, { label: `${l} Exp`, group: 'Exposures', hint: `Tap to place the ${l} exposure` }])),
   fire: { label: 'Fire', group: 'Hazards', hint: 'Tap to mark the seat of fire' },
@@ -12,7 +15,8 @@ export const STAMPS = {
   wind: { label: 'Wind', group: 'Hazards', hint: 'Drag in the direction the wind is blowing' },
 };
 export const STAMP_GROUPS = ['Units', 'Sides', 'Exposures', 'Hazards'].map(g => [g, Object.keys(STAMPS).filter(k => STAMPS[k].group === g)]);
-export const DEFAULT_LABEL = { engine: 'E', truck: 'T', command: 'IC' };
+export const DEFAULT_LABEL = { engine: 'E', truck: 'T', command: 'IC', rescue: 'R', medic: 'M', brush: 'BR' };
+const UNIT_COLORS = { engine: ['#dc2626', '#7f1d1d'], truck: ['#dc2626', '#7f1d1d'], command: ['#16a34a', '#14532d'], rescue: ['#1d4ed8', '#1e3a8a'], medic: ['#0e7490', '#164e63'], brush: ['#65a30d', '#365314'] };
 
 const text = (c, t, x, y, px, color = '#fff') => { c.fillStyle = color; c.font = `bold ${px}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, x, y); };
 
@@ -44,13 +48,14 @@ const flame = (c, x, y, s, fill, stroke) => {
 export const drawStamp = (c, st) => {
   const { kind, x, y, s = 60 } = st;
   c.save(); c.globalCompositeOperation = 'source-over'; c.lineWidth = 4;
-  if (kind === 'engine' || kind === 'truck') unitBox(c, st, '#dc2626', '#7f1d1d');
-  else if (kind === 'command') unitBox(c, st, '#16a34a', '#14532d');
+  st.w = s * 0.6; st.h = s * 0.6; // default hit extents; unit boxes override
+  if (UNIT_COLORS[kind]) unitBox(c, st, ...UNIT_COLORS[kind]);
   else if (kind.startsWith('side_')) {
     c.fillStyle = '#1f2937'; c.strokeStyle = '#f8fafc';
     c.beginPath(); c.roundRect(x - s * 0.45, y - s * 0.45, s * 0.9, s * 0.9, 6); c.fill(); c.stroke();
     text(c, kind.slice(5).toUpperCase(), x, y + s * 0.02, s * 0.62);
   } else if (kind.startsWith('exp_')) {
+    st.w = s * 0.9; st.h = s * 0.6;
     c.fillStyle = 'rgba(249,115,22,0.25)'; c.strokeStyle = '#ea580c'; c.setLineDash([10, 6]);
     c.strokeRect(x - s * 0.9, y - s * 0.6, s * 1.8, s * 1.2); c.fillRect(x - s * 0.9, y - s * 0.6, s * 1.8, s * 1.2); c.setLineDash([]);
     text(c, `${kind.slice(4).toUpperCase()} EXP`, x, y, s * 0.4, '#9a3412');
@@ -76,11 +81,11 @@ export const drawStamp = (c, st) => {
   c.restore();
 };
 
-// Topmost placed Engine/Truck/Command stamp under point p, so its label can be edited in place.
-export const hitLabelStamp = (strokes, p) => {
+// Topmost placed stamp under point p — used to drag it or (for unit stamps) edit its label.
+export const hitStamp = (strokes, p) => {
   for (let i = strokes.length - 1; i >= 0; i--) {
     const s = strokes[i];
-    if (s.kind && STAMPS[s.kind]?.editable && Math.abs(p.x - s.x) <= (s.w || s.s) && Math.abs(p.y - s.y) <= (s.h || s.s)) return s;
+    if (s.kind && Math.abs(p.x - s.x) <= (s.w || s.s) && Math.abs(p.y - s.y) <= (s.h || s.s)) return s;
   }
   return null;
 };

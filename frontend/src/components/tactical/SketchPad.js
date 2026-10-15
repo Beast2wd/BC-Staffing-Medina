@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Eraser, Pen, Undo2, Trash2, Save, Loader2 } from 'lucide-react';
+import { Eraser, Pen, Undo2, Trash2, Save, Loader2, ArrowLeft } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ui/alert-dialog';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
-import { STAMPS, STAMP_GROUPS, DEFAULT_LABEL, drawStamp, hitLabelStamp } from './sketchStamps';
+import { STAMPS, STAMP_GROUPS, DEFAULT_LABEL, drawStamp, hitStamp } from './sketchStamps';
 
 const previewStamp = (el, kind) => { const c = el.getContext('2d'); c.clearRect(0, 0, 28, 28); drawStamp(c, { kind, x: 14, y: 14, s: kind === 'wind' ? 8 : kind.startsWith('exp_') ? 12 : 16, dx: 10, dy: 0 }); };
 
@@ -22,6 +23,8 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
   const [stamp, setStamp] = useState(null);
   const [label, setLabel] = useState('');
   const [editing, setEditing] = useState(null); // placed Engine/Truck/Command stamp whose label is being typed
+  const [leaving, setLeaving] = useState(false);
+  const drag = useRef(null); // { st, ox, oy, moved, id } while a placed stamp is being moved
   const [saving, setSaving] = useState(false);
   const [count, setCount] = useState(0);
   const [hasBg, setHasBg] = useState(false);
@@ -74,9 +77,9 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
       setEditing(STAMPS[stamp].editable ? cur.current : null);
       return;
     }
-    if (!eraser) { // tap a placed unit stamp to edit its label
-      const hit = hitLabelStamp(strokes.current, p);
-      if (hit) { setEditing(hit); setLabel(hit.label || ''); cur.current = null; return; }
+    if (!eraser) { // press a placed stamp: drag to move it, tap to edit a unit label
+      const hit = hitStamp(strokes.current, p);
+      if (hit) { drag.current = { st: hit, ox: p.x - hit.x, oy: p.y - hit.y, moved: false, id: e.pointerId }; cur.current = null; return; }
     }
     setEditing(null);
     const pressure = e.pointerType === 'pen' && e.pressure ? 0.6 + e.pressure : 1;
@@ -84,6 +87,13 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
     strokes.current.push(cur.current); redraw();
   };
   const move = (e) => {
+    const d = drag.current;
+    if (d && d.id === e.pointerId) {
+      e.preventDefault(); const p = pos(e);
+      const nx = p.x - d.ox, ny = p.y - d.oy;
+      if (!d.moved && Math.hypot(nx - d.st.x, ny - d.st.y) < 6) return;
+      d.moved = true; d.st.x = nx; d.st.y = ny; redraw(); return;
+    }
     const s = cur.current; if (!s || s.id !== e.pointerId || !ctx.current) return;
     e.preventDefault();
     if (s.stamp) { if (s.kind === 'wind') { const p = pos(e); s.dx = p.x - s.x; s.dy = p.y - s.y; redraw(); } return; }
@@ -91,7 +101,16 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
     for (const ev of evs) s.pts.push(pos(ev));
     const c = ctx.current; c.lineCap = 'round'; c.lineJoin = 'round'; paint(c, { ...s, pts: s.pts.slice(-Math.max(2, evs.length + 1)) });
   };
-  const up = (e) => { if (cur.current?.id === e.pointerId) { cur.current = null; setCount(strokes.current.length); } };
+  const up = (e) => {
+    const d = drag.current;
+    if (d && d.id === e.pointerId) {
+      drag.current = null;
+      if (!d.moved && STAMPS[d.st.kind]?.editable) { setEditing(d.st); setLabel(d.st.label || ''); }
+      return;
+    }
+    if (cur.current?.id === e.pointerId) { cur.current = null; setCount(strokes.current.length); }
+  };
+  const back = () => { if (count) setLeaving(true); else onOpenChange(false); };
   const undo = () => { const s = strokes.current.pop(); if (s === editing) setEditing(null); setCount(strokes.current.length); redraw(); };
   const clear = () => { strokes.current = []; setCount(0); setEditing(null); redraw(); };
   const onLabel = (v) => { const t = v.slice(0, 10).toUpperCase(); setLabel(t); if (editing) { editing.label = t; redraw(); } };
@@ -107,7 +126,10 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[96vw] sm:max-w-5xl p-3 sm:p-4" data-testid="sketch-pad">
         <DialogHeader className="space-y-0.5">
-          <DialogTitle className="font-heading uppercase tracking-wide">Map / Sketch</DialogTitle>
+          <div className="flex items-center gap-3 pr-8">
+            <Button type="button" size="sm" variant="outline" onClick={back} className="gap-1.5" data-testid="sketch-back"><ArrowLeft className="h-4 w-4" /> Back to form</Button>
+            <DialogTitle className="font-heading uppercase tracking-wide">Map / Sketch</DialogTitle>
+          </div>
           <DialogDescription className="text-xs">Draw with a finger, Apple Pencil or mouse. Saved as a photo on this ICS 201 and printed with the form.</DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap items-center gap-2" data-testid="sketch-tools">
@@ -141,13 +163,25 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
                 </label>
               )}
               {stamp && <span className="text-[11px] text-sky-300" data-testid="sketch-stamp-hint">{STAMPS[stamp].hint} · size follows the pen width</span>}
-              {!stamp && !editing && <span className="text-[11px] text-muted-foreground">Pick a stamp and tap the map · tap a placed Engine, Truck or Command to change its label</span>}
+              {!stamp && !editing && <span className="text-[11px] text-muted-foreground">Pick a stamp and tap the map · drag a placed stamp to move it · tap a unit stamp to change its label</span>}
             </div>
         </div>
         <div className="overflow-hidden rounded-md border border-zinc-700 bg-white">
           <canvas ref={setCanvas} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
             style={{ width: '100%', aspectRatio: `${W} / ${H}`, touchAction: 'none', display: 'block', cursor: 'crosshair' }} data-testid="sketch-canvas" />
         </div>
+        <AlertDialog open={leaving} onOpenChange={setLeaving}>
+          <AlertDialogContent data-testid="sketch-leave-dialog">
+            <AlertDialogHeader>
+              <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
+              <AlertDialogDescription>This sketch hasn't been saved to the form yet. Go back and lose it, or stay and tap "Save to form".</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel data-testid="sketch-leave-stay">Stay</AlertDialogCancel>
+              <AlertDialogAction onClick={() => { setLeaving(false); onOpenChange(false); }} className="bg-red-600 hover:bg-red-500" data-testid="sketch-leave-discard">Discard & go back</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </DialogContent>
     </Dialog>
   );
