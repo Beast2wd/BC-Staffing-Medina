@@ -24,15 +24,15 @@ const text = (c, t, x, y, px, color = '#fff') => { c.fillStyle = color; c.font =
 
 // Labelled unit box; widens to fit the text. Records half-extents on the stamp for hit testing.
 const unitBox = (c, st, fill, stroke) => {
-  const { x, y } = st, s = st.s ?? 60;
+  const s = st.s ?? 60;
   const t = (st.label || '').trim() || DEFAULT_LABEL[st.kind];
   const px = t.length > 2 ? s * 0.42 : s * 0.55;
   c.font = `bold ${px}px sans-serif`;
   const hw = Math.max(s * 0.8, c.measureText(t).width / 2 + s * 0.25), hh = s * 0.4;
   st.w = hw; st.h = hh;
   c.fillStyle = fill; c.strokeStyle = stroke;
-  c.beginPath(); c.roundRect(x - hw, y - hh, hw * 2, hh * 2, 8); c.fill(); c.stroke();
-  text(c, t, x, y, px);
+  c.beginPath(); c.roundRect(-hw, -hh, hw * 2, hh * 2, 8); c.fill(); c.stroke();
+  text(c, t, 0, 0, px);
 };
 
 const flame = (c, x, y, s, fill, stroke) => {
@@ -47,48 +47,50 @@ const flame = (c, x, y, s, fill, stroke) => {
   c.closePath(); c.fill(); if (stroke) c.stroke();
 };
 
+// Everything is drawn in the stamp's local frame: origin at (x, y), rotated by `rot` radians.
 export const drawStamp = (c, st) => {
-  const { kind, x, y, s = 60 } = st;
+  const { kind, s = 60 } = st;
   c.save(); c.globalCompositeOperation = 'source-over'; c.lineWidth = 4;
-  st.w = s * 0.6; st.h = s * 0.6; // default hit extents; unit boxes override
+  c.translate(st.x, st.y); c.rotate(st.rot || 0);
+  st.w = s * 0.6; st.h = s * 0.6; // default hit extents; shapes below override
   if (UNIT_COLORS[kind]) unitBox(c, st, ...UNIT_COLORS[kind]);
-  else if (kind === 'building') { // square footprint; only its edge is grabbable so you can still draw inside it
-    const half = s * 1.4;
-    st.w = half; st.h = half; st.ring = 22;
+  else if (kind === 'building') { // rectangular footprint (bw/bh half extents); only its edge is grabbable so you can still draw inside it
+    const bw = st.bw ?? s * 1.4, bh = st.bh ?? s * 1.4;
+    st.w = bw; st.h = bh; st.ring = 22;
     c.fillStyle = 'rgba(148,163,184,0.18)'; c.strokeStyle = '#1f2937'; c.lineWidth = 6;
-    c.fillRect(x - half, y - half, half * 2, half * 2); c.strokeRect(x - half, y - half, half * 2, half * 2);
+    c.fillRect(-bw, -bh, bw * 2, bh * 2); c.strokeRect(-bw, -bh, bw * 2, bh * 2);
     const t = (st.label || '').trim();
-    if (t) text(c, t, x, y, Math.min(s * 0.4, (half * 1.8) / Math.max(1, t.length * 0.6)), '#1f2937');
+    if (t) text(c, t, 0, 0, Math.min(Math.min(bw, bh) * 0.3, (bw * 1.8) / Math.max(1, t.length * 0.6)), '#1f2937');
   } else if (kind === 'text') { // free text with a white halo so it reads over photos and lines
     const t = (st.label || '').trim() || DEFAULT_LABEL.text, px = s * 0.5;
     c.font = `bold ${px}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
     st.w = Math.max(s * 0.4, c.measureText(t).width / 2 + 6); st.h = px * 0.7;
-    c.lineJoin = 'round'; c.lineWidth = px * 0.25; c.strokeStyle = 'rgba(255,255,255,0.9)'; c.strokeText(t, x, y);
-    c.fillStyle = st.color || '#111111'; c.fillText(t, x, y);
+    c.lineJoin = 'round'; c.lineWidth = px * 0.25; c.strokeStyle = 'rgba(255,255,255,0.9)'; c.strokeText(t, 0, 0);
+    c.fillStyle = st.color || '#111111'; c.fillText(t, 0, 0);
   } else if (kind.startsWith('side_')) {
     c.fillStyle = '#1f2937'; c.strokeStyle = '#f8fafc';
-    c.beginPath(); c.roundRect(x - s * 0.45, y - s * 0.45, s * 0.9, s * 0.9, 6); c.fill(); c.stroke();
-    text(c, kind.slice(5).toUpperCase(), x, y + s * 0.02, s * 0.62);
+    c.beginPath(); c.roundRect(-s * 0.45, -s * 0.45, s * 0.9, s * 0.9, 6); c.fill(); c.stroke();
+    text(c, kind.slice(5).toUpperCase(), 0, s * 0.02, s * 0.62);
   } else if (kind.startsWith('exp_')) {
     st.w = s * 0.9; st.h = s * 0.6;
     c.fillStyle = 'rgba(249,115,22,0.25)'; c.strokeStyle = '#ea580c'; c.setLineDash([10, 6]);
-    c.strokeRect(x - s * 0.9, y - s * 0.6, s * 1.8, s * 1.2); c.fillRect(x - s * 0.9, y - s * 0.6, s * 1.8, s * 1.2); c.setLineDash([]);
-    text(c, `${kind.slice(4).toUpperCase()} EXP`, x, y, s * 0.4, '#9a3412');
+    c.strokeRect(-s * 0.9, -s * 0.6, s * 1.8, s * 1.2); c.fillRect(-s * 0.9, -s * 0.6, s * 1.8, s * 1.2); c.setLineDash([]);
+    text(c, `${kind.slice(4).toUpperCase()} EXP`, 0, 0, s * 0.4, '#9a3412');
   } else if (kind === 'fire') {
-    flame(c, x, y, s * 1.1, '#dc2626', '#7f1d1d');
-    flame(c, x, y + s * 0.18, s * 0.6, '#facc15', null);
+    flame(c, 0, 0, s * 1.1, '#dc2626', '#7f1d1d');
+    flame(c, 0, s * 0.18, s * 0.6, '#facc15', null);
   } else if (kind === 'hydrant') {
     c.fillStyle = '#facc15'; c.strokeStyle = '#854d0e';
-    c.beginPath(); c.arc(x, y, s * 0.42, 0, Math.PI * 2); c.fill(); c.stroke();
-    text(c, 'H', x, y, s * 0.55, '#1c1917');
+    c.beginPath(); c.arc(0, 0, s * 0.42, 0, Math.PI * 2); c.fill(); c.stroke();
+    text(c, 'H', 0, 0, s * 0.55, '#1c1917');
   } else if (kind === 'hazard') {
     c.fillStyle = '#f59e0b'; c.strokeStyle = '#78350f';
-    c.beginPath(); c.moveTo(x, y - s * 0.5); c.lineTo(x + s * 0.55, y + s * 0.42); c.lineTo(x - s * 0.55, y + s * 0.42); c.closePath(); c.fill(); c.stroke();
-    text(c, '!', x, y + s * 0.1, s * 0.55, '#1c1917');
+    c.beginPath(); c.moveTo(0, -s * 0.5); c.lineTo(s * 0.55, s * 0.42); c.lineTo(-s * 0.55, s * 0.42); c.closePath(); c.fill(); c.stroke();
+    text(c, '!', 0, s * 0.1, s * 0.55, '#1c1917');
   } else if (kind === 'wind') {
     const dx = st.dx ?? 1, dy = st.dy ?? 0, len = Math.max(s * 2, Math.hypot(dx, dy));
     const ang = Math.atan2(dy, dx);
-    c.translate(x, y); c.rotate(ang); c.strokeStyle = '#2563eb'; c.fillStyle = '#2563eb'; c.lineWidth = 6;
+    c.rotate(ang); c.strokeStyle = '#2563eb'; c.fillStyle = '#2563eb'; c.lineWidth = 6;
     c.beginPath(); c.moveTo(0, 0); c.lineTo(len - 24, 0); c.stroke();
     c.beginPath(); c.moveTo(len, 0); c.lineTo(len - 30, -16); c.lineTo(len - 30, 16); c.closePath(); c.fill();
     c.rotate(-ang); text(c, 'WIND', 0, -22, s * 0.38, '#1e3a8a');
@@ -96,11 +98,37 @@ export const drawStamp = (c, st) => {
   c.restore();
 };
 
-// Dashed outline around the selected stamp (screen only — skipped when exporting).
+export const HANDLE = 26; // half-size of a building corner handle, in canvas px
+
+// World point → stamp-local coordinates (undo position and rotation).
+export const toLocal = (st, p) => {
+  const dx = p.x - st.x, dy = p.y - st.y, r = -(st.rot || 0), cs = Math.cos(r), sn = Math.sin(r);
+  return { x: dx * cs - dy * sn, y: dx * sn + dy * cs };
+};
+export const toWorld = (st, l) => {
+  const r = st.rot || 0, cs = Math.cos(r), sn = Math.sin(r);
+  return { x: st.x + l.x * cs - l.y * sn, y: st.y + l.x * sn + l.y * cs };
+};
+
+// Dashed outline around the selected stamp, plus corner handles on a building (screen only — skipped when exporting).
 export const drawSelection = (c, st) => {
   const w = (st.w || st.s) + 10, h = (st.h || st.s) + 10;
-  c.save(); c.setLineDash([8, 6]); c.lineWidth = 3; c.strokeStyle = '#0ea5e9';
-  c.strokeRect(st.x - w, st.y - h, w * 2, h * 2); c.restore();
+  c.save(); c.translate(st.x, st.y); c.rotate(st.rot || 0);
+  c.setLineDash([8, 6]); c.lineWidth = 3; c.strokeStyle = '#0ea5e9';
+  c.strokeRect(-w, -h, w * 2, h * 2);
+  if (st.kind === 'building') {
+    c.setLineDash([]); c.fillStyle = '#0ea5e9'; c.strokeStyle = '#fff'; c.lineWidth = 3;
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) { c.beginPath(); c.rect(sx * st.w - HANDLE / 2, sy * st.h - HANDLE / 2, HANDLE, HANDLE); c.fill(); c.stroke(); }
+  }
+  c.restore();
+};
+
+// Which corner handle of a selected building is under p, as { sx, sy } signs — or null.
+export const hitCorner = (st, p) => {
+  if (st.kind !== 'building') return null;
+  const l = toLocal(st, p);
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) if (Math.abs(l.x - sx * st.w) <= HANDLE && Math.abs(l.y - sy * st.h) <= HANDLE) return { sx, sy };
+  return null;
 };
 
 // Topmost placed stamp under point p — used to drag it or (for unit stamps) edit its label.
@@ -108,7 +136,7 @@ export const hitStamp = (strokes, p) => {
   for (let i = strokes.length - 1; i >= 0; i--) {
     const s = strokes[i];
     if (!s.kind) continue;
-    const dx = Math.abs(p.x - s.x), dy = Math.abs(p.y - s.y), w = s.w || s.s, h = s.h || s.s;
+    const l = toLocal(s, p), dx = Math.abs(l.x), dy = Math.abs(l.y), w = s.w || s.s, h = s.h || s.s;
     if (dx > w || dy > h) continue;
     if (s.ring && dx < w - s.ring && dy < h - s.ring) continue; // inside a building: let the pen draw
     return s;

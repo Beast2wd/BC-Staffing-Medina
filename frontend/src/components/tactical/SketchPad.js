@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Eraser, Pen, Undo2, Trash2, Save, Loader2, ArrowLeft, X, Plus, Minus } from 'lucide-react';
+import { Eraser, Pen, Undo2, Trash2, Save, Loader2, ArrowLeft, X, Plus, Minus, RotateCcw, RotateCw } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ui/alert-dialog';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
-import { STAMPS, STAMP_GROUPS, DEFAULT_LABEL, drawStamp, drawSelection, hitStamp } from './sketchStamps';
+import { STAMPS, STAMP_GROUPS, DEFAULT_LABEL, drawStamp, drawSelection, hitStamp, hitCorner, toLocal, toWorld } from './sketchStamps';
 
 const previewStamp = (el, kind) => { const c = el.getContext('2d'); c.clearRect(0, 0, 28, 28); drawStamp(c, { kind, x: 14, y: 14, s: kind === 'wind' ? 8 : kind === 'building' ? 8 : kind.startsWith('exp_') ? 12 : kind === 'text' ? 30 : 16, dx: 10, dy: 0, label: kind === 'text' ? 'Aa' : undefined }); };
 const LABEL_CAPTION = { text: 'Text', building: 'Name' };
@@ -31,7 +31,8 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
   const [, bump] = useState(0);
   const drag = useRef(null); // { st, ox, oy, moved, id } while a placed stamp is being moved
   const hold = useRef(null); // long-press timer on a previously placed stamp
-  const pinch = useRef(null); // { st, d0, s0 } two-finger resize of the selected stamp
+  const pinch = useRef(null); // { st, d0, s0, a0, r0, bw0, bh0 } two-finger resize + rotate of the selected stamp
+  const corner = useRef(null); // { st, sx, sy, id } dragging a building corner handle
   const pointers = useRef(new Map());
   const pop = useRef(null); // stamp drawn slightly enlarged while it's being moved / pinched
   const [saving, setSaving] = useState(false);
@@ -62,7 +63,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
   };
   useEffect(() => {
     if (!open) return undefined;
-    strokes.current = []; setCount(0); bg.current = null; setHasBg(false); cur.current = null; setEditing(null); setLabel(''); clearHold(); drag.current = null; pinch.current = null; pop.current = null; pointers.current.clear();
+    strokes.current = []; setCount(0); bg.current = null; setHasBg(false); cur.current = null; setEditing(null); setLabel(''); clearHold(); drag.current = null; pinch.current = null; corner.current = null; pop.current = null; pointers.current.clear();
     if (background) { const img = new Image(); img.onload = () => { bg.current = img; setHasBg(true); redraw(); }; img.src = background; }
     redraw();
     return undefined;
@@ -84,7 +85,8 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
   const clearHold = () => { if (hold.current) { clearTimeout(hold.current.t); hold.current = null; } };
   const place = (p, id) => {
     const fresh = editing ? '' : label; // typing after a placement edits that stamp; the next tap starts a new blank one
-    cur.current = { kind: stamp, x: p.x, y: p.y, dx: 1, dy: 0, s: size >= 12 ? 84 : size >= 6 ? 64 : 48, id, stamp: true, label: STAMPS[stamp].editable ? fresh : undefined, color: stamp === 'text' ? color : undefined };
+    const s = size >= 12 ? 84 : size >= 6 ? 64 : 48;
+    cur.current = { kind: stamp, x: p.x, y: p.y, dx: 1, dy: 0, s, rot: 0, id, stamp: true, label: STAMPS[stamp].editable ? fresh : undefined, color: stamp === 'text' ? color : undefined, ...(stamp === 'building' ? { bw: s * 1.4, bh: s * 1.4 } : {}) };
     strokes.current.push(cur.current);
     setLabel(fresh); setEditing(cur.current); redraw();
   };
@@ -96,9 +98,13 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
     pointers.current.set(e.pointerId, p);
     if (pointers.current.size === 2 && editing) { // second finger on a selected stamp → pinch to resize
       const [a, b] = [...pointers.current.values()];
-      pinch.current = { st: editing, d0: Math.hypot(a.x - b.x, a.y - b.y), s0: editing.s };
-      drag.current = null; clearHold(); if (cur.current?.stamp) cur.current = null; pop.current = editing; redraw();
+      pinch.current = { st: editing, d0: Math.hypot(a.x - b.x, a.y - b.y), s0: editing.s, a0: Math.atan2(b.y - a.y, b.x - a.x), r0: editing.rot || 0, bw0: editing.bw, bh0: editing.bh };
+      drag.current = null; corner.current = null; clearHold(); if (cur.current?.stamp) cur.current = null; pop.current = editing; redraw();
       return;
+    }
+    if (editing && !eraser) { // corner handle of the selected building → stretch it
+      const hc = hitCorner(editing, p);
+      if (hc) { corner.current = { st: editing, ...hc, id: e.pointerId }; cur.current = null; return; }
     }
     const hit = eraser ? null : hitStamp(strokes.current, p);
     if (stamp) {
@@ -117,8 +123,22 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
     const pz = pinch.current;
     if (pz) {
       e.preventDefault();
-      if (pointers.current.size >= 2) { const [a, b] = [...pointers.current.values()]; pz.st.s = Math.min(S_MAX, Math.max(S_MIN, pz.s0 * Math.hypot(a.x - b.x, a.y - b.y) / pz.d0)); redraw(); }
+      if (pointers.current.size >= 2) {
+        const [a, b] = [...pointers.current.values()];
+        const k = Math.min(S_MAX, Math.max(S_MIN, pz.s0 * Math.hypot(a.x - b.x, a.y - b.y) / pz.d0)) / pz.s0;
+        pz.st.s = pz.s0 * k; if (pz.bw0) { pz.st.bw = pz.bw0 * k; pz.st.bh = pz.bh0 * k; }
+        pz.st.rot = pz.r0 + (Math.atan2(b.y - a.y, b.x - a.x) - pz.a0);
+        redraw();
+      }
       return;
+    }
+    const cn = corner.current;
+    if (cn && cn.id === e.pointerId) { // drag a corner: the opposite corner stays put
+      e.preventDefault();
+      const st = cn.st, lp = toLocal(st, pos(e)), oc = { x: -cn.sx * st.w, y: -cn.sy * st.h };
+      const bw = Math.max(30, Math.abs(lp.x - oc.x) / 2), bh = Math.max(30, Math.abs(lp.y - oc.y) / 2);
+      const centre = toWorld(st, { x: (lp.x + oc.x) / 2, y: (lp.y + oc.y) / 2 });
+      st.x = centre.x; st.y = centre.y; st.bw = bw; st.bh = bh; redraw(); return;
     }
     const h = hold.current;
     if (h && h.id === e.pointerId) { // moved before the long press fired → it was a placement after all
@@ -142,7 +162,8 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
   };
   const up = (e) => {
     pointers.current.delete(e.pointerId);
-    if (pinch.current) { if (pointers.current.size < 2) { pinch.current = null; pop.current = null; redraw(); } return; }
+    if (pinch.current) { if (pointers.current.size < 2) { pinch.current = null; pop.current = null; redraw(); bump(n => n + 1); } return; }
+    if (corner.current?.id === e.pointerId) { corner.current = null; redraw(); return; }
     const h = hold.current;
     if (h && h.id === e.pointerId) { clearHold(); place(h.p, e.pointerId); cur.current = null; setCount(strokes.current.length); return; } // quick tap → new stamp
     const d = drag.current;
@@ -153,7 +174,8 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
     }
     if (cur.current?.id === e.pointerId) { cur.current = null; setCount(strokes.current.length); }
   };
-  const resize = (f) => { if (!editing) return; editing.s = Math.min(S_MAX, Math.max(S_MIN, Math.round(editing.s * f))); redraw(); bump(n => n + 1); };
+  const resize = (f) => { if (!editing) return; const ns = Math.min(S_MAX, Math.max(S_MIN, Math.round(editing.s * f))), k = ns / editing.s; editing.s = ns; if (editing.bw) { editing.bw *= k; editing.bh *= k; } redraw(); bump(n => n + 1); };
+  const rotate = (deg) => { if (!editing) return; editing.rot = (editing.rot || 0) + deg * Math.PI / 180; redraw(); };
   const back = () => { if (count) setLeaving(true); else onOpenChange(false); };
   const undo = () => { const s = strokes.current.pop(); if (s === editing) setEditing(null); setCount(strokes.current.length); redraw(); };
   const clear = () => { strokes.current = []; setCount(0); setEditing(null); redraw(); };
@@ -214,12 +236,14 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
                 <span className="flex items-center gap-1" data-testid="sketch-stamp-size">
                   <Button type="button" size="sm" variant="outline" className="h-7 w-7 p-0" onClick={() => resize(1 / 1.2)} disabled={editing.s <= S_MIN} title="Smaller" data-testid="sketch-stamp-smaller"><Minus className="h-3.5 w-3.5" /></Button>
                   <Button type="button" size="sm" variant="outline" className="h-7 w-7 p-0" onClick={() => resize(1.2)} disabled={editing.s >= S_MAX} title="Bigger" data-testid="sketch-stamp-bigger"><Plus className="h-3.5 w-3.5" /></Button>
+                  <Button type="button" size="sm" variant="outline" className="ml-1 h-7 w-7 p-0" onClick={() => rotate(-15)} title="Rotate left 15°" data-testid="sketch-stamp-rotate-left"><RotateCcw className="h-3.5 w-3.5" /></Button>
+                  <Button type="button" size="sm" variant="outline" className="h-7 w-7 p-0" onClick={() => rotate(15)} title="Rotate right 15°" data-testid="sketch-stamp-rotate-right"><RotateCw className="h-3.5 w-3.5" /></Button>
                 </span>
               )}
               {editing && <Button type="button" size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs text-red-300" onClick={removeStamp} data-testid="sketch-stamp-remove"><X className="h-3.5 w-3.5" /> Remove</Button>}
               {editing && <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={done} data-testid="sketch-stamp-label-done">Done</Button>}
               {!editing && stamp && <span className="text-[11px] text-sky-300" data-testid="sketch-stamp-hint">{STAMPS[stamp].hint} · size follows the pen width</span>}
-              {!stamp && !editing && <span className="text-[11px] text-muted-foreground">Pick a stamp and tap the map · drag a stamp to move it · hold an older stamp until it pops to move it · pinch or use − / + to resize</span>}
+              {!stamp && !editing && <span className="text-[11px] text-muted-foreground">Pick a stamp and tap the map · drag a stamp to move it · hold an older stamp until it pops to move it · pinch to resize, twist two fingers to rotate · drag a building's corners to stretch it</span>}
             </div>
         </div>
         <div className="flex justify-center overflow-hidden rounded-md border border-zinc-700 bg-white">
