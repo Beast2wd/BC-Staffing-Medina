@@ -1,11 +1,12 @@
 """FIRESCOPE ICS forms: cached PDFs, per-incident field values, filled-PDF export."""
 import io
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from pypdf import PdfReader, PdfWriter
@@ -280,7 +281,9 @@ async def attach_target(scope: str, ref: str, user: dict, write: bool = True):
 
 
 def attach_public(a: dict) -> dict:
-    return {k: a.get(k) for k in ("id", "name", "content_type", "size", "uploaded_by", "uploaded_at")}
+    out = {k: a.get(k) for k in ("id", "name", "content_type", "size", "uploaded_by", "uploaded_at")}
+    out["editable"] = bool(a.get("sketch"))  # drawn in the app → can be reopened with its stamps still movable
+    return out
 
 
 @router.get("/ics-attachments/{scope}/{ref}")
@@ -307,7 +310,7 @@ async def choose_map_attachment(scope: str, ref: str, att_id: str, user: dict = 
 
 
 @router.post("/ics-attachments/{scope}/{ref}")
-async def upload_attachment(scope: str, ref: str, file: UploadFile = File(...), user: dict = Depends(get_current_user)):
+async def upload_attachment(scope: str, ref: str, file: UploadFile = File(...), sketch: Optional[str] = Form(None), user: dict = Depends(get_current_user)):
     coll, q, doc = await attach_target(scope, ref, user)
     if doc.get("code") != ATTACH_CODE:
         raise HTTPException(status_code=400, detail="Map / sketch attachments are only available on ICS 201")
@@ -327,6 +330,13 @@ async def upload_attachment(scope: str, ref: str, file: UploadFile = File(...), 
         raise HTTPException(status_code=502, detail=f"Could not store the file: {e}")
     att = {"id": att_id, "name": (file.filename or f"sketch.{ATTACH_TYPES[ctype]}")[:120], "content_type": ctype, "size": len(data), "storage_path": path,
            "uploaded_by": user.get("name"), "uploaded_at": datetime.now(timezone.utc).isoformat()}
+    if sketch:
+        if len(sketch) > 400_000:
+            raise HTTPException(status_code=400, detail="Sketch has too many strokes to keep editable — it was not saved")
+        try:
+            att["sketch"] = json.loads(sketch)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Bad sketch data")
     await coll.update_one(q, {"$push": {"attachments": att}, "$set": {"updated_at": att["uploaded_at"], "updated_by": user.get("name"),
                                                                      **({"activity": log_activity(doc, user, "attach", text=f"Attached {att['name']}")} if scope == "shared" else {})}})
     return attach_public(att)
@@ -344,6 +354,16 @@ async def download_attachment(scope: str, ref: str, att_id: str, user: dict = De
         raise HTTPException(status_code=404, detail="Attachment not found")
     data, ctype = get_object(att["storage_path"])
     return StreamingResponse(io.BytesIO(data), media_type=att.get("content_type") or ctype, headers={"Content-Disposition": f'inline; filename="{att["name"]}"'})
+
+
+@router.get("/ics-attachments/{scope}/{ref}/{att_id}/sketch")
+async def attachment_sketch(scope: str, ref: str, att_id: str, user: dict = Depends(get_current_user)):
+    """Strokes + stamps of a sketch drawn in the app, so the pad can reopen it editable."""
+    _coll, _q, doc = await attach_target(scope, ref, user, write=False)
+    att = next((a for a in doc.get("attachments") or [] if a["id"] == att_id), None)
+    if not att or not att.get("sketch"):
+        raise HTTPException(status_code=404, detail="This attachment was not drawn in the app")
+    return att["sketch"]
 
 
 @router.delete("/ics-attachments/{scope}/{ref}/{att_id}")

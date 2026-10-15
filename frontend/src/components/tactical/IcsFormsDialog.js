@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext';
 import { fmtClock } from './tacticalUtils';
 import { SharedFormViewer } from '../personnel/SharedFormViewer';
 import { IcsAttachments } from './IcsAttachments';
+import { PdfExportDialog } from './PdfExportDialog';
 
 const MAP_BOX = [38, 259, 573, 670]; // ICS 201 page 1 box 4 "Map/Sketch" in PDF points (x0, y0, x1, y1) — mirrors backend MAP_BOX
 import './IrpgPhone';
@@ -129,18 +130,15 @@ export const FormViewer = ({ form, urls, locked, lockedReason, onToggleLock, onB
     } catch { /* fall back to DOM hydrate */ }
     setPages(pdf.numPages);
   };
+  const [exporting, setExporting] = useState(false);
+  const [pdfOut, setPdfOut] = useState(null);
   const openFilled = async () => {
-    const win = window.open('', '_blank');
-    if (win) win.document.write('<title>ICS ' + form.code + '</title><p style="font:14px sans-serif;padding:24px">Building your filled ICS ' + form.code + ' PDF…</p>');
+    setExporting(true);
     try {
       const r = await api.get(urls.filled, { responseType: 'blob' });
-      const url = URL.createObjectURL(new Blob([r.data], { type: 'application/pdf' }));
-      const safari = /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent);
-      if (win && safari) win.location.href = url; // Safari/iPad: native PDF viewer with share/print
-      else if (win) { win.document.open(); win.document.write(`<!doctype html><title>ICS ${form.code}</title><body style="margin:0"><iframe src="${url}" style="border:0;width:100vw;height:100vh" title="ICS ${form.code}"></iframe></body>`); win.document.close(); }
-      else { const a = document.createElement('a'); a.href = url; a.download = `ICS-${form.code}.pdf`; document.body.appendChild(a); a.click(); a.remove(); }
-      setTimeout(() => URL.revokeObjectURL(url), 120000);
-    } catch { if (win) win.close(); toast.error('Could not build the filled PDF'); }
+      setPdfOut(new File([r.data], `ICS-${form.code}.pdf`, { type: 'application/pdf' }));
+    } catch { toast.error('Could not build the filled PDF'); }
+    finally { setExporting(false); }
   };
   return (
     <div className={`space-y-2 ${fullPage ? '' : 'flex min-h-0 flex-1 flex-col'}`} data-testid="ics-viewer">
@@ -152,8 +150,9 @@ export const FormViewer = ({ form, urls, locked, lockedReason, onToggleLock, onB
         {onToggleLock && !locked && <Button size="sm" variant="outline" onClick={async () => { const r = await onToggleLock(); if (r) setMeta(m => ({ ...m, ...r })); }} title={meta?.locked ? 'Unlock so people can edit again' : 'Lock this form so nobody can change it'} className={meta?.locked ? 'border-amber-500/60 text-amber-300' : ''} data-testid="ics-lock-toggle">{meta?.locked ? <><Unlock className="h-4 w-4 mr-1" /> Unlock</> : <><Lock className="h-4 w-4 mr-1" /> Lock</>}</Button>}
         {onShare && <Button size="sm" variant="outline" onClick={onShare} title="Move this form to Shared ICS Forms so others can add to it" data-testid="ics-share"><Share2 className="h-4 w-4 mr-1" /> Share</Button>}
         {onPopout && <Button size="sm" variant="outline" onClick={onPopout} title="Open this form in its own window" data-testid="ics-popout"><ExternalLink className="h-4 w-4 mr-1" /> New window</Button>}
-        <Button size="sm" variant="outline" onClick={openFilled} title="Opens the filled PDF in a new tab — print or save from there" data-testid="ics-export"><Printer className="h-4 w-4 mr-1" /> Print / PDF</Button>
+        <Button size="sm" variant="outline" onClick={openFilled} disabled={exporting} title="Build the filled PDF, then print, save or share it" data-testid="ics-export">{exporting ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Printer className="h-4 w-4 mr-1" />} Print / PDF</Button>
       </div>
+      <PdfExportDialog file={pdfOut} name={`ICS-${form.code}.pdf`} onClose={() => setPdfOut(null)} />
       {form.code === '201' && urls.attachments && <IcsAttachments api={api} baseUrl={urls.attachments} locked={isLocked} onMapChange={setMapUrl} />}
       <div ref={wrap} onInput={onInput} onChange={onInput} className={`ics-pdf overflow-auto rounded-md bg-zinc-300 p-1 ${fullPage ? 'h-[calc(100vh-120px)]' : 'min-h-[260px] flex-1'}`} data-testid="ics-pdf">
         {!file || !values || !width ? <div className="flex h-64 items-center justify-center text-zinc-600"><Loader2 className="h-6 w-6 animate-spin" /></div> : (

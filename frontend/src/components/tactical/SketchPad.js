@@ -14,7 +14,7 @@ const COLORS = [['#111111', 'Black'], ['#dc2626', 'Red'], ['#2563eb', 'Blue'], [
 const W = 1600, H = 1100; // landscape, letter-ish aspect — exported as the map page
 
 // Finger / Apple Pencil / mouse sketch pad for the ICS 201 map. Saves a PNG through onSave(blob).
-export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
+export const SketchPad = ({ open, onOpenChange, onSave, background, initial }) => {
   const canvas = useRef(null);
   const ctx = useRef(null);
   const strokes = useRef([]);
@@ -63,11 +63,11 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
   };
   useEffect(() => {
     if (!open) return undefined;
-    strokes.current = []; setCount(0); bg.current = null; setHasBg(false); cur.current = null; setEditing(null); setLabel(''); clearHold(); drag.current = null; pinch.current = null; corner.current = null; pop.current = null; pointers.current.clear();
+    strokes.current = Array.isArray(initial) ? initial.map(s => ({ ...s, pts: s.pts ? s.pts.map(p => ({ ...p })) : undefined })) : []; setCount(strokes.current.length); setStamp(null); setEraser(false); bg.current = null; setHasBg(false); cur.current = null; setEditing(null); setLabel(''); clearHold(); drag.current = null; pinch.current = null; corner.current = null; pop.current = null; pointers.current.clear();
     if (background) { const img = new Image(); img.onload = () => { bg.current = img; setHasBg(true); redraw(); }; img.src = background; }
     redraw();
     return undefined;
-  }, [open, background]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, background, initial]); // eslint-disable-line react-hooks/exhaustive-deps
   // Dialog content mounts a tick after `open` flips, so the 2D context is set up from the ref callback, not the effect
   const setCanvas = (el) => {
     canvas.current = el;
@@ -196,7 +196,8 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
     setSaving(true); redraw(true);
     const out = document.createElement('canvas'); out.width = W; out.height = H;
     const oc = out.getContext('2d'); oc.fillStyle = '#ffffff'; oc.fillRect(0, 0, W, H); oc.drawImage(canvas.current, 0, 0); // flatten erased holes to white
-    out.toBlob(async (blob) => { try { await onSave(blob); onOpenChange(false); } finally { setSaving(false); redraw(); } }, 'image/png');
+    const data = strokes.current.map(({ id, pen, w, h, ring, ...rest }) => rest); // drop per-session fields; keep strokes, stamps, labels, size, rotation
+    out.toBlob(async (blob) => { try { await onSave(blob, data); onOpenChange(false); } finally { setSaving(false); redraw(); } }, 'image/png');
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
