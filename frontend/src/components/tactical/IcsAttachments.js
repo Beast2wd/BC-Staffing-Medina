@@ -10,7 +10,7 @@ const ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp,image/heic,image
 const fmtSize = (n) => n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 
 // ICS 201 map / sketch attachments — a photo of the whiteboard sketch or a PDF site plan. Printed with the form.
-export const IcsAttachments = ({ api, baseUrl, locked }) => {
+export const IcsAttachments = ({ api, baseUrl, locked, onMapChange }) => {
   const [items, setItems] = useState(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(null);
@@ -18,6 +18,8 @@ export const IcsAttachments = ({ api, baseUrl, locked }) => {
   const [sketch, setSketch] = useState(null); // { background?, replace? }
   const fileRef = useRef(null);
   const camRef = useRef(null);
+  const mapId = (items || []).find(a => a.content_type !== 'application/pdf')?.id || null; // first photo / sketch fills box 4 on page 1
+  useEffect(() => { onMapChange?.(mapId ? thumbs[mapId] || null : null); }, [mapId, thumbs]); // eslint-disable-line react-hooks/exhaustive-deps
   const load = () => api.get(baseUrl).then(r => setItems(r.data)).catch(() => setItems([]));
   useEffect(() => { load(); }, [baseUrl]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -55,7 +57,7 @@ export const IcsAttachments = ({ api, baseUrl, locked }) => {
     <div className="rounded-md border border-sky-500/40 bg-sky-500/5 p-3 space-y-2" data-testid="ics-attachments">
       <div className="flex flex-wrap items-center gap-2">
         <p className="font-heading text-sm uppercase tracking-wide text-sky-200 flex items-center gap-1.5"><Map className="h-4 w-4" /> Map / Sketch attachments</p>
-        <span className="text-xs text-muted-foreground">Photo of the sketch or a PDF site plan · printed with the form · 10 MB each</span>
+        <span className="text-xs text-muted-foreground">First photo or sketch fills box 4 on page 1 · extra files print as added pages · 10 MB each</span>
         {!locked && (
           <div className="ml-auto flex gap-2">
             <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { upload(e.target.files?.[0]).catch(() => {}); e.target.value = ''; }} data-testid="ics-attach-camera-input" />
@@ -70,8 +72,9 @@ export const IcsAttachments = ({ api, baseUrl, locked }) => {
         <p className="text-xs text-muted-foreground" data-testid="ics-attachments-empty">No sketch attached yet{locked ? '' : ' — draw one, snap a photo of the map sketch, or upload a PDF.'}</p>
       ) : (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" data-testid="ics-attachments-list">
-          {items.map(a => (
-            <div key={a.id} className="group relative overflow-hidden rounded-md border border-zinc-700 bg-zinc-900" data-testid={`ics-attachment-${a.id}`}>
+        {items.map((a, idx) => (
+            <div key={a.id} className={`group relative overflow-hidden rounded-md border bg-zinc-900 ${a.id === mapId ? 'border-sky-400 ring-1 ring-sky-400/60' : 'border-zinc-700'}`} data-testid={`ics-attachment-${a.id}`}>
+              {a.id === mapId && <span className="absolute bottom-12 left-1 z-10 rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white" data-testid="ics-attachment-map-badge">Box 4 map</span>}
               <button type="button" onClick={() => open(a)} className="block w-full text-left" data-testid={`ics-attachment-open-${a.id}`}>
                 {thumbs[a.id] ? <img src={thumbs[a.id]} alt={a.name} className="h-28 w-full object-cover" /> : (
                   <div className="flex h-28 w-full items-center justify-center text-muted-foreground">{a.content_type === 'application/pdf' ? <FileText className="h-10 w-10 text-red-300" /> : <FileImage className="h-10 w-10" />}</div>

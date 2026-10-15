@@ -186,11 +186,51 @@ def build_filled(reader: PdfReader, values: dict, attachments: Optional[list] = 
     for page in writer.pages:
         writer.update_page_form_field_values(page, values, auto_regenerate=False)
     writer.set_need_appearances_writer(True)
-    append_attachments(writer, attachments or [])
+    rest = stamp_map_sketch(writer, attachments or [])
+    append_attachments(writer, rest)
     buf = io.BytesIO()
     writer.write(buf)
     buf.seek(0)
     return buf
+
+
+# ICS 201 page 1, box 4 "Map/Sketch" — the fillable rectangle in PDF points (x0, y0, x1, y1)
+MAP_BOX = (38.0, 259.0, 573.0, 670.0)
+
+
+def load_image(data: bytes):
+    from PIL import Image, ImageOps
+    try:
+        from pillow_heif import register_heif_opener  # iPhone / iPad camera-roll HEIC photos
+        register_heif_opener()
+    except ImportError:
+        pass
+    return ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+
+
+def stamp_map_sketch(writer: PdfWriter, attachments: list) -> list:
+    """Place the first photo / sketch inside box 4 on page 1 (fit, centred). Returns the attachments still to append as pages."""
+    first = next((a for a in attachments if (a.get("content_type") or "") != "application/pdf"), None)
+    if not first or not writer.pages:
+        return attachments
+    try:
+        from pypdf import Transformation
+        data, _ = get_object(first["storage_path"])
+        img = load_image(data)
+        pg = io.BytesIO()
+        img.save(pg, format="PDF", resolution=72)  # 1 px = 1 pt so the overlay page equals the image size
+        overlay = PdfReader(pg).pages[0]
+        iw, ih = float(overlay.mediabox.width), float(overlay.mediabox.height)
+        bx0, by0, bx1, by1 = MAP_BOX
+        bw, bh = bx1 - bx0 - 6, by1 - by0 - 6
+        s = min(bw / iw, bh / ih)
+        tx = bx0 + 3 + (bw - iw * s) / 2
+        ty = by0 + 3 + (bh - ih * s) / 2
+        writer.pages[0].merge_transformed_page(overlay, Transformation().scale(s, s).translate(tx, ty))
+        return [a for a in attachments if a is not first]
+    except Exception as e:
+        print(f"ICS 201 map stamp skipped ({first.get('name')}): {e}")
+        return attachments
 
 
 # ---------- ICS 201 map / sketch attachments (photo or PDF) — stored in Emergent Object Storage ----------
@@ -210,8 +250,7 @@ def append_attachments(writer: PdfWriter, attachments: list) -> None:
             if (a.get("content_type") or ctype) == "application/pdf":
                 writer.append(PdfReader(io.BytesIO(data)))
             else:
-                from PIL import Image, ImageOps
-                img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+                img = load_image(data)
                 pg = io.BytesIO()
                 img.save(pg, format="PDF", resolution=150)
                 writer.append(PdfReader(pg))

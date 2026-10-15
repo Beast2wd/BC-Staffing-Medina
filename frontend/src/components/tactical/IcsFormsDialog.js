@@ -8,6 +8,8 @@ import { useAuth } from '../../context/AuthContext';
 import { fmtClock } from './tacticalUtils';
 import { SharedFormViewer } from '../personnel/SharedFormViewer';
 import { IcsAttachments } from './IcsAttachments';
+
+const MAP_BOX = [38, 259, 573, 670]; // ICS 201 page 1 box 4 "Map/Sketch" in PDF points (x0, y0, x1, y1) — mirrors backend MAP_BOX
 import './IrpgPhone';
 
 // FIRESCOPE ICS forms: real AcroForm fields rendered live by pdf.js; values auto-save per incident.
@@ -45,6 +47,7 @@ export const FormViewer = ({ form, urls, locked, lockedReason, onToggleLock, onB
   const [values, setValues] = useState(null);
   const [status, setStatus] = useState('');
   const [meta, setMeta] = useState(null);
+  const [mapUrl, setMapUrl] = useState(null);
   const [width, setWidth] = useState(null);
   const wrap = useRef(null);
   const timer = useRef(null);
@@ -151,12 +154,18 @@ export const FormViewer = ({ form, urls, locked, lockedReason, onToggleLock, onB
         {onPopout && <Button size="sm" variant="outline" onClick={onPopout} title="Open this form in its own window" data-testid="ics-popout"><ExternalLink className="h-4 w-4 mr-1" /> New window</Button>}
         <Button size="sm" variant="outline" onClick={openFilled} title="Opens the filled PDF in a new tab — print or save from there" data-testid="ics-export"><Printer className="h-4 w-4 mr-1" /> Print / PDF</Button>
       </div>
-      {form.code === '201' && urls.attachments && <IcsAttachments api={api} baseUrl={urls.attachments} locked={isLocked} />}
+      {form.code === '201' && urls.attachments && <IcsAttachments api={api} baseUrl={urls.attachments} locked={isLocked} onMapChange={setMapUrl} />}
       <div ref={wrap} onInput={onInput} onChange={onInput} className={`ics-pdf overflow-auto rounded-md bg-zinc-300 p-1 ${fullPage ? 'h-[calc(100vh-120px)]' : 'max-h-[70vh]'}`} data-testid="ics-pdf">
         {!file || !values || !width ? <div className="flex h-64 items-center justify-center text-zinc-600"><Loader2 className="h-6 w-6 animate-spin" /></div> : (
           <Document key={form.code} file={file} onLoadSuccess={onDocLoad} loading={<div className="flex h-64 items-center justify-center text-zinc-600"><Loader2 className="h-6 w-6 animate-spin" /></div>}>
             {Array.from({ length: pages }, (_, i) => (
-              <Page key={i} pageNumber={i + 1} width={width} renderForms renderTextLayer={false} onRenderAnnotationLayerSuccess={() => setTimeout(hydrate, 50)} className="mb-1 shadow" />
+              <div key={i} className="relative mb-1">
+                <Page pageNumber={i + 1} width={width} renderForms renderTextLayer={false} onRenderAnnotationLayerSuccess={() => setTimeout(hydrate, 50)} className="shadow" />
+                {i === 0 && mapUrl && form.code === '201' && (
+                  <img src={mapUrl} alt="Map / sketch" data-testid="ics-map-overlay" className="pointer-events-none absolute z-10 bg-white object-contain"
+                    style={{ left: (MAP_BOX[0] + 3) * (width / 612), top: (792 - MAP_BOX[3] + 3) * (width / 612), width: (MAP_BOX[2] - MAP_BOX[0] - 6) * (width / 612), height: (MAP_BOX[3] - MAP_BOX[1] - 6) * (width / 612) }} />
+                )}
+              </div>
             ))}
           </Document>
         )}
