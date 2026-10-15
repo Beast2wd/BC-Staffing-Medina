@@ -172,10 +172,10 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[96vw] sm:max-w-5xl p-3 sm:p-4" data-testid="sketch-pad">
+      <DialogContent className="top-2 max-h-[calc(100dvh-1rem)] max-w-[96vw] translate-y-0 gap-3 overflow-y-auto p-3 sm:max-w-5xl sm:p-4 data-[state=open]:slide-in-from-top-0 data-[state=closed]:slide-out-to-top-0" data-testid="sketch-pad">
         <DialogHeader className="space-y-0.5">
           <div className="flex items-center gap-3 pr-8">
-            <Button type="button" size="sm" variant="outline" onClick={back} className="gap-1.5" data-testid="sketch-back"><ArrowLeft className="h-4 w-4" /> Back to form</Button>
+            <Button type="button" size="sm" variant="outline" onClick={back} className="gap-1.5" data-testid="sketch-back"><ArrowLeft className="h-4 w-4" /> Back to ICS form</Button>
             <DialogTitle className="font-heading uppercase tracking-wide">Map / Sketch</DialogTitle>
           </div>
           <DialogDescription className="text-xs">Draw with a finger, Apple Pencil or mouse. Saved as a photo on this ICS 201 and printed with the form.</DialogDescription>
@@ -222,9 +222,9 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
               {!stamp && !editing && <span className="text-[11px] text-muted-foreground">Pick a stamp and tap the map · drag a stamp to move it · hold an older stamp until it pops to move it · pinch or use − / + to resize</span>}
             </div>
         </div>
-        <div className="overflow-hidden rounded-md border border-zinc-700 bg-white">
+        <div className="flex justify-center overflow-hidden rounded-md border border-zinc-700 bg-white">
           <canvas ref={setCanvas} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={up} onContextMenu={e => e.preventDefault()}
-            style={{ width: '100%', aspectRatio: `${W} / ${H}`, touchAction: 'none', display: 'block', cursor: 'crosshair', WebkitTouchCallout: 'none', userSelect: 'none', WebkitUserSelect: 'none' }} data-testid="sketch-canvas" />
+            style={{ height: 'min(calc(100dvh - 400px), calc(min(96vw, 1024px) * 0.66))', minHeight: 220, maxWidth: '100%', touchAction: 'none', display: 'block', cursor: 'crosshair', WebkitTouchCallout: 'none', userSelect: 'none', WebkitUserSelect: 'none' }} data-testid="sketch-canvas" />
         </div>
         <AlertDialog open={leaving} onOpenChange={setLeaving}>
           <AlertDialogContent data-testid="sketch-leave-dialog">
