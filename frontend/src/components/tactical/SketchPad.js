@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Eraser, Pen, Undo2, Trash2, Save, Loader2, ArrowLeft, X } from 'lucide-react';
+import { Eraser, Pen, Undo2, Trash2, Save, Loader2, ArrowLeft, X, Plus, Minus } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ui/alert-dialog';
 import { Button } from '../ui/button';
@@ -26,7 +26,12 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
   const sel = useRef(null);
   const setEditing = (s) => { sel.current = s; setEditingState(s); };
   const [leaving, setLeaving] = useState(false);
+  const [, bump] = useState(0);
   const drag = useRef(null); // { st, ox, oy, moved, id } while a placed stamp is being moved
+  const hold = useRef(null); // long-press timer on a previously placed stamp
+  const pinch = useRef(null); // { st, d0, s0 } two-finger resize of the selected stamp
+  const pointers = useRef(new Map());
+  const pop = useRef(null); // stamp drawn slightly enlarged while it's being moved / pinched
   const [saving, setSaving] = useState(false);
   const [count, setCount] = useState(0);
   const [hasBg, setHasBg] = useState(false);
@@ -39,7 +44,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
     if (bg.current) c.drawImage(bg.current, 0, 0, W, H);
     else { c.strokeStyle = '#e5e7eb'; c.lineWidth = 1; for (let x = 100; x < W; x += 100) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); } for (let y = 100; y < H; y += 100) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); } }
     c.lineCap = 'round'; c.lineJoin = 'round';
-    for (const s of strokes.current) paint(c, s);
+    for (const s of strokes.current) paint(c, !forExport && s === pop.current ? { ...s, s: s.s * 1.15 } : s);
     if (!forExport && sel.current && strokes.current.includes(sel.current)) drawSelection(c, sel.current);
     c.restore();
   };
@@ -55,7 +60,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
   };
   useEffect(() => {
     if (!open) return undefined;
-    strokes.current = []; setCount(0); bg.current = null; setHasBg(false); cur.current = null; setEditing(null); setLabel('');
+    strokes.current = []; setCount(0); bg.current = null; setHasBg(false); cur.current = null; setEditing(null); setLabel(''); clearHold(); drag.current = null; pinch.current = null; pop.current = null; pointers.current.clear();
     if (background) { const img = new Image(); img.onload = () => { bg.current = img; setHasBg(true); redraw(); }; img.src = background; }
     redraw();
     return undefined;
@@ -69,28 +74,56 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
   };
 
   const pos = (e) => { const r = canvas.current.getBoundingClientRect(); return { x: (e.clientX - r.left) * (W / r.width), y: (e.clientY - r.top) * (H / r.height) }; };
+  const S_MIN = 24, S_MAX = 260;
+  const startDrag = (st, p, id) => { drag.current = { st, ox: p.x - st.x, oy: p.y - st.y, moved: false, id }; pop.current = st; cur.current = null; redraw(); };
+  const popStamp = (st, p, id) => { // long-press: the stamp "pops" so you know it can be moved
+    setEditing(st); setLabel(st.label || ''); startDrag(st, p, id); drag.current.moved = true; navigator.vibrate?.(15);
+  };
+  const clearHold = () => { if (hold.current) { clearTimeout(hold.current.t); hold.current = null; } };
+  const place = (p, id) => {
+    const fresh = editing ? '' : label; // typing after a placement edits that stamp; the next tap starts a new blank one
+    cur.current = { kind: stamp, x: p.x, y: p.y, dx: 1, dy: 0, s: size >= 12 ? 84 : size >= 6 ? 64 : 48, id, stamp: true, label: STAMPS[stamp].editable ? fresh : undefined, color: stamp === 'text' ? color : undefined };
+    strokes.current.push(cur.current);
+    setLabel(fresh); setEditing(cur.current); redraw();
+  };
   const down = (e) => {
     if (!ctx.current) return;
     if (e.pointerType === 'touch' && cur.current?.pen) return; // palm while the Pencil is drawing
     e.preventDefault(); canvas.current.setPointerCapture(e.pointerId);
     const p = pos(e);
-    if (stamp) { // tap-to-place symbol; the wind arrow follows the drag for direction
-      const fresh = editing ? '' : label; // typing after a placement edits that stamp; the next tap starts a new blank one
-      cur.current = { kind: stamp, x: p.x, y: p.y, dx: 1, dy: 0, s: size >= 12 ? 84 : size >= 6 ? 64 : 48, id: e.pointerId, stamp: true, label: STAMPS[stamp].editable ? fresh : undefined, color: stamp === 'text' ? color : undefined };
-      strokes.current.push(cur.current);
-      setLabel(fresh); setEditing(cur.current); redraw();
+    pointers.current.set(e.pointerId, p);
+    if (pointers.current.size === 2 && editing) { // second finger on a selected stamp → pinch to resize
+      const [a, b] = [...pointers.current.values()];
+      pinch.current = { st: editing, d0: Math.hypot(a.x - b.x, a.y - b.y), s0: editing.s };
+      drag.current = null; clearHold(); if (cur.current?.stamp) cur.current = null; pop.current = editing; redraw();
       return;
     }
-    if (!eraser) { // press a placed stamp: drag to move it, tap to select it (edit label / remove)
-      const hit = hitStamp(strokes.current, p);
-      if (hit) { drag.current = { st: hit, ox: p.x - hit.x, oy: p.y - hit.y, moved: false, id: e.pointerId }; cur.current = null; return; }
+    const hit = eraser ? null : hitStamp(strokes.current, p);
+    if (stamp) {
+      if (hit && hit === editing) { startDrag(hit, p, e.pointerId); return; } // the stamp just placed stays movable
+      if (hit) { hold.current = { id: e.pointerId, p, t: setTimeout(() => { hold.current = null; popStamp(hit, p, e.pointerId); }, 380) }; return; }
+      place(p, e.pointerId); return;
     }
+    if (hit) { startDrag(hit, p, e.pointerId); return; }
     setEditing(null);
     const pressure = e.pointerType === 'pen' && e.pressure ? 0.6 + e.pressure : 1;
     cur.current = { color, size: size * pressure, eraser, pts: [p], pen: e.pointerType === 'pen', id: e.pointerId };
     strokes.current.push(cur.current); redraw();
   };
   const move = (e) => {
+    if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, pos(e));
+    const pz = pinch.current;
+    if (pz) {
+      e.preventDefault();
+      if (pointers.current.size >= 2) { const [a, b] = [...pointers.current.values()]; pz.st.s = Math.min(S_MAX, Math.max(S_MIN, pz.s0 * Math.hypot(a.x - b.x, a.y - b.y) / pz.d0)); redraw(); }
+      return;
+    }
+    const h = hold.current;
+    if (h && h.id === e.pointerId) { // moved before the long press fired → it was a placement after all
+      const p = pos(e);
+      if (Math.hypot(p.x - h.p.x, p.y - h.p.y) < 8) return;
+      clearHold(); place(h.p, e.pointerId);
+    }
     const d = drag.current;
     if (d && d.id === e.pointerId) {
       e.preventDefault(); const p = pos(e);
@@ -106,14 +139,19 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
     const c = ctx.current; c.lineCap = 'round'; c.lineJoin = 'round'; paint(c, { ...s, pts: s.pts.slice(-Math.max(2, evs.length + 1)) });
   };
   const up = (e) => {
+    pointers.current.delete(e.pointerId);
+    if (pinch.current) { if (pointers.current.size < 2) { pinch.current = null; pop.current = null; redraw(); } return; }
+    const h = hold.current;
+    if (h && h.id === e.pointerId) { clearHold(); place(h.p, e.pointerId); cur.current = null; setCount(strokes.current.length); return; } // quick tap → new stamp
     const d = drag.current;
     if (d && d.id === e.pointerId) {
-      drag.current = null;
-      if (!d.moved) { setEditing(d.st); setLabel(d.st.label || ''); redraw(); }
-      return;
+      drag.current = null; pop.current = null;
+      if (!d.moved) { setEditing(d.st); setLabel(d.st.label || ''); }
+      redraw(); return;
     }
     if (cur.current?.id === e.pointerId) { cur.current = null; setCount(strokes.current.length); }
   };
+  const resize = (f) => { if (!editing) return; editing.s = Math.min(S_MAX, Math.max(S_MIN, Math.round(editing.s * f))); redraw(); bump(n => n + 1); };
   const back = () => { if (count) setLeaving(true); else onOpenChange(false); };
   const undo = () => { const s = strokes.current.pop(); if (s === editing) setEditing(null); setCount(strokes.current.length); redraw(); };
   const clear = () => { strokes.current = []; setCount(0); setEditing(null); redraw(); };
@@ -170,15 +208,21 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
                     className={`h-7 bg-zinc-900 text-xs ${editKind === 'text' ? 'w-56' : 'w-28 uppercase'}`} autoCapitalize={editKind === 'text' ? 'sentences' : 'characters'} data-testid="sketch-stamp-label" />
                 </label>
               )}
+              {editing && (
+                <span className="flex items-center gap-1" data-testid="sketch-stamp-size">
+                  <Button type="button" size="sm" variant="outline" className="h-7 w-7 p-0" onClick={() => resize(1 / 1.2)} disabled={editing.s <= S_MIN} title="Smaller" data-testid="sketch-stamp-smaller"><Minus className="h-3.5 w-3.5" /></Button>
+                  <Button type="button" size="sm" variant="outline" className="h-7 w-7 p-0" onClick={() => resize(1.2)} disabled={editing.s >= S_MAX} title="Bigger" data-testid="sketch-stamp-bigger"><Plus className="h-3.5 w-3.5" /></Button>
+                </span>
+              )}
               {editing && <Button type="button" size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs text-red-300" onClick={removeStamp} data-testid="sketch-stamp-remove"><X className="h-3.5 w-3.5" /> Remove</Button>}
               {editing && <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={done} data-testid="sketch-stamp-label-done">Done</Button>}
               {!editing && stamp && <span className="text-[11px] text-sky-300" data-testid="sketch-stamp-hint">{STAMPS[stamp].hint} · size follows the pen width</span>}
-              {!stamp && !editing && <span className="text-[11px] text-muted-foreground">Pick a stamp and tap the map · drag a placed stamp to move it · tap a stamp to relabel or remove it</span>}
+              {!stamp && !editing && <span className="text-[11px] text-muted-foreground">Pick a stamp and tap the map · drag a stamp to move it · hold an older stamp until it pops to move it · pinch or use − / + to resize</span>}
             </div>
         </div>
         <div className="overflow-hidden rounded-md border border-zinc-700 bg-white">
-          <canvas ref={setCanvas} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
-            style={{ width: '100%', aspectRatio: `${W} / ${H}`, touchAction: 'none', display: 'block', cursor: 'crosshair' }} data-testid="sketch-canvas" />
+          <canvas ref={setCanvas} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={up} onContextMenu={e => e.preventDefault()}
+            style={{ width: '100%', aspectRatio: `${W} / ${H}`, touchAction: 'none', display: 'block', cursor: 'crosshair', WebkitTouchCallout: 'none', userSelect: 'none', WebkitUserSelect: 'none' }} data-testid="sketch-canvas" />
         </div>
         <AlertDialog open={leaving} onOpenChange={setLeaving}>
           <AlertDialogContent data-testid="sketch-leave-dialog">
