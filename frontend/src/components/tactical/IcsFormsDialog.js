@@ -143,7 +143,7 @@ export const FormViewer = ({ form, urls, locked, lockedReason, onToggleLock, onB
     } catch { if (win) win.close(); toast.error('Could not build the filled PDF'); }
   };
   return (
-    <div className="space-y-2" data-testid="ics-viewer">
+    <div className={`space-y-2 ${fullPage ? '' : 'flex min-h-0 flex-1 flex-col'}`} data-testid="ics-viewer">
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="ghost" size="sm" onClick={onBack} data-testid="ics-back"><ArrowLeft className="h-4 w-4 mr-1" /> All forms</Button>
         <p className="font-heading uppercase tracking-wide">ICS {form.code} <span className="text-muted-foreground font-sans normal-case tracking-normal text-sm">· {form.title}</span></p>
@@ -155,7 +155,7 @@ export const FormViewer = ({ form, urls, locked, lockedReason, onToggleLock, onB
         <Button size="sm" variant="outline" onClick={openFilled} title="Opens the filled PDF in a new tab — print or save from there" data-testid="ics-export"><Printer className="h-4 w-4 mr-1" /> Print / PDF</Button>
       </div>
       {form.code === '201' && urls.attachments && <IcsAttachments api={api} baseUrl={urls.attachments} locked={isLocked} onMapChange={setMapUrl} />}
-      <div ref={wrap} onInput={onInput} onChange={onInput} className={`ics-pdf overflow-auto rounded-md bg-zinc-300 p-1 ${fullPage ? 'h-[calc(100vh-120px)]' : 'max-h-[70vh]'}`} data-testid="ics-pdf">
+      <div ref={wrap} onInput={onInput} onChange={onInput} className={`ics-pdf overflow-auto rounded-md bg-zinc-300 p-1 ${fullPage ? 'h-[calc(100vh-120px)]' : 'min-h-[260px] flex-1'}`} data-testid="ics-pdf">
         {!file || !values || !width ? <div className="flex h-64 items-center justify-center text-zinc-600"><Loader2 className="h-6 w-6 animate-spin" /></div> : (
           <Document key={form.code} file={file} onLoadSuccess={onDocLoad} loading={<div className="flex h-64 items-center justify-center text-zinc-600"><Loader2 className="h-6 w-6 animate-spin" /></div>}>
             {Array.from({ length: pages }, (_, i) => (
@@ -227,7 +227,7 @@ export const IcsFormsPanel = ({ incident, fullPage, initialForm }) => {
 
 export const IcsFormsDialog = ({ open, onOpenChange, incident, initialForm }) => (
   <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="max-w-5xl" data-testid="ics-dialog">
+    <DialogContent className="top-2 flex max-h-[calc(100dvh-1rem)] max-w-5xl translate-y-0 flex-col gap-3 overflow-y-auto data-[state=open]:slide-in-from-top-0 data-[state=closed]:slide-out-to-top-0" data-testid="ics-dialog">
       <div className="flex items-center gap-3 pr-8">
         <DialogTitle className="font-heading uppercase tracking-wide">ICS Forms</DialogTitle>
       </div>
