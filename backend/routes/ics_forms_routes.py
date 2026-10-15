@@ -278,7 +278,8 @@ async def upload_attachment(scope: str, ref: str, file: UploadFile = File(...), 
         raise HTTPException(status_code=502, detail=f"Could not store the file: {e}")
     att = {"id": att_id, "name": (file.filename or f"sketch.{ATTACH_TYPES[ctype]}")[:120], "content_type": ctype, "size": len(data), "storage_path": path,
            "uploaded_by": user.get("name"), "uploaded_at": datetime.now(timezone.utc).isoformat()}
-    await coll.update_one(q, {"$push": {"attachments": att}, "$set": {"updated_at": att["uploaded_at"], "updated_by": user.get("name")}})
+    await coll.update_one(q, {"$push": {"attachments": att}, "$set": {"updated_at": att["uploaded_at"], "updated_by": user.get("name"),
+                                                                     **({"activity": log_activity(doc, user, "attach", text=f"Attached {att['name']}")} if scope == "shared" else {})}})
     return attach_public(att)
 
 
@@ -301,7 +302,9 @@ async def delete_attachment(scope: str, ref: str, att_id: str, user: dict = Depe
     coll, q, doc = await attach_target(scope, ref, user)
     if not any(a["id"] == att_id for a in doc.get("attachments") or []):
         raise HTTPException(status_code=404, detail="Attachment not found")
-    await coll.update_one(q, {"$pull": {"attachments": {"id": att_id}}, "$set": {"updated_at": datetime.now(timezone.utc).isoformat(), "updated_by": user.get("name")}})
+    gone = next(a for a in doc.get("attachments") or [] if a["id"] == att_id)
+    await coll.update_one(q, {"$pull": {"attachments": {"id": att_id}}, "$set": {"updated_at": datetime.now(timezone.utc).isoformat(), "updated_by": user.get("name"),
+                                                                                **({"activity": log_activity(doc, user, "detach", text=f"Removed {gone['name']}")} if scope == "shared" else {})}})
     return {"deleted": True}
 
 
@@ -435,7 +438,9 @@ async def shared_create(data: NewSharedForm, user: dict = Depends(get_current_us
         values = {k: v for k, v in prefill({"address": inc.get("address") if inc else label, "number": inc.get("number") if inc else "", "date": now[:10]}, fields, user).items() if v}
     doc = {"id": str(uuid.uuid4()), "tenant_id": get_tenant_id(user), "code": code, "title": ICS_FORMS[code][0], "values": values, "filled": len(values),
            "incident_id": inc and data.incident_id, "incident_label": label, "created_by_id": user.get("id"), "created_by": user.get("name"),
-           "created_at": now, "updated_at": now, "updated_by": user.get("name"), "attachments": atts}
+           "created_at": now, "updated_at": now, "updated_by": user.get("name"), "attachments": atts,
+           "activity": [{"at": now, "by": user.get("name"), "by_id": user.get("id"), "kind": "shared", "fields": [],
+                         "text": f"Shared {'from My ICS Forms' if data.from_personal_id else 'as a new form'} for {label}"}]}
     await db.shared_ics_forms.insert_one(dict(doc))
     if data.from_personal_id:
         await db.personal_ics_forms.delete_one({"id": data.from_personal_id, "user_id": user.get("id")})
@@ -459,6 +464,33 @@ class LockShared(BaseModel):
     locked: bool
 
 
+ACTIVITY_MAX = 300
+
+
+def log_activity(doc: dict, user: dict, kind: str, fields: Optional[list] = None, text: Optional[str] = None) -> list:
+    """Who-changed-what trail on a shared form. Edits by the same person within 90 s collapse into one entry."""
+    now = datetime.now(timezone.utc)
+    trail = list(doc.get("activity") or [])
+    if kind == "edit" and trail:
+        last = trail[-1]
+        try:
+            recent = (now - datetime.fromisoformat(last["at"])).total_seconds() < 90
+        except Exception:
+            recent = False
+        if last.get("kind") == "edit" and last.get("by_id") == user.get("id") and recent:
+            merged = {f["name"]: f for f in last.get("fields") or []}
+            for f in fields or []:
+                if f["name"] in merged:
+                    merged[f["name"]]["to"] = f["to"]
+                else:
+                    merged[f["name"]] = f
+            last["fields"] = list(merged.values())
+            last["at"] = now.isoformat()
+            return trail[-ACTIVITY_MAX:]
+    trail.append({"at": now.isoformat(), "by": user.get("name"), "by_id": user.get("id"), "kind": kind, "fields": fields or [], "text": text})
+    return trail[-ACTIVITY_MAX:]
+
+
 @router.post("/shared-ics-forms/{doc_id}/lock")
 async def shared_lock(doc_id: str, data: LockShared, user: dict = Depends(get_current_user)):
     """Sharer or an officer freezes the form once it's final; same people can unlock."""
@@ -466,6 +498,7 @@ async def shared_lock(doc_id: str, data: LockShared, user: dict = Depends(get_cu
     if not doc["can_lock"]:
         raise HTTPException(status_code=403, detail="Only the person who shared this form or an officer can lock it")
     upd = {"locked": data.locked, "lock": {"by": user.get("name"), "at": datetime.now(timezone.utc).isoformat()} if data.locked else None}
+    upd["activity"] = log_activity(doc, user, "lock" if data.locked else "unlock", text="Locked the form" if data.locked else "Unlocked the form")
     await db.shared_ics_forms.update_one(add_tenant_to_query({"id": doc_id}, user), {"$set": upd})
     return {"id": doc_id, **upd}
 
@@ -484,12 +517,19 @@ async def shared_save(doc_id: str, data: SharedPatch, user: dict = Depends(get_c
     if doc.get("board_locked"):
         raise HTTPException(status_code=423, detail="The command board this form is tagged to is locked")
     values = dict(doc.get("values") or {}) if data.patch else {}
+    changes = []
     for k, v in data.values.items():
+        old = values.get(k, "")
+        new = "" if v in (None, "") else v
+        if str(old) != str(new):
+            changes.append({"name": k, "from": str(old)[:200], "to": str(new)[:200]})
         if v in (None, ""):
             values.pop(k, None)
         else:
             values[k] = v
     upd = {"values": values, "filled": len(values), "updated_at": datetime.now(timezone.utc).isoformat(), "updated_by": user.get("name")}
+    if changes:
+        upd["activity"] = log_activity(doc, user, "edit", fields=changes)
     await db.shared_ics_forms.update_one(add_tenant_to_query({"id": doc_id}, user), {"$set": upd})
     return {"id": doc_id, **upd}
 

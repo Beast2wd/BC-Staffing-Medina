@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, FileImage, FileText, Loader2, Trash2, Upload, Map } from 'lucide-react';
+import { Camera, FileImage, FileText, Loader2, Trash2, Upload, Map, PenTool } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '../ui/button';
+import { SketchPad } from './SketchPad';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ui/alert-dialog';
 import { fmtClock } from './tacticalUtils';
 
@@ -14,6 +15,7 @@ export const IcsAttachments = ({ api, baseUrl, locked }) => {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(null);
   const [thumbs, setThumbs] = useState({});
+  const [sketch, setSketch] = useState(null); // { background?, replace? }
   const fileRef = useRef(null);
   const camRef = useRef(null);
   const load = () => api.get(baseUrl).then(r => setItems(r.data)).catch(() => setItems([]));
@@ -23,13 +25,22 @@ export const IcsAttachments = ({ api, baseUrl, locked }) => {
       api.get(`${baseUrl}/${a.id}`, { responseType: 'blob' }).then(r => setThumbs(t => ({ ...t, [a.id]: URL.createObjectURL(r.data) }))).catch(() => {});
     });
   }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
-  const upload = async (file) => {
+  const upload = async (file, replaceId) => {
     if (!file) return;
     setBusy(true);
     const fd = new FormData(); fd.append('file', file);
-    try { const r = await api.post(baseUrl, fd, { headers: { 'Content-Type': 'multipart/form-data' } }); setItems(l => [...(l || []), r.data]); toast.success(`${r.data.name} attached`); }
-    catch (e) { toast.error(e?.response?.data?.detail || 'Upload failed'); }
+    try {
+      const r = await api.post(baseUrl, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      if (replaceId) { await api.delete(`${baseUrl}/${replaceId}`).catch(() => {}); setItems(l => [...(l || []).filter(x => x.id !== replaceId), r.data]); }
+      else setItems(l => [...(l || []), r.data]);
+      toast.success(`${r.data.name} attached`);
+    }
+    catch (e) { toast.error(e?.response?.data?.detail || 'Upload failed'); throw e; }
     finally { setBusy(false); }
+  };
+  const saveSketch = async (blob) => {
+    const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }).replace(/[^0-9]/g, '');
+    await upload(new File([blob], `Sketch ${stamp}.png`, { type: 'image/png' }), sketch?.replace);
   };
   const open = async (a) => {
     const r = await api.get(`${baseUrl}/${a.id}`, { responseType: 'blob' });
@@ -47,15 +58,16 @@ export const IcsAttachments = ({ api, baseUrl, locked }) => {
         <span className="text-xs text-muted-foreground">Photo of the sketch or a PDF site plan · printed with the form · 10 MB each</span>
         {!locked && (
           <div className="ml-auto flex gap-2">
-            <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { upload(e.target.files?.[0]); e.target.value = ''; }} data-testid="ics-attach-camera-input" />
-            <input ref={fileRef} type="file" accept={ACCEPT} className="hidden" onChange={e => { upload(e.target.files?.[0]); e.target.value = ''; }} data-testid="ics-attach-file-input" />
+            <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { upload(e.target.files?.[0]).catch(() => {}); e.target.value = ''; }} data-testid="ics-attach-camera-input" />
+            <input ref={fileRef} type="file" accept={ACCEPT} className="hidden" onChange={e => { upload(e.target.files?.[0]).catch(() => {}); e.target.value = ''; }} data-testid="ics-attach-file-input" />
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setSketch({})} className="gap-1.5 border-sky-500/60 text-sky-200" data-testid="ics-attach-draw"><PenTool className="h-4 w-4" /> Draw sketch</Button>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => camRef.current?.click()} className="gap-1.5 sm:hidden" data-testid="ics-attach-camera"><Camera className="h-4 w-4" /> Photo</Button>
             <Button size="sm" disabled={busy} onClick={() => fileRef.current?.click()} className="gap-1.5 bg-sky-700 hover:bg-sky-600" data-testid="ics-attach-upload">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} Upload PDF / photo</Button>
           </div>
         )}
       </div>
       {items === null ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /> : items.length === 0 ? (
-        <p className="text-xs text-muted-foreground" data-testid="ics-attachments-empty">No sketch attached yet{locked ? '' : ' — snap a photo of the map sketch or upload a PDF.'}</p>
+        <p className="text-xs text-muted-foreground" data-testid="ics-attachments-empty">No sketch attached yet{locked ? '' : ' — draw one, snap a photo of the map sketch, or upload a PDF.'}</p>
       ) : (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" data-testid="ics-attachments-list">
           {items.map(a => (
@@ -70,10 +82,12 @@ export const IcsAttachments = ({ api, baseUrl, locked }) => {
                 </div>
               </button>
               {!locked && <button type="button" onClick={() => setConfirm(a)} className="absolute right-1 top-1 rounded bg-black/70 p-1 text-red-300 hover:bg-red-600 hover:text-white" title="Remove" data-testid={`ics-attachment-delete-${a.id}`}><Trash2 className="h-4 w-4" /></button>}
+              {!locked && thumbs[a.id] && <button type="button" onClick={() => setSketch({ background: thumbs[a.id], replace: a.id })} className="absolute left-1 top-1 rounded bg-black/70 p-1 text-sky-200 hover:bg-sky-600 hover:text-white" title="Draw on this" data-testid={`ics-attachment-edit-${a.id}`}><PenTool className="h-4 w-4" /></button>}
             </div>
           ))}
         </div>
       )}
+      <SketchPad open={!!sketch} onOpenChange={(o) => !o && setSketch(null)} onSave={saveSketch} background={sketch?.background} />
       <AlertDialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>
         <AlertDialogContent data-testid="ics-attachment-delete-dialog">
           <AlertDialogHeader><AlertDialogTitle>Remove {confirm?.name}?</AlertDialogTitle><AlertDialogDescription>It will no longer print with this ICS 201.</AlertDialogDescription></AlertDialogHeader>
