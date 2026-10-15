@@ -215,7 +215,8 @@ export const IcsFormsPanel = ({ incident, fullPage, initialForm }) => {
     api.get(`/tactical/incidents/${incident.id}/ics-forms`).then(r => setSaved(Object.fromEntries(r.data.map(d => [d.code, d])))).catch(() => {});
     api.get(`/tactical/incidents/${incident.id}/shared-ics-forms`).then(r => setShared(r.data)).catch(() => {});
   }, [api, incident.id, form, sharedDoc]);
-  useEffect(() => { if (initialForm && forms.length) { const f = forms.find(x => x.code === initialForm); if (f) setForm(f); } }, [initialForm, forms]);
+  const applied = useRef(null); // apply each initialForm once, so "All forms" isn't undone when the lists refetch
+  useEffect(() => { if (initialForm && forms.length && applied.current !== initialForm) { const f = forms.find(x => x.code === initialForm); if (f) { applied.current = initialForm; setForm(f); } } }, [initialForm, forms]);
   const base = form ? `/tactical/incidents/${incident.id}/ics-forms/${form.code}` : '';
   const urls = useMemo(() => form ? { pdf: `/tactical/ics-forms/${form.code}/pdf`, values: base, filled: `${base}/filled.pdf`, attachments: `/tactical/ics-attachments/incident/${incident.id}` } : null, [form, base, incident.id]);
   if (incident.locked) return <LockedNotice incident={incident} />;
@@ -229,7 +230,6 @@ export const IcsFormsDialog = ({ open, onOpenChange, incident, initialForm }) =>
     <DialogContent className="max-w-5xl" data-testid="ics-dialog">
       <div className="flex items-center gap-3 pr-8">
         <DialogTitle className="font-heading uppercase tracking-wide">ICS Forms</DialogTitle>
-        <Button size="sm" variant="outline" className="ml-auto" disabled={!!incident.locked} onClick={() => { openWindow(incident.id); onOpenChange(false); }} data-testid="ics-open-window"><ExternalLink className="h-4 w-4 mr-1" /> Open in new window</Button>
       </div>
       <DialogDescription className="sr-only">Fillable ICS forms for incident #{incident.number}. Entries save to this incident.</DialogDescription>
       {open && <IcsFormsPanel incident={incident} initialForm={initialForm} />}
