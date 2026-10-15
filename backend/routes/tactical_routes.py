@@ -422,9 +422,10 @@ async def unlock_incident(incident_id: str, data: UnlockBody, user: dict = Depen
 @router.delete("/incidents/{incident_id}")
 async def delete_incident(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
     inc = await load_incident(incident_id, user)
-    if inc.get("status") != "active":
-        raise HTTPException(status_code=400, detail="Only active incidents can be deleted — closed incidents stay in Incident History")
+    if inc.get("locked"):
+        raise HTTPException(status_code=423, detail="This worksheet is locked — unlock it on the board before deleting")
     await db.tactical_incidents.delete_one(add_tenant_to_query({"id": incident_id}, user))
+    await db.tactical_ics_forms.delete_many(add_tenant_to_query({"incident_id": incident_id}, user))
     try:
         await manager.broadcast({"type": "tactical_update", "incident_id": incident_id, "status": "deleted", "by": who(user), "event": "deleted"}, tenant_id=get_tenant_id(user))
     except Exception as e:

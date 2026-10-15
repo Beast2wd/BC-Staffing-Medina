@@ -149,7 +149,7 @@ export default function TacticalWorksheetPage() {
     finally { setStarting(false); }
   };
   const remove = (inc) => {
-    setActive(a => a.filter(x => x.id !== inc.id));
+    setActive(a => a.filter(x => x.id !== inc.id)); setRecent(r => r.filter(x => x.id !== inc.id));
     deleteWithUndo({ api, path: `/tactical/incidents/${inc.id}`, label: `Incident #${inc.number} deleted`, onUndo: loadLists, onDone: loadLists });
   };
 
@@ -178,7 +178,7 @@ export default function TacticalWorksheetPage() {
             <StartIncidentCard templates={settings?.templates} defaultTemplate={settings?.default_template} onStart={start} starting={starting} />
             <div className="space-y-6">
               <IncidentList title="Active incidents" icon={Flame} items={active} onOpen={(id) => setParams({ id })} onDelete={remove} testid="active-incidents" />
-              <IncidentList title="Recent" icon={History} items={recent} onOpen={(id) => setParams({ id })} testid="recent-incidents" />
+              <IncidentList title="Recent" icon={History} items={recent} onOpen={(id) => setParams({ id })} onDelete={remove} testid="recent-incidents" />
               {!active.length && !recent.length && <p className="text-sm text-muted-foreground" data-testid="no-incidents">No incidents yet. Open a board when tones drop — it loads today's rigs and crews automatically.</p>}
               <button type="button" onClick={() => navigate('/reports?type=tactical&start=2026-01-01&auto=1')} className="block text-xs text-sky-400 underline-offset-2 hover:underline" data-testid="go-incident-history">All closed incidents & after-action reports → Reports › Incident History</button>
               <button type="button" onClick={() => navigate('/deputy-chief/day-of-staffing')} className="text-xs text-muted-foreground underline-offset-2 hover:underline" data-testid="go-day-of-staffing">Crews come from today's riding assignments → Day of Staffing</button>

@@ -162,8 +162,8 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
   };
   const up = (e) => {
     pointers.current.delete(e.pointerId);
-    if (pinch.current) { if (pointers.current.size < 2) { pinch.current = null; pop.current = null; redraw(); bump(n => n + 1); } return; }
-    if (corner.current?.id === e.pointerId) { corner.current = null; redraw(); return; }
+    if (pinch.current) { if (pointers.current.size < 2) { snap(pinch.current.st); pinch.current = null; pop.current = null; redraw(); bump(n => n + 1); } return; }
+    if (corner.current?.id === e.pointerId) { snap(corner.current.st); corner.current = null; redraw(); return; }
     const h = hold.current;
     if (h && h.id === e.pointerId) { clearHold(); place(h.p, e.pointerId); cur.current = null; setCount(strokes.current.length); return; } // quick tap → new stamp
     const d = drag.current;
@@ -174,8 +174,14 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
     }
     if (cur.current?.id === e.pointerId) { cur.current = null; setCount(strokes.current.length); }
   };
+  // Tidy up after a gesture: rotation within 6° of 0/90/180/270 snaps square; a building within 8% of square becomes square.
+  const snap = (st) => {
+    const q = Math.PI / 2, r = st.rot || 0, near = Math.round(r / q) * q;
+    if (Math.abs(r - near) < (6 * Math.PI) / 180) st.rot = ((near % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    if (st.bw && st.bh && Math.abs(st.bw - st.bh) / Math.max(st.bw, st.bh) < 0.08) { const m = (st.bw + st.bh) / 2; st.bw = m; st.bh = m; }
+  };
   const resize = (f) => { if (!editing) return; const ns = Math.min(S_MAX, Math.max(S_MIN, Math.round(editing.s * f))), k = ns / editing.s; editing.s = ns; if (editing.bw) { editing.bw *= k; editing.bh *= k; } redraw(); bump(n => n + 1); };
-  const rotate = (deg) => { if (!editing) return; editing.rot = (editing.rot || 0) + deg * Math.PI / 180; redraw(); };
+  const rotate = (deg) => { if (!editing) return; editing.rot = (editing.rot || 0) + deg * Math.PI / 180; snap(editing); redraw(); };
   const back = () => { if (count) setLeaving(true); else onOpenChange(false); };
   const undo = () => { const s = strokes.current.pop(); if (s === editing) setEditing(null); setCount(strokes.current.length); redraw(); };
   const clear = () => { strokes.current = []; setCount(0); setEditing(null); redraw(); };

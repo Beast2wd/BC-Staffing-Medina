@@ -7,7 +7,7 @@ import { useSwipeReveal } from '../../hooks/useSwipeReveal';
 // Incident row on the Command landing page. Swipe left (touch) or hover (mouse) to reveal Delete; tap to open.
 export const IncidentRow = ({ incident: i, onOpen, onDelete }) => {
   const [confirm, setConfirm] = useState(false);
-  const canDelete = !!onDelete;
+  const canDelete = !!onDelete && !i.locked; // locked worksheets are sealed — unlock on the board first
   const { dx, handlers, click, mouse, slide, style } = useSwipeReveal({ enabled: canDelete, onTap: () => onOpen(i.id) });
   return (
     <div className="relative overflow-hidden rounded-lg" onMouseEnter={() => mouse(true)} onMouseLeave={() => mouse(false)} data-testid={`incident-row-wrap-${i.id}`}>
@@ -34,7 +34,7 @@ export const IncidentRow = ({ incident: i, onOpen, onDelete }) => {
           <AlertDialogContent data-testid={`incident-delete-dialog-${i.id}`}>
             <AlertDialogHeader>
               <AlertDialogTitle>Delete incident #{i.number}?</AlertDialogTitle>
-              <AlertDialogDescription>{i.address || 'This board'} and its timeline are removed for good. Use this for training boards or incidents opened by mistake — a real incident should be terminated instead so it stays in Incident History.</AlertDialogDescription>
+              <AlertDialogDescription>{i.address || 'This board'}, its timeline, ICS forms and After-Action Report are removed for good{i.status === 'active' ? ' — a real incident should be terminated instead so it stays in Incident History' : ''}.</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel onClick={() => slide(0)} data-testid={`incident-delete-cancel-${i.id}`}>Keep</AlertDialogCancel>
