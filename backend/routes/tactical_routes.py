@@ -3,16 +3,18 @@ from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import FileResponse
 from pathlib import Path
 import os
+import re
 from pydantic import BaseModel
 from typing import Optional, List
 from datetime import datetime, timezone
 import uuid
 
 from database import db
-from auth import require_role, get_shift_for_date, hash_password, verify_password
+from auth import require_role, get_current_user, get_shift_for_date, hash_password, verify_password
 from models import UserRole
 from tenant_utils import add_tenant_to_query, get_tenant_id
 from websocket_manager import manager
+from services import erg_service
 
 router = APIRouter(prefix="/tactical", tags=["tactical"])
 
@@ -853,7 +855,7 @@ async def brush_briefing(incident_id: str, data: BriefingPatch, user: dict = Dep
 
 # ---------- hazmat panel: material / zones / PPE / tactics / comms / entry log ----------
 HAZMAT_FIELDS = {
-    "material": ("product", "un", "placards", "container", "state", "source", "level", "quantity"),
+    "material": ("product", "un", "placards", "container", "state", "source", "level", "quantity", "guide"),
     "zones": ("wind", "isolation", "protective", "cp", "staging"),
     "comms": ("command", "tactical", "entry", "evac_signal", "hospital"),
     "tactics": ("decon_plan",),
@@ -1007,6 +1009,41 @@ async def hazmat_entry_vitals(incident_id: str, entry_id: str, phase: str, user:
         return await save(inc, user)
     e[key] = {"at": now_iso(), "by": who(user)}
     return await save(inc, user, entry("note", f"MEDICAL — {phase}-entry vitals done: {e['team']}", who(user)))
+
+
+@router.post("/incidents/{incident_id}/hazmat/entry/{entry_id}/decon")
+async def hazmat_entry_decon(incident_id: str, entry_id: str, user: dict = Depends(require_role(OFFICERS))):
+    """Decon complete — closes out the suit clock (hot-zone time + decon time = total time in suit)."""
+    inc = await load_incident(incident_id, user)
+    e = next((x for x in hazmat_state(inc)["entries"] if x["id"] == entry_id), None)
+    if not e:
+        raise HTTPException(status_code=404, detail="Entry not found")
+    if not e.get("exited_at"):
+        raise HTTPException(status_code=400, detail="Mark the team out of the hot zone first")
+    if e.get("decon_at"):
+        e["decon_at"] = None
+        return await save(inc, user)
+    e["decon_at"] = now_iso()
+    hot = round((datetime.fromisoformat(e["exited_at"]) - datetime.fromisoformat(e["entered_at"])).total_seconds() / 60)
+    total = round((datetime.fromisoformat(e["decon_at"]) - datetime.fromisoformat(e["entered_at"])).total_seconds() / 60)
+    return await save(inc, user, entry("par", f"DECON COMPLETE — {e['team']}: {hot} min in hot zone, {total} min total in suit", who(user)))
+
+
+@router.get("/erg/search")
+async def erg_search(q: str, user: dict = Depends(get_current_user)):
+    """ERG 2024: type a UN number or product name → matching materials with guide numbers."""
+    return erg_service.search(q)
+
+
+@router.get("/erg/{un}")
+async def erg_lookup(un: str, user: dict = Depends(get_current_user)):
+    """ERG 2024 material + guide + Table 1 / Table 3 isolation & protective-action distances (NOAA CAMEO, cached)."""
+    if not re.fullmatch(r"\d{4}", un):
+        raise HTTPException(status_code=400, detail="UN number is 4 digits")
+    base = erg_service.lookup(un)
+    if not base:
+        raise HTTPException(status_code=404, detail=f"UN {un} is not in the ERG 2024 index")
+    return {**base, "distances": await erg_service.distances(db, un)}
 
 
 @router.delete("/incidents/{incident_id}/hazmat/entry/{entry_id}")

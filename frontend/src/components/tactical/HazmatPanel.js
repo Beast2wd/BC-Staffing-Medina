@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { Input } from '../ui/input';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
-import { Biohazard, Radar, Shield, Wrench, Radio, DoorOpen, CloudSun, ListOrdered, CheckSquare, Square, Phone, LogOut, Trash2, HeartPulse, AlertTriangle, Wind } from 'lucide-react';
+import { Biohazard, Radar, Shield, Wrench, Radio, DoorOpen, CloudSun, ListOrdered, CheckSquare, Square, Phone, LogOut, Trash2, HeartPulse, AlertTriangle, Wind, Droplets } from 'lucide-react';
 import { toast } from 'sonner';
 import { fmtClock, chime } from './tacticalUtils';
 import { WeatherLog, Block } from './BrushPanel';
+import { ErgLookup, ErgCard } from './ErgLookup';
 
 const useMinuteTick = () => { const [, s] = useState(0); useEffect(() => { const t = setInterval(() => s(n => n + 1), 15000); return () => clearInterval(t); }, []); };
 
@@ -51,13 +52,15 @@ const Material = ({ h, act, closed }) => (
       ))}
     </div>
     <div className="grid gap-2 sm:grid-cols-2">
-      <F h={h} section="material" field="product" label="Product name / UN #" placeholder="e.g. Anhydrous ammonia · UN 1005" act={act} closed={closed} />
+      <ErgLookup h={h} act={act} closed={closed} />
+      <F h={h} section="material" field="guide" label="ERG guide" placeholder="Fills from the lookup — or type Guide #" act={act} closed={closed} />
       <F h={h} section="material" field="placards" label="Placards / labels / NFPA 704" placeholder="2.3 Poison gas · 704: 3-1-0" act={act} closed={closed} />
       <Sel h={h} section="material" field="container" label="Container type" options={CONTAINERS} act={act} closed={closed} />
       <Sel h={h} section="material" field="state" label="Physical state" options={STATES} act={act} closed={closed} />
       <F h={h} section="material" field="quantity" label="Quantity / release" placeholder="e.g. 500 gal, active leak at dome" act={act} closed={closed} />
       <F h={h} section="material" field="source" label="Source of info" placeholder="ERG guide #, SDS, waybill, manifest, driver" act={act} closed={closed} />
     </div>
+    <ErgCard un={h.material?.un} />
   </div>
 );
 
@@ -176,21 +179,26 @@ const EntryLog = ({ h, act, closed }) => {
 };
 
 const EntryRow = ({ e, act, closed }) => {
-  const out = !!e.exited_at;
+  const out = !!e.exited_at, deconned = !!e.decon_at;
   const left = out ? null : remaining(e);
-  const tone = out ? 'border-zinc-800' : left <= 0 ? 'border-red-500 bg-red-950/50 animate-pulse' : left <= WARM_MIN ? 'border-amber-400 bg-amber-950/40' : 'border-sky-500/50 bg-sky-500/5';
+  const tone = deconned ? 'border-zinc-800 opacity-80' : out ? 'border-amber-400/60 bg-amber-950/20' : left <= 0 ? 'border-red-500 bg-red-950/50 animate-pulse' : left <= WARM_MIN ? 'border-amber-400 bg-amber-950/40' : 'border-sky-500/50 bg-sky-500/5';
   const mins = out ? Math.round((new Date(e.exited_at) - new Date(e.entered_at)) / 60000) : null;
+  const inDecon = out && !deconned ? Math.round((Date.now() - new Date(e.exited_at)) / 60000) : null;
+  const total = deconned ? Math.round((new Date(e.decon_at) - new Date(e.entered_at)) / 60000) : null;
   return (
-    <li className={`flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm ${tone}`} data-testid={`hz-entry-row-${e.id}`} data-state={out ? 'out' : left <= 0 ? 'overdue' : left <= WARM_MIN ? 'low' : 'in'}>
+    <li className={`flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm ${tone}`} data-testid={`hz-entry-row-${e.id}`} data-state={deconned ? 'decon' : out ? 'out' : left <= 0 ? 'overdue' : left <= WARM_MIN ? 'low' : 'in'}>
       <span className="font-heading uppercase tracking-wide">{e.team}</span>
       <span className="rounded bg-zinc-800 px-1.5 text-[10px] uppercase">Level {e.ppe}</span>
       {e.task && <span className="text-xs text-muted-foreground">{e.task}</span>}
       <span className="ml-auto tabular-nums text-xs">
-        In {fmtClock(e.entered_at)}{out ? ` · Out ${fmtClock(e.exited_at)} · ${mins} min` : left <= 0 ? ` · AIR TIME EXCEEDED by ${Math.ceil(-left)} min` : ` · ${Math.ceil(left)} of ${e.air_min} min air left`}
+        In {fmtClock(e.entered_at)}{out ? ` · Out ${fmtClock(e.exited_at)} · ${mins} min hot zone` : left <= 0 ? ` · AIR TIME EXCEEDED by ${Math.ceil(-left)} min` : ` · ${Math.ceil(left)} of ${e.air_min} min air left`}
+        {deconned ? ` · Decon ${fmtClock(e.decon_at)} · ${total} min in suit` : inDecon !== null ? ` · in decon ${inDecon} min` : ''}
       </span>
       <button type="button" disabled={closed} onClick={() => act('post', `/hazmat/entry/${e.id}/vitals/pre`)} title="Pre-entry vitals" className={`rounded px-1.5 py-0.5 text-[10px] uppercase ${e.pre_vitals ? 'bg-emerald-700 text-white' : 'bg-zinc-800 text-muted-foreground'}`} data-testid={`hz-entry-pre-${e.id}`}><HeartPulse className="mr-0.5 inline h-3 w-3" />Pre</button>
       <button type="button" disabled={closed} onClick={() => act('post', `/hazmat/entry/${e.id}/vitals/post`)} title="Post-entry vitals" className={`rounded px-1.5 py-0.5 text-[10px] uppercase ${e.post_vitals ? 'bg-emerald-700 text-white' : 'bg-zinc-800 text-muted-foreground'}`} data-testid={`hz-entry-post-${e.id}`}><HeartPulse className="mr-0.5 inline h-3 w-3" />Post</button>
       {!out && !closed && <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => act('post', `/hazmat/entry/${e.id}/exit`)} data-testid={`hz-entry-exit-${e.id}`}><LogOut className="mr-1 h-3.5 w-3.5" /> Out to decon</Button>}
+      {out && !deconned && !closed && <Button size="sm" className="h-7 bg-amber-600 px-2 text-xs text-black hover:bg-amber-500" onClick={() => act('post', `/hazmat/entry/${e.id}/decon`)} data-testid={`hz-entry-decon-${e.id}`}><Droplets className="mr-1 h-3.5 w-3.5" /> Decon complete</Button>}
+      {deconned && !closed && <button type="button" onClick={() => act('post', `/hazmat/entry/${e.id}/decon`)} className="rounded bg-emerald-800 px-1.5 py-0.5 text-[10px] uppercase text-white" title="Tap to undo decon stamp" data-testid={`hz-entry-decon-undo-${e.id}`}>Decon ✓</button>}
       {!closed && <button type="button" onClick={() => act('delete', `/hazmat/entry/${e.id}`)} className="text-zinc-500 hover:text-red-400" title="Remove entry" data-testid={`hz-entry-delete-${e.id}`}><Trash2 className="h-3.5 w-3.5" /></button>}
     </li>
   );

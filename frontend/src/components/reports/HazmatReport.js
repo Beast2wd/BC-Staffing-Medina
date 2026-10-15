@@ -13,7 +13,7 @@ export const HazmatReport = ({ inc, Section }) => {
   return (
     <Section title="Hazmat — material, zones, PPE, tactics & entries" icon={Biohazard} testid="aar-hazmat">
       <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-3">
-        <Row label="Severity" value={lvl?.[1]} /><Row label="Product / UN #" value={m.product} /><Row label="Placards / labels" value={m.placards} />
+        <Row label="Severity" value={lvl?.[1]} /><Row label="Product / UN #" value={m.product} /><Row label="ERG guide" value={m.guide} /><Row label="Placards / labels" value={m.placards} />
         <Row label="Container" value={m.container} /><Row label="Physical state" value={m.state} /><Row label="Quantity / release" value={m.quantity} />
         <Row label="Source of info" value={m.source} /><Row label="Wind / plume" value={z.wind} /><Row label="Initial isolation" value={z.isolation} />
         <Row label="Protective action distance" value={z.protective} /><Row label="Command post" value={z.cp} /><Row label="Nearest medical facility" value={c.hospital} />
@@ -26,8 +26,9 @@ export const HazmatReport = ({ inc, Section }) => {
       <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-2">{HAZMAT_NOTIFY.map(([k, label]) => { const n = c.notifications?.[k]; return <li key={k} className={n ? '' : 'text-muted-foreground print:text-black'}>{n ? '☑' : '☐'} {label}<Stamp s={n} /></li>; })}</ul>
       {h.entries?.length > 0 && (
         <table className="mt-2 w-full text-xs" data-testid="aar-hazmat-entries">
-          <thead><tr className="text-left text-muted-foreground print:text-black"><th className="pr-2 font-normal">Entry team</th><th className="pr-2 font-normal">PPE</th><th className="pr-2 font-normal">Task</th><th className="pr-2 font-normal">In</th><th className="pr-2 font-normal">Out</th><th className="pr-2 font-normal">Air</th><th className="font-normal">Vitals</th></tr></thead>
-          <tbody>{h.entries.map(e => <tr key={e.id} className="border-t border-zinc-700 print:border-black"><td className="pr-2">{e.team}</td><td className="pr-2">Level {e.ppe}</td><td className="pr-2">{e.task || '—'}</td><td className="pr-2 tabular-nums">{fmtClock(e.entered_at)}</td><td className="pr-2 tabular-nums">{e.exited_at ? fmtClock(e.exited_at) : 'still in'}</td><td className="pr-2">{e.air_min} min</td><td>{e.pre_vitals ? 'pre ✓' : 'pre —'} · {e.post_vitals ? 'post ✓' : 'post —'}</td></tr>)}</tbody>
+          <thead><tr className="text-left text-muted-foreground print:text-black"><th className="pr-2 font-normal">Entry team</th><th className="pr-2 font-normal">PPE</th><th className="pr-2 font-normal">Task</th><th className="pr-2 font-normal">In</th><th className="pr-2 font-normal">Out</th><th className="pr-2 font-normal">Hot zone</th><th className="pr-2 font-normal">Decon done</th><th className="pr-2 font-normal">Total in suit</th><th className="pr-2 font-normal">Air</th><th className="font-normal">Vitals</th></tr></thead>
+          <tbody>{h.entries.map(e => { const hot = e.exited_at ? Math.round((new Date(e.exited_at) - new Date(e.entered_at)) / 60000) : null; const tot = e.decon_at ? Math.round((new Date(e.decon_at) - new Date(e.entered_at)) / 60000) : null; return (
+            <tr key={e.id} className="border-t border-zinc-700 print:border-black"><td className="pr-2">{e.team}</td><td className="pr-2">Level {e.ppe}</td><td className="pr-2">{e.task || '—'}</td><td className="pr-2 tabular-nums">{fmtClock(e.entered_at)}</td><td className="pr-2 tabular-nums">{e.exited_at ? fmtClock(e.exited_at) : 'still in'}</td><td className="pr-2 tabular-nums">{hot !== null ? `${hot} min` : '—'}</td><td className="pr-2 tabular-nums">{e.decon_at ? fmtClock(e.decon_at) : '—'}</td><td className="pr-2 tabular-nums">{tot !== null ? `${tot} min` : '—'}</td><td className="pr-2">{e.air_min} min</td><td>{e.pre_vitals ? 'pre ✓' : 'pre —'} · {e.post_vitals ? 'post ✓' : 'post —'}</td></tr>); })}</tbody>
         </table>
       )}
       {h.weather_log?.length > 0 && (
