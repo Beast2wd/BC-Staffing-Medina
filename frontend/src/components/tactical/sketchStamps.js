@@ -13,9 +13,10 @@ export const STAMPS = {
   hazard: { label: 'Hazard', group: 'Hazards', hint: 'Tap to place' },
   hydrant: { label: 'Hydrant', group: 'Hazards', hint: 'Tap to place' },
   wind: { label: 'Wind', group: 'Hazards', hint: 'Drag in the direction the wind is blowing' },
+  text: { label: 'Text', group: 'Text', hint: 'Tap where the text goes, then type a street name or note', editable: true, max: 40 },
 };
-export const STAMP_GROUPS = ['Units', 'Sides', 'Exposures', 'Hazards'].map(g => [g, Object.keys(STAMPS).filter(k => STAMPS[k].group === g)]);
-export const DEFAULT_LABEL = { engine: 'E', truck: 'T', command: 'IC', rescue: 'R', medic: 'M', brush: 'BR' };
+export const STAMP_GROUPS = ['Units', 'Sides', 'Exposures', 'Hazards', 'Text'].map(g => [g, Object.keys(STAMPS).filter(k => STAMPS[k].group === g)]);
+export const DEFAULT_LABEL = { engine: 'E', truck: 'T', command: 'IC', rescue: 'R', medic: 'M', brush: 'BR', text: 'TEXT' };
 const UNIT_COLORS = { engine: ['#dc2626', '#7f1d1d'], truck: ['#dc2626', '#7f1d1d'], command: ['#16a34a', '#14532d'], rescue: ['#1d4ed8', '#1e3a8a'], medic: ['#0e7490', '#164e63'], brush: ['#65a30d', '#365314'] };
 
 const text = (c, t, x, y, px, color = '#fff') => { c.fillStyle = color; c.font = `bold ${px}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, x, y); };
@@ -50,7 +51,13 @@ export const drawStamp = (c, st) => {
   c.save(); c.globalCompositeOperation = 'source-over'; c.lineWidth = 4;
   st.w = s * 0.6; st.h = s * 0.6; // default hit extents; unit boxes override
   if (UNIT_COLORS[kind]) unitBox(c, st, ...UNIT_COLORS[kind]);
-  else if (kind.startsWith('side_')) {
+  else if (kind === 'text') { // free text with a white halo so it reads over photos and lines
+    const t = (st.label || '').trim() || DEFAULT_LABEL.text, px = s * 0.5;
+    c.font = `bold ${px}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    st.w = Math.max(s * 0.4, c.measureText(t).width / 2 + 6); st.h = px * 0.7;
+    c.lineJoin = 'round'; c.lineWidth = px * 0.25; c.strokeStyle = 'rgba(255,255,255,0.9)'; c.strokeText(t, x, y);
+    c.fillStyle = st.color || '#111111'; c.fillText(t, x, y);
+  } else if (kind.startsWith('side_')) {
     c.fillStyle = '#1f2937'; c.strokeStyle = '#f8fafc';
     c.beginPath(); c.roundRect(x - s * 0.45, y - s * 0.45, s * 0.9, s * 0.9, 6); c.fill(); c.stroke();
     text(c, kind.slice(5).toUpperCase(), x, y + s * 0.02, s * 0.62);
@@ -79,6 +86,13 @@ export const drawStamp = (c, st) => {
     c.rotate(-ang); text(c, 'WIND', 0, -22, s * 0.38, '#1e3a8a');
   }
   c.restore();
+};
+
+// Dashed outline around the selected stamp (screen only — skipped when exporting).
+export const drawSelection = (c, st) => {
+  const w = (st.w || st.s) + 10, h = (st.h || st.s) + 10;
+  c.save(); c.setLineDash([8, 6]); c.lineWidth = 3; c.strokeStyle = '#0ea5e9';
+  c.strokeRect(st.x - w, st.y - h, w * 2, h * 2); c.restore();
 };
 
 // Topmost placed stamp under point p — used to drag it or (for unit stamps) edit its label.

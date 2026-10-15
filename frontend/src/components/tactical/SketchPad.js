@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Eraser, Pen, Undo2, Trash2, Save, Loader2, ArrowLeft } from 'lucide-react';
+import { Eraser, Pen, Undo2, Trash2, Save, Loader2, ArrowLeft, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ui/alert-dialog';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
-import { STAMPS, STAMP_GROUPS, DEFAULT_LABEL, drawStamp, hitStamp } from './sketchStamps';
+import { STAMPS, STAMP_GROUPS, DEFAULT_LABEL, drawStamp, drawSelection, hitStamp } from './sketchStamps';
 
-const previewStamp = (el, kind) => { const c = el.getContext('2d'); c.clearRect(0, 0, 28, 28); drawStamp(c, { kind, x: 14, y: 14, s: kind === 'wind' ? 8 : kind.startsWith('exp_') ? 12 : 16, dx: 10, dy: 0 }); };
+const previewStamp = (el, kind) => { const c = el.getContext('2d'); c.clearRect(0, 0, 28, 28); drawStamp(c, { kind, x: 14, y: 14, s: kind === 'wind' ? 8 : kind.startsWith('exp_') ? 12 : kind === 'text' ? 30 : 16, dx: 10, dy: 0, label: kind === 'text' ? 'Aa' : undefined }); };
 
 const COLORS = [['#111111', 'Black'], ['#dc2626', 'Red'], ['#2563eb', 'Blue'], ['#16a34a', 'Green'], ['#ea580c', 'Orange']];
 const W = 1600, H = 1100; // landscape, letter-ish aspect — exported as the map page
@@ -22,7 +22,9 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
   const [eraser, setEraser] = useState(false);
   const [stamp, setStamp] = useState(null);
   const [label, setLabel] = useState('');
-  const [editing, setEditing] = useState(null); // placed Engine/Truck/Command stamp whose label is being typed
+  const [editing, setEditingState] = useState(null); // selected placed stamp (label edit / remove)
+  const sel = useRef(null);
+  const setEditing = (s) => { sel.current = s; setEditingState(s); };
   const [leaving, setLeaving] = useState(false);
   const drag = useRef(null); // { st, ox, oy, moved, id } while a placed stamp is being moved
   const [saving, setSaving] = useState(false);
@@ -30,7 +32,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
   const [hasBg, setHasBg] = useState(false);
   const bg = useRef(null);
 
-  const redraw = () => {
+  const redraw = (forExport = false) => {
     const c = ctx.current; if (!c) return;
     c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
     c.fillStyle = '#ffffff'; c.fillRect(0, 0, W, H);
@@ -38,6 +40,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
     else { c.strokeStyle = '#e5e7eb'; c.lineWidth = 1; for (let x = 100; x < W; x += 100) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); } for (let y = 100; y < H; y += 100) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); } }
     c.lineCap = 'round'; c.lineJoin = 'round';
     for (const s of strokes.current) paint(c, s);
+    if (!forExport && sel.current && strokes.current.includes(sel.current)) drawSelection(c, sel.current);
     c.restore();
   };
   const paint = (c, s) => {
@@ -72,12 +75,13 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
     e.preventDefault(); canvas.current.setPointerCapture(e.pointerId);
     const p = pos(e);
     if (stamp) { // tap-to-place symbol; the wind arrow follows the drag for direction
-      cur.current = { kind: stamp, x: p.x, y: p.y, dx: 1, dy: 0, s: size >= 12 ? 84 : size >= 6 ? 64 : 48, id: e.pointerId, stamp: true, label: STAMPS[stamp].editable ? label : undefined };
-      strokes.current.push(cur.current); redraw();
-      setEditing(STAMPS[stamp].editable ? cur.current : null);
+      const fresh = editing ? '' : label; // typing after a placement edits that stamp; the next tap starts a new blank one
+      cur.current = { kind: stamp, x: p.x, y: p.y, dx: 1, dy: 0, s: size >= 12 ? 84 : size >= 6 ? 64 : 48, id: e.pointerId, stamp: true, label: STAMPS[stamp].editable ? fresh : undefined, color: stamp === 'text' ? color : undefined };
+      strokes.current.push(cur.current);
+      setLabel(fresh); setEditing(cur.current); redraw();
       return;
     }
-    if (!eraser) { // press a placed stamp: drag to move it, tap to edit a unit label
+    if (!eraser) { // press a placed stamp: drag to move it, tap to select it (edit label / remove)
       const hit = hitStamp(strokes.current, p);
       if (hit) { drag.current = { st: hit, ox: p.x - hit.x, oy: p.y - hit.y, moved: false, id: e.pointerId }; cur.current = null; return; }
     }
@@ -105,7 +109,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
     const d = drag.current;
     if (d && d.id === e.pointerId) {
       drag.current = null;
-      if (!d.moved && STAMPS[d.st.kind]?.editable) { setEditing(d.st); setLabel(d.st.label || ''); }
+      if (!d.moved) { setEditing(d.st); setLabel(d.st.label || ''); redraw(); }
       return;
     }
     if (cur.current?.id === e.pointerId) { cur.current = null; setCount(strokes.current.length); }
@@ -113,14 +117,18 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
   const back = () => { if (count) setLeaving(true); else onOpenChange(false); };
   const undo = () => { const s = strokes.current.pop(); if (s === editing) setEditing(null); setCount(strokes.current.length); redraw(); };
   const clear = () => { strokes.current = []; setCount(0); setEditing(null); redraw(); };
-  const onLabel = (v) => { const t = v.slice(0, 10).toUpperCase(); setLabel(t); if (editing) { editing.label = t; redraw(); } };
-  const pickStamp = (k) => { setStamp(s => s === k ? null : k); setEraser(false); setEditing(null); if (!STAMPS[k].editable) setLabel(''); };
-  const showLabel = editing || (stamp && STAMPS[stamp].editable);
+  const removeStamp = () => { strokes.current = strokes.current.filter(s => s !== editing); setEditing(null); setCount(strokes.current.length); redraw(); };
+  const editKind = editing ? editing.kind : stamp;
+  const labelMax = (editKind && STAMPS[editKind].max) || 10;
+  const onLabel = (v) => { const t = editKind === 'text' ? v.slice(0, labelMax) : v.slice(0, labelMax).toUpperCase(); setLabel(t); if (editing) { editing.label = t; redraw(); } };
+  const pickStamp = (k) => { setStamp(s => s === k ? null : k); setEraser(false); setEditing(null); setLabel(''); redraw(); };
+  const showLabel = editKind && STAMPS[editKind].editable;
+  const done = () => { setEditing(null); setLabel(''); redraw(); };
   const save = () => {
-    setSaving(true);
+    setSaving(true); redraw(true);
     const out = document.createElement('canvas'); out.width = W; out.height = H;
     const oc = out.getContext('2d'); oc.fillStyle = '#ffffff'; oc.fillRect(0, 0, W, H); oc.drawImage(canvas.current, 0, 0); // flatten erased holes to white
-    out.toBlob(async (blob) => { try { await onSave(blob); onOpenChange(false); } finally { setSaving(false); } }, 'image/png');
+    out.toBlob(async (blob) => { try { await onSave(blob); onOpenChange(false); } finally { setSaving(false); redraw(); } }, 'image/png');
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -133,10 +141,10 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
           <DialogDescription className="text-xs">Draw with a finger, Apple Pencil or mouse. Saved as a photo on this ICS 201 and printed with the form.</DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap items-center gap-2" data-testid="sketch-tools">
-          {COLORS.map(([c, name]) => <button key={c} type="button" title={name} onClick={() => { setColor(c); setEraser(false); setStamp(null); setEditing(null); }} className={`h-8 w-8 rounded-full border-2 ${color === c && !eraser && !stamp ? 'border-white scale-110' : 'border-zinc-700'}`} style={{ background: c }} data-testid={`sketch-color-${name.toLowerCase()}`} />)}
+          {COLORS.map(([c, name]) => <button key={c} type="button" title={name} onClick={() => { setColor(c); setEraser(false); setStamp(null); setEditing(null); redraw(); }} className={`h-8 w-8 rounded-full border-2 ${color === c && !eraser && !stamp ? 'border-white scale-110' : 'border-zinc-700'}`} style={{ background: c }} data-testid={`sketch-color-${name.toLowerCase()}`} />)}
           <span className="mx-1 h-6 w-px bg-zinc-700" />
           {[[3, 'Thin'], [6, 'Medium'], [12, 'Thick']].map(([s, n]) => <button key={s} type="button" title={n} onClick={() => setSize(s)} className={`flex h-8 w-8 items-center justify-center rounded-md border ${size === s ? 'border-sky-400 bg-sky-500/20' : 'border-zinc-700'}`} data-testid={`sketch-size-${n.toLowerCase()}`}><span className="rounded-full bg-current" style={{ width: s + 2, height: s + 2 }} /></button>)}
-          <Button type="button" size="sm" variant={eraser ? 'default' : 'outline'} onClick={() => { setEraser(v => !v); setStamp(null); setEditing(null); }} className="gap-1" data-testid="sketch-eraser">{eraser ? <Pen className="h-4 w-4" /> : <Eraser className="h-4 w-4" />} {eraser ? 'Pen' : 'Eraser'}</Button>
+          <Button type="button" size="sm" variant={eraser ? 'default' : 'outline'} onClick={() => { setEraser(v => !v); setStamp(null); setEditing(null); redraw(); }} className="gap-1" data-testid="sketch-eraser">{eraser ? <Pen className="h-4 w-4" /> : <Eraser className="h-4 w-4" />} {eraser ? 'Pen' : 'Eraser'}</Button>
           <Button type="button" size="sm" variant="outline" onClick={undo} disabled={!count} className="gap-1" data-testid="sketch-undo"><Undo2 className="h-4 w-4" /> Undo</Button>
           <Button type="button" size="sm" variant="outline" onClick={clear} disabled={!count} className="gap-1 text-red-300" data-testid="sketch-clear"><Trash2 className="h-4 w-4" /> Clear</Button>
           <Button type="button" size="sm" onClick={save} disabled={saving || (!count && !hasBg)} className="ml-auto gap-1 bg-sky-700 hover:bg-sky-600" data-testid="sketch-save">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save to form</Button>
@@ -154,16 +162,18 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
             </div>
           ))}
           <div className="flex min-h-7 flex-wrap items-center gap-2 pl-[72px]">
+              {editing && <span className="text-xs text-sky-200" data-testid="sketch-selected">{STAMPS[editing.kind].label} selected</span>}
               {showLabel && (
                 <label className="flex items-center gap-1.5 text-xs text-sky-200">
-                  <span className="whitespace-nowrap">{editing ? `Label for placed ${STAMPS[editing.kind].label}` : 'Unit #'}</span>
-                  <Input value={label} onChange={e => onLabel(e.target.value)} placeholder={DEFAULT_LABEL[(editing || { kind: stamp }).kind]} maxLength={10}
-                    className="h-7 w-28 bg-zinc-900 text-xs uppercase" autoCapitalize="characters" data-testid="sketch-stamp-label" />
-                  {editing && <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setEditing(null)} data-testid="sketch-stamp-label-done">Done</Button>}
+                  <span className="whitespace-nowrap">{editKind === 'text' ? 'Text' : 'Unit #'}</span>
+                  <Input value={label} onChange={e => onLabel(e.target.value)} placeholder={editKind === 'text' ? 'Street name or note' : DEFAULT_LABEL[editKind]} maxLength={labelMax}
+                    className={`h-7 bg-zinc-900 text-xs ${editKind === 'text' ? 'w-56' : 'w-28 uppercase'}`} autoCapitalize={editKind === 'text' ? 'sentences' : 'characters'} data-testid="sketch-stamp-label" />
                 </label>
               )}
-              {stamp && <span className="text-[11px] text-sky-300" data-testid="sketch-stamp-hint">{STAMPS[stamp].hint} · size follows the pen width</span>}
-              {!stamp && !editing && <span className="text-[11px] text-muted-foreground">Pick a stamp and tap the map · drag a placed stamp to move it · tap a unit stamp to change its label</span>}
+              {editing && <Button type="button" size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs text-red-300" onClick={removeStamp} data-testid="sketch-stamp-remove"><X className="h-3.5 w-3.5" /> Remove</Button>}
+              {editing && <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={done} data-testid="sketch-stamp-label-done">Done</Button>}
+              {!editing && stamp && <span className="text-[11px] text-sky-300" data-testid="sketch-stamp-hint">{STAMPS[stamp].hint} · size follows the pen width</span>}
+              {!stamp && !editing && <span className="text-[11px] text-muted-foreground">Pick a stamp and tap the map · drag a placed stamp to move it · tap a stamp to relabel or remove it</span>}
             </div>
         </div>
         <div className="overflow-hidden rounded-md border border-zinc-700 bg-white">
