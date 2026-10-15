@@ -22,7 +22,7 @@ export const FormPicker = ({ forms, saved, onPick }) => {
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find a form (214, radio plan, medical…)" className="h-10 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm" data-testid="ics-search" />
       </div>
-      <div className="grid max-h-[62vh] gap-1.5 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3" data-testid="ics-picker-list">
         {list.map(f => {
           const s = saved[f.code];
           return (

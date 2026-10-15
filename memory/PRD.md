@@ -1551,3 +1551,4 @@ NOTE: auth changes require integration_expert playbook first.
 
 
 - 2026-10-15: Print/PDF restored to the pre-dialog behaviour (new tab with native PDF viewer). Verified new tab opens with blob URL; no runtime error.
+- 2026-10-15: **ICS picker scroll on first open (iPad)**: removed the nested scroller (`max-h-[62vh] overflow-y-auto`) from `FormPicker`'s grid; the DialogContent (`max-h-[calc(100dvh-1rem)] overflow-y-auto`) is now the single scroll container, which avoids iOS nested-scroll flakiness after the open animation. Verified landscape 1180×820: dialog scrolls (843/802), last form reachable; portrait shows all 32 without scrolling.
