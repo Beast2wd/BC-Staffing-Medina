@@ -1,23 +1,62 @@
 // Tap-to-place map symbols for the ICS 201 sketch pad. Each draws itself centred on (x, y) at base size `s`.
+const SIDES = ['A', 'B', 'C', 'D'];
 export const STAMPS = {
-  engine: { label: 'Engine', hint: 'Tap to place (red E)' },
-  truck: { label: 'Truck', hint: 'Tap to place (red T)' },
-  hydrant: { label: 'Hydrant', hint: 'Tap to place' },
-  hazard: { label: 'Hazard', hint: 'Tap to place' },
-  exposure: { label: 'Exposure', hint: 'Tap to place' },
-  wind: { label: 'Wind', hint: 'Drag in the direction the wind is blowing' },
-  command: { label: 'Command', hint: 'Tap to place' },
+  engine: { label: 'Engine', group: 'Units', hint: 'Tap to place — type a unit # (e.g. E10)', editable: true },
+  truck: { label: 'Truck', group: 'Units', hint: 'Tap to place — type a unit # (e.g. T12)', editable: true },
+  command: { label: 'Command', group: 'Units', hint: 'Tap to place — type a label (e.g. BC1 IC)', editable: true },
+  ...Object.fromEntries(SIDES.map(l => [`side_${l.toLowerCase()}`, { label: l, group: 'Sides', hint: `Tap to mark side ${l}` }])),
+  ...Object.fromEntries(SIDES.map(l => [`exp_${l.toLowerCase()}`, { label: `${l} Exp`, group: 'Exposures', hint: `Tap to place the ${l} exposure` }])),
+  fire: { label: 'Fire', group: 'Hazards', hint: 'Tap to mark the seat of fire' },
+  hazard: { label: 'Hazard', group: 'Hazards', hint: 'Tap to place' },
+  hydrant: { label: 'Hydrant', group: 'Hazards', hint: 'Tap to place' },
+  wind: { label: 'Wind', group: 'Hazards', hint: 'Drag in the direction the wind is blowing' },
 };
+export const STAMP_GROUPS = ['Units', 'Sides', 'Exposures', 'Hazards'].map(g => [g, Object.keys(STAMPS).filter(k => STAMPS[k].group === g)]);
+export const DEFAULT_LABEL = { engine: 'E', truck: 'T', command: 'IC' };
 
 const text = (c, t, x, y, px, color = '#fff') => { c.fillStyle = color; c.font = `bold ${px}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, x, y); };
+
+// Labelled unit box; widens to fit the text. Records half-extents on the stamp for hit testing.
+const unitBox = (c, st, fill, stroke) => {
+  const { x, y } = st, s = st.s ?? 60;
+  const t = (st.label || '').trim() || DEFAULT_LABEL[st.kind];
+  const px = t.length > 2 ? s * 0.42 : s * 0.55;
+  c.font = `bold ${px}px sans-serif`;
+  const hw = Math.max(s * 0.8, c.measureText(t).width / 2 + s * 0.25), hh = s * 0.4;
+  st.w = hw; st.h = hh;
+  c.fillStyle = fill; c.strokeStyle = stroke;
+  c.beginPath(); c.roundRect(x - hw, y - hh, hw * 2, hh * 2, 8); c.fill(); c.stroke();
+  text(c, t, x, y, px);
+};
+
+const flame = (c, x, y, s, fill, stroke) => {
+  c.fillStyle = fill; c.strokeStyle = stroke;
+  c.beginPath();
+  c.moveTo(x, y + s * 0.55);
+  c.bezierCurveTo(x - s * 0.7, y + s * 0.55, x - s * 0.6, y - s * 0.1, x - s * 0.25, y - s * 0.2);
+  c.bezierCurveTo(x - s * 0.3, y + s * 0.05, x - s * 0.05, y + s * 0.05, x - s * 0.05, y - s * 0.15);
+  c.bezierCurveTo(x - s * 0.05, y - s * 0.4, x + s * 0.15, y - s * 0.5, x + s * 0.05, y - s * 0.7);
+  c.bezierCurveTo(x + s * 0.5, y - s * 0.45, x + s * 0.4, y - s * 0.05, x + s * 0.3, y + s * 0.05);
+  c.bezierCurveTo(x + s * 0.65, y + s * 0.05, x + s * 0.7, y + s * 0.55, x, y + s * 0.55);
+  c.closePath(); c.fill(); if (stroke) c.stroke();
+};
 
 export const drawStamp = (c, st) => {
   const { kind, x, y, s = 60 } = st;
   c.save(); c.globalCompositeOperation = 'source-over'; c.lineWidth = 4;
-  if (kind === 'engine' || kind === 'truck') {
-    c.fillStyle = '#dc2626'; c.strokeStyle = '#7f1d1d';
-    c.beginPath(); c.roundRect(x - s * 0.8, y - s * 0.4, s * 1.6, s * 0.8, 8); c.fill(); c.stroke();
-    text(c, kind === 'engine' ? 'E' : 'T', x, y, s * 0.6);
+  if (kind === 'engine' || kind === 'truck') unitBox(c, st, '#dc2626', '#7f1d1d');
+  else if (kind === 'command') unitBox(c, st, '#16a34a', '#14532d');
+  else if (kind.startsWith('side_')) {
+    c.fillStyle = '#1f2937'; c.strokeStyle = '#f8fafc';
+    c.beginPath(); c.roundRect(x - s * 0.45, y - s * 0.45, s * 0.9, s * 0.9, 6); c.fill(); c.stroke();
+    text(c, kind.slice(5).toUpperCase(), x, y + s * 0.02, s * 0.62);
+  } else if (kind.startsWith('exp_')) {
+    c.fillStyle = 'rgba(249,115,22,0.25)'; c.strokeStyle = '#ea580c'; c.setLineDash([10, 6]);
+    c.strokeRect(x - s * 0.9, y - s * 0.6, s * 1.8, s * 1.2); c.fillRect(x - s * 0.9, y - s * 0.6, s * 1.8, s * 1.2); c.setLineDash([]);
+    text(c, `${kind.slice(4).toUpperCase()} EXP`, x, y, s * 0.4, '#9a3412');
+  } else if (kind === 'fire') {
+    flame(c, x, y, s * 1.1, '#dc2626', '#7f1d1d');
+    flame(c, x, y + s * 0.18, s * 0.6, '#facc15', null);
   } else if (kind === 'hydrant') {
     c.fillStyle = '#facc15'; c.strokeStyle = '#854d0e';
     c.beginPath(); c.arc(x, y, s * 0.42, 0, Math.PI * 2); c.fill(); c.stroke();
@@ -26,14 +65,6 @@ export const drawStamp = (c, st) => {
     c.fillStyle = '#f59e0b'; c.strokeStyle = '#78350f';
     c.beginPath(); c.moveTo(x, y - s * 0.5); c.lineTo(x + s * 0.55, y + s * 0.42); c.lineTo(x - s * 0.55, y + s * 0.42); c.closePath(); c.fill(); c.stroke();
     text(c, '!', x, y + s * 0.1, s * 0.55, '#1c1917');
-  } else if (kind === 'exposure') {
-    c.fillStyle = 'rgba(249,115,22,0.25)'; c.strokeStyle = '#ea580c'; c.setLineDash([10, 6]);
-    c.strokeRect(x - s * 0.9, y - s * 0.6, s * 1.8, s * 1.2); c.fillRect(x - s * 0.9, y - s * 0.6, s * 1.8, s * 1.2); c.setLineDash([]);
-    text(c, 'EXP', x, y, s * 0.42, '#9a3412');
-  } else if (kind === 'command') {
-    c.fillStyle = '#16a34a'; c.strokeStyle = '#14532d';
-    c.beginPath(); c.roundRect(x - s * 0.9, y - s * 0.4, s * 1.8, s * 0.8, 8); c.fill(); c.stroke();
-    text(c, 'IC', x, y, s * 0.55);
   } else if (kind === 'wind') {
     const dx = st.dx ?? 1, dy = st.dy ?? 0, len = Math.max(s * 2, Math.hypot(dx, dy));
     const ang = Math.atan2(dy, dx);
@@ -43,4 +74,13 @@ export const drawStamp = (c, st) => {
     c.rotate(-ang); text(c, 'WIND', 0, -22, s * 0.38, '#1e3a8a');
   }
   c.restore();
+};
+
+// Topmost placed Engine/Truck/Command stamp under point p, so its label can be edited in place.
+export const hitLabelStamp = (strokes, p) => {
+  for (let i = strokes.length - 1; i >= 0; i--) {
+    const s = strokes[i];
+    if (s.kind && STAMPS[s.kind]?.editable && Math.abs(p.x - s.x) <= (s.w || s.s) && Math.abs(p.y - s.y) <= (s.h || s.s)) return s;
+  }
+  return null;
 };
