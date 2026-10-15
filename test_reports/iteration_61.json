@@ -1,0 +1,26 @@
+{
+  "summary": "Verified both NEW features end-to-end. BACKEND (7/7 pytest in /app/backend/tests/test_shared_activity_trail.py, 3.5s): (1) POST /api/tactical/shared-ics-forms {code:201, incident_label:'TEST trail'} -> activity has 1 'shared' entry. (2) Two PUT {values,patch:true} within 90s by same user coalesce into ONE 'edit' entry with fields Incident Name (to='B') and Date (to='x'). (3) POST /lock {locked:true} appends 'lock' entry whose text contains 'Lock'; locked:false appends 'unlock'. (4) POST /ics-attachments/shared/{sid} jpg -> 'attach' entry with filename in text; DELETE -> 'detach' entry. (5) Admin 100001 PUT edit while BC-owned creates a SEPARATE edit entry (coalescing is per-user). (6) Personal forms: PUT /personal-ics-forms response and GET have NO 'activity' key (confirmed). FRONTEND (BC 100002/bc123, 1920x1080): (A) Sketch pad on personnel/ics-forms ICS 201: ics-attach-draw opens sketch-pad; sketch-color-red + mouse down/move/up => 65796 colored pixels; sketch-undo enabled, click reduces to 64400; draw again + sketch-save closes pad, toast 'Sketch … attached', ics-attachments-list shows 1 card with <img>; ics-attachment-edit-<id> reopens pad with background (65300 bg px before drawing); draw+save keeps count at 1 (replaced); ics-attachment-delete-<id> + confirm clears list. Zero pageerror throughout. (B) Tactical board /command/ics?incident=008df573…&form=201: ics-attach-draw opens sketch-pad; Escape closes it (count==0), no save, no pageerror. (C) Activity trail UI: New shared form -> share-form-dialog (testid) -> ics-form-201 -> share-incident-label 'TEST trail UI' -> share-confirm; typed into .annotationLayer input[name='Incident Name']='UI Activity Edit' + blur -> waited for Saved; shared-activity-btn text == 'Activity (1)'; opens form-activity-dialog; form-activity-0 text 'Test Battalion Chief · Oct 15 01:01 AM · Incident Name: TEST trail UI → UI Activity Edit' (strike-through old → new); after ics-lock-toggle Activity shows 'Activity (4)' with first entry 'Locked the form'; unlocked and shared form deleted at end. No console/pageerrors. Canvas-null regression (lineCap) from previous iteration did NOT recur.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_shared_activity_trail.py",
+    "/app/test_reports/pytest/shared_activity.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Activity coalescing is correctly per-user (by_id) within 90s — different-user edit creates separate entry as expected.",
+    "SketchPad canvas ref callback (fix from iteration_60) is stable: no 'Cannot set properties of null (setting lineCap)' pageerror observed across open/close/escape/edit-with-background flows.",
+    "share-form-dialog uses data-testid 'share-incident-label' and 'share-confirm' (NOT 'shared-create-confirm' as review request draft suggested) — spec matches implementation; future tests should use the implemented testids.",
+    "Attach activity text embeds filename (e.g. 'Attached trail.jpg'); detach has corresponding entry — spec compliant."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_shared_activity_trail.py",
+    "/app/test_reports/iteration_61.json"
+  ],
+  "success_rate": {"backend": "100% (7/7)", "frontend": "100% (sketch pad + tactical + activity trail)"},
+  "test_credentials": "BC 100002/bc123, admin 100001/admin123 — both verified for this suite.",
+  "seed_data_creation": "Created & deleted: one shared ICS 201 (TEST trail), one shared ICS 201 (TEST trail UI, id ac5003d8-1752-4324-9c8d-f02a2da4cc5e deleted via curl), one personal ICS 201 (deleted). Pre-existing 'Activity test' shared form left in place.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Use testids 'share-form-dialog', 'share-incident-label', 'share-confirm' for the new-shared-form dialog. Activity dialog testid is 'form-activity-dialog' with entries 'form-activity-0', 'form-activity-1', … newest first. Lock toggle is 'ics-lock-toggle'. Sketch pad flow data-testids: ics-attach-draw, sketch-pad, sketch-canvas, sketch-color-{black|red|blue|green|orange}, sketch-size-{thin|medium|thick}, sketch-eraser, sketch-undo, sketch-clear, sketch-save, ics-attachment-edit-<id>, ics-attachment-delete-<id>, ics-attachment-delete-confirm."
+}

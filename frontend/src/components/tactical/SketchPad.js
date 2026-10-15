@@ -17,6 +17,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
   const [eraser, setEraser] = useState(false);
   const [saving, setSaving] = useState(false);
   const [count, setCount] = useState(0);
+  const [hasBg, setHasBg] = useState(false);
   const bg = useRef(null);
 
   const redraw = () => {
@@ -40,8 +41,8 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
   };
   useEffect(() => {
     if (!open) return undefined;
-    strokes.current = []; setCount(0); bg.current = null; cur.current = null;
-    if (background) { const img = new Image(); img.onload = () => { bg.current = img; redraw(); }; img.src = background; }
+    strokes.current = []; setCount(0); bg.current = null; setHasBg(false); cur.current = null;
+    if (background) { const img = new Image(); img.onload = () => { bg.current = img; setHasBg(true); redraw(); }; img.src = background; }
     redraw();
     return undefined;
   }, [open, background]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -92,7 +93,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
           <Button type="button" size="sm" variant={eraser ? 'default' : 'outline'} onClick={() => setEraser(v => !v)} className="gap-1" data-testid="sketch-eraser">{eraser ? <Pen className="h-4 w-4" /> : <Eraser className="h-4 w-4" />} {eraser ? 'Pen' : 'Eraser'}</Button>
           <Button type="button" size="sm" variant="outline" onClick={undo} disabled={!count} className="gap-1" data-testid="sketch-undo"><Undo2 className="h-4 w-4" /> Undo</Button>
           <Button type="button" size="sm" variant="outline" onClick={clear} disabled={!count} className="gap-1 text-red-300" data-testid="sketch-clear"><Trash2 className="h-4 w-4" /> Clear</Button>
-          <Button type="button" size="sm" onClick={save} disabled={saving || (!count && !bg.current)} className="ml-auto gap-1 bg-sky-700 hover:bg-sky-600" data-testid="sketch-save">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save to form</Button>
+          <Button type="button" size="sm" onClick={save} disabled={saving || (!count && !hasBg)} className="ml-auto gap-1 bg-sky-700 hover:bg-sky-600" data-testid="sketch-save">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save to form</Button>
         </div>
         <div className="overflow-hidden rounded-md border border-zinc-700 bg-white">
           <canvas ref={setCanvas} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
