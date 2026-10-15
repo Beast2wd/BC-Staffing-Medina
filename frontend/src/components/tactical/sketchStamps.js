@@ -15,9 +15,15 @@ export const STAMPS = {
   wind: { label: 'Wind', group: 'Hazards', hint: 'Drag in the direction the wind is blowing' },
   text: { label: 'Text', group: 'Text', hint: 'Tap where the text goes, then type a street name or note', editable: true, max: 40 },
   building: { label: 'Building', group: 'Structure', hint: 'Tap to place a building footprint — pinch or − / + to size it, grab its edge to move it', editable: true, max: 20 },
+  zone_hot: { label: 'Hot zone', group: 'Hazmat', hint: 'Tap to place the exclusion zone — pinch or − / + to size it' },
+  zone_warm: { label: 'Warm zone', group: 'Hazmat', hint: 'Tap to place the decon corridor zone — pinch or − / + to size it' },
+  zone_cold: { label: 'Cold zone', group: 'Hazmat', hint: 'Tap to place the support zone — pinch or − / + to size it' },
+  decon: { label: 'Decon', group: 'Hazmat', hint: 'Tap to place the decon corridor — rotate to line it up' },
+  cp: { label: 'CP', group: 'Hazmat', hint: 'Tap to place the command post (upwind / uphill)', editable: true, max: 12 },
 };
-export const STAMP_GROUPS = ['Structure', 'Units', 'Sides', 'Exposures', 'Hazards', 'Text'].map(g => [g, Object.keys(STAMPS).filter(k => STAMPS[k].group === g)]);
-export const DEFAULT_LABEL = { engine: 'E', truck: 'T', command: 'IC', rescue: 'R', medic: 'M', brush: 'BR', text: 'TEXT' };
+export const STAMP_GROUPS = ['Structure', 'Units', 'Sides', 'Exposures', 'Hazards', 'Hazmat', 'Text'].map(g => [g, Object.keys(STAMPS).filter(k => STAMPS[k].group === g)]);
+export const DEFAULT_LABEL = { engine: 'E', truck: 'T', command: 'IC', rescue: 'R', medic: 'M', brush: 'BR', text: 'TEXT', cp: 'CP' };
+const ZONE_STYLE = { zone_hot: ['rgba(220,38,38,0.16)', '#dc2626', 'HOT'], zone_warm: ['rgba(245,158,11,0.18)', '#d97706', 'WARM'], zone_cold: ['rgba(22,163,74,0.16)', '#16a34a', 'COLD'] };
 const UNIT_COLORS = { engine: ['#dc2626', '#7f1d1d'], truck: ['#dc2626', '#7f1d1d'], command: ['#16a34a', '#14532d'], rescue: ['#1d4ed8', '#1e3a8a'], medic: ['#0e7490', '#164e63'], brush: ['#65a30d', '#365314'] };
 
 const text = (c, t, x, y, px, color = '#fff') => { c.fillStyle = color; c.font = `bold ${px}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, x, y); };
@@ -61,6 +67,28 @@ export const drawStamp = (c, st) => {
     c.fillRect(-bw, -bh, bw * 2, bh * 2); c.strokeRect(-bw, -bh, bw * 2, bh * 2);
     const t = (st.label || '').trim();
     if (t) text(c, t, 0, 0, Math.min(Math.min(bw, bh) * 0.3, (bw * 1.8) / Math.max(1, t.length * 0.6)), '#1f2937');
+  } else if (ZONE_STYLE[kind]) { // hazmat control zone: dashed ring, label on the rim so the centre stays readable; only the rim is grabbable
+    const [fill, stroke, t] = ZONE_STYLE[kind], r = s * 1.6;
+    st.w = r; st.h = r; st.ring = 24;
+    c.fillStyle = fill; c.strokeStyle = stroke; c.lineWidth = 5; c.setLineDash([14, 8]);
+    c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fill(); c.stroke(); c.setLineDash([]);
+    text(c, t, 0, -r + s * 0.32, s * 0.4, stroke);
+  } else if (kind === 'decon') { // decon corridor: arrow-through box, warm-zone colours
+    const w = s * 1.5, h = s * 0.55;
+    st.w = w; st.h = h;
+    c.fillStyle = 'rgba(245,158,11,0.3)'; c.strokeStyle = '#b45309'; c.lineWidth = 4;
+    c.fillRect(-w, -h, w * 2, h * 2); c.strokeRect(-w, -h, w * 2, h * 2);
+    c.beginPath(); c.moveTo(-w + 10, 0); c.lineTo(w - 14, 0); c.stroke();
+    c.beginPath(); c.moveTo(w - 4, 0); c.lineTo(w - 18, -8); c.lineTo(w - 18, 8); c.closePath(); c.fillStyle = '#b45309'; c.fill();
+    text(c, 'DECON', 0, -h - s * 0.22, s * 0.34, '#92400e');
+  } else if (kind === 'cp') { // command post flag box
+    const t = (st.label || '').trim() || 'CP', px = s * 0.45;
+    c.font = `bold ${px}px sans-serif`;
+    const hw = Math.max(s * 0.6, c.measureText(t).width / 2 + s * 0.22), hh = s * 0.38;
+    st.w = hw; st.h = hh;
+    c.fillStyle = '#065f46'; c.strokeStyle = '#ecfdf5';
+    c.beginPath(); c.roundRect(-hw, -hh, hw * 2, hh * 2, 6); c.fill(); c.stroke();
+    text(c, t, 0, 0, px);
   } else if (kind === 'text') { // free text with a white halo so it reads over photos and lines
     const t = (st.label || '').trim() || DEFAULT_LABEL.text, px = s * 0.5;
     c.font = `bold ${px}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';

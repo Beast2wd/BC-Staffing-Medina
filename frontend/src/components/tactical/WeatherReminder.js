@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ui/alert-dialog';
 import { CloudSun, CloudDownload, BellOff } from 'lucide-react';
 import { chime } from './tacticalUtils';
+import { wxOf } from './BenchmarksBar';
 
 const INTERVAL_MIN = 30;
 
@@ -10,8 +11,9 @@ export const WeatherReminder = ({ incident, act }) => {
   const [open, setOpen] = useState(false);
   const [snoozedUntil, setSnoozedUntil] = useState(0);
   const lastPrompt = useRef(0);
-  const log = incident.brush?.weather_log || [];
-  const off = !!incident.brush?.weather_reminders_off;
+  const wx = wxOf(incident);
+  const log = wx.weather_log || [];
+  const off = !!wx.weather_reminders_off;
   const lastObs = log.length ? log[log.length - 1].at : null;
   const anchor = lastObs || incident.started_at || incident.created_at;
   useEffect(() => {

@@ -4,6 +4,7 @@ import { Button } from '../ui/button';
 import { Printer, Flame, Clock, Users, ClipboardCheck, Siren, CheckCircle2, Radio, FileText } from 'lucide-react';
 import { fmtClock, fmtClockSec, elapsedSec, fmtElapsed } from '../tactical/tacticalUtils';
 import { BRUSH_CHECKLIST, BRIEFING } from '../tactical/BrushPanel';
+import { HazmatReport } from './HazmatReport';
 
 // ICS forms filled on this incident (+ shared forms tagged to it) — each opens the filled FIRESCOPE PDF
 const IcsFormsList = ({ incidentId }) => {
@@ -68,6 +69,8 @@ const AfterActionReport = ({ inc }) => {
       <Section title="Benchmarks" icon={CheckCircle2} testid="aar-benchmarks">
         {inc.benchmarks?.length ? <ul className="grid sm:grid-cols-2 gap-1 text-sm">{[...inc.benchmarks].sort((a, b) => a.at.localeCompare(b.at)).map(b => <li key={b.key} className="tabular-nums">{fmtClock(b.at)} — {b.label} <span className="text-muted-foreground print:text-black">({b.by})</span></li>)}</ul> : <p className="text-sm text-muted-foreground">No benchmarks stamped.</p>}
       </Section>
+
+      {inc.hazmat && <HazmatReport inc={inc} Section={Section} />}
 
       {inc.brush && (
         <Section title="Wildland checklist, weather & briefing" icon={Flame} testid="aar-brush">

@@ -12,15 +12,23 @@ export const BRUSH_BENCHMARKS = [
   ['recon', 'Recon Done', []], ['life', 'Life Safety Addressed', []], ['anchor', 'Anchor Point Established', []],
   ['flanks', 'All Flanks Contained', []], ['mopup', 'Mop-Up Done', []], ['customer', 'Customer OK', []],
 ];
+// Hazmat: the Eight-Step Process as benchmarks
+export const HAZMAT_BENCHMARKS = [
+  ['isolate', 'Site Isolated & Zones Set', []], ['identify', 'Product Identified', []], ['assess', 'Hazard / Risk Assessed', []], ['ppe', 'PPE Level Selected', []],
+  ['notify', 'Notifications Made', []], ['control', 'Release Controlled', []], ['decon', 'Decon Operational', []], ['turnover', 'Scene Turned Over', []],
+];
 export const isBrush = (inc) => /brush|grass|wildland|vegetation/i.test(inc?.incident_type || '');
-export const benchmarksFor = (inc) => (isBrush(inc) ? BRUSH_BENCHMARKS : BENCHMARKS);
+export const isHazmat = (inc) => /hazmat|hazardous|chemical|spill|leak|release/i.test(inc?.incident_type || '');
+export const hasWeather = (inc) => isBrush(inc) || isHazmat(inc);
+export const wxOf = (inc) => (isHazmat(inc) ? inc?.hazmat : inc?.brush) || { weather_log: [] };
+export const benchmarksFor = (inc) => (isBrush(inc) ? BRUSH_BENCHMARKS : isHazmat(inc) ? HAZMAT_BENCHMARKS : BENCHMARKS);
 
 // Mirrors the server rule: a benchmark needs a company working the matching task ([] = any assigned company).
 export const benchmarkBlocker = (incident, keys) => {
   const groups = incident.groups || [];
   const working = (incident.units || []).filter(u => u.status === 'assigned');
   if (!working.length) return 'Assign a company first';
-  if (!keys.length || isBrush(incident)) return null;
+  if (!keys.length || isBrush(incident) || isHazmat(incident)) return null;
   if (working.some(u => keys.some(k => (u.task || '').toLowerCase().includes(k)))) return null;
   const match = groups.filter(g => keys.some(k => g.name.toLowerCase().includes(k)));
   if (!match.length) return null;
@@ -32,7 +40,7 @@ export const BenchmarksBar = ({ incident, act }) => {
   const done = Object.fromEntries((incident.benchmarks || []).map(b => [b.key, b]));
   const closed = incident.status !== 'active';
   return (
-    <div className="flex flex-wrap gap-2" data-testid="benchmarks-bar" data-brush={isBrush(incident) ? 'true' : 'false'}>
+    <div className="flex flex-wrap gap-2" data-testid="benchmarks-bar" data-brush={isBrush(incident) ? 'true' : 'false'} data-hazmat={isHazmat(incident) ? 'true' : 'false'}>
       {benchmarksFor(incident).map(([key, label, keys]) => {
         const b = done[key];
         const blocker = !b && !closed ? benchmarkBlocker(incident, keys) : null;

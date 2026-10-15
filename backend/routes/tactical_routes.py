@@ -23,12 +23,22 @@ TEMPLATES = {
     "standard": ["Staging", "Fire Attack", "Search & Rescue", "Ventilation", "Water Supply", "RIT", "Rehab", "Medical", "Division A", "Division B", "Division C", "Division D"],
     "minimal": ["Staging", "Fire Attack", "Search", "RIT", "Rehab"],
     "brush": ["Staging", "Left Flank", "Right Flank", "Head", "Structure Protection", "Water Supply / Tenders", "Lookout", "Rehab", "Medical"],
+    "hazmat": ["Staging", "Hazmat Group / Entry", "Backup Team", "Decon", "Research & Monitoring", "Site Access / Isolation", "Medical / Rehab", "Protective Actions (Evac / Shelter)", "Fire Protection / Water Supply"],
 }
 BRUSH_TYPES = ("brush", "grass", "wildland", "vegetation")
+HAZMAT_TYPES = ("hazmat", "hazardous", "chemical", "spill", "leak", "release")
 
 
 def is_brush(inc: dict) -> bool:
     return any(w in (inc.get("incident_type") or "").lower() for w in BRUSH_TYPES)
+
+
+def is_hazmat(inc: dict) -> bool:
+    return any(w in (inc.get("incident_type") or "").lower() for w in HAZMAT_TYPES)
+
+
+def new_hazmat_state() -> dict:
+    return {"material": {}, "zones": {}, "ppe": {}, "tactics": {"checks": {}, "decon_plan": ""}, "comms": {"notifications": {}}, "entries": [], "weather_log": []}
 DEFAULT_SETTINGS = {"par_interval_min": 30, "default_template": "standard", "custom_groups": []}
 STRATEGIES = {"offensive", "defensive", "transitional"}
 
@@ -267,6 +277,8 @@ async def create_incident(data: IncidentCreate, user: dict = Depends(require_rol
     names = TEMPLATES.get(data.template) or (settings.get("custom_groups") if data.template == "custom" else None) or TEMPLATES["standard"]
     if data.template == "standard" and any(w in data.incident_type.lower() for w in BRUSH_TYPES):
         names = TEMPLATES["brush"]  # brush/grass boards get flank-based divisions
+    if data.template == "standard" and any(w in data.incident_type.lower() for w in HAZMAT_TYPES):
+        names = TEMPLATES["hazmat"]  # hazmat boards get zone / entry / decon groups
     year = datetime.now(timezone.utc).year
     last = await db.tactical_incidents.find_one({"tenant_id": tenant_id, "number": {"$regex": f"^{year}-"}}, {"_id": 0, "number": 1}, sort=[("number", -1)])
     count = int(last["number"].split("-")[1]) if last else 0
@@ -283,6 +295,7 @@ async def create_incident(data: IncidentCreate, user: dict = Depends(require_rol
         "timeline": [entry("board", f"Command board opened by {by}" + (f" — {data.address.strip()}" if data.address.strip() else ""), by)],
         "benchmarks": [], "par_runs": [], "mayday": None, "mayday_history": [], "strategy_history": [], "strategy_changed_at": None, "command_unit": None, "priority_focus": None, "updated_at": ts,
         "brush": {"checklist": {}, "weather_log": [], "briefing": {}} if any(w in data.incident_type.lower() for w in BRUSH_TYPES) else None,
+        "hazmat": new_hazmat_state() if any(w in data.incident_type.lower() for w in HAZMAT_TYPES) else None,
     }
     if data.start_timer:
         inc["timeline"].append(entry("timer", "Incident timer started", by))
@@ -635,6 +648,10 @@ BENCH_LABEL = dict(BENCHMARKS)
 BRUSH_BENCHMARKS = [("recon", "Recon Done"), ("life", "Life Safety Addressed"), ("anchor", "Anchor Point Established"), ("flanks", "All Flanks Contained"),
                     ("mopup", "Mop-Up Done"), ("customer", "Customer OK")]
 BRUSH_LABEL = dict(BRUSH_BENCHMARKS)
+# Hazmat benchmarks — the Eight-Step Process (site management → identify → assess → PPE → coordinate → objectives → decon → terminate)
+HAZMAT_BENCHMARKS = [("isolate", "Site Isolated & Zones Set"), ("identify", "Product Identified"), ("assess", "Hazard / Risk Assessed"), ("ppe", "PPE Level Selected"),
+                     ("notify", "Notifications Made"), ("control", "Release Controlled"), ("decon", "Decon Operational"), ("turnover", "Scene Turned Over")]
+HAZMAT_LABEL = dict(HAZMAT_BENCHMARKS)
 BRUSH_CHECKLIST = [("iap", "IAP communicated"), ("staging", "Staging area established"), ("preplans", "Pre-plans / IRPG used"), ("weather", "Weather updates to all personnel"),
                    ("boundaries", "Division boundaries communicated"), ("lookouts", "Lookouts / patrol downwind"), ("complexity", "Incident complexity analysis done"),
                    ("origin", "Protect area of origin"), ("redflag", "Red-flag tactical pause (1330–1630)"), ("briefings", "Frequent briefings"), ("logistics", "Logistical support"),
@@ -644,7 +661,7 @@ BRIEFING_FIELDS = ("situation", "mission", "communication", "service", "risk", "
 
 
 def bench_labels(inc: dict) -> dict:
-    return BRUSH_LABEL if is_brush(inc) else BENCH_LABEL
+    return BRUSH_LABEL if is_brush(inc) else HAZMAT_LABEL if is_hazmat(inc) else BENCH_LABEL
 # A benchmark can only be stamped once a company is working the matching task (group name keywords); [] = any assigned company.
 BENCH_REQUIRES = {"360": [], "supply": ["water supply", "supply"], "water": ["fire attack", "attack"], "primary": ["search"], "secondary": ["search"],
                   "control": ["fire attack", "attack"], "utilities": ["utilit"], "loss": ["salvage", "loss", "overhaul"]}
@@ -655,8 +672,8 @@ def benchmark_blocker(inc: dict, key: str) -> Optional[str]:
     working = [u for u in inc.get("units", []) if u.get("status") == "assigned" and u.get("group_id") in groups]
     if not working:
         return "Assign a company to the board first"
-    if is_brush(inc):
-        return None  # brush benchmarks only need a company working
+    if is_brush(inc) or is_hazmat(inc):
+        return None  # brush / hazmat benchmarks only need a company working
     keys = BENCH_REQUIRES.get(key, [])
     if not keys:
         return None
@@ -713,6 +730,25 @@ def brush_state(inc: dict) -> dict:
     return inc["brush"]
 
 
+def hazmat_state(inc: dict) -> dict:
+    if not is_hazmat(inc):
+        raise HTTPException(status_code=400, detail="Not a hazmat board")
+    if not inc.get("hazmat"):
+        inc["hazmat"] = new_hazmat_state()
+    return inc["hazmat"]
+
+
+def wx_state(inc: dict) -> dict:
+    """Weather log lives on brush and hazmat boards (wind drives both fire spread and plume direction)."""
+    if is_hazmat(inc):
+        return hazmat_state(inc)
+    return brush_state(inc)
+
+
+def has_weather(inc: dict) -> bool:
+    return is_brush(inc) or is_hazmat(inc)
+
+
 @router.post("/incidents/{incident_id}/brush/checklist/{key}/toggle")
 async def brush_check(incident_id: str, key: str, user: dict = Depends(require_role(OFFICERS))):
     inc = await load_incident(incident_id, user)
@@ -738,7 +774,7 @@ async def brush_weather(incident_id: str, data: WeatherObs, user: dict = Depends
     obs = {k: (v or "").strip()[:40] or None for k, v in data.model_dump().items()}
     if not any(obs.values()):
         raise HTTPException(status_code=400, detail="Enter at least one reading")
-    b = brush_state(inc)
+    b = wx_state(inc)
     b["weather_log"].append({"id": str(uuid.uuid4()), "at": now_iso(), "by": who(user), **obs})
     parts = [f"{k.upper() if k == 'rh' else k}: {v}" for k, v in obs.items() if v]
     return await save(inc, user, entry("note", "WEATHER — " + ", ".join(parts), who(user)))
@@ -759,10 +795,10 @@ async def toggle_reminders(incident_id: str, data: ReminderToggle, user: dict = 
         raise HTTPException(status_code=400, detail="kind must be weather, par or all")
     kinds = {"weather", "par"} if data.kind == "all" else {data.kind}
     if "weather" in kinds:
-        if is_brush(inc):
-            brush_state(inc)["weather_reminders_off"] = not data.enabled
+        if has_weather(inc):
+            wx_state(inc)["weather_reminders_off"] = not data.enabled
         elif data.kind == "weather":
-            raise HTTPException(status_code=400, detail="Weather checks only run on brush / grass fire boards")
+            raise HTTPException(status_code=400, detail="Weather checks only run on brush / grass fire and hazmat boards")
         else:
             kinds.discard("weather")
     if "par" in kinds:
@@ -780,7 +816,7 @@ async def brush_weather_auto(incident_id: str, user: dict = Depends(require_role
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
-    b = brush_state(inc)
+    b = wx_state(inc)
     lat, lon = inc.get("latitude"), inc.get("longitude")
     if lat is None or lon is None:
         tenant = await db.tenants.find_one({"id": get_tenant_id(user)}, {"_id": 0, "settings": 1})
@@ -812,6 +848,175 @@ async def brush_briefing(incident_id: str, data: BriefingPatch, user: dict = Dep
         raise HTTPException(status_code=404, detail="Unknown briefing field")
     b = brush_state(inc)
     b["briefing"][data.field] = data.text.strip()[:600]
+    return await save(inc, user)
+
+
+# ---------- hazmat panel: material / zones / PPE / tactics / comms / entry log ----------
+HAZMAT_FIELDS = {
+    "material": ("product", "un", "placards", "container", "state", "source", "level", "quantity"),
+    "zones": ("wind", "isolation", "protective", "cp", "staging"),
+    "comms": ("command", "tactical", "entry", "evac_signal", "hospital"),
+    "tactics": ("decon_plan",),
+}
+HAZMAT_ZONES = {"hot": "Hot zone (exclusion)", "warm": "Warm zone (decon corridor)", "cold": "Cold zone (support)"}
+HAZMAT_TACTICS = [("dike", "Diking / damming / diversion", "defensive"), ("vapor", "Vapor suppression (foam / fog)", "defensive"), ("remote", "Remote valve shut-off", "defensive"),
+                  ("absorb", "Absorption / containment", "defensive"), ("plug", "Plugging / patching / overpacking", "offensive"), ("transfer", "Product transfer", "offensive"),
+                  ("valve", "Direct valve / flange manipulation", "offensive"), ("neutral", "Neutralization", "offensive")]
+HAZMAT_TACTIC_LABEL = {k: v for k, v, _ in HAZMAT_TACTICS}
+HAZMAT_NOTIFY = {"chemtrec": "CHEMTREC", "nrc": "National Response Center", "state": "State / local environmental", "epa": "EPA", "facility": "Shipper / carrier / facility rep",
+                 "le": "Law enforcement (perimeter)", "hospital": "Receiving hospital", "poison": "Poison control"}
+HAZMAT_PPE = ("A", "B", "C", "D")
+
+
+class HazmatField(BaseModel):
+    section: str
+    field: str
+    text: str = ""
+
+
+class HazmatPpe(BaseModel):
+    level: str
+    team: str = ""
+
+
+class HazmatEntry(BaseModel):
+    team: str
+    ppe: str = "A"
+    air_min: int = 30
+    task: str = ""
+
+
+@router.patch("/incidents/{incident_id}/hazmat/field")
+async def hazmat_field(incident_id: str, data: HazmatField, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if data.field not in HAZMAT_FIELDS.get(data.section, ()):
+        raise HTTPException(status_code=404, detail="Unknown hazmat field")
+    h = hazmat_state(inc)
+    h.setdefault(data.section, {})[data.field] = data.text.strip()[:600]
+    return await save(inc, user)
+
+
+@router.post("/incidents/{incident_id}/hazmat/zones/{zone}/toggle")
+async def hazmat_zone(incident_id: str, zone: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+    if zone not in HAZMAT_ZONES:
+        raise HTTPException(status_code=404, detail="Unknown zone")
+    z = hazmat_state(inc)["zones"]
+    if z.get(zone):
+        z[zone] = None
+        log = entry("note", f"Zone cleared: {HAZMAT_ZONES[zone]}", who(user))
+    else:
+        z[zone] = {"at": now_iso(), "by": who(user)}
+        log = entry("benchmark", f"ZONE — {HAZMAT_ZONES[zone]} established", who(user))
+    return await save(inc, user, log)
+
+
+@router.patch("/incidents/{incident_id}/hazmat/ppe")
+async def hazmat_ppe(incident_id: str, data: HazmatPpe, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if data.level not in HAZMAT_PPE:
+        raise HTTPException(status_code=404, detail="PPE level must be A, B, C or D")
+    h = hazmat_state(inc)
+    prev = (h["ppe"].get(data.level) or {}).get("team", "")
+    team = data.team.strip()[:200]
+    h["ppe"][data.level] = {"team": team, "at": now_iso(), "by": who(user)} if team else None
+    log = entry("note", f"PPE — Level {data.level}: {team}", who(user)) if team and team != prev else None
+    return await save(inc, user, log)
+
+
+@router.post("/incidents/{incident_id}/hazmat/tactics/{key}/toggle")
+async def hazmat_tactic(incident_id: str, key: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+    if key not in HAZMAT_TACTIC_LABEL:
+        raise HTTPException(status_code=404, detail="Unknown tactic")
+    checks = hazmat_state(inc)["tactics"].setdefault("checks", {})
+    if key in checks:
+        del checks[key]
+        log = entry("note", f"Tactic cleared: {HAZMAT_TACTIC_LABEL[key]}", who(user))
+    else:
+        checks[key] = {"at": now_iso(), "by": who(user)}
+        log = entry("strategy", f"TACTIC — {HAZMAT_TACTIC_LABEL[key]}", who(user))
+    return await save(inc, user, log)
+
+
+@router.post("/incidents/{incident_id}/hazmat/notify/{key}/toggle")
+async def hazmat_notify(incident_id: str, key: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if key not in HAZMAT_NOTIFY:
+        raise HTTPException(status_code=404, detail="Unknown agency")
+    n = hazmat_state(inc)["comms"].setdefault("notifications", {})
+    if key in n:
+        del n[key]
+        log = entry("note", f"Notification cleared: {HAZMAT_NOTIFY[key]}", who(user))
+    else:
+        n[key] = {"at": now_iso(), "by": who(user)}
+        log = entry("note", f"NOTIFIED — {HAZMAT_NOTIFY[key]}", who(user))
+    return await save(inc, user, log)
+
+
+@router.post("/incidents/{incident_id}/hazmat/entry")
+async def hazmat_entry_start(incident_id: str, data: HazmatEntry, user: dict = Depends(require_role(OFFICERS))):
+    """Entry team goes into the hot zone — starts the air clock the board alarms on."""
+    inc = await load_incident(incident_id, user)
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+    if data.ppe not in HAZMAT_PPE:
+        raise HTTPException(status_code=400, detail="PPE level must be A, B, C or D")
+    if not 5 <= data.air_min <= 120:
+        raise HTTPException(status_code=400, detail="Air time must be 5–120 minutes")
+    team = data.team.strip()[:120]
+    if not team:
+        raise HTTPException(status_code=400, detail="Who is making entry?")
+    h = hazmat_state(inc)
+    if not h["zones"].get("hot"):
+        raise HTTPException(status_code=400, detail="Establish the hot zone before making entry")
+    e = {"id": str(uuid.uuid4()), "team": team, "ppe": data.ppe, "air_min": data.air_min, "task": data.task.strip()[:200], "entered_at": now_iso(), "exited_at": None,
+         "pre_vitals": None, "post_vitals": None, "by": who(user)}
+    h["entries"].append(e)
+    return await save(inc, user, entry("alarm", f"ENTRY — {team} into hot zone, Level {data.ppe}, {data.air_min}-min air" + (f" — {e['task']}" if e["task"] else ""), who(user)))
+
+
+@router.post("/incidents/{incident_id}/hazmat/entry/{entry_id}/exit")
+async def hazmat_entry_exit(incident_id: str, entry_id: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    e = next((x for x in hazmat_state(inc)["entries"] if x["id"] == entry_id), None)
+    if not e:
+        raise HTTPException(status_code=404, detail="Entry not found")
+    if e.get("exited_at"):
+        raise HTTPException(status_code=400, detail="Team already out")
+    e["exited_at"] = now_iso()
+    mins = round((datetime.fromisoformat(e["exited_at"]) - datetime.fromisoformat(e["entered_at"])).total_seconds() / 60)
+    return await save(inc, user, entry("par", f"EXIT — {e['team']} out of hot zone to decon after {mins} min", who(user)))
+
+
+@router.post("/incidents/{incident_id}/hazmat/entry/{entry_id}/vitals/{phase}")
+async def hazmat_entry_vitals(incident_id: str, entry_id: str, phase: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if phase not in ("pre", "post"):
+        raise HTTPException(status_code=404, detail="phase must be pre or post")
+    e = next((x for x in hazmat_state(inc)["entries"] if x["id"] == entry_id), None)
+    if not e:
+        raise HTTPException(status_code=404, detail="Entry not found")
+    key = f"{phase}_vitals"
+    if e.get(key):
+        e[key] = None
+        return await save(inc, user)
+    e[key] = {"at": now_iso(), "by": who(user)}
+    return await save(inc, user, entry("note", f"MEDICAL — {phase}-entry vitals done: {e['team']}", who(user)))
+
+
+@router.delete("/incidents/{incident_id}/hazmat/entry/{entry_id}")
+async def hazmat_entry_delete(incident_id: str, entry_id: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    h = hazmat_state(inc)
+    before = len(h["entries"])
+    h["entries"] = [x for x in h["entries"] if x["id"] != entry_id]
+    if len(h["entries"]) == before:
+        raise HTTPException(status_code=404, detail="Entry not found")
     return await save(inc, user)
 
 

@@ -6,9 +6,9 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { STAMPS, STAMP_GROUPS, DEFAULT_LABEL, drawStamp, drawSelection, hitStamp, hitCorner, toLocal, toWorld } from './sketchStamps';
 
-const previewStamp = (el, kind) => { const c = el.getContext('2d'); c.clearRect(0, 0, 28, 28); drawStamp(c, { kind, x: 14, y: 14, s: kind === 'wind' ? 8 : kind === 'building' ? 8 : kind.startsWith('exp_') ? 12 : kind === 'text' ? 30 : 16, dx: 10, dy: 0, label: kind === 'text' ? 'Aa' : undefined }); };
-const LABEL_CAPTION = { text: 'Text', building: 'Name' };
-const LABEL_HINT = { text: 'Street name or note', building: 'Optional (e.g. Residence, Bldg 2)' };
+const previewStamp = (el, kind) => { const c = el.getContext('2d'); c.clearRect(0, 0, 28, 28); drawStamp(c, { kind, x: 14, y: 14, s: kind === 'wind' ? 8 : kind === 'building' || kind.startsWith('zone_') ? 7 : kind === 'decon' ? 8 : kind.startsWith('exp_') ? 12 : kind === 'text' ? 30 : 16, dx: 10, dy: 0, label: kind === 'text' ? 'Aa' : undefined }); };
+const LABEL_CAPTION = { text: 'Text', building: 'Name', cp: 'Label' };
+const LABEL_HINT = { text: 'Street name or note', building: 'Optional (e.g. Residence, Bldg 2)', cp: 'e.g. CP / BC1' };
 
 const COLORS = [['#111111', 'Black'], ['#dc2626', 'Red'], ['#2563eb', 'Blue'], ['#16a34a', 'Green'], ['#ea580c', 'Orange']];
 const W = 1600, H = 1100; // landscape, letter-ish aspect — exported as the map page

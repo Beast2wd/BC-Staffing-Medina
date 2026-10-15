@@ -12,9 +12,10 @@ export const StartIncidentCard = ({ templates, defaultTemplate, onStart, startin
   const [form, setForm] = useState({ address: '', latitude: null, longitude: null, incident_type: 'Structure Fire', alarm_level: 1, template: defaultTemplate || 'standard', start_timer: true });
   const set = (k, v) => setForm(f => {
     if (k !== 'incident_type') return { ...f, [k]: v };
-    const brush = /brush|grass|wildland/i.test(v);
-    // Brush/grass boards get the flank-based layout automatically (still changeable below)
-    return { ...f, incident_type: v, template: brush ? 'brush' : f.template === 'brush' ? (defaultTemplate || 'standard') : f.template };
+    const brush = /brush|grass|wildland/i.test(v), hazmat = /hazmat|hazardous|chemical|spill|leak|release/i.test(v);
+    // Brush/grass and hazmat boards get their own layouts automatically (still changeable below)
+    const auto = brush ? 'brush' : hazmat ? 'hazmat' : null;
+    return { ...f, incident_type: v, template: auto || (['brush', 'hazmat'].includes(f.template) ? (defaultTemplate || 'standard') : f.template) };
   });
   return (
     <div className="rounded-xl border border-red-500/40 bg-gradient-to-br from-red-950/40 via-card to-card p-6 space-y-5" data-testid="start-incident-card">

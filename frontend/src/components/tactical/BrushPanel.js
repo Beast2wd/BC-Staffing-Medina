@@ -40,7 +40,7 @@ const Checklist = ({ brush, act, closed }) => (
   </div>
 );
 
-const WeatherLog = ({ brush, act, closed }) => {
+export const WeatherLog = ({ brush, act, closed, hint }) => {
   const [f, setF] = useState({ temp: '', rh: '', wind: '', change: '' });
   const [auto, setAuto] = useState(false);
   const add = async () => { if (await act('post', '/brush/weather', f)) setF({ temp: '', rh: '', wind: '', change: '' }); };
@@ -49,7 +49,7 @@ const WeatherLog = ({ brush, act, closed }) => {
   return (
     <div className="space-y-2" data-testid="brush-weather">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] text-muted-foreground">Base all actions on current and expected fire behavior — log each weather update.
+        <p className="text-[11px] text-muted-foreground">{hint || 'Base all actions on current and expected fire behavior — log each weather update.'}
           {!closed && <button type="button" onClick={() => act('post', '/reminders', { kind: 'weather', enabled: !!brush.weather_reminders_off })} className={`ml-2 underline-offset-2 hover:underline ${brush.weather_reminders_off ? 'text-amber-300' : 'text-sky-300'}`} data-testid="wx-reminders-toggle">
             {brush.weather_reminders_off ? '30-min weather checks are off — turn on' : '30-min weather checks on — turn off'}
           </button>}
@@ -97,12 +97,12 @@ const DangerTable = () => (
   </table>
 );
 
-const Block = ({ title, icon: Icon, children, testid, defaultOpen = true }) => {
+export const Block = ({ title, icon: Icon, children, testid, defaultOpen = true, tone = 'text-orange-400' }) => {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <section className="rounded-xl border border-zinc-800 bg-zinc-950/40" data-testid={testid}>
       <button type="button" onClick={() => setOpen(o => !o)} className="flex w-full items-center gap-2 px-3 py-2 text-left" data-testid={`${testid}-toggle`}>
-        <Icon className="h-4 w-4 text-orange-400" /><span className="font-heading uppercase tracking-wide">{title}</span><span className="ml-auto text-muted-foreground">{open ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}</span>
+        <Icon className={`h-4 w-4 ${tone}`} /><span className="font-heading uppercase tracking-wide">{title}</span><span className="ml-auto text-muted-foreground">{open ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}</span>
       </button>
       {open && <div className="border-t border-zinc-800 p-3">{children}</div>}
     </section>

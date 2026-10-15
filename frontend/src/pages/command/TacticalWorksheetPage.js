@@ -16,8 +16,9 @@ import { TimelinePanel } from '../../components/tactical/TimelinePanel';
 import { BoardSettingsDialog } from '../../components/tactical/BoardSettingsDialog';
 import { LockDialog } from '../../components/tactical/LockDialog';
 import { IncidentRow } from '../../components/tactical/IncidentRow';
-import { BenchmarksBar, isBrush } from '../../components/tactical/BenchmarksBar';
+import { BenchmarksBar, isBrush, isHazmat, hasWeather } from '../../components/tactical/BenchmarksBar';
 import { BrushPanel } from '../../components/tactical/BrushPanel';
+import { HazmatPanel } from '../../components/tactical/HazmatPanel';
 import { IrpgPhone } from '../../components/tactical/IrpgPhone';
 import { WeatherReminder } from '../../components/tactical/WeatherReminder';
 import { IcsFormsDialog } from '../../components/tactical/IcsFormsDialog';
@@ -87,10 +88,11 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
           <Button size="sm" onClick={() => incident.locked ? toast.error('Worksheet is locked — ICS forms are closed') : setIcsOpen(true)} aria-disabled={!!incident.locked} title={incident.locked ? 'Worksheet is locked' : 'ICS forms'} className={`h-10 gap-2 bg-zinc-900 border font-heading uppercase tracking-wider ${incident.locked ? 'border-zinc-700 text-zinc-500 hover:bg-zinc-900 cursor-not-allowed' : 'hover:bg-zinc-800 border-sky-500/60 text-sky-200'}`} data-testid="ics-btn">{incident.locked ? <Lock className="h-4 w-4" /> : <FileText className="h-4 w-4" />} ICS</Button>
         </div>} />
       <IrpgPhone open={irpgOpen} onOpenChange={(o) => { setIrpgOpen(o); if (!o) setIrpgTarget(''); }} target={irpgTarget} />
-      {isBrush(incident) && <WeatherReminder incident={incident} act={act} />}
+      {hasWeather(incident) && <WeatherReminder incident={incident} act={act} />}
       <IcsFormsDialog open={icsOpen} onOpenChange={(o) => { setIcsOpen(o); if (!o) setIcsForm(null); }} incident={incident} initialForm={icsForm} />
       <BenchmarksBar incident={incident} act={act} />
       {isBrush(incident) && <BrushPanel incident={incident} act={act} />}
+      {isHazmat(incident) && <HazmatPanel incident={incident} act={act} />}
       <div className="flex gap-3 overflow-x-auto pb-3 items-stretch min-h-[60vh]" data-testid="board-columns">
         <AvailablePanel units={incident.units} groups={groups} onMove={move} onCommand={command} onTask={setTask} commandUnitId={commandUnitId} drag={drag} act={act} disabled={closed} />
         {visibleGroups.map(g => (
