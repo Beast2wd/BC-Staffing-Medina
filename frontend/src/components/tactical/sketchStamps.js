@@ -14,8 +14,9 @@ export const STAMPS = {
   hydrant: { label: 'Hydrant', group: 'Hazards', hint: 'Tap to place' },
   wind: { label: 'Wind', group: 'Hazards', hint: 'Drag in the direction the wind is blowing' },
   text: { label: 'Text', group: 'Text', hint: 'Tap where the text goes, then type a street name or note', editable: true, max: 40 },
+  building: { label: 'Building', group: 'Structure', hint: 'Tap to place a building footprint — pinch or − / + to size it, grab its edge to move it', editable: true, max: 20 },
 };
-export const STAMP_GROUPS = ['Units', 'Sides', 'Exposures', 'Hazards', 'Text'].map(g => [g, Object.keys(STAMPS).filter(k => STAMPS[k].group === g)]);
+export const STAMP_GROUPS = ['Structure', 'Units', 'Sides', 'Exposures', 'Hazards', 'Text'].map(g => [g, Object.keys(STAMPS).filter(k => STAMPS[k].group === g)]);
 export const DEFAULT_LABEL = { engine: 'E', truck: 'T', command: 'IC', rescue: 'R', medic: 'M', brush: 'BR', text: 'TEXT' };
 const UNIT_COLORS = { engine: ['#dc2626', '#7f1d1d'], truck: ['#dc2626', '#7f1d1d'], command: ['#16a34a', '#14532d'], rescue: ['#1d4ed8', '#1e3a8a'], medic: ['#0e7490', '#164e63'], brush: ['#65a30d', '#365314'] };
 
@@ -51,7 +52,14 @@ export const drawStamp = (c, st) => {
   c.save(); c.globalCompositeOperation = 'source-over'; c.lineWidth = 4;
   st.w = s * 0.6; st.h = s * 0.6; // default hit extents; unit boxes override
   if (UNIT_COLORS[kind]) unitBox(c, st, ...UNIT_COLORS[kind]);
-  else if (kind === 'text') { // free text with a white halo so it reads over photos and lines
+  else if (kind === 'building') { // square footprint; only its edge is grabbable so you can still draw inside it
+    const half = s * 1.4;
+    st.w = half; st.h = half; st.ring = 22;
+    c.fillStyle = 'rgba(148,163,184,0.18)'; c.strokeStyle = '#1f2937'; c.lineWidth = 6;
+    c.fillRect(x - half, y - half, half * 2, half * 2); c.strokeRect(x - half, y - half, half * 2, half * 2);
+    const t = (st.label || '').trim();
+    if (t) text(c, t, x, y, Math.min(s * 0.4, (half * 1.8) / Math.max(1, t.length * 0.6)), '#1f2937');
+  } else if (kind === 'text') { // free text with a white halo so it reads over photos and lines
     const t = (st.label || '').trim() || DEFAULT_LABEL.text, px = s * 0.5;
     c.font = `bold ${px}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
     st.w = Math.max(s * 0.4, c.measureText(t).width / 2 + 6); st.h = px * 0.7;
@@ -99,7 +107,11 @@ export const drawSelection = (c, st) => {
 export const hitStamp = (strokes, p) => {
   for (let i = strokes.length - 1; i >= 0; i--) {
     const s = strokes[i];
-    if (s.kind && Math.abs(p.x - s.x) <= (s.w || s.s) && Math.abs(p.y - s.y) <= (s.h || s.s)) return s;
+    if (!s.kind) continue;
+    const dx = Math.abs(p.x - s.x), dy = Math.abs(p.y - s.y), w = s.w || s.s, h = s.h || s.s;
+    if (dx > w || dy > h) continue;
+    if (s.ring && dx < w - s.ring && dy < h - s.ring) continue; // inside a building: let the pen draw
+    return s;
   }
   return null;
 };

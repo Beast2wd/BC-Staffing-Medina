@@ -6,7 +6,9 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { STAMPS, STAMP_GROUPS, DEFAULT_LABEL, drawStamp, drawSelection, hitStamp } from './sketchStamps';
 
-const previewStamp = (el, kind) => { const c = el.getContext('2d'); c.clearRect(0, 0, 28, 28); drawStamp(c, { kind, x: 14, y: 14, s: kind === 'wind' ? 8 : kind.startsWith('exp_') ? 12 : kind === 'text' ? 30 : 16, dx: 10, dy: 0, label: kind === 'text' ? 'Aa' : undefined }); };
+const previewStamp = (el, kind) => { const c = el.getContext('2d'); c.clearRect(0, 0, 28, 28); drawStamp(c, { kind, x: 14, y: 14, s: kind === 'wind' ? 8 : kind === 'building' ? 8 : kind.startsWith('exp_') ? 12 : kind === 'text' ? 30 : 16, dx: 10, dy: 0, label: kind === 'text' ? 'Aa' : undefined }); };
+const LABEL_CAPTION = { text: 'Text', building: 'Name' };
+const LABEL_HINT = { text: 'Street name or note', building: 'Optional (e.g. Residence, Bldg 2)' };
 
 const COLORS = [['#111111', 'Black'], ['#dc2626', 'Red'], ['#2563eb', 'Blue'], ['#16a34a', 'Green'], ['#ea580c', 'Orange']];
 const W = 1600, H = 1100; // landscape, letter-ish aspect — exported as the map page
@@ -158,7 +160,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
   const removeStamp = () => { strokes.current = strokes.current.filter(s => s !== editing); setEditing(null); setCount(strokes.current.length); redraw(); };
   const editKind = editing ? editing.kind : stamp;
   const labelMax = (editKind && STAMPS[editKind].max) || 10;
-  const onLabel = (v) => { const t = editKind === 'text' ? v.slice(0, labelMax) : v.slice(0, labelMax).toUpperCase(); setLabel(t); if (editing) { editing.label = t; redraw(); } };
+  const onLabel = (v) => { const t = LABEL_CAPTION[editKind] ? v.slice(0, labelMax) : v.slice(0, labelMax).toUpperCase(); setLabel(t); if (editing) { editing.label = t; redraw(); } };
   const pickStamp = (k) => { setStamp(s => s === k ? null : k); setEraser(false); setEditing(null); setLabel(''); redraw(); };
   const showLabel = editKind && STAMPS[editKind].editable;
   const done = () => { setEditing(null); setLabel(''); redraw(); };
@@ -203,9 +205,9 @@ export const SketchPad = ({ open, onOpenChange, onSave, background }) => {
               {editing && <span className="text-xs text-sky-200" data-testid="sketch-selected">{STAMPS[editing.kind].label} selected</span>}
               {showLabel && (
                 <label className="flex items-center gap-1.5 text-xs text-sky-200">
-                  <span className="whitespace-nowrap">{editKind === 'text' ? 'Text' : 'Unit #'}</span>
-                  <Input value={label} onChange={e => onLabel(e.target.value)} placeholder={editKind === 'text' ? 'Street name or note' : DEFAULT_LABEL[editKind]} maxLength={labelMax}
-                    className={`h-7 bg-zinc-900 text-xs ${editKind === 'text' ? 'w-56' : 'w-28 uppercase'}`} autoCapitalize={editKind === 'text' ? 'sentences' : 'characters'} data-testid="sketch-stamp-label" />
+                  <span className="whitespace-nowrap">{LABEL_CAPTION[editKind] || 'Unit #'}</span>
+                  <Input value={label} onChange={e => onLabel(e.target.value)} placeholder={LABEL_HINT[editKind] || DEFAULT_LABEL[editKind]} maxLength={labelMax}
+                    className={`h-7 bg-zinc-900 text-xs ${LABEL_CAPTION[editKind] ? 'w-56' : 'w-28 uppercase'}`} autoCapitalize={LABEL_CAPTION[editKind] ? 'sentences' : 'characters'} data-testid="sketch-stamp-label" />
                 </label>
               )}
               {editing && (
