@@ -968,7 +968,7 @@ async def set_command_unit(incident_id: str, data: CommandBody, user: dict = Dep
     prev_group = next((g["name"] for g in inc["groups"] if g["id"] == u.get("group_id")), None)
     inc["command_unit"] = {"unit_id": u["id"], "name": label, "crew": u.get("crew", []), "since": ts, "by": who(user)}
     u.update(status="command", group_id=None, task=None, arrived_at=u.get("arrived_at") or ts, assigned_at=ts)
-    text = f"COMMAND — {label} assumed command" + (f" (from {cur['name']})" if cur.get("name") and cur["name"] != label else "")
+    text = f"TRANSFER OF COMMAND — {cur['name']} to {label}; {label} is now Incident Commander" if cur.get("name") and cur["name"] != label else f"COMMAND — {label} assumed command"
     if prev_group:
         text += f" — left {prev_group}" + (" as officer" if officer_of else "")
     return await save(inc, user, entry("command", text, who(user)))

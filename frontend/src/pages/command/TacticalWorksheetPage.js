@@ -71,7 +71,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
   const groups = [...incident.groups].sort((a, b) => a.order - b.order);
   const focused = focusGroup ? groups.find(g => g.id === focusGroup) : null;
   const visibleGroups = focused ? [focused] : groups;
-  const commandCard = commandUnit ? <UnitCard unit={commandUnit} groups={groups} onMove={move} onCommand={command} isCommand compact disabled={closed} dragProps={drag.tileProps({ personnelId: commandUnit.id, fromStationId: 'command', label: commandUnit.name })} /> : null;
+  const commandCard = commandUnit ? <UnitCard unit={commandUnit} groups={groups} onMove={move} onCommand={command} isCommand compact disabled={closed} transferCandidates={incident.units.filter(u => u.id !== commandUnit.id && u.status !== 'released')} dragProps={drag.tileProps({ personnelId: commandUnit.id, fromStationId: 'command', label: commandUnit.name })} /> : null;
   return (
     <div ref={boardRef} className="space-y-3" data-testid="tactical-board">
       {focused && (

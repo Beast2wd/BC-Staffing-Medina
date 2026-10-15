@@ -32,10 +32,32 @@ const TaskDialog = ({ unit, groupName, open, onOpenChange, onSave }) => {
   );
 };
 
+// Transfer of command: pick the unit taking over; the hand-off is written to the timeline.
+const TransferDialog = ({ unit, candidates, open, onOpenChange, onPick }) => (
+  <Dialog open={open} onOpenChange={onOpenChange}>
+    <DialogContent className="max-w-md" data-testid="transfer-command-dialog">
+      <DialogHeader>
+        <DialogTitle className="font-heading uppercase tracking-wide">Transfer of command</DialogTitle>
+        <DialogDescription>{unitLabel(unit)} is passing command. Who is the new Incident Commander?</DialogDescription>
+      </DialogHeader>
+      {candidates.length === 0 ? <p className="text-sm text-muted-foreground" data-testid="transfer-command-empty">No other unit is on this incident yet.</p> : (
+        <div className="grid max-h-[50vh] gap-1.5 overflow-y-auto sm:grid-cols-2" data-testid="transfer-command-list">
+          {candidates.map(c => (
+            <button key={c.id} type="button" onClick={() => onPick(c)} data-testid={`transfer-command-pick-${c.id}`} className="flex items-center gap-2 rounded-md border border-zinc-700 px-3 py-2 text-left hover:border-amber-400 hover:bg-amber-500/10">
+              <Star className="h-4 w-4 shrink-0 text-amber-400" />
+              <span className="min-w-0"><span className="block font-heading uppercase tracking-wide">{unitLabel(c)}</span>{c.crew?.length > 0 && <span className="block truncate text-xs text-muted-foreground">{c.crew.map(x => x.name).join(', ')}</span>}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </DialogContent>
+  </Dialog>
+);
+
 // Menu for the unit holding command: only the three command actions.
-const CommandMenu = ({ unit, onCommand, onMove }) => (
+const CommandMenu = ({ unit, onTransfer, onMove }) => (
   <>
-    <DropdownMenuItem onClick={() => onCommand(null)} data-testid={`command-release-${unit.id}`}><Star className="h-4 w-4 mr-2 text-amber-400" /> Release from Command</DropdownMenuItem>
+    <DropdownMenuItem onClick={onTransfer} data-testid={`command-transfer-${unit.id}`}><Star className="h-4 w-4 mr-2 text-amber-400" /> Transfer of Command</DropdownMenuItem>
     <DropdownMenuItem onClick={() => onMove(unit, 'released')} data-testid={`release-${unit.id}`}><LogOut className="h-4 w-4 mr-2" /> Release from Incident</DropdownMenuItem>
     <DropdownMenuItem onClick={() => onMove(unit, null)} data-testid={`unassign-${unit.id}`}><Undo2 className="h-4 w-4 mr-2" /> Back to Available</DropdownMenuItem>
   </>
@@ -43,9 +65,10 @@ const CommandMenu = ({ unit, onCommand, onMove }) => (
 
 // One rig on the board. Mouse: drag natively, click for the menu. Touch: press-and-hold drags, tap opens the menu.
 // The menu is opened on click (not pointerdown) so Radix never swallows the drag start.
-export const UnitCard = ({ unit, groups, onMove, onCommand, isCommand, onTask, onOfficer, dragProps, compact, disabled }) => {
+export const UnitCard = ({ unit, groups, onMove, onCommand, isCommand, transferCandidates = [], onTask, onOfficer, dragProps, compact, disabled }) => {
   useMinuteTick();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [taskOpen, setTaskOpen] = useState(false);
   const onScene = unit.status === 'staging' || unit.status === 'assigned' || unit.status === 'command';
   const inAssignment = unit.assigned_at && onScene ? elapsedSec(unit.assigned_at) : null;
@@ -88,7 +111,7 @@ export const UnitCard = ({ unit, groups, onMove, onCommand, isCommand, onTask, o
         <DropdownMenuContent align="start" className="w-60" data-testid={`unit-menu-${unit.id}`}>
           <DropdownMenuLabel className="font-heading uppercase tracking-wide">{unitLabel(unit)}{unit.station_number ? ` · Sta ${unit.station_number}` : ''}{isCommand ? ' · COMMAND' : group ? ` · ${group.name}` : ''}</DropdownMenuLabel>
           <DropdownMenuSeparator />
-          {isCommand ? <CommandMenu unit={unit} onCommand={onCommand} onMove={onMove} /> : (
+          {isCommand ? <CommandMenu unit={unit} onTransfer={() => setTransferOpen(true)} onMove={onMove} /> : (
             <>
               {inDivision && onTask && <DropdownMenuItem onClick={() => setTaskOpen(true)} data-testid={`task-${unit.id}`}><Wrench className="h-4 w-4 mr-2 text-amber-400" /> {unit.task ? `Task: ${unit.task}` : 'Assign task in ' + group.name}</DropdownMenuItem>}
               {inDivision && onOfficer && !isOfficer && <DropdownMenuItem onClick={() => onOfficer(group, unit)} data-testid={`officer-${unit.id}`}><Shield className="h-4 w-4 mr-2 text-sky-400" /> Make {group.name} officer</DropdownMenuItem>}
@@ -106,6 +129,7 @@ export const UnitCard = ({ unit, groups, onMove, onCommand, isCommand, onTask, o
         </DropdownMenuContent>
       </DropdownMenu>
       {onTask && <TaskDialog unit={unit} groupName={group?.name} open={taskOpen} onOpenChange={setTaskOpen} onSave={async (t) => { await onTask(unit, t); setTaskOpen(false); }} />}
+      {isCommand && <TransferDialog unit={unit} candidates={transferCandidates} open={transferOpen} onOpenChange={setTransferOpen} onPick={async (c) => { await onCommand(c); setTransferOpen(false); }} />}
     </>
   );
 };
