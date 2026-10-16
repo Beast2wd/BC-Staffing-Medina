@@ -52,7 +52,7 @@ export const StartIncidentCard = ({ templates, defaultTemplate, onStart, startin
             {Object.entries(templates || {}).map(([key, groups]) => (
               <button key={key} type="button" onClick={() => set('template', key)} data-testid={`template-${key}`}
                 className={`rounded-md border p-3 text-left transition-colors ${form.template === key ? 'border-red-500 bg-red-500/10' : 'border-input hover:bg-muted'}`}>
-                <p className="font-heading uppercase tracking-wide">{{ standard: 'Standard structure fire', minimal: 'Minimal', brush: 'Brush / grass fire' }[key] || key}</p>
+                <p className="font-heading uppercase tracking-wide">{{ minimal: 'Minimal', standard: 'Standard structure fire', brush: 'Brush / grass fire', hazmat: 'Hazmat' }[key] || key}</p>
                 <p className="text-xs text-muted-foreground">{groups.join(' · ')}</p>
               </button>
             ))}

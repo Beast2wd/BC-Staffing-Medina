@@ -22,9 +22,9 @@ router = APIRouter(prefix="/tactical", tags=["tactical"])
 OFFICERS = [UserRole.ADMIN, UserRole.BATTALION_CHIEF, UserRole.CAPTAIN, UserRole.LIEUTENANT]
 SETTINGS_EDITORS = [UserRole.ADMIN, UserRole.BATTALION_CHIEF]
 
-TEMPLATES = {
-    "standard": ["Staging", "Fire Attack", "Search & Rescue", "Ventilation", "Water Supply", "RIT", "Rehab", "Medical", "Division A", "Division B", "Division C", "Division D"],
+TEMPLATES = {  # order = order shown under "Board layout"
     "minimal": ["Staging", "Fire Attack", "Search", "RIT", "Rehab"],
+    "standard": ["Staging", "Fire Attack", "Search & Rescue", "Ventilation", "Water Supply", "RIT", "Rehab", "Medical", "Division A", "Division B", "Division C", "Division D"],
     "brush": ["Staging", "Left Flank", "Right Flank", "Head", "Structure Protection", "Water Supply / Tenders", "Lookout", "Rehab", "Medical"],
     "hazmat": ["Staging", "Hazmat Group / Entry", "Backup Team", "Decon", "Research & Monitoring", "Site Access / Isolation", "Medical / Rehab", "Protective Actions (Evac / Shelter)", "Fire Protection / Water Supply"],
 }
