@@ -20,6 +20,7 @@ export const STAMPS = {
   zone_cold: { label: 'Cold zone', group: 'Hazmat', hint: 'Tap to place the support zone — pinch or − / + to size it' },
   decon: { label: 'Decon', group: 'Hazmat', hint: 'Tap to place the decon corridor — rotate to line it up' },
   cp: { label: 'CP', group: 'Hazmat', hint: 'Tap to place the command post (upwind / uphill)', editable: true, max: 12 },
+  plume: { label: 'Plume', group: 'Hazmat', hint: 'Tap the release point and drag downwind — wedge and isolation ring scale from the ERG protective-action distance' },
 };
 export const STAMP_GROUPS = ['Structure', 'Units', 'Sides', 'Exposures', 'Hazards', 'Hazmat', 'Text'].map(g => [g, Object.keys(STAMPS).filter(k => STAMPS[k].group === g)]);
 export const DEFAULT_LABEL = { engine: 'E', truck: 'T', command: 'IC', rescue: 'R', medic: 'M', brush: 'BR', text: 'TEXT', cp: 'CP' };
@@ -73,6 +74,24 @@ export const drawStamp = (c, st) => {
     c.fillStyle = fill; c.strokeStyle = stroke; c.lineWidth = 5; c.setLineDash([14, 8]);
     c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fill(); c.stroke(); c.setLineDash([]);
     text(c, t, 0, -r + s * 0.32, s * 0.4, stroke);
+  } else if (kind === 'plume') { // downwind plume wedge (+x = downwind): isolation ring at the release point, day wedge inside the night wedge, lengths proportional to ERG distances
+    const L = s * 3.6, half = (30 * Math.PI) / 180;
+    const prot = st.protectFt || 528, day = st.dayFt || prot, iso = st.isolateFt || prot / 5;
+    const Ld = L * Math.min(1, day / prot), r = Math.max(s * 0.28, Math.min(L * 0.6, L * (iso / prot)));
+    st.w = L; st.h = L * 0.55;
+    const wedge = (len, fill, stroke, dash) => { c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, len, -half, half); c.closePath(); c.fillStyle = fill; c.fill(); c.strokeStyle = stroke; c.lineWidth = 4; c.setLineDash(dash); c.stroke(); c.setLineDash([]); };
+    wedge(L, 'rgba(249,115,22,0.16)', '#ea580c', [12, 8]);
+    if (Ld < L - 2) wedge(Ld, 'rgba(249,115,22,0.22)', '#c2410c', []);
+    c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fillStyle = 'rgba(220,38,38,0.25)'; c.fill(); c.strokeStyle = '#dc2626'; c.lineWidth = 4; c.setLineDash([8, 6]); c.stroke(); c.setLineDash([]);
+    c.strokeStyle = '#1e3a8a'; c.fillStyle = '#1e3a8a'; c.lineWidth = 5; // wind arrow along the centreline
+    c.beginPath(); c.moveTo(-s * 1.1, 0); c.lineTo(-s * 0.2 - r, 0); c.stroke();
+    c.beginPath(); c.moveTo(-r - 2, 0); c.lineTo(-r - 18, -9); c.lineTo(-r - 18, 9); c.closePath(); c.fill();
+    const flip = Math.cos(st.rot || 0) < 0; // keep labels upright when the plume points left
+    const lbl = (t, x, y, px, color) => { c.save(); c.translate(x, y); if (flip) c.rotate(Math.PI); text(c, t, 0, 0, px, color); c.restore(); };
+    lbl('WIND', -s * 0.65 - r / 2, -16, s * 0.3, '#1e3a8a');
+    lbl(`ISO ${st.isolate || ''}`.trim(), 0, r + s * 0.22, s * 0.3, '#991b1b');
+    lbl(st.product ? st.product.split(' · ')[0].slice(0, 28) : 'PLUME', L * 0.55, -s * 0.3, s * 0.32, '#7c2d12');
+    lbl(st.day ? `PAD ${st.day} day / ${st.night || st.day} night` : 'PROTECTIVE ACTION ZONE', L * 0.55, s * 0.1, s * 0.3, '#9a3412');
   } else if (kind === 'decon') { // decon corridor: arrow-through box, warm-zone colours
     const w = s * 1.5, h = s * 0.55;
     st.w = w; st.h = h;

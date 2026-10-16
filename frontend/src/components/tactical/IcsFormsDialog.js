@@ -41,7 +41,7 @@ export const FormPicker = ({ forms, saved, onPick }) => {
 
 // urls: { pdf, values (GET/PUT), filled } · works for incident-bound, personal and shared forms
 // patch: send only the fields this editor changed · poll: refetch every few seconds and merge other editors' entries
-export const FormViewer = ({ form, urls, locked, lockedReason, onToggleLock, onBack, onPopout, onShare, api, fullPage, patch, poll }) => {
+export const FormViewer = ({ form, urls, locked, lockedReason, onToggleLock, onBack, onPopout, onShare, api, fullPage, patch, poll, hazmat }) => {
   const [file, setFile] = useState(null);
   const [pages, setPages] = useState(0);
   const [values, setValues] = useState(null);
@@ -154,7 +154,7 @@ export const FormViewer = ({ form, urls, locked, lockedReason, onToggleLock, onB
         {onPopout && <Button size="sm" variant="outline" onClick={onPopout} title="Open this form in its own window" data-testid="ics-popout"><ExternalLink className="h-4 w-4 mr-1" /> New window</Button>}
         <Button size="sm" variant="outline" onClick={openFilled} title="Opens the filled PDF in a new tab — print or save from there" data-testid="ics-export"><Printer className="h-4 w-4 mr-1" /> Print / PDF</Button>
       </div>
-      {form.code === '201' && urls.attachments && <IcsAttachments api={api} baseUrl={urls.attachments} locked={isLocked} onMapChange={setMapUrl} />}
+      {form.code === '201' && urls.attachments && <IcsAttachments api={api} baseUrl={urls.attachments} locked={isLocked} onMapChange={setMapUrl} hazmat={hazmat} />}
       <div ref={wrap} onInput={onInput} onChange={onInput} className={`ics-pdf overflow-auto rounded-md bg-zinc-300 p-1 ${fullPage ? 'h-[calc(100vh-120px)]' : 'min-h-[260px] flex-1'}`} data-testid="ics-pdf">
         {!file || !values || !width ? <div className="flex h-64 items-center justify-center text-zinc-600"><Loader2 className="h-6 w-6 animate-spin" /></div> : (
           <Document key={form.code} file={file} onLoadSuccess={onDocLoad} loading={<div className="flex h-64 items-center justify-center text-zinc-600"><Loader2 className="h-6 w-6 animate-spin" /></div>}>
@@ -221,7 +221,7 @@ export const IcsFormsPanel = ({ incident, fullPage, initialForm }) => {
   const urls = useMemo(() => form ? { pdf: `/tactical/ics-forms/${form.code}/pdf`, values: base, filled: `${base}/filled.pdf`, attachments: `/tactical/ics-attachments/incident/${incident.id}` } : null, [form, base, incident.id]);
   if (incident.locked) return <LockedNotice incident={incident} />;
   if (sharedDoc) return <SharedFormViewer docId={sharedDoc.id} onBack={() => setSharedDoc(null)} fullPage={fullPage} />;
-  if (form) return <FormViewer form={form} urls={urls} locked={!!incident.locked} onBack={() => setForm(null)} onPopout={fullPage ? null : () => openWindow(incident.id, form.code)} api={api} fullPage={fullPage} />;
+  if (form) return <FormViewer form={form} urls={urls} locked={!!incident.locked} onBack={() => setForm(null)} onPopout={fullPage ? null : () => openWindow(incident.id, form.code)} api={api} fullPage={fullPage} hazmat={incident.hazmat} />;
   return <div className="space-y-3"><FormPicker forms={forms} saved={saved} onPick={setForm} /><BoardSharedForms forms={shared} onOpen={setSharedDoc} /></div>;
 };
 

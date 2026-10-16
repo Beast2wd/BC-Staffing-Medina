@@ -1,5 +1,5 @@
 """Tactical Worksheet — ICS command board (Phase 1: incidents, units, groups, timer, timeline)."""
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import Response, APIRouter, HTTPException, Depends
 from fastapi.responses import FileResponse
 from pathlib import Path
 import os
@@ -15,6 +15,7 @@ from models import UserRole
 from tenant_utils import add_tenant_to_query, get_tenant_id
 from websocket_manager import manager
 from services import erg_service
+from services.hazmat_worksheet import build_hazmat_worksheet
 
 router = APIRouter(prefix="/tactical", tags=["tactical"])
 
@@ -1027,6 +1028,15 @@ async def hazmat_entry_decon(incident_id: str, entry_id: str, user: dict = Depen
     hot = round((datetime.fromisoformat(e["exited_at"]) - datetime.fromisoformat(e["entered_at"])).total_seconds() / 60)
     total = round((datetime.fromisoformat(e["decon_at"]) - datetime.fromisoformat(e["entered_at"])).total_seconds() / 60)
     return await save(inc, user, entry("par", f"DECON COMPLETE — {e['team']}: {hot} min in hot zone, {total} min total in suit", who(user)))
+
+
+@router.get("/incidents/{incident_id}/hazmat/worksheet.pdf")
+async def hazmat_worksheet_pdf(incident_id: str, tz: int = 0, user: dict = Depends(get_current_user)):
+    """One-page hazmat tactical worksheet for the command post clipboard. `tz` = device minutes east of UTC."""
+    inc = await load_incident(incident_id, user)
+    hazmat_state(inc)
+    pdf = build_hazmat_worksheet(inc, max(-840, min(840, tz)))
+    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="hazmat-worksheet-{inc.get("number", incident_id)}.pdf"'})
 
 
 @router.get("/erg/search")

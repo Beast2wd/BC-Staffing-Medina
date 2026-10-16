@@ -6,7 +6,7 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { STAMPS, STAMP_GROUPS, DEFAULT_LABEL, drawStamp, drawSelection, hitStamp, hitCorner, toLocal, toWorld } from './sketchStamps';
 
-const previewStamp = (el, kind) => { const c = el.getContext('2d'); c.clearRect(0, 0, 28, 28); drawStamp(c, { kind, x: 14, y: 14, s: kind === 'wind' ? 8 : kind === 'building' || kind.startsWith('zone_') ? 7 : kind === 'decon' ? 8 : kind.startsWith('exp_') ? 12 : kind === 'text' ? 30 : 16, dx: 10, dy: 0, label: kind === 'text' ? 'Aa' : undefined }); };
+const previewStamp = (el, kind) => { const c = el.getContext('2d'); c.clearRect(0, 0, 28, 28); drawStamp(c, { kind, x: 14, y: 14, s: kind === 'wind' ? 8 : kind === 'plume' ? 3.4 : kind === 'building' || kind.startsWith('zone_') ? 7 : kind === 'decon' ? 8 : kind.startsWith('exp_') ? 12 : kind === 'text' ? 30 : 16, dx: 10, dy: 0, label: kind === 'text' ? 'Aa' : undefined }); };
 const LABEL_CAPTION = { text: 'Text', building: 'Name', cp: 'Label' };
 const LABEL_HINT = { text: 'Street name or note', building: 'Optional (e.g. Residence, Bldg 2)', cp: 'e.g. CP / BC1' };
 
@@ -14,7 +14,7 @@ const COLORS = [['#111111', 'Black'], ['#dc2626', 'Red'], ['#2563eb', 'Blue'], [
 const W = 1600, H = 1100; // landscape, letter-ish aspect — exported as the map page
 
 // Finger / Apple Pencil / mouse sketch pad for the ICS 201 map. Saves a PNG through onSave(blob).
-export const SketchPad = ({ open, onOpenChange, onSave, background, initial }) => {
+export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plume }) => {
   const canvas = useRef(null);
   const ctx = useRef(null);
   const strokes = useRef([]);
@@ -86,7 +86,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial }) =
   const place = (p, id) => {
     const fresh = editing ? '' : label; // typing after a placement edits that stamp; the next tap starts a new blank one
     const s = size >= 12 ? 84 : size >= 6 ? 64 : 48;
-    cur.current = { kind: stamp, x: p.x, y: p.y, dx: 1, dy: 0, s, rot: 0, id, stamp: true, label: STAMPS[stamp].editable ? fresh : undefined, color: stamp === 'text' ? color : undefined, ...(stamp === 'building' ? { bw: s * 1.4, bh: s * 1.4 } : {}) };
+    cur.current = { kind: stamp, x: p.x, y: p.y, dx: 1, dy: 0, s, rot: 0, id, stamp: true, label: STAMPS[stamp].editable ? fresh : undefined, color: stamp === 'text' ? color : undefined, ...(stamp === 'building' ? { bw: s * 1.4, bh: s * 1.4 } : {}), ...(stamp === 'plume' && plume ? plume : {}) };
     strokes.current.push(cur.current);
     setLabel(fresh); setEditing(cur.current); redraw();
   };
@@ -155,7 +155,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial }) =
     }
     const s = cur.current; if (!s || s.id !== e.pointerId || !ctx.current) return;
     e.preventDefault();
-    if (s.stamp) { if (s.kind === 'wind') { const p = pos(e); s.dx = p.x - s.x; s.dy = p.y - s.y; redraw(); } return; }
+    if (s.stamp) { const p = pos(e); if (s.kind === 'wind') { s.dx = p.x - s.x; s.dy = p.y - s.y; redraw(); } else if (s.kind === 'plume' && Math.hypot(p.x - s.x, p.y - s.y) > 12) { s.rot = Math.atan2(p.y - s.y, p.x - s.x); redraw(); } return; }
     const evs = e.nativeEvent.getCoalescedEvents?.() || [e];
     for (const ev of evs) s.pts.push(pos(ev));
     const c = ctx.current; c.lineCap = 'round'; c.lineJoin = 'round'; paint(c, { ...s, pts: s.pts.slice(-Math.max(2, evs.length + 1)) });
@@ -249,7 +249,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial }) =
               )}
               {editing && <Button type="button" size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs text-red-300" onClick={removeStamp} data-testid="sketch-stamp-remove"><X className="h-3.5 w-3.5" /> Remove</Button>}
               {editing && <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={done} data-testid="sketch-stamp-label-done">Done</Button>}
-              {!editing && stamp && <span className="text-[11px] text-sky-300" data-testid="sketch-stamp-hint">{STAMPS[stamp].hint} · size follows the pen width</span>}
+              {!editing && stamp && <span className="text-[11px] text-sky-300" data-testid="sketch-stamp-hint">{STAMPS[stamp].hint}{stamp === 'plume' && plume?.day ? ` · ${plume.product?.split(' · ')[0] || ''}: isolate ${plume.isolate}, protect ${plume.day} day / ${plume.night} night` : stamp === 'plume' ? ' · no ERG distances on this board yet — wedge uses generic proportions' : ''} · size follows the pen width</span>}
               {!stamp && !editing && <span className="text-[11px] text-muted-foreground">Pick a stamp and tap the map · drag a stamp to move it · hold an older stamp until it pops to move it · pinch to resize, twist two fingers to rotate · drag a building's corners to stretch it</span>}
             </div>
         </div>

@@ -2,11 +2,34 @@ import { useEffect, useState } from 'react';
 import { Input } from '../ui/input';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
-import { Biohazard, Radar, Shield, Wrench, Radio, DoorOpen, CloudSun, ListOrdered, CheckSquare, Square, Phone, LogOut, Trash2, HeartPulse, AlertTriangle, Wind, Droplets } from 'lucide-react';
+import { Biohazard, Radar, Shield, Wrench, Radio, DoorOpen, CloudSun, ListOrdered, CheckSquare, Square, Phone, LogOut, Trash2, HeartPulse, AlertTriangle, Wind, Droplets, Printer, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { fmtClock, chime } from './tacticalUtils';
 import { WeatherLog, Block } from './BrushPanel';
 import { ErgLookup, ErgCard } from './ErgLookup';
+import { useAuth } from '../../context/AuthContext';
+
+// One-page worksheet PDF for the CP clipboard — opens in a new tab (Safari: native viewer with print / share / save).
+const PrintWorksheet = ({ incident }) => {
+  const { api } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const open = async () => {
+    const win = window.open('', '_blank');
+    if (win) win.document.write('<title>Hazmat worksheet</title><p style="font:14px sans-serif;padding:24px">Building the hazmat tactical worksheet…</p>');
+    setBusy(true);
+    try {
+      const r = await api.get(`/tactical/incidents/${incident.id}/hazmat/worksheet.pdf`, { params: { tz: -new Date().getTimezoneOffset() }, responseType: 'blob' });
+      const url = URL.createObjectURL(new Blob([r.data], { type: 'application/pdf' }));
+      const safari = /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent);
+      if (win && safari) win.location.href = url;
+      else if (win) { win.document.open(); win.document.write(`<!doctype html><title>Hazmat worksheet #${incident.number}</title><body style="margin:0"><iframe src="${url}" style="border:0;width:100vw;height:100vh" title="Hazmat worksheet"></iframe></body>`); win.document.close(); }
+      else { const a = document.createElement('a'); a.href = url; a.download = `hazmat-worksheet-${incident.number}.pdf`; document.body.appendChild(a); a.click(); a.remove(); }
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+    } catch { if (win) win.close(); toast.error('Could not build the worksheet PDF'); }
+    finally { setBusy(false); }
+  };
+  return <Button size="sm" variant="outline" onClick={open} disabled={busy} className="h-7 gap-1.5 border-yellow-500/50 text-xs text-yellow-200 hover:bg-yellow-500/10" title="One-page hazmat tactical worksheet for the command post clipboard" data-testid="hz-print-worksheet">{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />} Print worksheet</Button>;
+};
 
 const useMinuteTick = () => { const [, s] = useState(0); useEffect(() => { const t = setInterval(() => s(n => n + 1), 15000); return () => clearInterval(t); }, []); };
 
@@ -237,6 +260,7 @@ export const HazmatPanel = ({ incident, act }) => {
         <span className="text-yellow-100">{h.material?.product || 'Product not yet identified'}</span>
         {h.zones?.wind && <span className="inline-flex items-center gap-1 text-sky-200"><Wind className="h-3.5 w-3.5" /> {h.zones.wind}</span>}
         <span className="ml-auto text-muted-foreground">Approach upwind / uphill · isolate & deny entry · identify before committing</span>
+        <PrintWorksheet incident={incident} />
       </div>
       <div className="grid gap-2 lg:grid-cols-2">
         <Block title="Material ID & risk" icon={Biohazard} tone="text-yellow-400" testid="hz-material-block"><Material h={h} act={act} closed={closed} /></Block>

@@ -10,7 +10,19 @@ const ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp,image/heic,image
 const fmtSize = (n) => n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 
 // ICS 201 map / sketch attachments — a photo of the whiteboard sketch or a PDF site plan. Printed with the form.
-export const IcsAttachments = ({ api, baseUrl, locked, onMapChange }) => {
+// ERG distances → plume stamp parameters (feet) so the wedge and isolation ring draw to proportion.
+const toFt = (t) => { const m = /([\d.]+)\s*(mi|ft|m|km)/i.exec(t || ''); if (!m) return null; const v = parseFloat(m[1]); return { mi: v * 5280, ft: v, m: v * 3.28, km: v * 3280 }[m[2].toLowerCase()]; };
+const plumeFrom = (erg) => {
+  const d = erg?.distances; if (!d?.small) return null;
+  const hwy = d.table3?.find(r => /highway/i.test(r.container)) || d.table3?.[0];
+  const useT3 = /table 3/i.test(d.large?.day || '') && hwy;
+  const day = useT3 ? hwy.day.moderate : d.large?.day || d.small.day, night = useT3 ? hwy.night.moderate : d.large?.night || d.small.night, isolate = useT3 ? hwy.isolate : d.large?.isolate || d.small.isolate;
+  return { product: erg.names?.[0] ? `${erg.names[0]} · UN ${erg.un}` : `UN ${erg.un}`, isolate, day, night, isolateFt: toFt(isolate), dayFt: toFt(day), protectFt: Math.max(toFt(day) || 0, toFt(night) || 0) || null };
+};
+
+export const IcsAttachments = ({ api, baseUrl, locked, onMapChange, hazmat }) => {
+  const [plume, setPlume] = useState(null);
+  useEffect(() => { const un = hazmat?.material?.un; if (!un) { setPlume(null); return; } api.get(`/tactical/erg/${un}`).then(r => setPlume(plumeFrom(r.data))).catch(() => setPlume(null)); }, [api, hazmat?.material?.un]);
   const [items, setItems] = useState(null);
   const [mapId, setMapId] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -104,7 +116,7 @@ export const IcsAttachments = ({ api, baseUrl, locked, onMapChange }) => {
           ))}
         </div>
       )}
-      <SketchPad open={!!sketch} onOpenChange={(o) => !o && setSketch(null)} onSave={saveSketch} background={sketch?.background} initial={sketch?.initial} />
+      <SketchPad open={!!sketch} onOpenChange={(o) => !o && setSketch(null)} onSave={saveSketch} background={sketch?.background} initial={sketch?.initial} plume={plume} />
       <AlertDialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>
         <AlertDialogContent data-testid="ics-attachment-delete-dialog">
           <AlertDialogHeader><AlertDialogTitle>Remove {confirm?.name}?</AlertDialogTitle><AlertDialogDescription>It will no longer print with this ICS 201.</AlertDialogDescription></AlertDialogHeader>
