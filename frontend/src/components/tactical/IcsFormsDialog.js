@@ -12,7 +12,7 @@ import { IcsAttachments } from './IcsAttachments';
 const MAP_BOX = [38, 259, 573, 670]; // ICS 201 page 1 box 4 "Map/Sketch" in PDF points (x0, y0, x1, y1) — mirrors backend MAP_BOX
 import './IrpgPhone';
 
-// FIRESCOPE ICS forms: real AcroForm fields rendered live by pdf.js; values auto-save per incident.
+// FEMA / NIMS ICS forms: real AcroForm fields rendered live by pdf.js; values auto-save per incident.
 export const FormPicker = ({ forms, saved, onPick }) => {
   const [q, setQ] = useState('');
   const list = forms.filter(f => !q || `${f.code} ${f.title}`.toLowerCase().includes(q.toLowerCase()));

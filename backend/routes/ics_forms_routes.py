@@ -1,4 +1,4 @@
-"""FIRESCOPE ICS forms: cached PDFs, per-incident field values, filled-PDF export."""
+"""FEMA / NIMS ICS forms: cached PDFs, per-incident field values, filled-PDF export."""
 import io
 import json
 from datetime import datetime, timezone
@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Dict, Optional
 
 import httpx
+from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
@@ -18,37 +19,46 @@ from tenant_utils import add_tenant_to_query
 
 router = APIRouter(prefix="/tactical", tags=["ics-forms"])
 OFFICERS = [UserRole.ADMIN, UserRole.BATTALION_CHIEF, UserRole.CAPTAIN, UserRole.LIEUTENANT]
-BASE = "https://firescope.caloes.ca.gov/ICS%20Documents/"
+BASE = "https://training.fema.gov/EMIWeb/IS/ICSResource/assets/ICS%20Forms//"
 CACHE = Path(__file__).resolve().parent.parent / "cache" / "ics"
 
-# code → (title, file name on firescope.caloes.ca.gov)
+# FEMA / NIMS ICS forms (training.fema.gov ICS Resource Center) — code → (title, file name on the FEMA server)
 ICS_FORMS = {
-    "201": ("Incident Briefing", "ICS 201.pdf"), "202": ("Incident Objectives", "ICS 202.pdf"),
-    "203": ("Organization Assignment List", "ICS 203 FIRESCOPE Organization Assignment List.pdf"),
-    "203UC": ("Organization Assignment List (Unified Command)", "ICS 203 UC FIRESCOPE Organization Assignment List.pdf"),
-    "204": ("Assignment List", "ICS 204 FIRESCOPE Assignment List.pdf"),
-    "205": ("Incident Radio Communication Plan", "ICS 205 FIRESCOPE Incident Radio Communication Plan.pdf"),
-    "206": ("Medical Plan", "ICS 206 FIRESCOPE Medical Plan.pdf"), "207": ("Organizational Chart", "ICS 207 FIRESCOPE Organizational Chart.pdf"),
-    "208HM": ("HM Site Safety and Control Plan", "ICS 208 HM Site Safety and Control Plan.pdf"),
-    "208AH": ("Safety Message Plan", "ICS Form 208AH FIRESCOPE Safety Message Plan.pdf"),
-    "209": ("Incident Status Summary", "ICS 209 FIRESCOPE Incident Status Summary (fillable).pdf"),
-    "209WF": ("Incident Status Report Summary (Wildfire)", "ICS 209WF FIRESCOPE Incident Status Report Summary (fillable).pdf"),
-    "211": ("Incident Check-In List", "ICS 211 FIRESCOPE Incident Check-In List.pdf"), "213": ("General Message", "ICS 213 General Message Form.pdf"),
-    "214": ("Activity Log", "ICS 214 FIRESCOPE Activity Log.pdf"),
-    "215A": ("IAP Safety Analysis", "ICS 215A FIRESCOPE Incident Action Plan Safety Analysis.pdf"),
-    "215AG": ("IAP Safety Analysis (Generic)", "ICS 215AG FIRESCOPE Incident Action Plan Safety Generic.pdf"),
-    "215AWL": ("IAP Safety Analysis (Wildland)", "ICS 215AWL FIRESCOPE Incident Action Plan Safety Analysis Wildland.pdf"),
-    "215G": ("Operational Planning Worksheet (Generic)", "ICS 215G FIRESCOPE Operational Planning Work Sheet Generic.pdf"),
-    "215WL": ("Operational Planning Worksheet (Wildland)", "ICS 215WL FIRESCOPE Operational Planning Worksheet Wildland.pdf"),
-    "217A": ("Comm Resource Available Worksheet", "ICS 217A Comm Resource Available Worksheet.pdf"),
-    "218": ("Support Vehicle Inventory", "ICS 218 FIRESCOPE Support Vehicle Inventory.pdf"), "220": ("Air Operations Summary", "ICS 220 FIRESCOPE Air Operations Summary.pdf"),
-    "221": ("Demobilization Checkout", "ICS 221 FIRESCOPE Demobilization Checkout.pdf"), "224": ("Crew Performance Rating", "ICS 224 FIRESCOPE Crew Performance Rating.pdf"),
-    "225AH": ("Personnel Performance Rating (All Hazard)", "ICS 225AH FIRESCOPE Incident Personnel Performance Rating All Hazard.pdf"),
-    "225G": ("Personnel Performance Rating", "ICS 225G FIRESCOPE Incident Personnel Performance Rating.pdf"),
-    "225W": ("Personnel Performance Rating (Wildland)", "ICS 225W FIRESCOPE Incident Personnel Performance Rating Wildland.pdf"),
-    "232": ("Contingency Planning Analysis", "ICS 232 FIRESCOPE Contingency Planning Analysis.pdf"), "256": ("WUI Structure Placard", "ICS 256 FIRESCOPE WUI Structure Placard.pdf"),
-    "259": ("Serious Incident / Fatality Checklist", "ICS 259 FIRESCOPE Serious Incident Fatality Checklist.pdf"),
-    "267": ("UAS Mission Request Checklist", "ICS 267 FIRESCOPE UAS Mission Request Checklist - Fillable.pdf"),
+    "201": ("Incident Briefing", "ICS Form 201, Incident Briefing (v3).pdf"),
+    "202": ("Incident Objectives", "ICS Form 202, Incident Objectives (v3.1).pdf"),
+    "203": ("Organization Assignment List", "ICS Form 203, Organization Assignment List (v3).pdf"),
+    "204": ("Assignment List", "ICS Form 204, Assignment List (v3.1).pdf"),
+    "205": ("Incident Radio Communications Plan", "ICS Form 205, Incident Radio Communications Plan (v3.1).pdf"),
+    "205A": ("Communications List", "ICS Form 205A, Communications List (v3).pdf"),
+    "206": ("Medical Plan", "ICS Form 206, Medical Plan (v3).pdf"),
+    "207": ("Incident Organization Chart", "ICS Form 207, Incident Organization Chart (v3).pdf"),
+    "208": ("Safety Message / Plan", "ICS Form 208, Safety Message-Plan (v3.1).pdf"),
+    "208HM": ("Site Safety and Control Plan (Hazmat)", "ICS Form 208HM, Site Safety and Control Plan (v3).pdf"),
+    "209": ("Incident Status Summary", "ICS Form 209, Incident Status Summary (v3).pdf"),
+    "210": ("Resource Status Change", "ICS Form 210, Resource Status Change (v3).pdf"),
+    "211": ("Incident Check-In List", "ICS Form 211, Incident Check-In List (v3.1).pdf"),
+    "213": ("General Message", "ICS Form 213, General Message (v3).pdf"),
+    "213RR": ("Resource Request Message", "ICS Form 213RR, Resource Request Message (v3).pdf"),
+    "214": ("Activity Log", "ICS Form 214, Activity Log (v3.1).pdf"),
+    "215": ("Operational Planning Worksheet", "ICS Form 215, Operational Planning Worksheet (v3).pdf"),
+    "215A": ("Incident Action Plan Safety Analysis", "ICS Form 215A, Incident Action Plan Safety Analysis (v3).pdf"),
+    "217A": ("Communications Resource Availability Worksheet", "ICS Form 217A, Comm Resource Avail Worksheet (v3).pdf"),
+    "218": ("Support Vehicle / Equipment Inventory", "ICS Form 218, Support Vehicle-Equipment Inventory (v3).pdf"),
+    "219-1": ("T-Card — Header (Gray)", "ICS Form 219-1, T-Card (Gray) (v3).pdf"),
+    "219-2": ("T-Card — Crew / Team (Green)", "ICS Form 219-2, T-Card (Green) (v3).pdf"),
+    "219-3": ("T-Card — Engine (Rose)", "ICS Form 219-3, T-Card (Rose) (v3).pdf"),
+    "219-4": ("T-Card — Helicopter (Blue)", "ICS Form 219-4, T-Card (Blue) (v3).pdf"),
+    "219-5": ("T-Card — Personnel (White)", "ICS Form 219-5, T-Card (White) (v3).pdf"),
+    "219-6": ("T-Card — Fixed-Wing (Orange)", "ICS Form 219-6, T-Card (Orange) (v3).pdf"),
+    "219-7": ("T-Card — Equipment (Yellow)", "ICS Form 219-7, T-Card (Yellow) (v3).pdf"),
+    "219-8": ("T-Card — Miscellaneous (Tan)", "ICS Form 219-8, T-Card (Tan) (v3).pdf"),
+    "219-10": ("T-Card — Generic (Purple)", "ICS Form 219-10, T-Card (Purple) (v3).pdf"),
+    "220": ("Air Operations Summary", "ICS Form 220, Air Operations Summary (v3).pdf"),
+    "221": ("Demobilization Check-Out", "ics form 221, demobilization check-out (v3.1).pdf"),
+    "225": ("Incident Personnel Performance Rating", "ICS Form 225, Incident Personnel Performance Rating (v3).pdf"),
+    "230CG": ("Daily Meeting Schedule", "ICS Form 230CG, Daily Meeting Schedule (v3).pdf"),
+    "233CG": ("Incident Open Action Tracker", "ICS Form 233CG, Incident Open Action Tracker (v3).pdf"),
+    "260": ("Resource Order", "ICS Form 260, Resource Order.pdf"),
 }
 
 
@@ -60,11 +70,11 @@ async def form_path(code: str) -> Path:
         CACHE.mkdir(parents=True, exist_ok=True)
         try:
             async with httpx.AsyncClient(timeout=60, follow_redirects=True, headers={"User-Agent": "BCStaffing360/1.0"}) as c:
-                r = await c.get(BASE + ICS_FORMS[code][1].replace(" ", "%20"))
+                r = await c.get(BASE + quote(ICS_FORMS[code][1]))
                 r.raise_for_status()
             p.write_bytes(r.content)
         except Exception as e:
-            raise HTTPException(status_code=502, detail=f"Could not fetch ICS {code} from FIRESCOPE: {e}")
+            raise HTTPException(status_code=502, detail=f"Could not fetch ICS {code} from FEMA: {e}")
     return p
 
 

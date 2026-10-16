@@ -6,7 +6,7 @@ import { fmtClock, fmtClockSec, elapsedSec, fmtElapsed } from '../tactical/tacti
 import { BRUSH_CHECKLIST, BRIEFING } from '../tactical/BrushPanel';
 import { HazmatReport } from './HazmatReport';
 
-// ICS forms filled on this incident (+ shared forms tagged to it) — each opens the filled FIRESCOPE PDF
+// ICS forms filled on this incident (+ shared forms tagged to it) — each opens the filled FEMA / NIMS PDF
 const IcsFormsList = ({ incidentId }) => {
   const { api } = useAuth();
   const [forms, setForms] = useState([]);
