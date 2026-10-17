@@ -298,6 +298,8 @@ def bench_table_for(t: dict) -> list:
     kind = (t.get("incident_type") or "").lower()
     if any(w in kind for w in ("brush", "grass", "wildland", "vegetation")):
         return BRUSH_BENCHMARKS_VOICE
+    if any(w in kind for w in ("hazmat", "hazardous", "chemical", "spill", "leak", "release")):
+        return TACTICAL_BENCHMARKS
     if any(w in kind for w in ("mvc", "mva", "extrication", "rollover", "pin-in", "pin in", "collision", "crash", "accident")):
         return MVC_BENCHMARKS_VOICE
     return TACTICAL_BENCHMARKS

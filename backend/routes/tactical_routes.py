@@ -44,7 +44,8 @@ def is_hazmat(inc: dict) -> bool:
 
 
 def is_mvc(inc: dict) -> bool:
-    return any(w in (inc.get("incident_type") or "").lower() for w in MVC_TYPES)
+    """Brush and hazmat boards win over MVC when an incident type matches several keyword sets (e.g. 'hazmat spill from crash')."""
+    return any(w in (inc.get("incident_type") or "").lower() for w in MVC_TYPES) and not is_hazmat(inc) and not is_brush(inc)
 
 
 def new_hazmat_state() -> dict:
@@ -52,7 +53,7 @@ def new_hazmat_state() -> dict:
 
 
 def new_mvc_state() -> dict:
-    return {"vehicles": [], "patients": [], "hazards": {}, "hazard_override": None, "blocking": {}, "lz": {}}
+    return {"vehicles": [], "patients": [], "hazards": {}, "hazard_override": None, "override_log": [], "blocking": {}, "lz": {}}
 DEFAULT_SETTINGS = {"par_interval_min": 30, "default_template": "standard", "custom_groups": []}
 STRATEGIES = {"offensive", "defensive", "transitional"}
 
@@ -293,7 +294,7 @@ async def create_incident(data: IncidentCreate, user: dict = Depends(require_rol
         names = TEMPLATES["brush"]  # brush/grass boards get flank-based divisions
     if data.template == "standard" and any(w in data.incident_type.lower() for w in HAZMAT_TYPES):
         names = TEMPLATES["hazmat"]  # hazmat boards get zone / entry / decon groups
-    if data.template == "standard" and any(w in data.incident_type.lower() for w in MVC_TYPES):
+    if data.template == "standard" and is_mvc({"incident_type": data.incident_type}):
         names = TEMPLATES["mvc"]  # MVC boards get extrication / triage / blocking / LZ groups
     year = datetime.now(timezone.utc).year
     last = await db.tactical_incidents.find_one({"tenant_id": tenant_id, "number": {"$regex": f"^{year}-"}}, {"_id": 0, "number": 1}, sort=[("number", -1)])
@@ -312,7 +313,7 @@ async def create_incident(data: IncidentCreate, user: dict = Depends(require_rol
         "benchmarks": [], "par_runs": [], "mayday": None, "mayday_history": [], "strategy_history": [], "strategy_changed_at": None, "command_unit": None, "priority_focus": None, "updated_at": ts,
         "brush": {"checklist": {}, "weather_log": [], "briefing": {}} if any(w in data.incident_type.lower() for w in BRUSH_TYPES) else None,
         "hazmat": new_hazmat_state() if any(w in data.incident_type.lower() for w in HAZMAT_TYPES) else None,
-        "mvc": new_mvc_state() if any(w in data.incident_type.lower() for w in MVC_TYPES) else None,
+        "mvc": new_mvc_state() if is_mvc({"incident_type": data.incident_type}) else None,
     }
     if data.start_timer:
         inc["timeline"].append(entry("timer", "Incident timer started", by))
@@ -1294,6 +1295,7 @@ async def mvc_override(incident_id: str, data: Optional[MvcOverride] = None, use
     active_only(inc)
     m = mvc_state(inc)
     if m.get("hazard_override"):
+        m.setdefault("override_log", []).append({**m["hazard_override"], "withdrawn_at": now_iso(), "withdrawn_by": who(user)})
         m["hazard_override"] = None
         return await save(inc, user, entry("note", "Emergency extrication override withdrawn — hazard checklist applies again", who(user)))
     missing = mvc_hazards_missing(inc)

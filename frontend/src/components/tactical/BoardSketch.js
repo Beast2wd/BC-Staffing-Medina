@@ -10,7 +10,7 @@ import { useAuth } from '../../context/AuthContext';
 // fills box 4 if the IC later prints a 201. Reopening restores the latest board sketch with every stamp still movable.
 export const BoardSketch = ({ incident }) => {
   const { api } = useAuth();
-  const base = `/ics-attachments/incident/${incident.id}`;
+  const base = `/tactical/ics-attachments/incident/${incident.id}`;
   const [items, setItems] = useState([]);
   const [mapId, setMapId] = useState(null);
   const [sketch, setSketch] = useState(null); // { initial?, replace? }

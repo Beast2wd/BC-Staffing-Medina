@@ -12,7 +12,7 @@ export const StartIncidentCard = ({ templates, defaultTemplate, onStart, startin
   const [form, setForm] = useState({ address: '', latitude: null, longitude: null, incident_type: 'Structure Fire', alarm_level: 1, template: defaultTemplate || 'standard', start_timer: true });
   const set = (k, v) => setForm(f => {
     if (k !== 'incident_type') return { ...f, [k]: v };
-    const brush = /brush|grass|wildland/i.test(v), hazmat = /hazmat|hazardous|chemical|spill|leak|release/i.test(v), mvc = /mvc|mva|extrication|rollover|collision|crash|accident/i.test(v);
+    const brush = /brush|grass|wildland/i.test(v), hazmat = /hazmat|hazardous|chemical|spill|leak|release/i.test(v), mvc = /mvc|mva|extrication|rollover|pin-in|pin in|collision|crash|accident/i.test(v);
     // Brush/grass, hazmat and MVC boards get their own layouts automatically (still changeable below)
     const auto = brush ? 'brush' : hazmat ? 'hazmat' : mvc ? 'mvc' : null;
     return { ...f, incident_type: v, template: auto || (['brush', 'hazmat', 'mvc'].includes(f.template) ? (defaultTemplate || 'standard') : f.template) };

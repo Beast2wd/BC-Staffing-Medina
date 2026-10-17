@@ -18,6 +18,7 @@ export const MvcReport = ({ inc, Section }) => {
       </dl>
       <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-3">{MVC_HAZARDS.map(([k, label]) => { const c = m.hazards?.[k]; return <li key={k} className={c ? '' : 'text-muted-foreground print:text-black'}>{c ? '☑' : '☐'} {label}<Stamp s={c} /></li>; })}</ul>
       {ov && <p className="mt-2 text-sm text-red-300 print:text-black" data-testid="aar-mvc-override"><span className="font-semibold uppercase">Emergency extrication override</span> — {ov.by} at {fmtClock(ov.at)}{ov.reason ? ` · ${ov.reason}` : ''}{ov.unverified?.length ? ` · unverified at the time: ${ov.unverified.join(', ')}` : ''}</p>}
+      {(m.override_log || []).map((o, i) => <p key={i} className="mt-1 text-sm text-red-300 print:text-black" data-testid="aar-mvc-override-past"><span className="font-semibold uppercase">Emergency extrication override</span> — {o.by} {fmtClock(o.at)} → withdrawn {fmtClock(o.withdrawn_at)}{o.reason ? ` · ${o.reason}` : ''}{o.unverified?.length ? ` · unverified at the time: ${o.unverified.join(', ')}` : ''}</p>)}
       {m.vehicles?.length > 0 && (
         <table className="mt-2 w-full text-xs" data-testid="aar-mvc-vehicles">
           <thead><tr className="text-left text-muted-foreground print:text-black"><th className="pr-2 font-normal">Vehicle</th><th className="pr-2 font-normal">Type</th><th className="pr-2 font-normal">Position</th><th className="pr-2 font-normal">Stabilization</th><th className="font-normal">Notes</th></tr></thead>

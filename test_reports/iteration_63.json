@@ -1,0 +1,42 @@
+{
+  "summary": "MVC / Extrication tactical board + board-level Sketch tested end-to-end (backend pytest + Playwright UI on desktop 1920 and tablet 768). One CRITICAL bug found and fixed: BoardSketch.js called '/ics-attachments/incident/{id}' without the '/tactical' router prefix, so every board sketch list/load/save returned 404 (the main agent's smoke test only checked that the pad rendered). After the one-line fix, everything requested passes: auto template, MVC groups, 6 benchmarks with targets that turn amber/red, patient tracker, EV/HV urgency, cutting block + emergency override/withdraw, blocking/LZ persistence, worksheet PDF popup, Sketch on every board type with save/reopen, ICS 201 box-4 listing, AAR MVC section, and the hazmat/brush/structure regressions.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/tactical/incidents", "issue": "An incident type that matches both the HAZMAT and MVC keywords (e.g. 'Hazmat spill from crash') creates both hazmat and mvc state. The group template ends up MVC (last override wins) but the benchmarks are hazmat (bench_labels checks hazmat first). benchmark_blocker also checks is_mvc first. The precedence is inconsistent; the board would show the hazmat benchmarks plus the MVC panel."},
+      {"endpoint": "DELETE /api/tactical/incidents/{id}", "issue": "Deletes the tactical_ics_forms docs but leaves the uploaded sketch/photo objects in object storage (orphaned files). Low priority."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "BoardSketch", "issue": "FIXED by testing agent: API base path was missing the '/tactical' prefix, so loading and saving the board sketch returned 404 ('Not Found' toast, count never showed).", "selector": "[data-testid='board-sketch-btn']", "priority": "CRITICAL (fixed)"}
+    ],
+    "integration_issues": [
+      {"flow": "AAR MVC override note", "issue": "MvcReport only shows the current mvc.hazard_override. If the IC used the override to stamp Disentanglement and later withdrew it, the AAR MVC section shows no override, even though cutting happened under it. The timeline does keep the entry. Consider keeping an override history (override_log) and showing it in the AAR.", "affected_selectors": ["[data-testid='aar-mvc-override']"]}
+    ],
+    "design_issues": [
+      {"screen": "MVC benchmarks bar", "issues": ["Before any company is assigned, Disentanglement and All Patients Extricated get the red 'cutting' style (red border + warning icon) even though the reason shown is 'Assign a company first'. The `cutting` flag should only apply when the blocker comes from the hazard check.", "The 'target < 20 min' subtitle for Disentanglement is hidden while the step is blocked (the blocker text replaces it), so the target is not visible until hazards are cleared or overridden."]},
+      {"screen": "StartIncidentCard", "issue_note": "The frontend auto-template regex leaves out 'pin-in' / 'pin in', which the backend MVC_TYPES and BenchmarksBar.isMvc include. Not reachable from the current dropdown, but the lists are inconsistent.", "issues": ["Keyword list mismatch for pin-in"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_mvc_board_sketch.py", "/app/backend/tests/test_mvc_smoke.py", "/app/test_reports/pytest/pytest_mvc.xml"],
+  "action_items": [
+    "Review/keep the fix in /app/frontend/src/components/tactical/BoardSketch.js (base = `/tactical/ics-attachments/incident/${incident.id}`)",
+    "Optional: record override history so a withdrawn emergency override still appears in the AAR MVC section",
+    "Optional: only use the red 'cutting' benchmark style when the blocker is the hazard check, not 'Assign a company first'",
+    "Optional: decide which wins for incident types matching both hazmat and MVC keywords, and use the same rule everywhere"
+  ],
+  "critical_code_review_comments": [
+    "BoardSketch base path typo (fixed). The main agent's smoke test did not exercise save.",
+    "tactical_routes.py is 1541 lines; split the MVC endpoints into their own module (>700-line guideline)",
+    "The MVC keyword regex is duplicated in StartIncidentCard, BenchmarksBar and the backend MVC_TYPES, and the lists differ. Centralise it (e.g. expose the keyword lists in /tactical/settings)."
+  ],
+  "updated_files": ["/app/frontend/src/components/tactical/BoardSketch.js", "/app/backend/tests/test_mvc_board_sketch.py"],
+  "success_rate": {"backend": "100% (smoke script + 7/7 pytest)", "frontend": "100% of requested flows after the BoardSketch fix (it failed before the fix)"},
+  "test_credentials": "Admin 100001 / admin123 (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "Created test incidents (MVC #2026-0006 via UI; Structure/Hazmat/Brush TEST_ reg via API). All deleted at the end, together with the sample ced4c0b7 incident and the leftover 'I-35 NB MM 120' #2026-0004 (607ac7f0).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Board sketch uses /api/tactical/ics-attachments/incident/{id} (the router prefix is /tactical). MVC benchmarks need an assigned unit first (POST /incidents/{id}/units/{uid}/assign {group_id}). The worksheet popup writes an iframe with a blob: URL into about:blank. The AAR is reached via /reports?type=tactical&start=2026-01-01&auto=1, then click the incident card (#number).",
+  "rca of the issue": "BoardSketch.js built its URLs as '/ics-attachments/incident/...', but ics_forms_routes.py uses APIRouter(prefix='/tactical'), and the other callers (IcsFormsDialog, SharedFormViewer) use '/tactical/ics-attachments/...'. Reproduced: a direct POST to /api/ics-attachments/incident/{id} returned 404 {detail:'Not Found'}. Mitigation: added the '/tactical' prefix. Verified that save shows the success toast, board-sketch-count shows 1, reopening restores the stamp, and ICS 201 lists 'Board sketch HHMM.png' with the Box 4 map badge."
+}

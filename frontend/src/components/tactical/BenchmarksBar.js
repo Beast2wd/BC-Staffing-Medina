@@ -19,7 +19,7 @@ export const HAZMAT_BENCHMARKS = [
 ];
 export const isBrush = (inc) => /brush|grass|wildland|vegetation/i.test(inc?.incident_type || '');
 export const isHazmat = (inc) => /hazmat|hazardous|chemical|spill|leak|release/i.test(inc?.incident_type || '');
-export const isMvc = (inc) => /mvc|mva|extrication|rollover|pin-in|pin in|collision|crash|accident/i.test(inc?.incident_type || '');
+export const isMvc = (inc) => /mvc|mva|extrication|rollover|pin-in|pin in|collision|crash|accident/i.test(inc?.incident_type || '') && !isHazmat(inc) && !isBrush(inc);
 // MVC / extrication: [key, label, requiredGroups, targetMinutesFromDispatch]
 export const MVC_BENCHMARKS = [
   ['sizeup', 'Size-Up Complete', [], 2], ['stabilized', 'Vehicle Stabilized', [], 5], ['access', 'Patient Access', [], 5],
@@ -68,7 +68,8 @@ export const BenchmarksBar = ({ incident, act }) => {
         const b = done[key];
         const blocker = !b && !closed ? benchmarkBlocker(incident, keys, key) : null;
         const tgt = !b && !closed ? targetState(incident, target) : null;
-        const cutting = blocker && mvc && MVC_CUTTING.includes(key);
+        const cutting = blocker && mvc && MVC_CUTTING.includes(key) && blocker.startsWith('Verify');
+        const sub = b ? `${fmtClock(b.at)} · ${b.by}` : [blocker, target ? `target < ${target} min${tgt === 'over' ? ' · OVER' : ''}` : (blocker ? '' : 'tap to stamp')].filter(Boolean).join(' · ');
         return (
           <button key={key} type="button" disabled={closed} title={blocker || (target ? `Target < ${target} min from dispatch` : '')} data-blocked={blocker ? 'true' : 'false'} data-target={tgt || ''}
             onClick={() => blocker ? toast.warning(blocker, { description: cutting ? 'Finish the hazard checklist in the MVC panel, or tap "Emergency extrication override" there to cut now.' : 'Benchmarks are stamped only when a company is assigned to that task.' }) : act('post', `/benchmarks/${key}/toggle`)} data-testid={`benchmark-${key}`} data-done={b ? 'true' : 'false'}
@@ -76,7 +77,7 @@ export const BenchmarksBar = ({ incident, act }) => {
             {b ? <CheckCircle2 className="h-5 w-5 text-emerald-400" /> : cutting ? <AlertTriangle className="h-5 w-5 text-red-400" /> : blocker ? <Lock className="h-4 w-4 text-zinc-600" /> : <Circle className={`h-5 w-5 ${tgt === 'over' ? 'text-red-400' : tgt === 'warn' ? 'text-amber-400' : 'text-zinc-500'}`} />}
             <span className="leading-tight">
               <span className="block font-heading uppercase tracking-wide text-sm">{label}</span>
-              <span className="block text-[11px] tabular-nums opacity-80">{b ? `${fmtClock(b.at)} · ${b.by}` : blocker || (target ? `target < ${target} min${tgt === 'over' ? ' · OVER' : ''}` : 'tap to stamp')}</span>
+              <span className="block text-[11px] tabular-nums opacity-80">{sub}</span>
             </span>
           </button>
         );

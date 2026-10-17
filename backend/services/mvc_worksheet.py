@@ -52,6 +52,8 @@ def build_mvc_worksheet(inc: dict, tz_min: int = 0) -> bytes:
     bench_t = Table([[head("1 · TIME &amp; BENCHMARK TRACKING", half - 2)]] + bench_rows, colWidths=[half - 2], style=TableStyle([("GRID", (0, 1), (-1, -1), 0.4, colors.HexColor("#9ca3af")), ("LEFTPADDING", (0, 0), (-1, -1), 2), ("TOPPADDING", (0, 1), (-1, -1), 1.8), ("BOTTOMPADDING", (0, 1), (-1, -1), 1.8)]))
     ov = m.get("hazard_override")
     haz_rows = [[check(hz.get(k), lbl)] for k, lbl in HAZARDS]
+    for past in (m.get("override_log") or [])[-2:]:
+        haz_rows.append([Paragraph(f"<font color='#b91c1c'>Override {clock(past.get('at'))}–{clock(past.get('withdrawn_at'))} {past.get('by', '')} — {past.get('reason') or 'no reason given'}</font>", B)])
     if ov:
         haz_rows.append([Paragraph(f"<font color='#b91c1c'><b>EMERGENCY OVERRIDE</b> {clock(ov.get('at'))} {ov.get('by', '')} — {ov.get('reason') or 'no reason given'}</font>", B)])
     haz_t = Table([[head("2 · SAFETY &amp; HAZARD CHECKLIST (verify before cutting)", half - 2)]] + haz_rows, colWidths=[half - 2], style=TableStyle([("GRID", (0, 1), (-1, -1), 0.4, colors.HexColor("#9ca3af")), ("LEFTPADDING", (0, 0), (-1, -1), 2), ("TOPPADDING", (0, 1), (-1, -1), 1.3), ("BOTTOMPADDING", (0, 1), (-1, -1), 1.3)]))
