@@ -1,0 +1,60 @@
+import { useEffect, useState } from 'react';
+import { PenTool, Loader2, Images } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '../ui/button';
+import { SketchPad } from './SketchPad';
+import { plumeFrom } from './IcsAttachments';
+import { useAuth } from '../../context/AuthContext';
+
+// Incident sketch straight from the board (no ICS 201 needed). Saved to the incident's map / sketch attachments, so it also
+// fills box 4 if the IC later prints a 201. Reopening restores the latest board sketch with every stamp still movable.
+export const BoardSketch = ({ incident }) => {
+  const { api } = useAuth();
+  const base = `/ics-attachments/incident/${incident.id}`;
+  const [items, setItems] = useState([]);
+  const [mapId, setMapId] = useState(null);
+  const [sketch, setSketch] = useState(null); // { initial?, replace? }
+  const [busy, setBusy] = useState(false);
+  const [plume, setPlume] = useState(null);
+  const un = incident.hazmat?.material?.un;
+  useEffect(() => { if (!un) { setPlume(null); return; } api.get(`/tactical/erg/${un}`).then(r => setPlume(plumeFrom(r.data))).catch(() => setPlume(null)); }, [api, un]);
+  const load = () => api.get(base).then(r => { setItems(r.data.items || []); setMapId(r.data.map_id || null); }).catch(() => setItems([]));
+  useEffect(() => { load(); }, [incident.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const latest = [...items].reverse().find(a => a.editable);
+  const open = async () => {
+    if (incident.locked) { toast.error('Worksheet is locked — the sketch is read-only'); return; }
+    if (!latest) { setSketch({}); return; }
+    setBusy(true);
+    try { const r = await api.get(`${base}/${latest.id}/sketch`); setSketch({ initial: r.data.strokes, replace: latest.id }); }
+    catch { setSketch({}); }
+    finally { setBusy(false); }
+  };
+  const save = async (blob, strokes) => {
+    const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }).replace(/[^0-9]/g, '');
+    const fd = new FormData(); fd.append('file', new File([blob], `Board sketch ${stamp}.png`, { type: 'image/png' })); fd.append('sketch', JSON.stringify({ v: 1, strokes }));
+    try {
+      const r = await api.post(base, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      if (sketch?.replace) await api.delete(`${base}/${sketch.replace}`).catch(() => {});
+      if (!mapId || mapId === sketch?.replace) await api.post(`${base}/${r.data.id}/map`).catch(() => {});
+      toast.success('Incident sketch saved — it prints in box 4 of the ICS 201');
+      load();
+    } catch (e) { toast.error(e?.response?.data?.detail || 'Could not save the sketch'); throw e; }
+  };
+  const view = async () => {
+    const pics = items.filter(a => a.content_type !== 'application/pdf');
+    const a = pics[pics.length - 1]; if (!a) return;
+    const r = await api.get(`${base}/${a.id}`, { responseType: 'blob' });
+    const url = URL.createObjectURL(r.data); window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+  const count = items.filter(a => a.content_type !== 'application/pdf').length;
+  return (
+    <>
+      <Button size="sm" onClick={open} disabled={busy} title={latest ? 'Reopen the incident sketch' : 'Draw an incident sketch'} className={`h-10 gap-2 bg-zinc-900 border font-heading uppercase tracking-wider ${incident.locked ? 'border-zinc-700 text-zinc-500' : 'hover:bg-zinc-800 border-emerald-500/60 text-emerald-200'}`} data-testid="board-sketch-btn" data-has-sketch={latest ? 'true' : 'false'}>
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenTool className="h-4 w-4" />} Sketch{count > 0 && <span className="rounded bg-emerald-700/70 px-1.5 text-[10px] text-white" data-testid="board-sketch-count">{count}</span>}
+      </Button>
+      {count > 0 && <Button size="sm" variant="ghost" onClick={view} title="View the latest sketch / photo" className="h-10 px-2 text-emerald-200" data-testid="board-sketch-view"><Images className="h-4 w-4" /></Button>}
+      <SketchPad open={!!sketch} onOpenChange={(o) => !o && setSketch(null)} onSave={save} initial={sketch?.initial} plume={plume}
+        backLabel="Back to board" title="Incident sketch" saveLabel="Save sketch" description="Draw the scene with a finger, Apple Pencil or mouse — every stamp is available. Saved on this incident and fills box 4 of the ICS 201 when printed." />
+    </>
+  );
+};

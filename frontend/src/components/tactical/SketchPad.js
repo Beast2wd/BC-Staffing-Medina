@@ -8,13 +8,13 @@ import { STAMPS, STAMP_GROUPS, DEFAULT_LABEL, drawStamp, drawSelection, hitStamp
 
 const previewStamp = (el, kind) => { const c = el.getContext('2d'); c.clearRect(0, 0, 28, 28); drawStamp(c, { kind, x: 14, y: 14, s: kind === 'wind' ? 8 : kind === 'plume' ? 3.4 : kind === 'building' || kind.startsWith('zone_') ? 7 : kind === 'decon' ? 8 : kind.startsWith('exp_') ? 12 : kind === 'text' ? 30 : 16, dx: 10, dy: 0, label: kind === 'text' ? 'Aa' : undefined }); };
 const LABEL_CAPTION = { text: 'Text', building: 'Name', cp: 'Label' };
-const LABEL_HINT = { text: 'Street name or note', building: 'Optional (e.g. Residence, Bldg 2)', cp: 'e.g. CP / BC1' };
+const LABEL_HINT = { text: 'Street name or note', building: 'Optional (e.g. Residence, Bldg 2)', cp: 'e.g. CP / BC1', vehicle: 'V1', block: 'E10', patient: 'P1' };
 
 const COLORS = [['#111111', 'Black'], ['#dc2626', 'Red'], ['#2563eb', 'Blue'], ['#16a34a', 'Green'], ['#ea580c', 'Orange']];
 const W = 1600, H = 1100; // landscape, letter-ish aspect — exported as the map page
 
 // Finger / Apple Pencil / mouse sketch pad for the ICS 201 map. Saves a PNG through onSave(blob).
-export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plume }) => {
+export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plume, backLabel = 'Back to ICS form', title = 'Map / Sketch', description = 'Draw with a finger, Apple Pencil or mouse. Saved as a photo on this ICS 201 and printed with the form.', saveLabel = 'Save to form' }) => {
   const canvas = useRef(null);
   const ctx = useRef(null);
   const strokes = useRef([]);
@@ -204,10 +204,10 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plu
       <DialogContent className="top-2 max-h-[calc(100dvh-1rem)] max-w-[96vw] translate-y-0 gap-3 overflow-y-auto p-3 sm:max-w-5xl sm:p-4 data-[state=open]:slide-in-from-top-0 data-[state=closed]:slide-out-to-top-0" data-testid="sketch-pad">
         <DialogHeader className="space-y-0.5">
           <div className="flex items-center gap-3 pr-8">
-            <Button type="button" size="sm" variant="outline" onClick={back} className="gap-1.5" data-testid="sketch-back"><ArrowLeft className="h-4 w-4" /> Back to ICS form</Button>
-            <DialogTitle className="font-heading uppercase tracking-wide">Map / Sketch</DialogTitle>
+            <Button type="button" size="sm" variant="outline" onClick={back} className="gap-1.5" data-testid="sketch-back"><ArrowLeft className="h-4 w-4" /> {backLabel}</Button>
+            <DialogTitle className="font-heading uppercase tracking-wide">{title}</DialogTitle>
           </div>
-          <DialogDescription className="text-xs">Draw with a finger, Apple Pencil or mouse. Saved as a photo on this ICS 201 and printed with the form.</DialogDescription>
+          <DialogDescription className="text-xs">{description}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap items-center gap-2" data-testid="sketch-tools">
           {COLORS.map(([c, name]) => <button key={c} type="button" title={name} onClick={() => { setColor(c); setEraser(false); setStamp(null); setEditing(null); redraw(); }} className={`h-8 w-8 rounded-full border-2 ${color === c && !eraser && !stamp ? 'border-white scale-110' : 'border-zinc-700'}`} style={{ background: c }} data-testid={`sketch-color-${name.toLowerCase()}`} />)}
@@ -216,7 +216,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plu
           <Button type="button" size="sm" variant={eraser ? 'default' : 'outline'} onClick={() => { setEraser(v => !v); setStamp(null); setEditing(null); redraw(); }} className="gap-1" data-testid="sketch-eraser">{eraser ? <Pen className="h-4 w-4" /> : <Eraser className="h-4 w-4" />} {eraser ? 'Pen' : 'Eraser'}</Button>
           <Button type="button" size="sm" variant="outline" onClick={undo} disabled={!count} className="gap-1" data-testid="sketch-undo"><Undo2 className="h-4 w-4" /> Undo</Button>
           <Button type="button" size="sm" variant="outline" onClick={clear} disabled={!count} className="gap-1 text-red-300" data-testid="sketch-clear"><Trash2 className="h-4 w-4" /> Clear</Button>
-          <Button type="button" size="sm" onClick={save} disabled={saving || (!count && !hasBg)} className="ml-auto gap-1 bg-sky-700 hover:bg-sky-600" data-testid="sketch-save">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save to form</Button>
+          <Button type="button" size="sm" onClick={save} disabled={saving || (!count && !hasBg)} className="ml-auto gap-1 bg-sky-700 hover:bg-sky-600" data-testid="sketch-save">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} {saveLabel}</Button>
         </div>
         <div className="flex flex-col gap-1.5" data-testid="sketch-stamps">
           {STAMP_GROUPS.map(([g, keys]) => (
@@ -261,7 +261,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plu
           <AlertDialogContent data-testid="sketch-leave-dialog">
             <AlertDialogHeader>
               <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
-              <AlertDialogDescription>This sketch hasn't been saved to the form yet. Go back and lose it, or stay and tap "Save to form".</AlertDialogDescription>
+              <AlertDialogDescription>This sketch hasn't been saved yet. Go back and lose it, or stay and tap "{saveLabel}".</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel data-testid="sketch-leave-stay">Stay</AlertDialogCancel>

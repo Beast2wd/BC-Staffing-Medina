@@ -16,6 +16,7 @@ from tenant_utils import add_tenant_to_query, get_tenant_id
 from websocket_manager import manager
 from services import erg_service
 from services.hazmat_worksheet import build_hazmat_worksheet
+from services.mvc_worksheet import build_mvc_worksheet
 
 router = APIRouter(prefix="/tactical", tags=["tactical"])
 
@@ -27,9 +28,11 @@ TEMPLATES = {  # order = order shown under "Board layout"
     "standard": ["Staging", "Fire Attack", "Search & Rescue", "Ventilation", "Water Supply", "RIT", "Rehab", "Medical", "Division A", "Division B", "Division C", "Division D"],
     "brush": ["Staging", "Left Flank", "Right Flank", "Head", "Structure Protection", "Water Supply / Tenders", "Lookout", "Rehab", "Medical"],
     "hazmat": ["Staging", "Hazmat Group / Entry", "Backup Team", "Decon", "Research & Monitoring", "Site Access / Isolation", "Medical / Rehab", "Protective Actions (Evac / Shelter)", "Fire Protection / Water Supply"],
+    "mvc": ["Staging", "Extrication Group", "Medical Group / Triage", "Hazard Control / Fire", "Traffic / Blocking", "Transport", "LZ / Air Medical", "Rehab"],
 }
 BRUSH_TYPES = ("brush", "grass", "wildland", "vegetation")
 HAZMAT_TYPES = ("hazmat", "hazardous", "chemical", "spill", "leak", "release")
+MVC_TYPES = ("mvc", "mva", "extrication", "rollover", "pin-in", "pin in", "collision", "crash", "accident")
 
 
 def is_brush(inc: dict) -> bool:
@@ -40,8 +43,16 @@ def is_hazmat(inc: dict) -> bool:
     return any(w in (inc.get("incident_type") or "").lower() for w in HAZMAT_TYPES)
 
 
+def is_mvc(inc: dict) -> bool:
+    return any(w in (inc.get("incident_type") or "").lower() for w in MVC_TYPES)
+
+
 def new_hazmat_state() -> dict:
     return {"material": {}, "zones": {}, "ppe": {}, "tactics": {"checks": {}, "decon_plan": ""}, "comms": {"notifications": {}}, "entries": [], "weather_log": []}
+
+
+def new_mvc_state() -> dict:
+    return {"vehicles": [], "patients": [], "hazards": {}, "hazard_override": None, "blocking": {}, "lz": {}}
 DEFAULT_SETTINGS = {"par_interval_min": 30, "default_template": "standard", "custom_groups": []}
 STRATEGIES = {"offensive", "defensive", "transitional"}
 
@@ -282,6 +293,8 @@ async def create_incident(data: IncidentCreate, user: dict = Depends(require_rol
         names = TEMPLATES["brush"]  # brush/grass boards get flank-based divisions
     if data.template == "standard" and any(w in data.incident_type.lower() for w in HAZMAT_TYPES):
         names = TEMPLATES["hazmat"]  # hazmat boards get zone / entry / decon groups
+    if data.template == "standard" and any(w in data.incident_type.lower() for w in MVC_TYPES):
+        names = TEMPLATES["mvc"]  # MVC boards get extrication / triage / blocking / LZ groups
     year = datetime.now(timezone.utc).year
     last = await db.tactical_incidents.find_one({"tenant_id": tenant_id, "number": {"$regex": f"^{year}-"}}, {"_id": 0, "number": 1}, sort=[("number", -1)])
     count = int(last["number"].split("-")[1]) if last else 0
@@ -299,6 +312,7 @@ async def create_incident(data: IncidentCreate, user: dict = Depends(require_rol
         "benchmarks": [], "par_runs": [], "mayday": None, "mayday_history": [], "strategy_history": [], "strategy_changed_at": None, "command_unit": None, "priority_focus": None, "updated_at": ts,
         "brush": {"checklist": {}, "weather_log": [], "briefing": {}} if any(w in data.incident_type.lower() for w in BRUSH_TYPES) else None,
         "hazmat": new_hazmat_state() if any(w in data.incident_type.lower() for w in HAZMAT_TYPES) else None,
+        "mvc": new_mvc_state() if any(w in data.incident_type.lower() for w in MVC_TYPES) else None,
     }
     if data.start_timer:
         inc["timeline"].append(entry("timer", "Incident timer started", by))
@@ -655,6 +669,11 @@ BRUSH_LABEL = dict(BRUSH_BENCHMARKS)
 HAZMAT_BENCHMARKS = [("isolate", "Site Isolated & Zones Set"), ("identify", "Product Identified"), ("assess", "Hazard / Risk Assessed"), ("ppe", "PPE Level Selected"),
                      ("notify", "Notifications Made"), ("control", "Release Controlled"), ("decon", "Decon Operational"), ("turnover", "Scene Turned Over")]
 HAZMAT_LABEL = dict(HAZMAT_BENCHMARKS)
+# MVC / extrication benchmarks — size-up → stabilize → access → disentangle → extricate → control (targets in minutes from dispatch)
+MVC_BENCHMARKS = [("sizeup", "Size-Up Complete"), ("stabilized", "Vehicle Stabilized"), ("access", "Patient Access"), ("disentangle", "Disentanglement Done"),
+                  ("extricated", "All Patients Extricated"), ("control", "Under Control / Terminated")]
+MVC_LABEL = dict(MVC_BENCHMARKS)
+MVC_CUTTING = ("disentangle", "extricated")  # verify the hazard checklist before cutting (or log an emergency override)
 BRUSH_CHECKLIST = [("iap", "IAP communicated"), ("staging", "Staging area established"), ("preplans", "Pre-plans / IRPG used"), ("weather", "Weather updates to all personnel"),
                    ("boundaries", "Division boundaries communicated"), ("lookouts", "Lookouts / patrol downwind"), ("complexity", "Incident complexity analysis done"),
                    ("origin", "Protect area of origin"), ("redflag", "Red-flag tactical pause (1330–1630)"), ("briefings", "Frequent briefings"), ("logistics", "Logistical support"),
@@ -664,7 +683,7 @@ BRIEFING_FIELDS = ("situation", "mission", "communication", "service", "risk", "
 
 
 def bench_labels(inc: dict) -> dict:
-    return BRUSH_LABEL if is_brush(inc) else HAZMAT_LABEL if is_hazmat(inc) else BENCH_LABEL
+    return BRUSH_LABEL if is_brush(inc) else HAZMAT_LABEL if is_hazmat(inc) else MVC_LABEL if is_mvc(inc) else BENCH_LABEL
 # A benchmark can only be stamped once a company is working the matching task (group name keywords); [] = any assigned company.
 BENCH_REQUIRES = {"360": [], "supply": ["water supply", "supply"], "water": ["fire attack", "attack"], "primary": ["search"], "secondary": ["search"],
                   "control": ["fire attack", "attack"], "utilities": ["utilit"], "loss": ["salvage", "loss", "overhaul"]}
@@ -675,6 +694,12 @@ def benchmark_blocker(inc: dict, key: str) -> Optional[str]:
     working = [u for u in inc.get("units", []) if u.get("status") == "assigned" and u.get("group_id") in groups]
     if not working:
         return "Assign a company to the board first"
+    if is_mvc(inc):
+        if key in MVC_CUTTING:
+            missing = mvc_hazards_missing(inc)
+            if missing:
+                return f"Verify before cutting: {', '.join(missing)} — or log an emergency extrication override in the hazard checklist"
+        return None
     if is_brush(inc) or is_hazmat(inc):
         return None  # brush / hazmat benchmarks only need a company working
     keys = BENCH_REQUIRES.get(key, [])
@@ -1037,6 +1062,252 @@ async def hazmat_worksheet_pdf(incident_id: str, tz: int = 0, user: dict = Depen
     hazmat_state(inc)
     pdf = build_hazmat_worksheet(inc, max(-840, min(840, tz)))
     return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="hazmat-worksheet-{inc.get("number", incident_id)}.pdf"'})
+
+
+# ---------- MVC / extrication panel: vehicles, hazard checklist, patients w/ entrapment clock, blocking plan, LZ ----------
+MVC_HAZARDS = [("blocking", "Apparatus blocking / traffic control (workspace shielded)"), ("line", "Charged protection line deployed (1¾\" or dry chem)"),
+               ("battery", "12V battery disconnected"), ("hv", "High-voltage system isolated (EV / hybrid)"), ("stab", "Vehicle stabilized (4-point crib / chocks / struts)"),
+               ("srs", "SRS / airbag systems checked (peel & peek)"), ("glass", "Glass management completed"), ("fuel", "Fuel / fluid leaks controlled"), ("tools", "Tool staging area established (tarp, tools idled)")]
+MVC_HAZARD_LABEL = dict(MVC_HAZARDS)
+MVC_CRITICAL = ("blocking", "line", "battery", "stab", "srs")  # must be verified before cutting; "hv" joins the list when an EV / hybrid is on scene
+MVC_FIELDS = {"blocking": ("plan", "apparatus", "upstream", "notes"), "lz": ("requested", "location", "contact", "eta", "unit")}
+MVC_TRIAGE = ("", "R", "Y", "G", "B")
+MVC_VEHICLE_TYPES = ("", "Sedan", "SUV", "Pickup", "Van", "EV", "Hybrid", "Commercial / Truck", "Bus", "Motorcycle", "Other")
+MVC_POSITIONS = ("", "On wheels", "On side", "On roof", "Over embankment", "Into structure / pole", "Under-ride")
+ENTRAP_MIN = 20
+
+
+def mvc_state(inc: dict) -> dict:
+    if not is_mvc(inc):
+        raise HTTPException(status_code=400, detail="Not an MVC / extrication board")
+    if not inc.get("mvc"):
+        inc["mvc"] = new_mvc_state()
+    return inc["mvc"]
+
+
+def mvc_hazards_missing(inc: dict) -> List[str]:
+    m = inc.get("mvc") or {}
+    if m.get("hazard_override"):
+        return []
+    hz = m.get("hazards") or {}
+    need = list(MVC_CRITICAL) + (["hv"] if any(v.get("type") in ("EV", "Hybrid") for v in m.get("vehicles") or []) else [])
+    return [MVC_HAZARD_LABEL[k].split(" (")[0] for k in need if not hz.get(k)]
+
+
+def mvc_item(items: list, item_id: str, what: str) -> dict:
+    x = next((i for i in items if i["id"] == item_id), None)
+    if not x:
+        raise HTTPException(status_code=404, detail=f"{what} not found")
+    return x
+
+
+def active_only(inc: dict) -> None:
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+
+
+class MvcField(BaseModel):
+    section: str
+    field: str
+    text: str = ""
+
+
+class MvcVehicle(BaseModel):
+    type: Optional[str] = None
+    stabilization: Optional[str] = None
+    position: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class MvcPatient(BaseModel):
+    vehicle: Optional[str] = None
+    location: Optional[str] = None
+    condition: Optional[str] = None
+    triage: Optional[str] = None
+    plan: Optional[str] = None
+    entrapped: Optional[bool] = None
+
+
+class MvcTransport(BaseModel):
+    unit: str = ""
+    destination: str = ""
+
+
+class MvcOverride(BaseModel):
+    reason: str = ""
+
+
+def _txt(v, n=200):
+    return (v or "").strip()[:n]
+
+
+@router.patch("/incidents/{incident_id}/mvc/field")
+async def mvc_field(incident_id: str, data: MvcField, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if data.field not in MVC_FIELDS.get(data.section, ()):
+        raise HTTPException(status_code=404, detail="Unknown MVC field")
+    m = mvc_state(inc)
+    prev = m.setdefault(data.section, {}).get(data.field)
+    m[data.section][data.field] = _txt(data.text, 400)
+    log = None
+    if data.section == "lz" and data.field == "requested" and m["lz"]["requested"] != prev and m["lz"]["requested"]:
+        log = entry("alarm" if m["lz"]["requested"] == "Y" else "note", "AIR MEDICAL REQUESTED — establish LZ" if m["lz"]["requested"] == "Y" else "Air medical not requested", who(user))
+    elif data.section == "blocking" and data.field == "plan" and m["blocking"]["plan"] != prev and m["blocking"]["plan"]:
+        log = entry("assign", f"BLOCKING PLAN — {m['blocking']['plan']}", who(user))
+    return await save(inc, user, log)
+
+
+@router.post("/incidents/{incident_id}/mvc/vehicles")
+async def mvc_vehicle_add(incident_id: str, data: MvcVehicle, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    active_only(inc)
+    m = mvc_state(inc)
+    if data.type and data.type not in MVC_VEHICLE_TYPES:
+        raise HTTPException(status_code=400, detail="Unknown vehicle type")
+    n = max([v.get("num", 0) for v in m["vehicles"]] + [0]) + 1
+    v = {"id": str(uuid.uuid4()), "num": n, "label": f"V{n}", "type": _txt(data.type, 40), "stabilization": _txt(data.stabilization), "position": _txt(data.position, 60), "notes": _txt(data.notes, 300), "at": now_iso(), "by": who(user)}
+    m["vehicles"].append(v)
+    hv = " — HIGH-VOLTAGE: isolate before cutting" if v["type"] in ("EV", "Hybrid") else ""
+    return await save(inc, user, entry("alarm" if hv else "note", f"VEHICLE {v['label']} — {v['type'] or 'type TBD'}{(' · ' + v['position']) if v['position'] else ''}{hv}", who(user)))
+
+
+@router.patch("/incidents/{incident_id}/mvc/vehicles/{vid}")
+async def mvc_vehicle_patch(incident_id: str, vid: str, data: MvcVehicle, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    v = mvc_item(mvc_state(inc)["vehicles"], vid, "Vehicle")
+    upd = {k: _txt(val, 300) for k, val in data.model_dump().items() if val is not None}
+    if "type" in upd and upd["type"] not in MVC_VEHICLE_TYPES:
+        raise HTTPException(status_code=400, detail="Unknown vehicle type")
+    log = entry("alarm", f"VEHICLE {v['label']} is {upd['type']} — HIGH-VOLTAGE: isolate before cutting", who(user)) if upd.get("type") in ("EV", "Hybrid") and v.get("type") != upd["type"] else None
+    v.update(upd)
+    return await save(inc, user, log)
+
+
+@router.delete("/incidents/{incident_id}/mvc/vehicles/{vid}")
+async def mvc_vehicle_delete(incident_id: str, vid: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    m = mvc_state(inc)
+    v = mvc_item(m["vehicles"], vid, "Vehicle")
+    m["vehicles"] = [x for x in m["vehicles"] if x["id"] != vid]
+    return await save(inc, user, entry("note", f"Vehicle {v['label']} removed from the board", who(user)))
+
+
+@router.post("/incidents/{incident_id}/mvc/patients")
+async def mvc_patient_add(incident_id: str, data: MvcPatient, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    active_only(inc)
+    m = mvc_state(inc)
+    if data.triage and data.triage not in MVC_TRIAGE:
+        raise HTTPException(status_code=400, detail="Triage tag must be R, Y, G or B")
+    n = max([p.get("num", 0) for p in m["patients"]] + [0]) + 1
+    ts = now_iso()
+    p = {"id": str(uuid.uuid4()), "num": n, "label": f"P{n}", "vehicle": _txt(data.vehicle, 20), "location": _txt(data.location, 80), "condition": _txt(data.condition, 300), "triage": data.triage or "",
+         "plan": _txt(data.plan, 200), "entrapped": bool(data.entrapped), "entrapped_at": ts if data.entrapped else None, "extricated_at": None, "transported_at": None, "transport_unit": "", "destination": "", "at": ts, "by": who(user)}
+    m["patients"].append(p)
+    text = f"PATIENT {p['label']}" + (f" ({p['vehicle']})" if p["vehicle"] else "") + (f" — triage {p['triage']}" if p["triage"] else "") + (f" — {p['condition']}" if p["condition"] else "")
+    if p["entrapped"]:
+        text += f" — ENTRAPPED, {ENTRAP_MIN}-min clock started"
+    return await save(inc, user, entry("alarm" if p["entrapped"] or p["triage"] == "R" else "note", text, who(user)))
+
+
+@router.patch("/incidents/{incident_id}/mvc/patients/{pid}")
+async def mvc_patient_patch(incident_id: str, pid: str, data: MvcPatient, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    p = mvc_item(mvc_state(inc)["patients"], pid, "Patient")
+    upd = {k: v for k, v in data.model_dump().items() if v is not None and k != "entrapped"}
+    if "triage" in upd and upd["triage"] not in MVC_TRIAGE:
+        raise HTTPException(status_code=400, detail="Triage tag must be R, Y, G or B")
+    log = entry("alarm" if upd.get("triage") == "R" else "note", f"PATIENT {p['label']} re-triaged {p.get('triage') or '—'} → {upd['triage'] or '—'}", who(user)) if "triage" in upd and upd["triage"] != p.get("triage") else None
+    p.update({k: (_txt(v, 300) if isinstance(v, str) and k != "triage" else v) for k, v in upd.items()})
+    return await save(inc, user, log)
+
+
+@router.post("/incidents/{incident_id}/mvc/patients/{pid}/entrapped")
+async def mvc_patient_entrapped(incident_id: str, pid: str, user: dict = Depends(require_role(OFFICERS))):
+    """Toggle entrapment — starts (or clears) the 20-minute extrication clock."""
+    inc = await load_incident(incident_id, user)
+    active_only(inc)
+    p = mvc_item(mvc_state(inc)["patients"], pid, "Patient")
+    if p.get("entrapped"):
+        p["entrapped"], p["entrapped_at"] = False, None
+        return await save(inc, user, entry("note", f"PATIENT {p['label']} — entrapment cleared (not trapped)", who(user)))
+    p["entrapped"], p["entrapped_at"], p["extricated_at"] = True, now_iso(), None
+    return await save(inc, user, entry("alarm", f"PATIENT {p['label']} ENTRAPPED — {ENTRAP_MIN}-min extrication clock started", who(user)))
+
+
+@router.post("/incidents/{incident_id}/mvc/patients/{pid}/extricated")
+async def mvc_patient_extricated(incident_id: str, pid: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    active_only(inc)
+    p = mvc_item(mvc_state(inc)["patients"], pid, "Patient")
+    if p.get("extricated_at"):
+        p["extricated_at"] = None
+        return await save(inc, user, entry("note", f"PATIENT {p['label']} — extrication stamp cleared", who(user)))
+    p["extricated_at"] = now_iso()
+    mins = round((datetime.fromisoformat(p["extricated_at"]) - datetime.fromisoformat(p.get("entrapped_at") or p["at"])).total_seconds() / 60)
+    over = " — OVER the 20-minute target" if p.get("entrapped") and mins > ENTRAP_MIN else ""
+    return await save(inc, user, entry("par", f"PATIENT {p['label']} EXTRICATED after {mins} min{over}", who(user)))
+
+
+@router.post("/incidents/{incident_id}/mvc/patients/{pid}/transported")
+async def mvc_patient_transported(incident_id: str, pid: str, data: Optional[MvcTransport] = None, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    data = data or MvcTransport()
+    p = mvc_item(mvc_state(inc)["patients"], pid, "Patient")
+    if p.get("transported_at"):
+        p["transported_at"] = None
+        return await save(inc, user, entry("note", f"PATIENT {p['label']} — transport stamp cleared", who(user)))
+    p["transported_at"], p["transport_unit"], p["destination"] = now_iso(), _txt(data.unit, 60), _txt(data.destination, 120)
+    return await save(inc, user, entry("par", f"PATIENT {p['label']} TRANSPORTED" + (f" by {p['transport_unit']}" if p["transport_unit"] else "") + (f" → {p['destination']}" if p["destination"] else ""), who(user)))
+
+
+@router.delete("/incidents/{incident_id}/mvc/patients/{pid}")
+async def mvc_patient_delete(incident_id: str, pid: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    m = mvc_state(inc)
+    p = mvc_item(m["patients"], pid, "Patient")
+    m["patients"] = [x for x in m["patients"] if x["id"] != pid]
+    return await save(inc, user, entry("note", f"Patient {p['label']} removed from the tracker", who(user)))
+
+
+@router.post("/incidents/{incident_id}/mvc/hazards/{key}/toggle")
+async def mvc_hazard(incident_id: str, key: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    active_only(inc)
+    if key not in MVC_HAZARD_LABEL:
+        raise HTTPException(status_code=404, detail="Unknown hazard check")
+    hz = mvc_state(inc)["hazards"]
+    if hz.get(key):
+        hz[key] = None
+        log = entry("note", f"Hazard check cleared: {MVC_HAZARD_LABEL[key]}", who(user))
+    else:
+        hz[key] = {"at": now_iso(), "by": who(user)}
+        log = entry("benchmark", f"HAZARD VERIFIED — {MVC_HAZARD_LABEL[key]}", who(user))
+    return await save(inc, user, log)
+
+
+@router.post("/incidents/{incident_id}/mvc/hazards/override")
+async def mvc_override(incident_id: str, data: Optional[MvcOverride] = None, user: dict = Depends(require_role(OFFICERS))):
+    """Emergency extrication: IC accepts the risk and cuts before every hazard is verified. Logged with reason; tap again to withdraw."""
+    data = data or MvcOverride()
+    inc = await load_incident(incident_id, user)
+    active_only(inc)
+    m = mvc_state(inc)
+    if m.get("hazard_override"):
+        m["hazard_override"] = None
+        return await save(inc, user, entry("note", "Emergency extrication override withdrawn — hazard checklist applies again", who(user)))
+    missing = mvc_hazards_missing(inc)
+    m["hazard_override"] = {"at": now_iso(), "by": who(user), "reason": _txt(data.reason, 300), "unverified": missing}
+    return await save(inc, user, entry("mayday", f"EMERGENCY EXTRICATION OVERRIDE by {who(user)} — cutting with unverified: {', '.join(missing) or 'none'}" + (f" — {m['hazard_override']['reason']}" if m["hazard_override"]["reason"] else ""), who(user)))
+
+
+@router.get("/incidents/{incident_id}/mvc/worksheet.pdf")
+async def mvc_worksheet_pdf(incident_id: str, tz: int = 0, user: dict = Depends(get_current_user)):
+    """One-page vehicle extrication tactical worksheet for the command post clipboard."""
+    inc = await load_incident(incident_id, user)
+    mvc_state(inc)
+    pdf = build_mvc_worksheet(inc, max(-840, min(840, tz)))
+    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="mvc-worksheet-{inc.get("number", incident_id)}.pdf"'})
 
 
 @router.get("/erg/search")

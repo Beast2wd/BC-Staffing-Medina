@@ -5,6 +5,7 @@ import { Printer, Flame, Clock, Users, ClipboardCheck, Siren, CheckCircle2, Radi
 import { fmtClock, fmtClockSec, elapsedSec, fmtElapsed } from '../tactical/tacticalUtils';
 import { BRUSH_CHECKLIST, BRIEFING } from '../tactical/BrushPanel';
 import { HazmatReport } from './HazmatReport';
+import { MvcReport } from './MvcReport';
 
 // ICS forms filled on this incident (+ shared forms tagged to it) — each opens the filled FEMA / NIMS PDF
 const IcsFormsList = ({ incidentId }) => {
@@ -71,6 +72,7 @@ const AfterActionReport = ({ inc }) => {
       </Section>
 
       {inc.hazmat && <HazmatReport inc={inc} Section={Section} />}
+      {inc.mvc && <MvcReport inc={inc} Section={Section} />}
 
       {inc.brush && (
         <Section title="Wildland checklist, weather & briefing" icon={Flame} testid="aar-brush">

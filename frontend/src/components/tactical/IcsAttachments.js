@@ -12,7 +12,7 @@ const fmtSize = (n) => n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.
 // ICS 201 map / sketch attachments — a photo of the whiteboard sketch or a PDF site plan. Printed with the form.
 // ERG distances → plume stamp parameters (feet) so the wedge and isolation ring draw to proportion.
 const toFt = (t) => { const m = /([\d.]+)\s*(mi|ft|m|km)/i.exec(t || ''); if (!m) return null; const v = parseFloat(m[1]); return { mi: v * 5280, ft: v, m: v * 3.28, km: v * 3280 }[m[2].toLowerCase()]; };
-const plumeFrom = (erg) => {
+export const plumeFrom = (erg) => {
   const d = erg?.distances; if (!d?.small) return null;
   const hwy = d.table3?.find(r => /highway/i.test(r.container)) || d.table3?.[0];
   const useT3 = /table 3/i.test(d.large?.day || '') && hwy;

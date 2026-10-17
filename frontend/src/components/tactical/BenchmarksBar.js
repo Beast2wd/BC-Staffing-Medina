@@ -1,4 +1,4 @@
-import { CheckCircle2, Circle, Lock } from 'lucide-react';
+import { CheckCircle2, Circle, Lock, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { fmtClock } from './tacticalUtils';
 
@@ -19,15 +19,30 @@ export const HAZMAT_BENCHMARKS = [
 ];
 export const isBrush = (inc) => /brush|grass|wildland|vegetation/i.test(inc?.incident_type || '');
 export const isHazmat = (inc) => /hazmat|hazardous|chemical|spill|leak|release/i.test(inc?.incident_type || '');
+export const isMvc = (inc) => /mvc|mva|extrication|rollover|pin-in|pin in|collision|crash|accident/i.test(inc?.incident_type || '');
+// MVC / extrication: [key, label, requiredGroups, targetMinutesFromDispatch]
+export const MVC_BENCHMARKS = [
+  ['sizeup', 'Size-Up Complete', [], 2], ['stabilized', 'Vehicle Stabilized', [], 5], ['access', 'Patient Access', [], 5],
+  ['disentangle', 'Disentanglement Done', [], 20], ['extricated', 'All Patients Extricated', [], null], ['control', 'Under Control / Terminated', [], null],
+];
+export const MVC_CUTTING = ['disentangle', 'extricated'];
+export const MVC_CRITICAL = ['blocking', 'line', 'battery', 'stab', 'srs'];
+export const MVC_HAZARD_SHORT = { blocking: 'Blocking', line: 'Protection line', battery: '12V battery', hv: 'High-voltage', stab: 'Stabilization', srs: 'SRS / airbags', glass: 'Glass', fuel: 'Fuel / leaks', tools: 'Tool staging' };
+export const mvcHazardsMissing = (inc) => {
+  const m = inc?.mvc; if (!m || m.hazard_override) return [];
+  const need = [...MVC_CRITICAL, ...((m.vehicles || []).some(v => v.type === 'EV' || v.type === 'Hybrid') ? ['hv'] : [])];
+  return need.filter(k => !m.hazards?.[k]).map(k => MVC_HAZARD_SHORT[k]);
+};
 export const hasWeather = (inc) => isBrush(inc) || isHazmat(inc);
 export const wxOf = (inc) => (isHazmat(inc) ? inc?.hazmat : inc?.brush) || { weather_log: [] };
-export const benchmarksFor = (inc) => (isBrush(inc) ? BRUSH_BENCHMARKS : isHazmat(inc) ? HAZMAT_BENCHMARKS : BENCHMARKS);
+export const benchmarksFor = (inc) => (isBrush(inc) ? BRUSH_BENCHMARKS : isHazmat(inc) ? HAZMAT_BENCHMARKS : isMvc(inc) ? MVC_BENCHMARKS : BENCHMARKS);
 
 // Mirrors the server rule: a benchmark needs a company working the matching task ([] = any assigned company).
-export const benchmarkBlocker = (incident, keys) => {
+export const benchmarkBlocker = (incident, keys, key) => {
   const groups = incident.groups || [];
   const working = (incident.units || []).filter(u => u.status === 'assigned');
   if (!working.length) return 'Assign a company first';
+  if (isMvc(incident)) { const miss = MVC_CUTTING.includes(key) ? mvcHazardsMissing(incident) : []; return miss.length ? `Verify before cutting: ${miss.join(', ')}` : null; }
   if (!keys.length || isBrush(incident) || isHazmat(incident)) return null;
   if (working.some(u => keys.some(k => (u.task || '').toLowerCase().includes(k)))) return null;
   const match = groups.filter(g => keys.some(k => g.name.toLowerCase().includes(k)));
@@ -35,23 +50,33 @@ export const benchmarkBlocker = (incident, keys) => {
   return working.some(u => match.some(g => g.id === u.group_id)) ? null : `Needs a company in ${match[0].name}`;
 };
 
+// Minutes from the incident clock to a benchmark target: 'ok' | 'warn' (≥80 %) | 'over' — MVC boards only.
+const targetState = (incident, target) => {
+  if (!target || !incident.started_at) return null;
+  const mins = (Date.now() - new Date(incident.started_at)) / 60000;
+  return mins > target ? 'over' : mins > target * 0.8 ? 'warn' : 'ok';
+};
+
 // Tap to stamp a tactical benchmark (time + who); tap again to clear.
 export const BenchmarksBar = ({ incident, act }) => {
   const done = Object.fromEntries((incident.benchmarks || []).map(b => [b.key, b]));
   const closed = incident.status !== 'active';
+  const mvc = isMvc(incident);
   return (
-    <div className="flex flex-wrap gap-2" data-testid="benchmarks-bar" data-brush={isBrush(incident) ? 'true' : 'false'} data-hazmat={isHazmat(incident) ? 'true' : 'false'}>
-      {benchmarksFor(incident).map(([key, label, keys]) => {
+    <div className="flex flex-wrap gap-2" data-testid="benchmarks-bar" data-brush={isBrush(incident) ? 'true' : 'false'} data-hazmat={isHazmat(incident) ? 'true' : 'false'} data-mvc={mvc ? 'true' : 'false'}>
+      {benchmarksFor(incident).map(([key, label, keys, target]) => {
         const b = done[key];
-        const blocker = !b && !closed ? benchmarkBlocker(incident, keys) : null;
+        const blocker = !b && !closed ? benchmarkBlocker(incident, keys, key) : null;
+        const tgt = !b && !closed ? targetState(incident, target) : null;
+        const cutting = blocker && mvc && MVC_CUTTING.includes(key);
         return (
-          <button key={key} type="button" disabled={closed} title={blocker || ''} data-blocked={blocker ? 'true' : 'false'}
-            onClick={() => blocker ? toast.warning(blocker, { description: 'Benchmarks are stamped only when a company is assigned to that task.' }) : act('post', `/benchmarks/${key}/toggle`)} data-testid={`benchmark-${key}`} data-done={b ? 'true' : 'false'}
-            className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${b ? 'border-emerald-500/70 bg-emerald-500/15 text-emerald-200' : blocker ? 'border-zinc-800 bg-zinc-950/40 text-zinc-500' : 'border-zinc-700 bg-zinc-900/60 text-zinc-300 hover:border-zinc-500'} disabled:opacity-70`}>
-            {b ? <CheckCircle2 className="h-5 w-5 text-emerald-400" /> : blocker ? <Lock className="h-4 w-4 text-zinc-600" /> : <Circle className="h-5 w-5 text-zinc-500" />}
+          <button key={key} type="button" disabled={closed} title={blocker || (target ? `Target < ${target} min from dispatch` : '')} data-blocked={blocker ? 'true' : 'false'} data-target={tgt || ''}
+            onClick={() => blocker ? toast.warning(blocker, { description: cutting ? 'Finish the hazard checklist in the MVC panel, or tap "Emergency extrication override" there to cut now.' : 'Benchmarks are stamped only when a company is assigned to that task.' }) : act('post', `/benchmarks/${key}/toggle`)} data-testid={`benchmark-${key}`} data-done={b ? 'true' : 'false'}
+            className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${b ? 'border-emerald-500/70 bg-emerald-500/15 text-emerald-200' : cutting ? 'border-red-500/60 bg-red-950/30 text-red-200' : blocker ? 'border-zinc-800 bg-zinc-950/40 text-zinc-500' : tgt === 'over' ? 'border-red-500/70 bg-red-950/40 text-red-100' : tgt === 'warn' ? 'border-amber-400/70 bg-amber-950/30 text-amber-100' : 'border-zinc-700 bg-zinc-900/60 text-zinc-300 hover:border-zinc-500'} disabled:opacity-70`}>
+            {b ? <CheckCircle2 className="h-5 w-5 text-emerald-400" /> : cutting ? <AlertTriangle className="h-5 w-5 text-red-400" /> : blocker ? <Lock className="h-4 w-4 text-zinc-600" /> : <Circle className={`h-5 w-5 ${tgt === 'over' ? 'text-red-400' : tgt === 'warn' ? 'text-amber-400' : 'text-zinc-500'}`} />}
             <span className="leading-tight">
               <span className="block font-heading uppercase tracking-wide text-sm">{label}</span>
-              <span className="block text-[11px] tabular-nums opacity-80">{b ? `${fmtClock(b.at)} · ${b.by}` : blocker || 'tap to stamp'}</span>
+              <span className="block text-[11px] tabular-nums opacity-80">{b ? `${fmtClock(b.at)} · ${b.by}` : blocker || (target ? `target < ${target} min${tgt === 'over' ? ' · OVER' : ''}` : 'tap to stamp')}</span>
             </span>
           </button>
         );

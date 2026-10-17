@@ -21,9 +21,15 @@ export const STAMPS = {
   decon: { label: 'Decon', group: 'Hazmat', hint: 'Tap to place the decon corridor — rotate to line it up' },
   cp: { label: 'CP', group: 'Hazmat', hint: 'Tap to place the command post (upwind / uphill)', editable: true, max: 12 },
   plume: { label: 'Plume', group: 'Hazmat', hint: 'Tap the release point and drag downwind — wedge and isolation ring scale from the ERG protective-action distance' },
+  vehicle: { label: 'Vehicle', group: 'MVC', hint: 'Tap to place a vehicle — type its # (V1), rotate to match its resting position', editable: true, max: 6 },
+  block: { label: 'Blocking rig', group: 'MVC', hint: 'Tap to place the blocking apparatus — type the unit (E10), rotate to angle it', editable: true, max: 8 },
+  cones: { label: 'Cones', group: 'MVC', hint: 'Tap to place a cone taper — rotate to run it upstream' },
+  patient: { label: 'Patient', group: 'MVC', hint: 'Tap to mark a patient — type P1 / P2', editable: true, max: 4 },
+  lz: { label: 'LZ', group: 'MVC', hint: 'Tap to mark the helicopter landing zone' },
+  tools: { label: 'Tool stage', group: 'MVC', hint: 'Tap to place the tool staging tarp' },
 };
-export const STAMP_GROUPS = ['Structure', 'Units', 'Sides', 'Exposures', 'Hazards', 'Hazmat', 'Text'].map(g => [g, Object.keys(STAMPS).filter(k => STAMPS[k].group === g)]);
-export const DEFAULT_LABEL = { engine: 'E', truck: 'T', command: 'IC', rescue: 'R', medic: 'M', brush: 'BR', text: 'TEXT', cp: 'CP' };
+export const STAMP_GROUPS = ['Structure', 'Units', 'Sides', 'Exposures', 'Hazards', 'Hazmat', 'MVC', 'Text'].map(g => [g, Object.keys(STAMPS).filter(k => STAMPS[k].group === g)]);
+export const DEFAULT_LABEL = { engine: 'E', truck: 'T', command: 'IC', rescue: 'R', medic: 'M', brush: 'BR', text: 'TEXT', cp: 'CP', vehicle: 'V1', block: 'BLOCK', patient: 'P1' };
 const ZONE_STYLE = { zone_hot: ['rgba(220,38,38,0.16)', '#dc2626', 'HOT'], zone_warm: ['rgba(245,158,11,0.18)', '#d97706', 'WARM'], zone_cold: ['rgba(22,163,74,0.16)', '#16a34a', 'COLD'] };
 const UNIT_COLORS = { engine: ['#dc2626', '#7f1d1d'], truck: ['#dc2626', '#7f1d1d'], command: ['#16a34a', '#14532d'], rescue: ['#1d4ed8', '#1e3a8a'], medic: ['#0e7490', '#164e63'], brush: ['#65a30d', '#365314'] };
 
@@ -108,6 +114,49 @@ export const drawStamp = (c, st) => {
     c.fillStyle = '#065f46'; c.strokeStyle = '#ecfdf5';
     c.beginPath(); c.roundRect(-hw, -hh, hw * 2, hh * 2, 6); c.fill(); c.stroke();
     text(c, t, 0, 0, px);
+  } else if (kind === 'vehicle') { // car footprint seen from above: body, cabin, windshield line; label on the hood
+    const w = s * 1.1, h = s * 0.55, t = (st.label || '').trim() || DEFAULT_LABEL.vehicle;
+    st.w = w; st.h = h;
+    c.fillStyle = '#e2e8f0'; c.strokeStyle = '#1e293b'; c.lineWidth = 4;
+    c.beginPath(); c.roundRect(-w, -h, w * 2, h * 2, h * 0.5); c.fill(); c.stroke();
+    c.fillStyle = '#94a3b8'; c.beginPath(); c.roundRect(-w * 0.35, -h * 0.8, w * 0.95, h * 1.6, 8); c.fill(); c.stroke();
+    c.beginPath(); c.moveTo(-w * 0.35, -h * 0.8); c.lineTo(-w * 0.15, -h * 0.8); c.lineTo(-w * 0.15, h * 0.8); c.lineTo(-w * 0.35, h * 0.8); c.stroke();
+    text(c, t, -w * 0.62, 0, s * 0.3, '#0f172a');
+  } else if (kind === 'block') { // blocking apparatus: long rig box with red / white chevrons on the rear
+    const w = s * 1.6, h = s * 0.5, t = (st.label || '').trim() || DEFAULT_LABEL.block;
+    st.w = w; st.h = h;
+    c.fillStyle = '#b91c1c'; c.strokeStyle = '#450a0a'; c.lineWidth = 4;
+    c.beginPath(); c.roundRect(-w, -h, w * 2, h * 2, 6); c.fill(); c.stroke();
+    c.save(); c.beginPath(); c.rect(w * 0.55, -h, w * 0.45, h * 2); c.clip();
+    c.strokeStyle = '#fde047'; c.lineWidth = 6;
+    for (let i = -3; i < 4; i++) { c.beginPath(); c.moveTo(w * 0.55 + i * 14, -h); c.lineTo(w * 0.55 + i * 14 + h * 2, h); c.stroke(); }
+    c.restore();
+    text(c, t, -w * 0.2, 0, s * 0.36);
+  } else if (kind === 'cones') { // cone taper running along +x
+    st.w = s * 1.5; st.h = s * 0.45;
+    for (let i = 0; i < 4; i++) {
+      const x = -s * 1.2 + i * s * 0.8, y = -s * 0.3 + i * s * 0.2;
+      c.fillStyle = '#f97316'; c.strokeStyle = '#7c2d12'; c.lineWidth = 3;
+      c.beginPath(); c.moveTo(x, y - s * 0.28); c.lineTo(x + s * 0.2, y + s * 0.18); c.lineTo(x - s * 0.2, y + s * 0.18); c.closePath(); c.fill(); c.stroke();
+    }
+  } else if (kind === 'patient') { // patient marker: pink disc with P# label
+    const t = (st.label || '').trim() || DEFAULT_LABEL.patient;
+    st.w = s * 0.5; st.h = s * 0.5;
+    c.fillStyle = '#f43f5e'; c.strokeStyle = '#fff'; c.lineWidth = 4;
+    c.beginPath(); c.arc(0, 0, s * 0.45, 0, Math.PI * 2); c.fill(); c.stroke();
+    text(c, t, 0, 0, s * 0.4);
+  } else if (kind === 'lz') { // landing zone: green ring with H
+    st.w = s * 0.8; st.h = s * 0.8;
+    c.fillStyle = 'rgba(22,163,74,0.2)'; c.strokeStyle = '#15803d'; c.lineWidth = 6; c.setLineDash([10, 6]);
+    c.beginPath(); c.arc(0, 0, s * 0.75, 0, Math.PI * 2); c.fill(); c.stroke(); c.setLineDash([]);
+    text(c, 'H', 0, 0, s * 0.9, '#14532d');
+    text(c, 'LZ', 0, s * 0.95, s * 0.3, '#14532d');
+  } else if (kind === 'tools') { // tool staging tarp
+    const w = s * 0.9, h = s * 0.6;
+    st.w = w; st.h = h;
+    c.fillStyle = 'rgba(37,99,235,0.3)'; c.strokeStyle = '#1d4ed8'; c.lineWidth = 4;
+    c.fillRect(-w, -h, w * 2, h * 2); c.strokeRect(-w, -h, w * 2, h * 2);
+    text(c, 'TOOLS', 0, 0, s * 0.34, '#1e3a8a');
   } else if (kind === 'text') { // free text with a white halo so it reads over photos and lines
     const t = (st.label || '').trim() || DEFAULT_LABEL.text, px = s * 0.5;
     c.font = `bold ${px}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';

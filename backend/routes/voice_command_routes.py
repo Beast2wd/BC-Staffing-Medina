@@ -258,7 +258,7 @@ TACTICAL WORKSHEET (ICS command board) orders — only when the officer is talki
 - {{"type":"tactical_assign", "unit_id", "group_id"}}  — "assign/move/send Engine 10 to fire attack", "put Ladder 10 in staging", "Engine 11 to RIT"
 - {{"type":"tactical_release", "unit_id"}}  — "release Engine 10", "Engine 10 is available / cleared"
 - {{"type":"tactical_par"}}  — "run a PAR", "start PAR", "personnel accountability report"
-- {{"type":"tactical_benchmark", "key": one of {json.dumps([k for k, _ in TACTICAL_BENCHMARKS])}}}  — "360 complete", "water supply established / hydrant secured / supply line charged" => "supply", "water on the fire" => "water", "primary all clear", "secondary all clear", "fire under control", "utilities secured", "loss stopped". On a BRUSH / GRASS fire board the keys are instead {json.dumps([k for k, _ in BRUSH_BENCHMARKS_VOICE])}: "recon done/complete" => "recon", "life safety addressed" => "life", "anchor point established" => "anchor", "all flanks contained / fire contained" => "flanks", "mop-up done/complete" => "mopup", "customer okay / homeowner contacted" => "customer"
+- {{"type":"tactical_benchmark", "key": one of {json.dumps([k for k, _ in TACTICAL_BENCHMARKS])}}}  — "360 complete", "water supply established / hydrant secured / supply line charged" => "supply", "water on the fire" => "water", "primary all clear", "secondary all clear", "fire under control", "utilities secured", "loss stopped". On a BRUSH / GRASS fire board the keys are instead {json.dumps([k for k, _ in BRUSH_BENCHMARKS_VOICE])}: "recon done/complete" => "recon", "life safety addressed" => "life", "anchor point established" => "anchor", "all flanks contained / fire contained" => "flanks", "mop-up done/complete" => "mopup", "customer okay / homeowner contacted" => "customer". On an MVC / EXTRICATION board the keys are {json.dumps([k for k, _ in MVC_BENCHMARKS_VOICE])}: "size-up complete" => "sizeup", "vehicle stabilized / cribbed" => "stabilized", "patient access" => "access", "disentanglement done / patient free" => "disentangle", "all patients extricated / out of the car" => "extricated", "under control" => "control"
 - {{"type":"tactical_strategy", "strategy":"offensive"|"defensive"|"transitional"}}  — "go defensive", "switch to offensive"
 - {{"type":"tactical_mayday", "unit_id"|null, "member": string|null}}  — "mayday", "mayday Engine 10", "mayday, firefighter Lopez down"
 - {{"type":"tactical_command", "unit_id"}}  — "Engine 11 assume command", "Engine 11 has command", "put Ladder 10 in command"
@@ -290,6 +290,17 @@ TACTICAL_BENCHMARKS = [("360", "360° Complete"), ("supply", "Water Supply Estab
                        ("secondary", "Secondary All Clear"), ("control", "Under Control"), ("utilities", "Utilities Secured"), ("loss", "Loss Stopped")]
 BRUSH_BENCHMARKS_VOICE = [("recon", "Recon Done"), ("life", "Life Safety Addressed"), ("anchor", "Anchor Point Established"), ("flanks", "All Flanks Contained"),
                           ("mopup", "Mop-Up Done"), ("customer", "Customer OK")]
+MVC_BENCHMARKS_VOICE = [("sizeup", "Size-Up Complete"), ("stabilized", "Vehicle Stabilized"), ("access", "Patient Access"), ("disentangle", "Disentanglement Done"),
+                        ("extricated", "All Patients Extricated"), ("control", "Under Control / Terminated")]
+
+
+def bench_table_for(t: dict) -> list:
+    kind = (t.get("incident_type") or "").lower()
+    if any(w in kind for w in ("brush", "grass", "wildland", "vegetation")):
+        return BRUSH_BENCHMARKS_VOICE
+    if any(w in kind for w in ("mvc", "mva", "extrication", "rollover", "pin-in", "pin in", "collision", "crash", "accident")):
+        return MVC_BENCHMARKS_VOICE
+    return TACTICAL_BENCHMARKS
 
 
 ICS_CODES = list(ICS_FORMS.keys())
@@ -392,11 +403,10 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
     if typ == "tactical_par":
         return {**base, "type": "tactical_par", "summary": f"Run a PAR on {sum(1 for u in units.values() if u.get('status') in ('staging', 'assigned', 'command'))} units on scene"}
     if typ == "tactical_benchmark":
-        brush = any(w in (t.get("incident_type") or "").lower() for w in ("brush", "grass", "wildland", "vegetation"))
-        table = dict(BRUSH_BENCHMARKS_VOICE if brush else TACTICAL_BENCHMARKS)
+        table = dict(bench_table_for(t))
         label = table.get(o.get("key"))
         if not label:
-            hint = "recon done, life safety, anchor point, all flanks contained, mop-up done, or customer OK" if brush else "360, water on fire, primary or secondary all clear, under control, utilities, or loss stopped"
+            hint = " / ".join(lbl.lower() for _, lbl in bench_table_for(t))
             return {"type": "invalid", "problem": f"Which benchmark — {hint}?"}
         return {**base, "type": "tactical_benchmark", "key": o["key"], "summary": f"Mark benchmark: {label}"}
     if typ == "tactical_strategy":
@@ -406,8 +416,7 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
         return {**base, "type": "tactical_strategy", "strategy": st, "summary": f"Switch strategy to {st.upper()}"}
     if typ == "tactical_tapout":
         done_keys = {b["key"] for b in t.get("benchmarks", [])}
-        brush = any(w in (t.get("incident_type") or "").lower() for w in ("brush", "grass", "wildland", "vegetation"))
-        open_marks = [label for key, label in (BRUSH_BENCHMARKS_VOICE if brush else TACTICAL_BENCHMARKS) if key not in done_keys]
+        open_marks = [label for key, label in bench_table_for(t) if key not in done_keys]
         mins = None
         if t.get("started_at"):
             try:
