@@ -3,6 +3,7 @@ import { Camera, FileImage, FileText, Loader2, Trash2, Upload, Map, PenTool, Sta
 import { toast } from 'sonner';
 import { Button } from '../ui/button';
 import { SketchPad } from './SketchPad';
+import { openSketchWindow, sketchChannel } from './sketchWindow';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ui/alert-dialog';
 import { fmtClock } from './tacticalUtils';
 
@@ -39,6 +40,14 @@ export const IcsAttachments = ({ api, baseUrl, locked, onMapChange, hazmat }) =>
   };
   const load = () => api.get(baseUrl).then(r => { setItems(r.data.items); setMapId(r.data.map_id); }).catch(() => setItems([]));
   useEffect(() => { load(); }, [baseUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the stand-alone sketch window saves here — refresh when it tells us (or when this tab regains focus)
+  useEffect(() => {
+    const ch = sketchChannel(); const onMsg = (e) => { if (e.data?.base === baseUrl) load(); }; ch?.addEventListener('message', onMsg);
+    window.addEventListener('focus', load);
+    return () => { ch?.removeEventListener('message', onMsg); ch?.close(); window.removeEventListener('focus', load); };
+  }, [baseUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Sketching happens in its own browser window so the IC can flip between the form and the sketch; inline dialog only if the popup is blocked.
+  const openSketch = (att, bgAtt, inline) => { if (!openSketchWindow({ base: baseUrl, att, bg: bgAtt, un: hazmat?.material?.un, mode: 'form' })) inline(); };
   useEffect(() => {
     (items || []).filter(a => a.content_type.startsWith('image/') && !thumbs[a.id]).forEach(a => {
       api.get(`${baseUrl}/${a.id}`, { responseType: 'blob' }).then(r => setThumbs(t => ({ ...t, [a.id]: URL.createObjectURL(r.data) }))).catch(() => {});
@@ -63,10 +72,10 @@ export const IcsAttachments = ({ api, baseUrl, locked, onMapChange, hazmat }) =>
     // sketches on a blank grid stay editable (strokes + stamps kept); drawings over a photo are flattened
     await upload(new File([blob], `Sketch ${stamp}.png`, { type: 'image/png' }), sketch?.replace, sketch?.background ? null : JSON.stringify({ v: 1, strokes }));
   };
-  const reopen = async (a) => {
+  const reopen = (a) => openSketch(a.id, null, async () => {
     try { const r = await api.get(`${baseUrl}/${a.id}/sketch`); setSketch({ initial: r.data.strokes, replace: a.id }); }
     catch { toast.error('Could not reopen this sketch'); }
-  };
+  });
   const open = async (a) => {
     const r = await api.get(`${baseUrl}/${a.id}`, { responseType: 'blob' });
     const url = URL.createObjectURL(r.data); window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -85,7 +94,7 @@ export const IcsAttachments = ({ api, baseUrl, locked, onMapChange, hazmat }) =>
           <div className="ml-auto flex gap-2">
             <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { upload(e.target.files?.[0]).catch(() => {}); e.target.value = ''; }} data-testid="ics-attach-camera-input" />
             <input ref={fileRef} type="file" accept={ACCEPT} className="hidden" onChange={e => { upload(e.target.files?.[0]).catch(() => {}); e.target.value = ''; }} data-testid="ics-attach-file-input" />
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => setSketch({})} className="gap-1.5 border-sky-500/60 text-sky-200" data-testid="ics-attach-draw"><PenTool className="h-4 w-4" /> Draw sketch</Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => openSketch(null, null, () => setSketch({}))} className="gap-1.5 border-sky-500/60 text-sky-200" title="Opens the sketch pad in its own window" data-testid="ics-attach-draw"><PenTool className="h-4 w-4" /> Draw sketch</Button>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => camRef.current?.click()} className="gap-1.5 sm:hidden" data-testid="ics-attach-camera"><Camera className="h-4 w-4" /> Photo</Button>
             <Button size="sm" disabled={busy} onClick={() => fileRef.current?.click()} className="gap-1.5 bg-sky-700 hover:bg-sky-600" data-testid="ics-attach-upload">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} Upload PDF / photo</Button>
           </div>
@@ -110,7 +119,7 @@ export const IcsAttachments = ({ api, baseUrl, locked, onMapChange, hazmat }) =>
               {!locked && <button type="button" onClick={() => setConfirm(a)} className="absolute right-1 top-1 rounded bg-black/70 p-1 text-red-300 hover:bg-red-600 hover:text-white" title="Remove" data-testid={`ics-attachment-delete-${a.id}`}><Trash2 className="h-4 w-4" /></button>}
               {!locked && thumbs[a.id] && (a.editable
                 ? <button type="button" onClick={() => reopen(a)} className="absolute left-1 top-1 flex items-center gap-1 rounded bg-sky-700/90 px-1.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-white hover:bg-sky-600" title="Reopen this sketch — stamps stay movable" data-testid={`ics-attachment-reopen-${a.id}`}><PenTool className="h-3.5 w-3.5" /> Edit</button>
-                : <button type="button" onClick={() => setSketch({ background: thumbs[a.id], replace: a.id })} className="absolute left-1 top-1 rounded bg-black/70 p-1 text-sky-200 hover:bg-sky-600 hover:text-white" title="Draw on this photo" data-testid={`ics-attachment-edit-${a.id}`}><PenTool className="h-4 w-4" /></button>)}
+                : <button type="button" onClick={() => openSketch(null, a.id, () => setSketch({ background: thumbs[a.id], replace: a.id }))} className="absolute left-1 top-1 rounded bg-black/70 p-1 text-sky-200 hover:bg-sky-600 hover:text-white" title="Draw on this photo" data-testid={`ics-attachment-edit-${a.id}`}><PenTool className="h-4 w-4" /></button>)}
               {!locked && a.content_type !== 'application/pdf' && a.id !== mapId && <button type="button" onClick={() => pickAsMap(a)} className="absolute bottom-12 left-1 z-10 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-200 hover:bg-sky-600 hover:text-white" data-testid={`ics-attachment-use-map-${a.id}`}><Star className="mr-0.5 inline h-3 w-3" /> Use in box 4</button>}
             </div>
           ))}

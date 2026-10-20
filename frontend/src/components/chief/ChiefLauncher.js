@@ -10,7 +10,7 @@ import { toast } from 'sonner';
 import { queryMicPermission, resolveMicGranted, micGrantedBefore, micTipDismissed, MIC_GRANTED_EVENT, isSafari, isIOSLike, isStandalone } from './micPermission';
 
 const OFFICER_ROLES = ['admin', 'battalion_chief', 'captain', 'lieutenant'];
-const NO_CHIEF = ['/login', '/', '/super-admin'];
+const NO_CHIEF = ['/login', '/', '/super-admin', '/command/sketch']; // the sketch window keeps the whole screen for drawing
 const FAB_HIDDEN_ON = ['/deputy-chief/day-of-staffing']; // page has its own header button; wake word still works there
 
 // Wake word only starts once the browser already remembers mic access, so a reload never pops the permission prompt.

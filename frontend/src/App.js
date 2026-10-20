@@ -31,6 +31,7 @@ import { DeploymentPage } from "./pages/battalion-chief/DeploymentPage";
 import { DayOfStaffingPage } from "./pages/deputy-chief/DayOfStaffingPage";
 import TacticalWorksheetPage from "./pages/command/TacticalWorksheetPage";
 import IcsFormsPage from "./pages/command/IcsFormsPage";
+import SketchWindowPage from "./pages/command/SketchWindowPage";
 import PersonalIcsFormsPage from "./pages/personnel/PersonalIcsFormsPage";
 import SharedIcsFormsPage from "./pages/personnel/SharedIcsFormsPage";
 import { CalendarViewPage } from "./pages/deputy-chief/CalendarViewPage";
@@ -219,6 +220,9 @@ const AppContent = () => {
           } />
           <Route path="/command/ics" element={
             <ProtectedRoute><IcsFormsPage /></ProtectedRoute>
+          } />
+          <Route path="/command/sketch" element={
+            <ProtectedRoute><SketchWindowPage /></ProtectedRoute>
           } />
           <Route path="/command/tactical" element={
             <ProtectedRoute><TacticalWorksheetPage /></ProtectedRoute>

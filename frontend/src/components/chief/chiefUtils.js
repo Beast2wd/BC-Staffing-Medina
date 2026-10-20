@@ -65,6 +65,12 @@ const executeTactical = async (api, o) => {
   if (o.type === 'tactical_tapout') { const { data } = await api.post(`${base}/tap-out`); return done(data, { announce: tapOutAnnouncement(data) }); }
   if (o.type === 'tactical_terminate') return done((await api.post(`${base}/terminate`)).data);
   if (o.type === 'tactical_note') return done((await api.post(`${base}/notes`, { text: o.text })).data);
+  if (o.type === 'tactical_patient_add') return done((await api.post(`${base}/mvc/patients`, { vehicle: o.vehicle, triage: o.triage, entrapped: o.entrapped, condition: o.condition })).data);
+  if (o.type === 'tactical_patient') {
+    if (o.action === 'triage') return done((await api.patch(`${base}/mvc/patients/${o.patient_id}`, { triage: o.triage })).data);
+    if (o.action === 'transported') return done((await api.post(`${base}/mvc/patients/${o.patient_id}/transported`, { unit: o.unit || '', destination: o.destination || '' })).data);
+    return done((await api.post(`${base}/mvc/patients/${o.patient_id}/${o.action}`)).data);
+  }
   if (o.type === 'tactical_reminders') return done((await api.post(`${base}/reminders`, { kind: o.kind, enabled: o.enabled })).data);
   if (o.type === 'tactical_irpg') { window.dispatchEvent(new CustomEvent('tactical-irpg', { detail: { target: o.target || '' } })); return { record_type: 'tactical', record_id: o.incident_id, lookup: true }; }
   if (o.type === 'tactical_ics') {

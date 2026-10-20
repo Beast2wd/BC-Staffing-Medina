@@ -268,6 +268,9 @@ TACTICAL WORKSHEET (ICS command board) orders — only when the officer is talki
 - {{"type":"tactical_irpg", "target"}}  — "open the IRPG", "open the IRPG to LCES", "pull up the 10 and 18", "IRPG fire behavior", "show me the medical incident report", "IRPG page 45", "look up escape routes in the IRPG". target = section name ("LCES", "10 & 18", "Fire Behavior", "Medical", "Briefing", "Risk Management"), a page number, or the search words; empty if just "open the IRPG". This is a read-only lookup on brush/grass fire boards.
 - {{"type":"tactical_ics", "code"}}  — "open ICS 214", "pull up the activity log", "open the general message form", "ICS two thirteen", "I need a 204". code is one of {json.dumps(ICS_CODES)} (match by number or by title: {ICS_TITLES}). Works WITH or WITHOUT an active board (never answer 'no active command board' for this one). Read-only lookup, no confirmation.
 - {{"type":"tactical_reminders", "kind", "enabled"}}  — kind "weather" | "par" | "all"; enabled false to cancel, true to turn back on. "cancel weather checks", "stop the weather reminders", "no more weather checks" => weather/false; "weather checks back on", "resume weather checks" => weather/true; "cancel PAR", "cancel the PARs", "stop PAR checks", "turn off the PAR timer", "cancel timer checks", "no more PAR prompts" => par/false; "PAR checks back on", "turn the PAR timer back on" => par/true; "cancel all checks / reminders / prompts" => all/false; "all checks back on" => all/true.
+- MVC / EXTRICATION boards only (a PATIENTS list is shown below when the board is an MVC board):
+  {{"type":"tactical_patient_add", "vehicle": "V1"|"V2"|"Pedestrian"|null, "triage": "R"|"Y"|"G"|"B"|null, "entrapped": true|false, "condition": string|null}}  — "add a patient in vehicle two, red, entrapped", "new patient, green, walking wounded", "we have a pedestrian, yellow". entrapped defaults false unless trapped/pinned/entrapped is said. red/immediate => "R", yellow/delayed => "Y", green/minor/walking => "G", black/deceased => "B".
+  {{"type":"tactical_patient", "patient_id", "action": "entrapped"|"extricated"|"transported"|"triage", "triage": "R"|"Y"|"G"|"B"|null, "unit": string|null, "destination": string|null}}  — "patient one is entrapped / pinned" => entrapped; "P2 is out / extricated / free" => extricated; "patient 1 transported by Medic 12 to University" => transported with unit "Medic 12", destination "University"; "patient two is red / upgrade P2 to red" => triage R. "patient one" / "P1" / "first patient" => the patient labelled P1 (use its patient_id).
 - "close out" / "close" / "that's all" / "never mind" on its own is NOT an order — it dismisses Chief: intent "unknown", clarification "Closing out." Never map it to tactical_terminate.
 
 Rules:
@@ -347,9 +350,15 @@ def tactical_block(ctx: dict) -> str:
     groups = "\n".join(f"  - group_id={g['id']} | {g['name']}" + (f" | supervisor {g['supervisor']}" if g.get("supervisor") else "") for g in t.get("groups", []))
     marks = ", ".join(b["label"] for b in t.get("benchmarks", [])) or "none yet"
     open_par = any(not r.get("completed_at") for r in t.get("par_runs", []))
+    mvc = ""
+    if t.get("mvc") is not None:
+        m = t["mvc"]
+        pts = "\n".join(f"  - patient_id={p['id']} | {p['label']}" + (f" in {p['vehicle']}" if p.get("vehicle") else "") + f" | triage {p.get('triage') or '-'} | {'ENTRAPPED since ' + p['entrapped_at'][11:16] + ' UTC' if p.get('entrapped') and not p.get('extricated_at') else 'extricated' if p.get('extricated_at') else 'not trapped'}" + (" | transported" if p.get("transported_at") else "") for p in m.get("patients", [])) or "  (none yet)"
+        vehs = ", ".join(f"{v['label']} {v.get('type') or ''}".strip() for v in m.get("vehicles", [])) or "none logged"
+        mvc = f"\nMVC / EXTRICATION BOARD — vehicles: {vehs}\nPATIENTS:\n{pts}\n"
     return mode + (f"TACTICAL WORKSHEET — ACTIVE command board #{t.get('number')} ({t.get('incident_type') or 'incident'}) at {t.get('address') or 'unknown address'} (incident_id={t['id']}), strategy {t.get('strategy') or 'not set'}, "
-            f"benchmarks done: {marks}{'; a PAR is in progress' if open_par else ''}{'; MAYDAY ACTIVE' if (t.get('mayday') or {}).get('active') else ''}{'; TAPPED OUT at ' + t['tapped_out_at'][11:16] + ' UTC (fire stopped, crews still on scene)' if t.get('tapped_out_at') else ''}.\nGROUPS:\n{groups}\nUNITS:\n{units}\n"
-            "Questions about the fireground ('who is in fire attack', 'how many units on scene', 'what benchmarks are done', 'who is in RIT') => intent question answered from this block.")
+            f"benchmarks done: {marks}{'; a PAR is in progress' if open_par else ''}{'; MAYDAY ACTIVE' if (t.get('mayday') or {}).get('active') else ''}{'; TAPPED OUT at ' + t['tapped_out_at'][11:16] + ' UTC (fire stopped, crews still on scene)' if t.get('tapped_out_at') else ''}.\nGROUPS:\n{groups}\nUNITS:\n{units}\n{mvc}"
+            "Questions about the fireground ('who is in fire attack', 'how many units on scene', 'what benchmarks are done', 'who is in RIT', 'how long has patient one been trapped') => intent question answered from this block.")
 
 
 def validate_tactical(o: dict, ctx: dict) -> dict:
@@ -437,6 +446,39 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
     if typ == "tactical_irpg":
         target = (o.get("target") or "").strip()
         return {**base, "type": "tactical_irpg", "target": target, "summary": f"Open the IRPG{' to ' + target if target else ''}"}
+    if typ in ("tactical_patient_add", "tactical_patient"):
+        if t.get("mvc") is None:
+            return {"type": "invalid", "problem": "Patient tracking is only on an MVC / extrication board."}
+        tri = {"R": "RED", "Y": "YELLOW", "G": "GREEN", "B": "BLACK"}
+        if typ == "tactical_patient_add":
+            triage = o.get("triage") if o.get("triage") in tri else None
+            veh = (o.get("vehicle") or "").strip() or None
+            cond = (o.get("condition") or "").strip() or None
+            n = len(t["mvc"].get("patients", [])) + 1
+            return {**base, "type": "tactical_patient_add", "vehicle": veh, "triage": triage, "entrapped": bool(o.get("entrapped")), "condition": cond,
+                    "summary": f"Add patient P{n}" + (f" in {veh}" if veh else "") + (f" — {tri[triage]}" if triage else "") + (" — ENTRAPPED, start the 20-minute clock" if o.get("entrapped") else "") + (f" — {cond}" if cond else "")}
+        p = next((x for x in t["mvc"].get("patients", []) if x["id"] == o.get("patient_id")), None)
+        if not p:
+            return {"type": "invalid", "problem": "Which patient — say the number, like patient one."}
+        act = o.get("action")
+        if act == "entrapped":
+            if p.get("entrapped") and not p.get("extricated_at"):
+                return {"type": "invalid", "problem": f"{p['label']} is already on the entrapment clock."}
+            return {**base, "type": "tactical_patient", "patient_id": p["id"], "action": "entrapped", "summary": f"{p['label']} ENTRAPPED — start the 20-minute extrication clock"}
+        if act == "extricated":
+            if p.get("extricated_at"):
+                return {"type": "invalid", "problem": f"{p['label']} is already marked extricated."}
+            return {**base, "type": "tactical_patient", "patient_id": p["id"], "action": "extricated", "summary": f"{p['label']} EXTRICATED — stop the clock"}
+        if act == "transported":
+            if p.get("transported_at"):
+                return {"type": "invalid", "problem": f"{p['label']} is already marked transported."}
+            unit, dest = (o.get("unit") or "").strip(), (o.get("destination") or "").strip()
+            return {**base, "type": "tactical_patient", "patient_id": p["id"], "action": "transported", "unit": unit, "destination": dest, "summary": f"{p['label']} TRANSPORTED" + (f" by {unit}" if unit else "") + (f" to {dest}" if dest else "")}
+        if act == "triage":
+            if o.get("triage") not in tri:
+                return {"type": "invalid", "problem": f"What triage tag for {p['label']} — red, yellow, green or black?"}
+            return {**base, "type": "tactical_patient", "patient_id": p["id"], "action": "triage", "triage": o["triage"], "summary": f"Re-triage {p['label']} to {tri[o['triage']]}"}
+        return {"type": "invalid", "problem": f"What should I do with {p['label']} — entrapped, extricated, transported or re-triage?"}
     return {"type": "invalid", "problem": "I didn't understand that fireground order."}
 
 
@@ -563,7 +605,7 @@ async def parse_command(
         raise HTTPException(status_code=400, detail="Invalid date")
     scope = add_tenant_to_query({}, current_user)
     ctx = await load_context(scope, date)
-    tproj = {"_id": 0, "id": 1, "number": 1, "address": 1, "groups": 1, "units": 1, "benchmarks": 1, "strategy": 1, "par_runs": 1, "mayday": 1, "status": 1, "command_unit": 1, "priority_focus": 1, "tapped_out_at": 1, "started_at": 1, "incident_type": 1, "locked": 1}
+    tproj = {"_id": 0, "id": 1, "number": 1, "address": 1, "groups": 1, "units": 1, "benchmarks": 1, "strategy": 1, "par_runs": 1, "mayday": 1, "status": 1, "command_unit": 1, "priority_focus": 1, "tapped_out_at": 1, "started_at": 1, "incident_type": 1, "locked": 1, "mvc": 1}
     # On the tactical worksheet Chief is scoped to THAT incident (fireground mode); elsewhere, the latest active board.
     ctx["tactical_only"] = bool(incident_id)
     ctx["tactical"] = (await db.tactical_incidents.find_one({**scope, "id": incident_id}, tproj)) if incident_id else await db.tactical_incidents.find_one({**scope, "status": "active"}, tproj, sort=[("created_at", -1)])

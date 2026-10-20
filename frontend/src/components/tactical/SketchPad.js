@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Eraser, Pen, Undo2, Trash2, Save, Loader2, ArrowLeft, X, Plus, Minus, RotateCcw, RotateCw } from 'lucide-react';
+import { Eraser, Pen, Undo2, Trash2, Save, Loader2, ArrowLeft, X, Plus, Minus, RotateCcw, RotateCw, Download } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ui/alert-dialog';
 import { Button } from '../ui/button';
@@ -13,8 +13,8 @@ const LABEL_HINT = { text: 'Street name or note', building: 'Optional (e.g. Resi
 const COLORS = [['#111111', 'Black'], ['#dc2626', 'Red'], ['#2563eb', 'Blue'], ['#16a34a', 'Green'], ['#ea580c', 'Orange']];
 const W = 1600, H = 1100; // landscape, letter-ish aspect — exported as the map page
 
-// Finger / Apple Pencil / mouse sketch pad for the ICS 201 map. Saves a PNG through onSave(blob).
-export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plume, backLabel = 'Back to ICS form', title = 'Map / Sketch', description = 'Draw with a finger, Apple Pencil or mouse. Saved as a photo on this ICS 201 and printed with the form.', saveLabel = 'Save to form' }) => {
+// Finger / Apple Pencil / mouse sketch pad for the ICS 201 map. Saves a PNG through onSave(blob). `standalone` fills its own browser window.
+export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plume, standalone = false, fileName = 'sketch', backLabel = 'Back to ICS form', title = 'Map / Sketch', description = 'Draw with a finger, Apple Pencil or mouse. Saved as a photo on this ICS 201 and printed with the form.', saveLabel = 'Save to form' }) => {
   const canvas = useRef(null);
   const ctx = useRef(null);
   const strokes = useRef([]);
@@ -192,23 +192,42 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plu
   const pickStamp = (k) => { setStamp(s => s === k ? null : k); setEraser(false); setEditing(null); setLabel(''); redraw(); };
   const showLabel = editKind && STAMPS[editKind].editable;
   const done = () => { setEditing(null); setLabel(''); redraw(); };
-  const save = () => {
-    setSaving(true); redraw(true);
+  const flatten = () => {
+    redraw(true);
     const out = document.createElement('canvas'); out.width = W; out.height = H;
     const oc = out.getContext('2d'); oc.fillStyle = '#ffffff'; oc.fillRect(0, 0, W, H); oc.drawImage(canvas.current, 0, 0); // flatten erased holes to white
-    const data = strokes.current.map(({ id, pen, w, h, ring, ...rest }) => rest); // drop per-session fields; keep strokes, stamps, labels, size, rotation
-    out.toBlob(async (blob) => { try { await onSave(blob, data); onOpenChange(false); } finally { setSaving(false); redraw(); } }, 'image/png');
+    return out;
   };
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="top-2 max-h-[calc(100dvh-1rem)] max-w-[96vw] translate-y-0 gap-3 overflow-y-auto p-3 sm:max-w-5xl sm:p-4 data-[state=open]:slide-in-from-top-0 data-[state=closed]:slide-out-to-top-0" data-testid="sketch-pad">
-        <DialogHeader className="space-y-0.5">
-          <div className="flex items-center gap-3 pr-8">
-            <Button type="button" size="sm" variant="outline" onClick={back} className="gap-1.5" data-testid="sketch-back"><ArrowLeft className="h-4 w-4" /> {backLabel}</Button>
-            <DialogTitle className="font-heading uppercase tracking-wide">{title}</DialogTitle>
-          </div>
-          <DialogDescription className="text-xs">{description}</DialogDescription>
-        </DialogHeader>
+  const save = () => {
+    setSaving(true);
+    const out = flatten();
+    const data = strokes.current.map(({ id, pen, w, h, ring, ...rest }) => rest); // drop per-session fields; keep strokes, stamps, labels, size, rotation
+    out.toBlob(async (blob) => { try { await onSave(blob, data); if (!standalone) onOpenChange(false); } catch { /* toast shown by caller */ } finally { setSaving(false); redraw(); } }, 'image/png');
+  };
+  // Save to device: iOS/iPadOS share sheet (Save to Files / Photos / AirDrop); desktop browsers download the PNG.
+  const [exporting, setExporting] = useState(false);
+  const download = () => {
+    setExporting(true);
+    flatten().toBlob(async (blob) => {
+      try {
+        const name = `${fileName}.png`, file = new File([blob], name, { type: 'image/png' });
+        if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+        const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+      } finally { setExporting(false); redraw(); }
+    }, 'image/png');
+  };
+  const header = (
+    <>
+      <div className="flex items-center gap-3 pr-8">
+        <Button type="button" size="sm" variant="outline" onClick={back} className="gap-1.5" data-testid="sketch-back"><ArrowLeft className="h-4 w-4" /> {backLabel}</Button>
+        {standalone ? <h1 className="font-heading text-lg uppercase tracking-wide" data-testid="sketch-title">{title}</h1> : <DialogTitle className="font-heading uppercase tracking-wide">{title}</DialogTitle>}
+      </div>
+      {standalone ? <p className="text-xs text-muted-foreground">{description}</p> : <DialogDescription className="text-xs">{description}</DialogDescription>}
+    </>
+  );
+  const body = (
+    <>
+        {standalone ? <div className="space-y-0.5">{header}</div> : <DialogHeader className="space-y-0.5">{header}</DialogHeader>}
         <div className="flex flex-wrap items-center gap-2" data-testid="sketch-tools">
           {COLORS.map(([c, name]) => <button key={c} type="button" title={name} onClick={() => { setColor(c); setEraser(false); setStamp(null); setEditing(null); redraw(); }} className={`h-8 w-8 rounded-full border-2 ${color === c && !eraser && !stamp ? 'border-white scale-110' : 'border-zinc-700'}`} style={{ background: c }} data-testid={`sketch-color-${name.toLowerCase()}`} />)}
           <span className="mx-1 h-6 w-px bg-zinc-700" />
@@ -216,12 +235,13 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plu
           <Button type="button" size="sm" variant={eraser ? 'default' : 'outline'} onClick={() => { setEraser(v => !v); setStamp(null); setEditing(null); redraw(); }} className="gap-1" data-testid="sketch-eraser">{eraser ? <Pen className="h-4 w-4" /> : <Eraser className="h-4 w-4" />} {eraser ? 'Pen' : 'Eraser'}</Button>
           <Button type="button" size="sm" variant="outline" onClick={undo} disabled={!count} className="gap-1" data-testid="sketch-undo"><Undo2 className="h-4 w-4" /> Undo</Button>
           <Button type="button" size="sm" variant="outline" onClick={clear} disabled={!count} className="gap-1 text-red-300" data-testid="sketch-clear"><Trash2 className="h-4 w-4" /> Clear</Button>
-          <Button type="button" size="sm" onClick={save} disabled={saving || (!count && !hasBg)} className="ml-auto gap-1 bg-sky-700 hover:bg-sky-600" data-testid="sketch-save">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} {saveLabel}</Button>
+          <Button type="button" size="sm" variant="outline" onClick={download} disabled={exporting || (!count && !hasBg)} className="ml-auto gap-1 border-emerald-500/60 text-emerald-200" title="Save the PNG to this device (iPad: Save to Files / Photos)" data-testid="sketch-download">{exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Save to device</Button>
+          <Button type="button" size="sm" onClick={save} disabled={saving || (!count && !hasBg)} className="gap-1 bg-sky-700 hover:bg-sky-600" data-testid="sketch-save">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} {saveLabel}</Button>
         </div>
-        <div className="flex flex-col gap-1.5" data-testid="sketch-stamps">
+        <div className={standalone ? 'flex flex-wrap items-center gap-x-1.5 gap-y-1' : 'flex flex-col gap-1.5'} data-testid="sketch-stamps">
           {STAMP_GROUPS.map(([g, keys]) => (
-            <div key={g} className="flex flex-wrap items-center gap-1.5" data-testid={`sketch-stamp-group-${g.toLowerCase()}`}>
-              <span className="w-[72px] shrink-0 text-[11px] uppercase tracking-wide text-muted-foreground">{g}</span>
+            <div key={g} className={`flex flex-wrap items-center gap-1.5 ${standalone ? 'mr-2' : ''}`} data-testid={`sketch-stamp-group-${g.toLowerCase()}`}>
+              <span className={`${standalone ? 'w-auto' : 'w-[72px]'} shrink-0 text-[11px] uppercase tracking-wide text-muted-foreground`}>{g}</span>
               {keys.map(k => (
                 <button key={k} type="button" title={STAMPS[k].hint} onClick={() => pickStamp(k)}
                   className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${stamp === k ? 'border-sky-400 bg-sky-500/20 text-sky-100' : 'border-zinc-700 text-muted-foreground hover:border-zinc-500'}`} data-testid={`sketch-stamp-${k}`}>
@@ -230,7 +250,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plu
               ))}
             </div>
           ))}
-          <div className="flex min-h-7 flex-wrap items-center gap-2 pl-[72px]">
+          <div className={`flex min-h-7 flex-wrap items-center gap-2 ${standalone ? 'basis-full' : 'pl-[72px]'}`}>
               {editing && <span className="text-xs text-sky-200" data-testid="sketch-selected">{STAMPS[editing.kind].label} selected</span>}
               {showLabel && (
                 <label className="flex items-center gap-1.5 text-xs text-sky-200">
@@ -253,9 +273,10 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plu
               {!stamp && !editing && <span className="text-[11px] text-muted-foreground">Pick a stamp and tap the map · drag a stamp to move it · hold an older stamp until it pops to move it · pinch to resize, twist two fingers to rotate · drag a building's corners to stretch it</span>}
             </div>
         </div>
-        <div className="flex justify-center overflow-hidden rounded-md border border-zinc-700 bg-white">
+        <div className={`flex justify-center overflow-hidden rounded-md border border-zinc-700 bg-white ${standalone ? 'min-h-0 flex-1' : ''}`}>
           <canvas ref={setCanvas} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={up} onContextMenu={e => e.preventDefault()}
-            style={{ height: 'min(calc(100dvh - 400px), calc(min(96vw, 1024px) * 0.66))', minHeight: 220, maxWidth: '100%', touchAction: 'none', display: 'block', cursor: 'crosshair', WebkitTouchCallout: 'none', userSelect: 'none', WebkitUserSelect: 'none' }} data-testid="sketch-canvas" />
+            style={standalone ? { maxHeight: '100%', maxWidth: '100%', aspectRatio: `${W} / ${H}`, height: '100%', minHeight: 220, touchAction: 'none', display: 'block', cursor: 'crosshair', WebkitTouchCallout: 'none', userSelect: 'none', WebkitUserSelect: 'none' }
+              : { height: 'min(calc(100dvh - 400px), calc(min(96vw, 1024px) * 0.66))', minHeight: 220, maxWidth: '100%', touchAction: 'none', display: 'block', cursor: 'crosshair', WebkitTouchCallout: 'none', userSelect: 'none', WebkitUserSelect: 'none' }} data-testid="sketch-canvas" />
         </div>
         <AlertDialog open={leaving} onOpenChange={setLeaving}>
           <AlertDialogContent data-testid="sketch-leave-dialog">
@@ -269,6 +290,13 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plu
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+    </>
+  );
+  if (standalone) return <div className="flex h-dvh flex-col gap-2 bg-background p-2 sm:p-3" data-testid="sketch-pad" data-standalone="true">{body}</div>;
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="top-2 max-h-[calc(100dvh-1rem)] max-w-[96vw] translate-y-0 gap-3 overflow-y-auto p-3 sm:max-w-5xl sm:p-4 data-[state=open]:slide-in-from-top-0 data-[state=closed]:slide-out-to-top-0" data-testid="sketch-pad">
+        {body}
       </DialogContent>
     </Dialog>
   );

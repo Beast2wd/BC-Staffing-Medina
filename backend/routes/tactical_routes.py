@@ -17,6 +17,7 @@ from websocket_manager import manager
 from services import erg_service
 from services.hazmat_worksheet import build_hazmat_worksheet
 from services.mvc_worksheet import build_mvc_worksheet
+from services.vehicle_rescue import lookup_vehicle_rescue
 
 router = APIRouter(prefix="/tactical", tags=["tactical"])
 
@@ -1118,6 +1119,7 @@ class MvcVehicle(BaseModel):
     stabilization: Optional[str] = None
     position: Optional[str] = None
     notes: Optional[str] = None
+    make_model: Optional[str] = None
 
 
 class MvcPatient(BaseModel):
@@ -1166,7 +1168,7 @@ async def mvc_vehicle_add(incident_id: str, data: MvcVehicle, user: dict = Depen
     if data.type and data.type not in MVC_VEHICLE_TYPES:
         raise HTTPException(status_code=400, detail="Unknown vehicle type")
     n = max([v.get("num", 0) for v in m["vehicles"]] + [0]) + 1
-    v = {"id": str(uuid.uuid4()), "num": n, "label": f"V{n}", "type": _txt(data.type, 40), "stabilization": _txt(data.stabilization), "position": _txt(data.position, 60), "notes": _txt(data.notes, 300), "at": now_iso(), "by": who(user)}
+    v = {"id": str(uuid.uuid4()), "num": n, "label": f"V{n}", "type": _txt(data.type, 40), "stabilization": _txt(data.stabilization), "position": _txt(data.position, 60), "notes": _txt(data.notes, 300), "make_model": _txt(data.make_model, 80), "at": now_iso(), "by": who(user)}
     m["vehicles"].append(v)
     hv = " — HIGH-VOLTAGE: isolate before cutting" if v["type"] in ("EV", "Hybrid") else ""
     return await save(inc, user, entry("alarm" if hv else "note", f"VEHICLE {v['label']} — {v['type'] or 'type TBD'}{(' · ' + v['position']) if v['position'] else ''}{hv}", who(user)))
@@ -1310,6 +1312,64 @@ async def mvc_worksheet_pdf(incident_id: str, tz: int = 0, user: dict = Depends(
     mvc_state(inc)
     pdf = build_mvc_worksheet(inc, max(-840, min(840, tz)))
     return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="mvc-worksheet-{inc.get("number", incident_id)}.pdf"'})
+
+
+@router.get("/vehicle-rescue")
+async def vehicle_rescue(make: str, model: str, year: str = "", refresh: bool = False, user: dict = Depends(get_current_user)):
+    """AI rescue summary (HV battery / cables / disconnect, 12V, SRS, no-cut zones) for a year-make-model — cached, verify with the manufacturer ERG."""
+    return await lookup_vehicle_rescue(year.strip()[:6], make.strip()[:40], model.strip()[:60], refresh)
+
+
+# ---------- Golden-20 report: extrication step times across MVC boards ----------
+MVC_STEPS = [("sizeup", "Size-up", 2), ("stabilized", "Vehicle stabilized", 5), ("access", "Patient access", 5), ("disentangle", "Disentanglement", 20), ("extricated", "All patients extricated", None), ("control", "Under control", None)]
+
+
+def _mins(a: Optional[str], b: Optional[str]) -> Optional[float]:
+    try:
+        return round((datetime.fromisoformat(b) - datetime.fromisoformat(a)).total_seconds() / 60, 1)
+    except (TypeError, ValueError):
+        return None
+
+
+@router.get("/reports/extrication")
+async def extrication_report(start: Optional[str] = None, end: Optional[str] = None, user: dict = Depends(require_role(OFFICERS))):
+    """Dispatch → each extrication benchmark per MVC incident, per-patient trapped time, averages / longest / % within 20 min."""
+    q = add_tenant_to_query({"mvc": {"$ne": None}}, user)
+    docs = await db.tactical_incidents.find(q, {"_id": 0, "id": 1, "number": 1, "address": 1, "incident_type": 1, "status": 1, "created_at": 1, "started_at": 1, "ended_at": 1, "benchmarks": 1, "mvc": 1}).sort("created_at", -1).to_list(500)
+    rows = []
+    for d in docs:
+        day = (d.get("created_at") or "")[:10]
+        if (start and day < start) or (end and day > end):
+            continue
+        t0 = d.get("started_at") or d.get("created_at")
+        bm = {b["key"]: b["at"] for b in d.get("benchmarks") or []}
+        steps = {k: _mins(t0, bm.get(k)) for k, _, _ in MVC_STEPS}
+        m = d.get("mvc") or {}
+        patients = [{"label": p.get("label"), "triage": p.get("triage"), "entrapped": bool(p.get("entrapped")), "trapped_min": _mins(p.get("entrapped_at") or p.get("at"), p.get("extricated_at")) if p.get("entrapped") and p.get("extricated_at") else None,
+                     "extricated": bool(p.get("extricated_at")), "transported": bool(p.get("transported_at"))} for p in m.get("patients") or []]
+        rows.append({"id": d["id"], "number": d.get("number"), "address": d.get("address"), "date": day, "status": d.get("status"), "steps": steps, "vehicles": len(m.get("vehicles") or []),
+                     "ev": any(v.get("type") in ("EV", "Hybrid") for v in m.get("vehicles") or []), "patients": patients, "entrapped": sum(1 for p in patients if p["entrapped"]), "override": bool(m.get("hazard_override") or m.get("override_log"))})
+    # aggregates per step: average, longest, how often it was the longest leg
+    agg = {}
+    prev_keys = [k for k, _, _ in MVC_STEPS]
+    for k, label, target in MVC_STEPS:
+        vals = [r["steps"][k] for r in rows if r["steps"].get(k) is not None]
+        agg[k] = {"label": label, "target": target, "n": len(vals), "avg": round(sum(vals) / len(vals), 1) if vals else None, "max": max(vals) if vals else None,
+                  "within_target": (sum(1 for v in vals if v <= target) / len(vals) * 100) if vals and target else None}
+    legs = {k: 0 for k in prev_keys}
+    for r in rows:  # leg = time between consecutive stamped steps; count which leg ran longest per incident
+        seq = [(k, r["steps"][k]) for k in prev_keys if r["steps"].get(k) is not None]
+        best, best_k = -1, None
+        for i, (k, v) in enumerate(seq):
+            leg = v - (seq[i - 1][1] if i else 0)
+            if leg > best:
+                best, best_k = leg, k
+        if best_k:
+            legs[best_k] += 1
+    trapped = [p["trapped_min"] for r in rows for p in r["patients"] if p["trapped_min"] is not None]
+    return {"start": start, "end": end, "incidents": rows, "steps": agg, "longest_leg_counts": legs,
+            "patients": {"n": len(trapped), "avg_trapped": round(sum(trapped) / len(trapped), 1) if trapped else None, "max_trapped": max(trapped) if trapped else None,
+                         "within_20": (sum(1 for v in trapped if v <= 20) / len(trapped) * 100) if trapped else None}}
 
 
 @router.get("/erg/search")

@@ -6,6 +6,7 @@ import { fmtClock, fmtClockSec, elapsedSec, fmtElapsed } from '../tactical/tacti
 import { BRUSH_CHECKLIST, BRIEFING } from '../tactical/BrushPanel';
 import { HazmatReport } from './HazmatReport';
 import { MvcReport } from './MvcReport';
+import { ExtricationTimesReport } from './ExtricationTimesReport';
 
 // ICS forms filled on this incident (+ shared forms tagged to it) — each opens the filled FEMA / NIMS PDF
 const IcsFormsList = ({ incidentId }) => {
@@ -127,7 +128,9 @@ export const TacticalIncidentReport = ({ startDate, endDate }) => {
   useEffect(() => { api.get('/tactical/incidents', { params: { limit: 200 } }).then(r => setList(r.data.filter(i => inRange(i, startDate, endDate)))).catch(() => setList([])); }, [api, startDate, endDate]);
   useEffect(() => { if (!sel) { setInc(null); return; } api.get(`/tactical/incidents/${sel}`).then(r => setInc(r.data)).catch(() => setInc(null)); }, [api, sel]);
   return (
-    <div className="grid gap-4 lg:grid-cols-[320px_1fr]" data-testid="tactical-incident-report">
+    <div className="space-y-4" data-testid="tactical-incident-report">
+      <ExtricationTimesReport startDate={startDate} endDate={endDate} />
+      <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
       <aside className="space-y-2 print:hidden">
         <p className="text-xs text-muted-foreground">{list.length} incident{list.length === 1 ? '' : 's'} in range</p>
         {list.map(i => (
@@ -146,6 +149,7 @@ export const TacticalIncidentReport = ({ startDate, endDate }) => {
             <AfterActionReport inc={inc} />
           </>
         ) : <p className="text-sm text-muted-foreground py-12 text-center">Select an incident to view its after-action report.</p>}
+      </div>
       </div>
     </div>
   );

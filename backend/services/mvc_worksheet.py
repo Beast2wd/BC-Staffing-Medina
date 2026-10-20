@@ -64,7 +64,7 @@ def build_mvc_worksheet(inc: dict, tz_min: int = 0) -> bytes:
     rows = [[Paragraph(x, S) for x in ("Veh #", "Type", "Position", "Stabilization method", "Notes / hazards")]]
     for v in vehicles[:4]:
         hv = " <font color='#b91c1c'><b>HV</b></font>" if v.get("type") in ("EV", "Hybrid") else ""
-        rows.append([Paragraph(v.get("label", ""), B), Paragraph((v.get("type") or "") + hv, B), Paragraph(v.get("position") or "", B), Paragraph(v.get("stabilization") or "", B), Paragraph(v.get("notes") or "", B)])
+        rows.append([Paragraph(v.get("label", ""), B), Paragraph((v.get("type") or "") + hv + (f"<br/>{v['make_model']}" if v.get("make_model") else ""), B), Paragraph(v.get("position") or "", B), Paragraph(v.get("stabilization") or "", B), Paragraph(v.get("notes") or "", B)])
     while len(rows) < 4:
         rows.append([Paragraph(f"V{len(rows)}", B), "", "", "", ""])
     el.append(Table(rows, colWidths=[0.5 * inch, 1.1 * inch, 1.3 * inch, 2.0 * inch, W - 4.9 * inch], style=GRID))

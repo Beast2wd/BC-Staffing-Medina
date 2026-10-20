@@ -22,7 +22,7 @@ export const MvcReport = ({ inc, Section }) => {
       {m.vehicles?.length > 0 && (
         <table className="mt-2 w-full text-xs" data-testid="aar-mvc-vehicles">
           <thead><tr className="text-left text-muted-foreground print:text-black"><th className="pr-2 font-normal">Vehicle</th><th className="pr-2 font-normal">Type</th><th className="pr-2 font-normal">Position</th><th className="pr-2 font-normal">Stabilization</th><th className="font-normal">Notes</th></tr></thead>
-          <tbody>{m.vehicles.map(v => <tr key={v.id} className="border-t border-zinc-700 print:border-black"><td className="pr-2">{v.label}</td><td className="pr-2">{v.type || '—'}{(v.type === 'EV' || v.type === 'Hybrid') ? ' (HV)' : ''}</td><td className="pr-2">{v.position || '—'}</td><td className="pr-2">{v.stabilization || '—'}</td><td>{v.notes || '—'}</td></tr>)}</tbody>
+          <tbody>{m.vehicles.map(v => <tr key={v.id} className="border-t border-zinc-700 print:border-black"><td className="pr-2">{v.label}</td><td className="pr-2">{v.type || '—'}{(v.type === 'EV' || v.type === 'Hybrid') ? ' (HV)' : ''}{v.make_model ? ` · ${v.make_model}` : ''}</td><td className="pr-2">{v.position || '—'}</td><td className="pr-2">{v.stabilization || '—'}</td><td>{v.notes || '—'}</td></tr>)}</tbody>
         </table>
       )}
       {m.patients?.length > 0 && (
