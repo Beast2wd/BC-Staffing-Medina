@@ -41,7 +41,7 @@ export const ExtricationTimesReport = ({ startDate, endDate }) => {
             <Stat label="Stabilized avg" value={fmt(s.stabilized.avg)} sub={`target < 5 · longest ${fmt(s.stabilized.max)}`} tone={tone(s.stabilized.avg, 5)} testid="ext-stat-stabilized" />
             <Stat label="Access avg" value={fmt(s.access.avg)} sub={`target < 5 · longest ${fmt(s.access.max)}`} tone={tone(s.access.avg, 5)} testid="ext-stat-access" />
             <Stat label="Patients trapped" value={p.n ? fmt(p.avg_trapped) : '—'} sub={p.n ? `${p.n} entrapped · longest ${fmt(p.max_trapped)} · ${pct(p.within_20)} within 20` : 'no entrapment clocks closed'} tone={tone(p.avg_trapped, 20)} testid="ext-stat-patients" />
-            <Stat label="Slowest leg" value={legs.length ? legLabel[legs[0][0]] : '—'} sub={legs.length ? `longest in ${legs[0][1]} of ${data.incidents.length} · train here` : ''} tone="text-sky-300" testid="ext-stat-slowest" />
+            <Stat label="Slowest leg" value={legs.length ? legLabel[legs[0][0]] : '—'} sub={legs.length ? `longest in ${legs[0][1]} of ${data.stamped_incidents} stamped · train here` : ''} tone="text-sky-300" testid="ext-stat-slowest" />
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs" data-testid="extrication-table">

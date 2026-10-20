@@ -39,6 +39,15 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plu
   const [count, setCount] = useState(0);
   const [hasBg, setHasBg] = useState(false);
   const bg = useRef(null);
+  const snapshot = useRef('[]'); // strokes as last loaded / saved — the leave prompt only fires when they differ
+  const serialize = () => JSON.stringify(strokes.current.map(({ id, pen, w, h, ring, ...rest }) => rest)); // drop per-session fields; keep strokes, stamps, labels, size, rotation
+  const isDirty = () => serialize() !== snapshot.current;
+  useEffect(() => {
+    if (!standalone) return undefined;
+    const guard = (e) => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } };
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [standalone]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const redraw = (forExport = false) => {
     const c = ctx.current; if (!c) return;
@@ -65,6 +74,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plu
     if (!open) return undefined;
     strokes.current = Array.isArray(initial) ? initial.map(s => ({ ...s, pts: s.pts ? s.pts.map(p => ({ ...p })) : undefined })) : []; setCount(strokes.current.length); setStamp(null); setEraser(false); bg.current = null; setHasBg(false); cur.current = null; setEditing(null); setLabel(''); clearHold(); drag.current = null; pinch.current = null; corner.current = null; pop.current = null; pointers.current.clear();
     if (background) { const img = new Image(); img.onload = () => { bg.current = img; setHasBg(true); redraw(); }; img.src = background; }
+    snapshot.current = serialize();
     redraw();
     return undefined;
   }, [open, background, initial]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -182,7 +192,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plu
   };
   const resize = (f) => { if (!editing) return; const ns = Math.min(S_MAX, Math.max(S_MIN, Math.round(editing.s * f))), k = ns / editing.s; editing.s = ns; if (editing.bw) { editing.bw *= k; editing.bh *= k; } redraw(); bump(n => n + 1); };
   const rotate = (deg) => { if (!editing) return; editing.rot = (editing.rot || 0) + deg * Math.PI / 180; snap(editing); redraw(); };
-  const back = () => { if (count) setLeaving(true); else onOpenChange(false); };
+  const back = () => { if (isDirty()) setLeaving(true); else onOpenChange(false); };
   const undo = () => { const s = strokes.current.pop(); if (s === editing) setEditing(null); setCount(strokes.current.length); redraw(); };
   const clear = () => { strokes.current = []; setCount(0); setEditing(null); redraw(); };
   const removeStamp = () => { strokes.current = strokes.current.filter(s => s !== editing); setEditing(null); setCount(strokes.current.length); redraw(); };
@@ -201,8 +211,8 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plu
   const save = () => {
     setSaving(true);
     const out = flatten();
-    const data = strokes.current.map(({ id, pen, w, h, ring, ...rest }) => rest); // drop per-session fields; keep strokes, stamps, labels, size, rotation
-    out.toBlob(async (blob) => { try { await onSave(blob, data); if (!standalone) onOpenChange(false); } catch { /* toast shown by caller */ } finally { setSaving(false); redraw(); } }, 'image/png');
+    const data = JSON.parse(serialize());
+    out.toBlob(async (blob) => { try { await onSave(blob, data); snapshot.current = serialize(); if (!standalone) onOpenChange(false); } catch { /* toast shown by caller */ } finally { setSaving(false); redraw(); } }, 'image/png');
   };
   // Save to device: iOS/iPadOS share sheet (Save to Files / Photos / AirDrop); desktop browsers download the PNG.
   const [exporting, setExporting] = useState(false);
@@ -273,7 +283,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plu
               {!stamp && !editing && <span className="text-[11px] text-muted-foreground">Pick a stamp and tap the map · drag a stamp to move it · hold an older stamp until it pops to move it · pinch to resize, twist two fingers to rotate · drag a building's corners to stretch it</span>}
             </div>
         </div>
-        <div className={`flex justify-center overflow-hidden rounded-md border border-zinc-700 bg-white ${standalone ? 'min-h-0 flex-1' : ''}`}>
+        <div className={`flex justify-center overflow-hidden rounded-md border border-zinc-700 ${standalone ? 'min-h-0 flex-1 bg-zinc-800' : 'bg-white'}`}>
           <canvas ref={setCanvas} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={up} onContextMenu={e => e.preventDefault()}
             style={standalone ? { maxHeight: '100%', maxWidth: '100%', aspectRatio: `${W} / ${H}`, height: '100%', minHeight: 220, touchAction: 'none', display: 'block', cursor: 'crosshair', WebkitTouchCallout: 'none', userSelect: 'none', WebkitUserSelect: 'none' }
               : { height: 'min(calc(100dvh - 400px), calc(min(96vw, 1024px) * 0.66))', minHeight: 220, maxWidth: '100%', touchAction: 'none', display: 'block', cursor: 'crosshair', WebkitTouchCallout: 'none', userSelect: 'none', WebkitUserSelect: 'none' }} data-testid="sketch-canvas" />

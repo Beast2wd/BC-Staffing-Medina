@@ -1367,7 +1367,7 @@ async def extrication_report(start: Optional[str] = None, end: Optional[str] = N
         if best_k:
             legs[best_k] += 1
     trapped = [p["trapped_min"] for r in rows for p in r["patients"] if p["trapped_min"] is not None]
-    return {"start": start, "end": end, "incidents": rows, "steps": agg, "longest_leg_counts": legs,
+    return {"start": start, "end": end, "incidents": rows, "steps": agg, "longest_leg_counts": legs, "stamped_incidents": sum(legs.values()),
             "patients": {"n": len(trapped), "avg_trapped": round(sum(trapped) / len(trapped), 1) if trapped else None, "max_trapped": max(trapped) if trapped else None,
                          "within_20": (sum(1 for v in trapped if v <= 20) / len(trapped) * 100) if trapped else None}}
 

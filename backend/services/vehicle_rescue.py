@@ -56,7 +56,7 @@ def links(year: str, make: str, model: str) -> dict:
 
 async def lookup_vehicle_rescue(year: str, make: str, model: str, refresh: bool = False) -> dict:
     key = norm(f"{year} {make} {model}")
-    if len(key) < 3 or not make:
+    if len(key) < 3 or not make or not model:
         raise HTTPException(status_code=400, detail="Enter at least a make and model (year helps)")
     cached = None if refresh else await db.vehicle_rescue_sheets.find_one({"key": key}, {"_id": 0})
     if cached:

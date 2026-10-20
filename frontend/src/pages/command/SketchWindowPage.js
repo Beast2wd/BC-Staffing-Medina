@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { Button } from '../../components/ui/button';
 import { useAuth } from '../../context/AuthContext';
 import { SketchPad } from '../../components/tactical/SketchPad';
 import { plumeFrom } from '../../components/tactical/IcsAttachments';
@@ -49,7 +50,7 @@ export default function SketchWindowPage() {
       toast.success('Sketch saved — it fills box 4 of the ICS 201. Keep drawing or go back.');
     } catch (e) { toast.error(e?.response?.data?.detail || 'Could not save the sketch'); throw e; }
   };
-  if (err) return <div className="flex h-dvh items-center justify-center p-6 text-sm text-red-400" data-testid="sketch-window-error">{err}</div>;
+  if (err) return <div className="flex h-dvh flex-col items-center justify-center gap-3 p-6 text-sm text-red-400" data-testid="sketch-window-error">{err}<Button variant="outline" onClick={close} data-testid="sketch-window-close">Close this window</Button></div>;
   if (!state) return <div className="flex h-dvh items-center justify-center" data-testid="sketch-window-loading"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
   const board = mode === 'board';
   return (

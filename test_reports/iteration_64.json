@@ -1,0 +1,39 @@
+{
+  "summary": "Tested the 4 new features. Backend pytest (14 tests, LLM calls are real) and Playwright at 1180x820 and 1920x1080. 13/14 backend tests pass. Things that work: the Golden-20 extrication report (aggregates, non-MVC incidents left out, start/end date filters), the vehicle hazard lookup (cached Tesla answer is instant, a new 2015 Prius comes back as hybrid with airbags and no-cut zones, missing make returns 400), make_model PATCH saves and the worksheet PDF is still 1 page, chief patient orders (add Y entrapped / re-triage R / extricated / transported Medic 10 to Methodist, all with the correct patient_id; a Structure Fire board answers 'unknown'), and board sketch attachments (upload, editable:true, strokes, delete). Frontend: the board Sketch button opens a new tab (expect_page) at mode=board with standalone=true, 'Back to board', the download button, all 8 stamp groups including mvc, no chief-fab, and a 508px-tall canvas. Save shows a toast and the tab stays open. On a fresh board the sketch count went 0 to 1 through BroadcastChannel without any focus event. On a board that already had a sketch, the count stays at 1 because the sketch is replaced (att id changed), which is the intended behaviour. 'Save to device' downloads incident-sketch-YYYY-MM-DD.png. 'Discard & go back' closes the tab. ICS 201: Draw sketch opens a mode=form tab ('Back to ICS form', 'Save to form'); after saving, the attachment shows up with the Box 4 map badge, and Edit reopens the tab with att=ID and the strokes restored. Vehicle lookup UI: the dialog shows the disclaimer; the cached Tesla answer shows 'BATTERY ELECTRIC · HIGH VOLTAGE' and both links; the make/model field saves on blur and survives a reload; the Hazards button pre-fills the dialog; Apply sets data-hv=true. Reports: 6 stat cards, ext-row for the MVC incident, the toggle collapses and expands, selecting the incident shows the AAR with aar-mvc. Regression: Sketch opens the window on Hazmat and Structure boards, ICS 201 filled.pdf returns 200, an invalid base shows sketch-window-error.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/tactical/vehicle-rescue?make=Tesla&model=", "issue": "An empty model still runs the LLM (about 20 s) and caches a junk sheet under key 'tesla' ('Tesla (model/year unspecified)', powertrain Unknown). The guard in services/vehicle_rescue.py only checks len(key)<3 or not make. The spec says missing make/model should return 400. Fix: add `or not model` to the guard. I deleted the junk cache entry."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "sketchWindow.openSketchWindow", "issue": "Clicking the board Sketch button (or ICS Draw/Edit) again while the sketch tab is open calls window.open(url, name). This NAVIGATES the named tab, so it reloads and silently throws away unsaved strokes (verified: a window marker was lost and the tab reloaded with the new att=). No beforeunload prompt. Fix: keep a module-level reference to the window and call win.focus() when it is still open (!win.closed), or postMessage to it, instead of re-navigating; also add a beforeunload guard while there are unsaved strokes.", "selector": "[data-testid='board-sketch-btn']", "priority": "MEDIUM"},
+      {"component": "SketchPad back()", "issue": "The 'This sketch hasn't been saved yet' leave dialog appears whenever count>0, even right after a successful Save or when a saved sketch was reopened and not changed. Fix: track a dirty flag (strokes changed since the last save or load) and only prompt when it is set.", "selector": "[data-testid='sketch-back']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "MVC panel > Vehicles row (1180px tablet-landscape)", "issues": ["The 'Year make model' input (mvc-vehicle-make-{id}) is squeezed to about 30px between the Position select and the Hazards / HV buttons, so only '2' of '2022 Tesla Model Y' is visible. Give it its own line or flex-basis full width."]},
+      {"screen": "Reports > Extrication times", "issues": ["The 'Slowest leg' card says 'longest in 1 of 3' when only 1 of the 3 MVC incidents had any stamps. The denominator should count only incidents with stamps.", "Start/End date fields use the browser's native date picker instead of the shadcn calendar (existing behaviour)."]},
+      {"screen": "/command/sketch error state", "issues": ["'No form or incident selected' has no way back (no back link or button)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter64_sketch_vehicle_report.py", "/app/test_reports/pytest/pytest_iter64.xml"],
+  "action_items": [
+    "vehicle_rescue.py: return 400 when model is empty (guard `if len(key) < 3 or not make or not model`)",
+    "sketchWindow.js: don't re-navigate an already-open sketch tab (reuse the window ref, focus it), and add a beforeunload guard for unsaved strokes",
+    "SketchPad.js: only show the leave dialog when there are unsaved changes since the last save or load",
+    "MvcPanel VehicleRow: make the make/model input wide enough to read at 1180px"
+  ],
+  "critical_code_review_comments": [
+    "vehicle_rescue cache key is the normalized free text, so '2022 Tesla Model Y' and '2022 Tesla Model-Y' are cached separately. Consider normalizing model tokens.",
+    "extrication_report filters by created_at[:10] (UTC day), not local time, so incidents near midnight can land in the neighbouring day.",
+    "extrication_report loads up to 500 docs and filters by date in Python. Put the start/end range in the Mongo query instead."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter64_sketch_vehicle_report.py"],
+  "success_rate": {"backend": "93% (13/14)", "frontend": "~92% (all requested flows pass; 2 UX bugs found)"},
+  "seed_data_creation": "Created and then deleted 4 TEST_ incidents (2 MVC, 1 Hazmat, 1 Structure) plus pytest TEST_ incidents (deleted in teardown). On kept MVC incident 3bbb7a2c..., the board sketch was replaced once with an extra patient stamp (still 1 sketch). The 2015 Toyota Prius vehicle_rescue_sheets cache entry is kept.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run /app/backend/tests/test_iter64_sketch_vehicle_report.py. test_empty_model_rejected should pass once the guard is fixed; it calls the LLM until then, so delete the vehicle_rescue_sheets entry with key 'tesla' after a failing run. Sketch tab flows use page.context.expect_page(). The list endpoint returns {items, map_id}, not attachments."
+}

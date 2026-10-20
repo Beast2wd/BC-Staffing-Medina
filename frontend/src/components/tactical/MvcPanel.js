@@ -69,15 +69,13 @@ const VehicleRow = ({ v, act, closed }) => {
         <span className="font-heading text-base uppercase">{v.label}</span>
         <select value={v.type || ''} disabled={closed} onChange={e => act('patch', `/mvc/vehicles/${v.id}`, { type: e.target.value })} className="h-8 rounded-md border border-input bg-background px-1.5 text-xs" data-testid={`mvc-vehicle-type-${v.id}`}>{VEHICLE_TYPES.map(o => <option key={o} value={o}>{o || 'Type —'}</option>)}</select>
         <select value={v.position || ''} disabled={closed} onChange={e => act('patch', `/mvc/vehicles/${v.id}`, { position: e.target.value })} className="h-8 rounded-md border border-input bg-background px-1.5 text-xs" data-testid={`mvc-vehicle-position-${v.id}`}>{POSITIONS.map(o => <option key={o} value={o}>{o || 'Position —'}</option>)}</select>
-        <div className="flex items-center gap-1">
-          <Input value={mm} disabled={closed} placeholder="Year make model (2022 Tesla Model Y)" onChange={e => setMm(e.target.value)} onBlur={() => mm !== (v.make_model || '') && act('patch', `/mvc/vehicles/${v.id}`, { make_model: mm })} className="h-8 text-xs" data-testid={`mvc-vehicle-make-${v.id}`} />
-          <Button size="sm" variant="outline" className="h-8 shrink-0 gap-1 border-orange-500/60 px-2 text-xs text-orange-200" onClick={() => setLookup(true)} title="Look up HV cables, airbags and no-cut zones for this vehicle" data-testid={`mvc-vehicle-lookup-${v.id}`}><Zap className="h-3.5 w-3.5" /> Hazards</Button>
-        </div>
+        <Input value={stab} disabled={closed} placeholder="Stabilization (cribbing, struts, chocks)" onChange={e => setStab(e.target.value)} onBlur={() => stab !== (v.stabilization || '') && act('patch', `/mvc/vehicles/${v.id}`, { stabilization: stab })} className="h-8 text-xs" data-testid={`mvc-vehicle-stab-${v.id}`} />
         <span className="flex items-center gap-1.5">{hv && <span className="inline-flex items-center gap-0.5 rounded bg-orange-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white" title="High-voltage: isolate before cutting"><Zap className="h-3 w-3" /> HV</span>}
           {!closed && <button type="button" onClick={() => act('delete', `/mvc/vehicles/${v.id}`)} className="text-zinc-500 hover:text-red-400" title="Remove vehicle" data-testid={`mvc-vehicle-delete-${v.id}`}><Trash2 className="h-3.5 w-3.5" /></button>}</span>
       </div>
-      <div className="grid gap-1.5 sm:grid-cols-2">
-        <Input value={stab} disabled={closed} placeholder="Stabilization (cribbing, struts, chocks)" onChange={e => setStab(e.target.value)} onBlur={() => stab !== (v.stabilization || '') && act('patch', `/mvc/vehicles/${v.id}`, { stabilization: stab })} className="h-8 text-xs" data-testid={`mvc-vehicle-stab-${v.id}`} />
+      <div className="grid gap-1.5 sm:grid-cols-[1fr_auto_1fr]">
+        <Input value={mm} disabled={closed} placeholder="Year make model (2022 Tesla Model Y)" onChange={e => setMm(e.target.value)} onBlur={() => mm !== (v.make_model || '') && act('patch', `/mvc/vehicles/${v.id}`, { make_model: mm })} className="h-8 text-xs" data-testid={`mvc-vehicle-make-${v.id}`} />
+        <Button size="sm" variant="outline" className="h-8 gap-1 border-orange-500/60 px-2 text-xs text-orange-200" onClick={() => setLookup(true)} title="Look up HV cables, airbags and no-cut zones for this vehicle" data-testid={`mvc-vehicle-lookup-${v.id}`}><Zap className="h-3.5 w-3.5" /> Hazards</Button>
         <Input value={notes} disabled={closed} placeholder="Notes / hazards (leaking fuel, undeployed bags…)" onChange={e => setNotes(e.target.value)} onBlur={() => notes !== (v.notes || '') && act('patch', `/mvc/vehicles/${v.id}`, { notes })} className="h-8 text-xs" data-testid={`mvc-vehicle-notes-${v.id}`} />
       </div>
       {lookup && <VehicleRescueDialog open onOpenChange={(o) => !o && setLookup(false)} initial={mm} onApply={closed ? null : apply} />}
