@@ -421,6 +421,8 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
             return {"type": "invalid", "problem": f"Which benchmark — {hint}?"}
         return {**base, "type": "tactical_benchmark", "key": o["key"], "summary": f"Mark benchmark: {label}"}
     if typ == "tactical_strategy":
+        if t.get("mvc") is not None:
+            return {"type": "invalid", "problem": "MVC / extrication boards don't use offensive or defensive strategy."}
         st = o.get("strategy")
         if st not in ("offensive", "defensive", "transitional"):
             return {"type": "invalid", "problem": "Offensive, defensive or transitional?"}

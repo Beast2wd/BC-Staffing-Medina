@@ -5,8 +5,10 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Timer, Play, RotateCcw, PhoneOff, Pencil, Check, Radio, Settings, Siren, ClipboardCheck, Star, FlameKindling, Lock, Unlock } from 'lucide-react';
 
 const PRIORITIES = ['Rescue', 'Exposure', 'Confine', 'Extinguish', 'Overhaul', 'Ventilate', 'Salvage']; // RECEO-VS
+const MVC_PRIORITIES = ['Scene Safety', 'Hazard Control', 'Stabilization', 'Patient Access', 'Disentanglement', 'Patient Care', 'Transport']; // extrication phases
 import { AddressInput } from './AddressInput';
 import { elapsedSec, fmtElapsed, fmtClock, STRATEGY_STYLE, chime } from './tacticalUtils';
+import { isMvc } from './BenchmarksBar';
 
 const useTick = (active) => {
   const [, setN] = useState(0);
@@ -37,6 +39,8 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
   const nextParIn = sincePar != null ? Math.max(0, parEvery - sincePar) : null;
 
   const saveEdit = async () => { await act('patch', '', draft); setEditing(false); };
+  const mvc = isMvc(inc);
+  const priorities = mvc ? MVC_PRIORITIES : PRIORITIES;
 
   return (
     <div className={`rounded-xl border p-4 space-y-3 ${closed ? 'border-zinc-700 bg-zinc-900/60' : parDue ? 'border-fuchsia-500 bg-fuchsia-950/30 animate-pulse' : 'border-red-500/40 bg-card'}`} data-testid="incident-header">
@@ -110,6 +114,7 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        {!mvc && (<>
         <span className="text-[10px] uppercase tracking-wider text-muted-foreground mr-1">Strategy</span>
         {['offensive', 'transitional', 'defensive'].map(s => (
           <button key={s} type="button" disabled={closed} onClick={async () => { if (inc.strategy === s) return; const isChange = !!inc.strategy; if (await act('patch', '', { strategy: s }) && isChange) onRunPar?.(); }} data-testid={`strategy-${s}`}
@@ -117,6 +122,7 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
         ))}
         {inc.strategy_changed_at && <span className="text-[11px] text-muted-foreground tabular-nums" data-testid="strategy-since">since {fmtClock(inc.strategy_changed_at)}{inc.strategy_history?.length > 1 ? ` · ${inc.strategy_history.length} changes` : ''}</span>}
         <span className="mx-2 h-4 w-px bg-border" />
+        </>)}
         <span className="text-[10px] uppercase tracking-wider text-muted-foreground mr-1">Alarm</span>
         {[1, 2, 3, 4, 5].map(n => (
           <button key={n} type="button" disabled={closed} onClick={() => act('patch', '', { alarm_level: n })} data-testid={`alarm-${n}`}
@@ -128,12 +134,12 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
         {rowExtra && <div className={lastRun?.result === 'missed' && !parOpen ? '' : 'ml-auto'} data-testid="header-row-extra">{rowExtra}</div>}
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5 border-t border-zinc-800 pt-2" data-testid="priorities-strip">
-        <span className="text-[10px] uppercase tracking-wider text-muted-foreground mr-1" title="RECEO-VS tactical priorities">Priorities</span>
-        {PRIORITIES.map((p, i) => (
-          <button key={p} type="button" disabled={closed} onClick={() => act('post', '/priority', { priority: inc.priority_focus === p ? null : p })} data-testid={`priority-${p.toLowerCase()}`}
+      <div className="flex flex-wrap items-center gap-1.5 border-t border-zinc-800 pt-2" data-testid="priorities-strip" data-set={mvc ? 'mvc' : 'receo-vs'}>
+        <span className="text-[10px] uppercase tracking-wider text-muted-foreground mr-1" title={mvc ? 'Extrication operational priorities' : 'RECEO-VS tactical priorities'}>Priorities</span>
+        {priorities.map((p, i) => (
+          <button key={p} type="button" disabled={closed} onClick={() => act('post', '/priority', { priority: inc.priority_focus === p ? null : p })} data-testid={`priority-${p.toLowerCase().replace(/\s+/g, '-')}`}
             className={`rounded-md border px-2 py-0.5 text-xs font-heading uppercase tracking-wider transition-colors ${inc.priority_focus === p ? 'bg-amber-500 text-black border-amber-400' : 'border-zinc-700 text-zinc-400 hover:border-zinc-500'}`}>
-            <span className="text-[10px] opacity-70 mr-1">{i < 5 ? p[0] : p[0]}</span>{p}
+            <span className="text-[10px] opacity-70 mr-1">{mvc ? i + 1 : p[0]}</span>{p}
           </button>
         ))}
         {inc.priority_focus && <span className="text-[11px] text-amber-300 ml-1" data-testid="priority-current">Current: {inc.priority_focus}</span>}

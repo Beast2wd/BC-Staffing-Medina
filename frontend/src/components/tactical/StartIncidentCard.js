@@ -11,6 +11,10 @@ const TYPES = ['Structure Fire', 'Commercial Fire', 'Vehicle Fire', 'Brush / Gra
 export const StartIncidentCard = ({ templates, defaultTemplate, onStart, starting }) => {
   const [form, setForm] = useState({ address: '', latitude: null, longitude: null, incident_type: 'Structure Fire', alarm_level: 1, template: defaultTemplate || 'standard', start_timer: true });
   const set = (k, v) => setForm(f => {
+    if (k === 'template') { // picking a type-specific layout makes the incident that type (an MVC layout is never a "Structure Fire")
+      const want = { mvc: ['MVC / Extrication', /mvc|mva|extrication|rollover|pin-in|pin in|collision|crash|accident/i], hazmat: ['Hazmat', /hazmat|hazardous|chemical|spill|leak|release/i], brush: ['Brush / Grass Fire', /brush|grass|wildland/i] }[v];
+      return { ...f, template: v, incident_type: want && !want[1].test(f.incident_type) ? want[0] : f.incident_type };
+    }
     if (k !== 'incident_type') return { ...f, [k]: v };
     const brush = /brush|grass|wildland/i.test(v), hazmat = /hazmat|hazardous|chemical|spill|leak|release/i.test(v), mvc = /mvc|mva|extrication|rollover|pin-in|pin in|collision|crash|accident/i.test(v);
     // Brush/grass, hazmat and MVC boards get their own layouts automatically (still changeable below)

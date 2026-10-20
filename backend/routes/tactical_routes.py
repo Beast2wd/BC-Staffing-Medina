@@ -290,6 +290,10 @@ async def list_incidents(status: Optional[str] = None, limit: int = 50, user: di
 async def create_incident(data: IncidentCreate, user: dict = Depends(require_role(OFFICERS))):
     tenant_id = get_tenant_id(user)
     settings = await get_settings(tenant_id)
+    # Picking a type-specific layout with a mismatched incident type (e.g. "Structure Fire" + MVC layout) makes the board that type.
+    sync_type = {"mvc": ("MVC / Extrication", is_mvc), "hazmat": ("Hazmat", is_hazmat), "brush": ("Brush / Grass Fire", is_brush)}.get(data.template)
+    if sync_type and not sync_type[1]({"incident_type": data.incident_type}):
+        data.incident_type = sync_type[0]
     names = TEMPLATES.get(data.template) or (settings.get("custom_groups") if data.template == "custom" else None) or TEMPLATES["standard"]
     if data.template == "standard" and any(w in data.incident_type.lower() for w in BRUSH_TYPES):
         names = TEMPLATES["brush"]  # brush/grass boards get flank-based divisions
@@ -337,6 +341,8 @@ async def patch_incident(incident_id: str, data: IncidentPatch, user: dict = Dep
     upd = {k: v for k, v in data.model_dump().items() if v is not None}
     if "strategy" in upd and upd["strategy"] not in STRATEGIES:
         raise HTTPException(status_code=400, detail="Strategy must be offensive, defensive or transitional")
+    if "strategy" in upd and is_mvc(inc):
+        raise HTTPException(status_code=400, detail="MVC / extrication boards do not use offensive / defensive strategy")
     if "par_interval_min" in upd and (upd["par_interval_min"] < 10 or upd["par_interval_min"] % 10):
         raise HTTPException(status_code=400, detail="PAR interval must be in steps of 10 minutes")
     log = None
@@ -1560,6 +1566,12 @@ async def set_command_unit(incident_id: str, data: CommandBody, user: dict = Dep
 
 
 PRIORITIES = ["Rescue", "Exposure", "Confine", "Extinguish", "Overhaul", "Ventilate", "Salvage"]  # RECEO-VS
+# MVC / extrication operational priorities — the order the worksheet works: shield the scene, kill the hazards, crib, reach, free, package, go
+MVC_PRIORITIES = ["Scene Safety", "Hazard Control", "Stabilization", "Patient Access", "Disentanglement", "Patient Care", "Transport"]
+
+
+def priorities_for(inc: dict) -> List[str]:
+    return MVC_PRIORITIES if is_mvc(inc) else PRIORITIES
 
 
 class PriorityBody(BaseModel):
@@ -1571,7 +1583,7 @@ async def set_priority(incident_id: str, data: PriorityBody, user: dict = Depend
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
-    if data.priority and data.priority not in PRIORITIES:
+    if data.priority and data.priority not in priorities_for(inc):
         raise HTTPException(status_code=400, detail="Unknown tactical priority")
     inc["priority_focus"] = data.priority
     return await save(inc, user, entry("priority", f"TACTICAL PRIORITY — {data.priority.upper()}" if data.priority else "Tactical priority cleared", who(user)))
