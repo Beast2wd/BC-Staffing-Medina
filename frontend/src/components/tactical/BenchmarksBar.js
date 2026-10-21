@@ -33,8 +33,9 @@ export const mvcHazardsMissing = (inc) => {
   const need = [...MVC_CRITICAL, ...((m.vehicles || []).some(v => v.type === 'EV' || v.type === 'Hybrid') ? ['hv'] : [])];
   return need.filter(k => !m.hazards?.[k]).map(k => MVC_HAZARD_SHORT[k]);
 };
-export const hasWeather = (inc) => isBrush(inc) || isHazmat(inc);
-export const wxOf = (inc) => (isHazmat(inc) ? inc?.hazmat : inc?.brush) || { weather_log: [] };
+export const hasWeather = (inc) => !!inc;
+// Weather log lives on the hazmat / brush state for those boards; every other board (structure fire, MVC) keeps it under incident.weather (reminders default off).
+export const wxOf = (inc) => (isHazmat(inc) ? inc?.hazmat : isBrush(inc) ? inc?.brush : inc?.weather || { weather_log: [], weather_reminders_off: true }) || { weather_log: [] };
 export const benchmarksFor = (inc) => (isBrush(inc) ? BRUSH_BENCHMARKS : isHazmat(inc) ? HAZMAT_BENCHMARKS : isMvc(inc) ? MVC_BENCHMARKS : BENCHMARKS);
 
 // Mirrors the server rule: a benchmark needs a company working the matching task ([] = any assigned company).

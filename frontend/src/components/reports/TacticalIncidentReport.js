@@ -75,6 +75,13 @@ const AfterActionReport = ({ inc }) => {
       {inc.hazmat && <HazmatReport inc={inc} Section={Section} />}
       {inc.mvc && <MvcReport inc={inc} Section={Section} />}
 
+      {inc.weather?.weather_log?.length > 0 && (
+        <Section title="Weather on scene" icon={Flame} testid="aar-weather">
+          <table className="w-full text-sm"><thead><tr className="text-left text-muted-foreground print:text-black"><th className="font-normal pr-2">Time</th><th className="font-normal pr-2">Temp</th><th className="font-normal pr-2">RH</th><th className="font-normal pr-2">Winds</th><th className="font-normal">Conditions / change</th></tr></thead>
+            <tbody>{inc.weather.weather_log.map(w => <tr key={w.id} className="border-t border-zinc-700 print:border-black"><td className="pr-2 tabular-nums">{fmtClock(w.at)}</td><td className="pr-2">{w.temp || '—'}</td><td className="pr-2">{w.rh || '—'}</td><td className="pr-2">{w.wind || '—'}</td><td>{w.change || w.condition || '—'}</td></tr>)}</tbody></table>
+        </Section>
+      )}
+
       {inc.brush && (
         <Section title="Wildland checklist, weather & briefing" icon={Flame} testid="aar-brush">
           <ul className="grid sm:grid-cols-2 gap-1 text-sm">{BRUSH_CHECKLIST.map(([k, label]) => { const c = inc.brush.checklist?.[k]; return <li key={k} className={c ? '' : 'text-muted-foreground print:text-black'}>{c ? '☑' : '☐'} {label}{c ? <span className="tabular-nums text-muted-foreground print:text-black"> — {fmtClock(c.at)} ({c.by})</span> : ''}</li>; })}</ul>

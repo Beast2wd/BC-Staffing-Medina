@@ -6,7 +6,7 @@ import { wxOf } from './BenchmarksBar';
 
 const INTERVAL_MIN = 30;
 
-// Brush/grass boards: every 30 min without a weather observation, prompt the IC to pull or log one.
+// Every 30 min without a weather observation, prompt the IC to pull or log one (on by default for brush / hazmat, opt-in elsewhere).
 export const WeatherReminder = ({ incident, act }) => {
   const [open, setOpen] = useState(false);
   const [snoozedUntil, setSnoozedUntil] = useState(0);

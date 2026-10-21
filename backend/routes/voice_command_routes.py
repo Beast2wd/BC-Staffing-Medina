@@ -448,6 +448,9 @@ def tactical_block(ctx: dict) -> str:
         mvc += brush_detail(t["brush"])
     if t.get("mvc") is not None:
         mvc += mvc_detail(t["mvc"])
+    if t.get("weather") and (t["weather"].get("weather_log") or []):
+        w = t["weather"]["weather_log"][-1]
+        mvc += "\nWEATHER ON SCENE: " + ", ".join(f"{k}: {v}" for k, v in w.items() if v and k not in ("id", "at", "by")) + f" (logged {_hm(w.get('at'))}).\n"
     done_keys = {b["key"] for b in t.get("benchmarks", [])}
     open_marks = ", ".join(lbl for k, lbl in bench_table_for(t) if k not in done_keys) or "none — all benchmarks stamped"
     marks_at = ", ".join(f"{b['label']} ({_hm(b.get('at'))})" for b in t.get("benchmarks", [])) or "none yet"
@@ -733,7 +736,7 @@ async def parse_command(
         raise HTTPException(status_code=400, detail="Invalid date")
     scope = add_tenant_to_query({}, current_user)
     ctx = await load_context(scope, date)
-    tproj = {"_id": 0, "id": 1, "number": 1, "address": 1, "groups": 1, "units": 1, "benchmarks": 1, "strategy": 1, "par_runs": 1, "mayday": 1, "status": 1, "command_unit": 1, "priority_focus": 1, "tapped_out_at": 1, "started_at": 1, "incident_type": 1, "locked": 1, "mvc": 1, "hazmat": 1, "brush": 1, "ic_name": 1, "command_post": 1, "tactical_channel": 1, "alarm_level": 1, "created_at": 1, "timeline": {"$slice": -10}}
+    tproj = {"_id": 0, "id": 1, "number": 1, "address": 1, "groups": 1, "units": 1, "benchmarks": 1, "strategy": 1, "par_runs": 1, "mayday": 1, "status": 1, "command_unit": 1, "priority_focus": 1, "tapped_out_at": 1, "started_at": 1, "incident_type": 1, "locked": 1, "mvc": 1, "hazmat": 1, "brush": 1, "weather": 1, "ic_name": 1, "command_post": 1, "tactical_channel": 1, "alarm_level": 1, "created_at": 1, "timeline": {"$slice": -10}}
     # On the tactical worksheet Chief is scoped to THAT incident (fireground mode); elsewhere, the latest active board.
     ctx["tactical_only"] = bool(incident_id)
     ctx["tactical"] = (await db.tactical_incidents.find_one({**scope, "id": incident_id}, tproj)) if incident_id else await db.tactical_incidents.find_one({**scope, "status": "active"}, tproj, sort=[("created_at", -1)])

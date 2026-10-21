@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Input } from '../ui/input';
 import { Button } from '../ui/button';
-import { Car, CheckSquare, Square, ShieldAlert, Plane, TrafficCone, Users, Zap, Trash2, Plus, Printer, Loader2, AlertOctagon } from 'lucide-react';
-import { toast } from 'sonner';
+import { Car, CheckSquare, Square, ShieldAlert, Plane, TrafficCone, Users, Zap, Trash2, Plus, AlertOctagon } from 'lucide-react';
 import { fmtClock } from './tacticalUtils';
 import { Block } from './BrushPanel';
 import { Patients, EntrapmentAlarm, trappedMin } from './MvcPatients';
 import { mvcHazardsMissing } from './BenchmarksBar';
 import { VehicleRescueDialog } from './VehicleRescueDialog';
-import { useAuth } from '../../context/AuthContext';
+import { PrintWorksheet } from './PrintWorksheet';
 
 export const MVC_HAZARDS = [['blocking', 'Apparatus blocking / traffic control', 'Workspace shielded'], ['line', 'Charged protection line deployed', '1¾" or dry chem'], ['battery', '12V battery disconnected', 'Or isolated'],
   ['hv', 'High-voltage system isolated', 'EV / hybrid — orange cables, service disconnect, wait 5–10 min'], ['stab', 'Vehicle physically stabilized', '4-point crib / chocks / struts'], ['srs', 'SRS / airbag systems checked', '"Peel & peek" trim before cutting'],
@@ -18,26 +17,6 @@ export const VEHICLE_TYPES = ['', 'Sedan', 'SUV', 'Pickup', 'Van', 'EV', 'Hybrid
 export const POSITIONS = ['', 'On wheels', 'On side', 'On roof', 'Over embankment', 'Into structure / pole', 'Under-ride'];
 export const BLOCK_PLANS = [['Block left', 'Apparatus angled to shield the work area from the left lane'], ['Block right', 'Apparatus angled to shield from the right lane'], ['Lane + 1', 'Close the incident lane plus one adjacent lane'], ['Full closure', 'All lanes closed — detour upstream'], ['Shoulder only', 'Work area on the shoulder, taper for the right lane']];
 
-const PrintWorksheet = ({ incident }) => {
-  const { api } = useAuth();
-  const [busy, setBusy] = useState(false);
-  const open = async () => {
-    const win = window.open('', '_blank');
-    if (win) win.document.write('<title>MVC worksheet</title><p style="font:14px sans-serif;padding:24px">Building the extrication tactical worksheet…</p>');
-    setBusy(true);
-    try {
-      const r = await api.get(`/tactical/incidents/${incident.id}/mvc/worksheet.pdf`, { params: { tz: -new Date().getTimezoneOffset() }, responseType: 'blob' });
-      const url = URL.createObjectURL(new Blob([r.data], { type: 'application/pdf' }));
-      const safari = /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent);
-      if (win && safari) win.location.href = url;
-      else if (win) { win.document.open(); win.document.write(`<!doctype html><title>MVC worksheet #${incident.number}</title><body style="margin:0"><iframe src="${url}" style="border:0;width:100vw;height:100vh" title="MVC worksheet"></iframe></body>`); win.document.close(); }
-      else { const a = document.createElement('a'); a.href = url; a.download = `mvc-worksheet-${incident.number}.pdf`; document.body.appendChild(a); a.click(); a.remove(); }
-      setTimeout(() => URL.revokeObjectURL(url), 120000);
-    } catch { if (win) win.close(); toast.error('Could not build the worksheet PDF'); }
-    finally { setBusy(false); }
-  };
-  return <Button size="sm" variant="outline" onClick={open} disabled={busy} className="h-7 gap-1.5 border-sky-500/50 text-xs text-sky-200 hover:bg-sky-500/10" title="One-page extrication tactical worksheet for the command post clipboard" data-testid="mvc-print-worksheet">{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />} Print worksheet</Button>;
-};
 
 // Text field saved on blur through PATCH /mvc/field.
 const F = ({ m, section, field, label, act, closed, placeholder, wide }) => {
@@ -184,7 +163,7 @@ export const MvcPanel = ({ incident, act }) => {
         {m.lz?.requested === 'Y' && <span className="inline-flex items-center gap-1 rounded bg-sky-700 px-2 py-0.5 text-white"><Plane className="h-3 w-3" /> Air medical{m.lz.eta ? ` · ETA ${m.lz.eta}` : ''}</span>}
         {m.blocking?.plan && <span className="inline-flex items-center gap-1 rounded bg-amber-500/80 px-2 py-0.5 text-black"><TrafficCone className="h-3 w-3" /> {m.blocking.plan}</span>}
         <span className="ml-auto text-muted-foreground">Block → protect → stabilize → isolate power → peel & peek → glass → cut</span>
-        <PrintWorksheet incident={incident} />
+        <PrintWorksheet incident={incident} kind="mvc" />
       </div>
       <div className="grid gap-2 lg:grid-cols-2">
         <Block title="Patient tracker & entrapment clock" icon={Users} tone="text-sky-400" testid="mvc-patients-block"><Patients m={m} act={act} closed={closed} /></Block>

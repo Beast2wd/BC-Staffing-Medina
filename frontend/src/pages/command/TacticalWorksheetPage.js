@@ -24,6 +24,7 @@ import { PriorityPrompt, boardKind } from '../../components/tactical/PriorityPro
 import { BoardSketch } from '../../components/tactical/BoardSketch';
 import { IrpgPhone } from '../../components/tactical/IrpgPhone';
 import { WeatherReminder } from '../../components/tactical/WeatherReminder';
+import { WeatherBlock } from '../../components/tactical/WeatherBlock';
 import { IcsFormsDialog } from '../../components/tactical/IcsFormsDialog';
 import { deleteWithUndo } from '../../utils/undoDelete';
 import { ParRunner } from '../../components/tactical/ParRunner';
@@ -98,6 +99,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       {isBrush(incident) && <BrushPanel incident={incident} act={act} />}
       {isHazmat(incident) && <HazmatPanel incident={incident} act={act} />}
       {isMvc(incident) && <MvcPanel incident={incident} act={act} />}
+      {!isBrush(incident) && !isHazmat(incident) && <WeatherBlock incident={incident} act={act} />}
       {boardKind(incident) && <PriorityPrompt incident={incident} act={act} />}
       <div className="flex gap-3 overflow-x-auto pb-3 items-stretch min-h-[60vh]" data-testid="board-columns">
         <AvailablePanel units={incident.units} groups={groups} onMove={move} onCommand={command} onTask={setTask} commandUnitId={commandUnitId} drag={drag} act={act} disabled={closed} />

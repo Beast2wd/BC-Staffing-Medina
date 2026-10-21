@@ -4,6 +4,7 @@ import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
 import { AlertTriangle, CheckSquare, Square, CloudSun, Plus, Flame, ChevronDown, ChevronUp, ClipboardList, CloudDownload, Loader2 } from 'lucide-react';
 import { fmtClock } from './tacticalUtils';
+import { PrintWorksheet } from './PrintWorksheet';
 
 export const BRUSH_CHECKLIST = [
   ['iap', 'IAP communicated'], ['staging', 'Staging area established'], ['preplans', 'Pre-plans / IRPG used'], ['weather', 'Weather updates to all personnel'],
@@ -118,6 +119,7 @@ export const BrushPanel = ({ incident, act }) => {
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-red-500/60 bg-red-950/40 px-3 py-2" data-testid="brush-watch-outs">
         <span className="inline-flex items-center gap-1 font-heading uppercase tracking-wide text-red-300 text-sm"><AlertTriangle className="h-4 w-4" /> IC watch out</span>
         {WATCH_OUTS.map((w, i) => <span key={w} className="rounded-md bg-red-900/50 px-2 py-0.5 text-xs text-red-100"><span className="font-semibold mr-1">{i + 1}.</span>{w}</span>)}
+        <span className="ml-auto"><PrintWorksheet incident={incident} kind="brush" /></span>
       </div>
       <div className="grid gap-2 lg:grid-cols-2">
         <Block title="Wildland checklist" icon={ClipboardList} testid="brush-checklist-block"><Checklist brush={brush} act={act} closed={closed} /></Block>
