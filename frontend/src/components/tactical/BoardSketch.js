@@ -5,6 +5,7 @@ import { Button } from '../ui/button';
 import { SketchPad } from './SketchPad';
 import { plumeFrom } from './IcsAttachments';
 import { openSketchWindow, sketchChannel } from './sketchWindow';
+import { SketchGallery } from './SketchGallery';
 import { useAuth } from '../../context/AuthContext';
 
 // Incident sketch straight from the board (no ICS 201 needed). Opens in its own browser window so the IC can flip between the
@@ -43,20 +44,17 @@ export const BoardSketch = ({ incident }) => {
       load();
     } catch (e) { toast.error(e?.response?.data?.detail || 'Could not save the sketch'); throw e; }
   };
-  const view = async () => {
-    const pics = items.filter(a => a.content_type !== 'application/pdf');
-    const a = pics[pics.length - 1]; if (!a) return;
-    const r = await api.get(`${base}/${a.id}`, { responseType: 'blob' });
-    const url = URL.createObjectURL(r.data); window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60000);
-  };
   const discard = async ({ empty }) => { if (empty && sketch?.replace) { await api.delete(`${base}/${sketch.replace}`).catch(() => {}); load(); } setSketch(null); };
   const count = items.filter(a => a.content_type !== 'application/pdf').length;
+  const [gallery, setGallery] = useState(false);
   return (
     <>
       <Button size="sm" onClick={open} title={latest ? 'Reopen the incident sketch in its own window' : 'Draw an incident sketch in its own window'} className={`h-10 gap-2 bg-zinc-900 border font-heading uppercase tracking-wider ${incident.locked ? 'border-zinc-700 text-zinc-500' : 'hover:bg-zinc-800 border-emerald-500/60 text-emerald-200'}`} data-testid="board-sketch-btn" data-has-sketch={latest ? 'true' : 'false'}>
-        <PenTool className="h-4 w-4" /> Sketch{count > 0 && <span className="rounded bg-emerald-700/70 px-1.5 text-[10px] text-white" data-testid="board-sketch-count">{count}</span>}
+        <PenTool className="h-4 w-4" /> Sketch
+        {count > 0 && <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setGallery(true); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); setGallery(true); } }} title="All sketches & photos" className="rounded bg-emerald-700/70 px-1.5 text-[10px] text-white hover:bg-emerald-600" data-testid="board-sketch-count">{count}</span>}
       </Button>
-      {count > 0 && <Button size="sm" variant="ghost" onClick={view} title="View the latest sketch / photo" className="h-10 px-2 text-emerald-200" data-testid="board-sketch-view"><Images className="h-4 w-4" /></Button>}
+      {count > 0 && <Button size="sm" variant="ghost" onClick={() => setGallery(true)} title="All sketches & photos" className="h-10 px-2 text-emerald-200" data-testid="board-sketch-view"><Images className="h-4 w-4" /></Button>}
+      <SketchGallery open={gallery} onOpenChange={setGallery} base={base} items={items} mapId={mapId} locked={incident.locked} un={un} title={`Incident sketch · #${incident.number}`} onChanged={load} />
       <SketchPad open={!!sketch} onOpenChange={(o) => !o && setSketch(null)} onDiscard={discard} onSave={save} initial={sketch?.initial} plume={plume}
         backLabel="Back to board" title="Incident sketch" saveLabel="Save sketch" description="Draw the scene with a finger, Apple Pencil or mouse — every stamp is available. Saved on this incident and fills box 4 of the ICS 201 when printed." />
     </>

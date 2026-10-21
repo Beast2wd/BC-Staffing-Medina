@@ -1400,6 +1400,19 @@ async def erg_lookup(un: str, user: dict = Depends(get_current_user)):
     return {**base, "distances": await erg_service.distances(db, un)}
 
 
+@router.get("/erg/{un}/guide")
+async def erg_guide(un: str, user: dict = Depends(get_current_user)):
+    """Orange-page summary for the material's guide: Potential Hazards / Public Safety / Emergency Response bullets."""
+    if not re.fullmatch(r"\d{4}", un):
+        raise HTTPException(status_code=400, detail="UN number is 4 digits")
+    base = erg_service.lookup(un)
+    if not base:
+        raise HTTPException(status_code=404, detail=f"UN {un} is not in the ERG 2024 index")
+    sections = await erg_service.guide_text(base["guide"])
+    return {"un": un, "guide": base["guide"], "guide_title": base["guide_title"], "guide_url": base["guide_url"], "edition": base["edition"],
+            "sections": [{"section": s, "sub": sub, "items": items} for s, sub, items in sections]}
+
+
 @router.delete("/incidents/{incident_id}/hazmat/entry/{entry_id}")
 async def hazmat_entry_delete(incident_id: str, entry_id: str, user: dict = Depends(require_role(OFFICERS))):
     inc = await load_incident(incident_id, user)
