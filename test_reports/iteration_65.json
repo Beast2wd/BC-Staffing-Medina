@@ -1,0 +1,35 @@
+{
+  "summary": "Iteration 65: frontend e2e for the Sketch Gallery photo capture/upload + Box 4 prompt, Hazmat decon timer alerts (banner, row state, single toast per stage, single timeline log, live warn->overdue transition, Decon complete clears it), decon threshold inputs (defaults 10/15, blur saves), and Hey Chief benchmark + tactical_check confirm flow. Chief only takes mic input, so I intercepted /api/voice-command/parse with page.route and called the real backend with a transcript field; the LLM parse, the UI confirm and the /complete call all ran for real. Backend regression script test_iter65_voice_checks_decon.py passes (ALL OK). Every requested flow passed.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "tests/test_iter65_voice_checks_decon.py", "issue": "This is a module-level script, not a pytest file. Running pytest on it runs the code during collection, reports 'no tests ran', and leaves its hazmat incident ('FM 471 rail spur') active. Only the incident at the end of the script gets terminated and deleted. I deleted the 2 leftover incidents by hand."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "HazmatPanel DeconAlarm vs EntryRow", "issue": "The minute counts disagree. The banner chip uses Math.floor ('out 2 min') while the entry row uses Math.round ('in decon 3 min') for the same entry at the same moment.", "selector": "[data-testid^=hz-decon-chip-], [data-testid^=hz-entry-row-]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Sketch gallery empty state", "issues": ["The empty text 'Nothing here yet — tap Sketch on the board to draw the scene.' does not mention the new Take photo / Upload options."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter65_voice_checks_decon.py", "/app/backend/tests/iter66_setup.py"],
+  "action_items": [
+    "(Low) Use the same rounding for the decon minutes in the DeconAlarm chip and in EntryRow.",
+    "(Low) The DeconAlarm 'seen' ref resets on every mount, so a page reload shows the decon toast and chime again. The timeline is not logged again, because decon_<stage>_at guards it. To stop the repeat toast too, skip it when e.decon_<stage>_at is already set at mount.",
+    "(Low) Wrap test_iter65_voice_checks_decon.py in a test function or a __main__ guard, and clean up the hazmat incident in try/finally."
+  ],
+  "critical_code_review_comments": [
+    "SketchGallery.upload: if the auto Box 4 POST fails it is swallowed with .catch(() => {}), but the toast still says 'it prints in box 4'. That could mislead the user.",
+    "deconLimits: an empty or 0 input falls back to the default (Number('')||10). That is fine, but nothing validates it or tells the user, e.g. when alert < warn it is silently clamped to warn.",
+    "If the page opens already past the overdue limit, only 'DECON OVERDUE' is logged and the warn stage is never logged. This looks intentional."
+  ],
+  "updated_files": ["/app/backend/tests/iter66_setup.py (new test helper: setup/decon backdate/live/assign/cleanup)"],
+  "success_rate": {"backend": "100% (regression script ALL OK)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "Created hazmat incident 429fbba2-85b0-4b7e-bd7f-9ab5c84ec89b for testing. It has been terminated and deleted, along with the 2 leftover regression-script incidents.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Results: gallery first upload -> toast 'added — it prints in box 4', Box 4 badge, count 1. Camera-input upload -> askmap dialog; Yes moves the badge; No keeps it; count 3. Decon: warn=1, alert=2, exited_at backdated 3 min -> banner data-stage=alert, row decon-overdue, 1 toast, 1 'DECON OVERDUE —' timeline entry; Decon complete removes the banner. Live transition (exit 75s ago): warn toast, then overdue toast, each exactly once, with WARNING and OVERDUE each logged once. Chief: route-intercept /api/voice-command/parse and call the real backend with transcript -> chief-confirm-btn -> benchmark-identify data-done=true plus 'BENCHMARK — Product Identified'; 'CHEMTREC notified' -> hz-notify-chemtrec data-done=true plus 'NOTIFIED — CHEMTREC'. Use iter66_setup.py for incident setup and mongo backdating, because the browser_automation python has no pymongo; call the helper via subprocess."
+}

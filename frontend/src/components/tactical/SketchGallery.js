@@ -24,7 +24,11 @@ export const SketchGallery = ({ open, onOpenChange, base, items, mapId, locked, 
       const fd = new FormData(); fd.append('file', file);
       const r = await api.post(base, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       sketchChannel()?.postMessage({ base }); onChanged?.();
-      if (!mapId) { await api.post(`${base}/${r.data.id}/map`).catch(() => {}); sketchChannel()?.postMessage({ base }); onChanged?.(); toast.success(`${r.data.name} added — it prints in box 4 of the ICS 201`); }
+      if (!mapId) {
+        const ok = await api.post(`${base}/${r.data.id}/map`).then(() => true).catch(() => false);
+        sketchChannel()?.postMessage({ base }); onChanged?.();
+        toast.success(ok ? `${r.data.name} added — it prints in box 4 of the ICS 201` : `${r.data.name} added — tap Box 4 on it to use it in the ICS 201`);
+      }
       else { toast.success(`${r.data.name} added to the incident`); setAskMap(r.data); }
     } catch (e) { toast.error(e?.response?.data?.detail || 'Upload failed'); }
     finally { setBusy(false); }
@@ -63,7 +67,7 @@ export const SketchGallery = ({ open, onOpenChange, base, items, mapId, locked, 
             <span className="text-[10px] text-muted-foreground">Photos drop straight onto this incident and show up in the strip.</span>
           </div>
         )}
-        {!pics.length && !pdfs.length && <p className="py-6 text-center text-sm text-muted-foreground" data-testid="sketch-gallery-empty">Nothing here yet — tap Sketch on the board to draw the scene.</p>}
+        {!pics.length && !pdfs.length && <p className="py-6 text-center text-sm text-muted-foreground" data-testid="sketch-gallery-empty">Nothing here yet — take a photo, upload one, or tap Sketch on the board to draw the scene.</p>}
         {pics.length > 0 && (
           <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4" data-testid="sketch-gallery-grid">
             {pics.map(a => (

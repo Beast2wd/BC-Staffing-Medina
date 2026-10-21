@@ -270,8 +270,10 @@ const DeconAlarm = ({ h, act, closed }) => {
     waiting.forEach(({ e, m }) => {
       const stage = m >= lim.alert ? 'alert' : 'warn'; const k = `${e.id}:${stage}`;
       if (seen.current[k]) return;
-      seen.current[k] = true; chime();
-      toast[stage === 'alert' ? 'error' : 'warning'](stage === 'alert' ? `${e.team} — DECON OVERDUE: out of the hot zone ${Math.floor(m)} min, decon not complete` : `${e.team} — out of the hot zone ${Math.floor(m)} min without decon complete`, { duration: 15000 });
+      seen.current[k] = true;
+      if (e[`decon_${stage}_at`]) return; // already alarmed (logged) before this page loaded — no repeat chime
+      chime();
+      toast[stage === 'alert' ? 'error' : 'warning'](stage === 'alert' ? `${e.team} — DECON OVERDUE: out of the hot zone ${Math.round(m)} min, decon not complete` : `${e.team} — out of the hot zone ${Math.round(m)} min without decon complete`, { duration: 15000 });
       if (!closed && !e[`decon_${stage}_at`]) act('post', `/hazmat/entry/${e.id}/decon-alert`, { stage });
     });
   }, [waiting, lim.alert, closed, act]);
@@ -281,7 +283,7 @@ const DeconAlarm = ({ h, act, closed }) => {
     <div className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm ${overdue ? 'border-red-500 bg-red-950/60 text-red-100' : 'border-amber-400 bg-amber-950/50 text-amber-100'}`} data-testid="hz-decon-alarm" data-stage={overdue ? 'alert' : 'warn'}>
       <Droplets className={`h-4 w-4 ${overdue ? 'text-red-300' : 'text-amber-300'}`} />
       <span className="font-heading uppercase tracking-wide">{overdue ? 'Decon overdue' : 'Decon warning'}</span>
-      {waiting.map(({ e, m }) => <span key={e.id} className={`rounded px-2 py-0.5 text-xs ${m >= lim.alert ? 'bg-red-900/70' : 'bg-amber-900/70'}`} data-testid={`hz-decon-chip-${e.id}`}>{e.team}: out {Math.floor(m)} min, no decon</span>)}
+      {waiting.map(({ e, m }) => <span key={e.id} className={`rounded px-2 py-0.5 text-xs ${m >= lim.alert ? 'bg-red-900/70' : 'bg-amber-900/70'}`} data-testid={`hz-decon-chip-${e.id}`}>{e.team}: out {Math.round(m)} min, no decon</span>)}
       <span className="ml-auto text-[10px] opacity-80">warn {lim.warn} · overdue {lim.alert} min</span>
     </div>
   );
