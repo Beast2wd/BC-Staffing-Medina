@@ -49,6 +49,7 @@ export const BoardSketch = ({ incident }) => {
     const r = await api.get(`${base}/${a.id}`, { responseType: 'blob' });
     const url = URL.createObjectURL(r.data); window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
+  const discard = async ({ empty }) => { if (empty && sketch?.replace) { await api.delete(`${base}/${sketch.replace}`).catch(() => {}); load(); } setSketch(null); };
   const count = items.filter(a => a.content_type !== 'application/pdf').length;
   return (
     <>
@@ -56,7 +57,7 @@ export const BoardSketch = ({ incident }) => {
         <PenTool className="h-4 w-4" /> Sketch{count > 0 && <span className="rounded bg-emerald-700/70 px-1.5 text-[10px] text-white" data-testid="board-sketch-count">{count}</span>}
       </Button>
       {count > 0 && <Button size="sm" variant="ghost" onClick={view} title="View the latest sketch / photo" className="h-10 px-2 text-emerald-200" data-testid="board-sketch-view"><Images className="h-4 w-4" /></Button>}
-      <SketchPad open={!!sketch} onOpenChange={(o) => !o && setSketch(null)} onSave={save} initial={sketch?.initial} plume={plume}
+      <SketchPad open={!!sketch} onOpenChange={(o) => !o && setSketch(null)} onDiscard={discard} onSave={save} initial={sketch?.initial} plume={plume}
         backLabel="Back to board" title="Incident sketch" saveLabel="Save sketch" description="Draw the scene with a finger, Apple Pencil or mouse — every stamp is available. Saved on this incident and fills box 4 of the ICS 201 when printed." />
     </>
   );

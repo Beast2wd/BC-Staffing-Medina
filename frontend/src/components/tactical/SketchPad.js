@@ -14,7 +14,7 @@ const COLORS = [['#111111', 'Black'], ['#dc2626', 'Red'], ['#2563eb', 'Blue'], [
 const W = 1600, H = 1100; // landscape, letter-ish aspect — exported as the map page
 
 // Finger / Apple Pencil / mouse sketch pad for the ICS 201 map. Saves a PNG through onSave(blob). `standalone` fills its own browser window.
-export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plume, standalone = false, fileName = 'sketch', backLabel = 'Back to ICS form', title = 'Map / Sketch', description = 'Draw with a finger, Apple Pencil or mouse. Saved as a photo on this ICS 201 and printed with the form.', saveLabel = 'Save to form' }) => {
+export const SketchPad = ({ open, onOpenChange, onSave, onDiscard, background, initial, plume, standalone = false, fileName = 'sketch', backLabel = 'Back to ICS form', title = 'Map / Sketch', description = 'Draw with a finger, Apple Pencil or mouse. Saved as a photo on this ICS 201 and printed with the form.', saveLabel = 'Save to form' }) => {
   const canvas = useRef(null);
   const ctx = useRef(null);
   const strokes = useRef([]);
@@ -300,11 +300,11 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plu
           <AlertDialogContent data-testid="sketch-leave-dialog">
             <AlertDialogHeader>
               <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
-              <AlertDialogDescription>This sketch hasn't been saved yet. Go back and lose it, or stay and tap "{saveLabel}".</AlertDialogDescription>
+              <AlertDialogDescription>{!count && !hasBg ? 'You cleared this sketch. Discarding removes the saved sketch from the incident.' : `This sketch hasn't been saved yet. Go back and lose it, or stay and tap "${saveLabel}".`}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel data-testid="sketch-leave-stay">Stay</AlertDialogCancel>
-              <AlertDialogAction onClick={() => { setLeaving(false); onOpenChange(false); }} className="bg-red-600 hover:bg-red-500" data-testid="sketch-leave-discard">Discard & go back</AlertDialogAction>
+              <AlertDialogAction onClick={() => { setLeaving(false); const empty = !count && !hasBg; snapshot.current = serialize(); if (onDiscard) onDiscard({ empty }); else onOpenChange(false); }} className="bg-red-600 hover:bg-red-500" data-testid="sketch-leave-discard">{!count && !hasBg ? 'Delete sketch & go back' : 'Discard & go back'}</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

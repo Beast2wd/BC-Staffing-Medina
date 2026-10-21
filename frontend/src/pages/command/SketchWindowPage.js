@@ -34,6 +34,13 @@ export default function SketchWindowPage() {
     if (un) api.get(`/tactical/erg/${un}`).then(r => setPlume(plumeFrom(r.data))).catch(() => {});
   }, [api, base]); // eslint-disable-line react-hooks/exhaustive-deps
   const close = () => { window.close(); setTimeout(() => navigate(params.get('back') || '/command/tactical'), 250); };
+  // Discard: a cleared sketch that was already saved is deleted from the incident so the board / ICS 201 no longer lists it.
+  const discard = async ({ empty }) => {
+    if (empty && state?.replace) {
+      try { await api.delete(`${base}/${state.replace}`); sketchChannel()?.postMessage({ base }); } catch { /* already gone */ }
+    }
+    close();
+  };
   const save = async (blob, strokes) => {
     const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }).replace(/[^0-9]/g, '');
     const fd = new FormData();
@@ -54,7 +61,7 @@ export default function SketchWindowPage() {
   if (!state) return <div className="flex h-dvh items-center justify-center" data-testid="sketch-window-loading"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
   const board = mode === 'board';
   return (
-    <SketchPad open standalone onOpenChange={(o) => !o && close()} onSave={save} initial={state.initial} background={state.background} plume={plume}
+    <SketchPad open standalone onOpenChange={(o) => !o && close()} onDiscard={discard} onSave={save} initial={state.initial} background={state.background} plume={plume}
       fileName={`${board ? 'incident-sketch' : 'ics-201-sketch'}-${new Date().toISOString().slice(0, 10)}`}
       backLabel={board ? 'Back to board' : 'Back to ICS form'} title={params.get('title') || (board ? 'Incident sketch' : 'ICS 201 map / sketch')} saveLabel={board ? 'Save sketch' : 'Save to form'}
       description={`Draw with a finger, Apple Pencil or mouse — every stamp is available. "${board ? 'Save sketch' : 'Save to form'}" stores it on the ${board ? 'incident (box 4 of the ICS 201)' : 'ICS 201'}; "Save to device" sends the PNG to Files / Photos / Downloads. Switch tabs to see the ${board ? 'board' : 'form'} and come back any time.`} />

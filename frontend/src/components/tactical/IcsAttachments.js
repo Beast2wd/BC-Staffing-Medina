@@ -125,7 +125,7 @@ export const IcsAttachments = ({ api, baseUrl, locked, onMapChange, hazmat }) =>
           ))}
         </div>
       )}
-      <SketchPad open={!!sketch} onOpenChange={(o) => !o && setSketch(null)} onSave={saveSketch} background={sketch?.background} initial={sketch?.initial} plume={plume} />
+      <SketchPad open={!!sketch} onOpenChange={(o) => !o && setSketch(null)} onDiscard={async ({ empty }) => { if (empty && sketch?.replace && !sketch?.background) { await api.delete(`${baseUrl}/${sketch.replace}`).catch(() => {}); load(); } setSketch(null); }} onSave={saveSketch} background={sketch?.background} initial={sketch?.initial} plume={plume} />
       <AlertDialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>
         <AlertDialogContent data-testid="ics-attachment-delete-dialog">
           <AlertDialogHeader><AlertDialogTitle>Remove {confirm?.name}?</AlertDialogTitle><AlertDialogDescription>It will no longer print with this ICS 201.</AlertDialogDescription></AlertDialogHeader>
