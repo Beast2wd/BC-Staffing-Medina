@@ -6,7 +6,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import inch
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 ZONES = [("hot", "Hot zone (exclusion)"), ("warm", "Warm zone (decon corridor)"), ("cold", "Cold zone (support)")]
 PPE = [("A", "Level A — vapor-protective + SCBA"), ("B", "Level B — splash-protective + SCBA"), ("C", "Level C — splash + APR"), ("D", "Level D — work uniform / turnouts")]
@@ -49,7 +49,8 @@ def check(done, label):
     return Paragraph(mark + label + stamp, B)
 
 
-def build_hazmat_worksheet(inc: dict, tz_min: int = 0) -> bytes:
+def build_hazmat_worksheet(inc: dict, tz_min: int = 0, erg: dict | None = None) -> bytes:
+    """`erg` = {"info": lookup(), "distances": {...}, "guide": guide_text()} — when given, page 2 carries the ERG guide summary + decon log."""
     TZ["off"] = tz_min
     h = inc.get("hazmat") or {}
     m, z, c = h.get("material") or {}, h.get("zones") or {}, h.get("comms") or {}
@@ -115,6 +116,63 @@ def build_hazmat_worksheet(inc: dict, tz_min: int = 0) -> bytes:
     wx_t = Table([[head("8 · WEATHER / WIND LOG (every 30 min)", half - 2)]] + [[Table(wx_rows, colWidths=[0.5 * inch, 0.5 * inch, 0.45 * inch, 0.9 * inch, (half - 2) - 2.35 * inch], style=GRID)]], colWidths=[half - 2], style=TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 1), (-1, -1), 0)]))
     el.append(Table([[bench_t, wx_t]], colWidths=[half, half], style=TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)])))
     el.append(Spacer(1, 3))
-    el.append(Paragraph(f"BC Staffing 360 Command · printed {datetime.now(timezone(timedelta(minutes=tz_min))).strftime('%b %d, %Y %H:%M')} · Eight-Step: site management → identify → assess → PPE → coordinate → objectives → decon → terminate · <font name='ZapfDingbats' color='#15803d'>4</font> complete  <font name='ZapfDingbats' color='#6b7280'>o</font> open", S))
+    el.append(Paragraph(f"BC Staffing 360 Command · printed {datetime.now(timezone(timedelta(minutes=tz_min))).strftime('%b %d, %Y %H:%M')} · Eight-Step: site management → identify → assess → PPE → coordinate → objectives → decon → terminate · <font name='ZapfDingbats' color='#15803d'>4</font> complete  <font name='ZapfDingbats' color='#6b7280'>o</font> open" + (" · page 2: ERG guide summary &amp; decon log" if erg is not None else ""), S))
+    if erg is not None:
+        el.append(PageBreak())
+        el.extend(erg_page(inc, h, erg, W))
     doc.build(el)
     return buf.getvalue()
+
+
+SUB = ParagraphStyle("sub", parent=S, fontName="Helvetica-Bold", textColor=colors.HexColor("#92400e"))
+BUL = ParagraphStyle("bul", parent=B, fontSize=7.1, leading=8.2, leftIndent=6, bulletIndent=0)
+
+
+def _bullets(items: list, limit: int = 9) -> list:
+    out = [Paragraph(t, BUL, bulletText="•") for t in items[:limit]]
+    if len(items) > limit:
+        out.append(Paragraph(f"… {len(items) - limit} more — see the full guide", S))
+    return out
+
+
+def erg_page(inc: dict, h: dict, erg: dict, W: float) -> list:
+    """Page 2 — ERG orange-page summary (hazards / public safety / response) + Table 1 distances + decon log."""
+    m, info, dist, guide = h.get("material") or {}, erg.get("info") or {}, erg.get("distances") or {}, erg.get("guide") or []
+    title = f"GUIDE {info.get('guide')} — {info.get('guide_title', '')}" if info else "ERG GUIDE — product not identified"
+    out = [Table([[Paragraph("ERG GUIDE SUMMARY &amp; DECON LOG — page 2", T), Paragraph(f"<b>#{inc.get('number', '')}</b> · {inc.get('address', '')}<br/><b>{m.get('product') or (info.get('names') or ['—'])[0]}</b>" + (f" · UN {m.get('un')}" if m.get('un') else "") + (f" · {info.get('note')}" if info.get('note') else "") + f"<br/>{title} · {info.get('edition', 'ERG 2024')} — summary only; the full orange page governs", B)]],
+                   colWidths=[3.1 * inch, W - 3.1 * inch], style=TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, 0), 1.2, GOLD), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)])), Spacer(1, 4)]
+    if dist:
+        sm, lg = dist.get("small") or {}, dist.get("large") or {}
+        fmt = lambda d: f"isolate {d.get('isolate', '—')} · protect {d.get('day', '—')} day / {d.get('night', '—')} night" if d else "—"
+        t3 = "<br/>".join(f"<b>{t.get('container', '')}</b>: isolate {t.get('isolate', '—')} · day {t['day'].get('low')} / {t['day'].get('moderate')} / {t['day'].get('high')} · night {t['night'].get('low')} / {t['night'].get('moderate')} / {t['night'].get('high')} (low / moderate / high wind)" for t in (dist.get("table3") or [])[:4] if isinstance(t, dict))
+        out.append(Table([[Paragraph("<b>TABLE 1 — SMALL SPILL</b><br/>" + fmt(sm), B), Paragraph("<b>TABLE 1 — LARGE SPILL</b><br/>" + fmt(lg), B), Paragraph("<b>TABLE 3 (large / TIH)</b><br/>" + (t3 or "—"), B)]],
+                         colWidths=[W / 4, W / 4, W / 2], style=GRID))
+        out.append(Spacer(1, 4))
+    if guide:
+        cols = {"POTENTIAL HAZARDS": [], "PUBLIC SAFETY": [], "EMERGENCY RESPONSE": []}
+        for sec, sub, items in guide:
+            col = cols.setdefault(sec, [])
+            col.append(Paragraph(sub or sec, SUB))
+            col.extend(_bullets(items, 7 if sec == "EMERGENCY RESPONSE" else 9))
+        heads = [Table([[Paragraph(k, H)]], colWidths=[W / 3 - 2], style=TableStyle([("BACKGROUND", (0, 0), (-1, -1), GOLD), ("LEFTPADDING", (0, 0), (-1, -1), 3)])) for k in cols]
+        out.append(Table([heads, [cols[k] for k in cols]], colWidths=[W / 3] * 3, style=TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 1), ("RIGHTPADDING", (0, 0), (-1, -1), 1), ("TOPPADDING", (0, 0), (-1, -1), 1), ("BOTTOMPADDING", (0, 0), (-1, -1), 1)])))
+    else:
+        out.append(Paragraph("Identify the product (UN number) on the board to pull the ERG guide summary here.", B))
+    out.append(Spacer(1, 5))
+    # decon log
+    out.append(head("DECON LOG — corridor, plan, entry teams through decon", W))
+    out.append(Paragraph(f"<b>Decon plan:</b> {(h.get('tactics') or {}).get('decon_plan') or '________________________________'} &nbsp;&nbsp; <b>Warm zone / corridor:</b> {(h.get('zones') or {}).get('warm') or '—'}", B))
+    rows = [[Paragraph(x, S) for x in ("Team", "PPE", "Task", "In hot", "Out hot", "Hot-zone time", "Decon complete", "Total suit time", "Notes")]]
+    for e in h.get("entries") or []:
+        hot = tot = ""
+        if e.get("exited_at"):
+            hot = f"{round((datetime.fromisoformat(e['exited_at']) - datetime.fromisoformat(e['entered_at'])).total_seconds() / 60)} min"
+        if e.get("decon_at"):
+            tot = f"{round((datetime.fromisoformat(e['decon_at']) - datetime.fromisoformat(e['entered_at'])).total_seconds() / 60)} min"
+        rows.append([Paragraph(e.get("team", ""), B), Paragraph(e.get("ppe", ""), B), Paragraph(e.get("task") or "", B), Paragraph(clock(e.get("entered_at")), B), Paragraph(clock(e.get("exited_at")) or "in", B), Paragraph(hot, B), Paragraph(clock(e.get("decon_at")) or ("pending" if e.get("exited_at") else ""), B), Paragraph(tot, B), Paragraph(e.get("notes") or "", B)])
+    while len(rows) < 7:
+        rows.append([Paragraph("&nbsp;", B)] + [""] * 8)
+    out.append(Table(rows, colWidths=[0.9 * inch, 0.6 * inch, 1.4 * inch, 0.55 * inch, 0.55 * inch, 0.75 * inch, 0.85 * inch, 0.8 * inch, W - 6.4 * inch], style=GRID))
+    out.append(Spacer(1, 3))
+    out.append(Paragraph("Decon done = decon complete tapped on the board (records hot-zone and total suit time). Source: ERG 2024 orange pages (PHMSA / PubChem mirror) and NOAA CAMEO green-page distances.", S))
+    return out

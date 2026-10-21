@@ -106,11 +106,19 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plu
     e.preventDefault(); canvas.current.setPointerCapture(e.pointerId);
     const p = pos(e);
     pointers.current.set(e.pointerId, p);
-    if (pointers.current.size === 2 && editing) { // second finger on a selected stamp → pinch to resize
+    if (pointers.current.size === 2) { // second finger → pinch / twist the selected stamp (or the stamp under the first finger)
       const [a, b] = [...pointers.current.values()];
-      pinch.current = { st: editing, d0: Math.hypot(a.x - b.x, a.y - b.y), s0: editing.s, a0: Math.atan2(b.y - a.y, b.x - a.x), r0: editing.rot || 0, bw0: editing.bw, bh0: editing.bh };
-      drag.current = null; corner.current = null; clearHold(); if (cur.current?.stamp) cur.current = null; pop.current = editing; redraw();
-      return;
+      const other = [...pointers.current.keys()].find(id => id !== e.pointerId);
+      let target = editing || drag.current?.st || hold.current?.hit || null;
+      if (!target && !eraser) target = hitStamp(strokes.current, a) || hitStamp(strokes.current, b);
+      if (target) {
+        if (cur.current && !cur.current.stamp && cur.current.id === other) strokes.current = strokes.current.filter(s => s !== cur.current); // first finger had started a pen dot — drop it
+        pinch.current = { st: target, d0: Math.hypot(a.x - b.x, a.y - b.y), s0: target.s, a0: Math.atan2(b.y - a.y, b.x - a.x), r0: target.rot || 0, bw0: target.bw, bh0: target.bh };
+        drag.current = null; corner.current = null; clearHold(); cur.current = null; pop.current = target;
+        if (target !== editing) { setEditing(target); setLabel(target.label || ''); }
+        redraw();
+        return;
+      }
     }
     if (editing && !eraser) { // corner handle of the selected building → stretch it
       const hc = hitCorner(editing, p);
@@ -119,7 +127,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plu
     const hit = eraser ? null : hitStamp(strokes.current, p);
     if (stamp) {
       if (hit && hit === editing) { startDrag(hit, p, e.pointerId); return; } // the stamp just placed stays movable
-      if (hit) { hold.current = { id: e.pointerId, p, t: setTimeout(() => { hold.current = null; popStamp(hit, p, e.pointerId); }, 380) }; return; }
+      if (hit) { hold.current = { id: e.pointerId, p, hit, t: setTimeout(() => { hold.current = null; popStamp(hit, p, e.pointerId); }, 380) }; return; }
       place(p, e.pointerId); return;
     }
     if (hit) { startDrag(hit, p, e.pointerId); return; }

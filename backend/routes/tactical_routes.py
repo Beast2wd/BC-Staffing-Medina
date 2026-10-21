@@ -1067,8 +1067,12 @@ async def hazmat_entry_decon(incident_id: str, entry_id: str, user: dict = Depen
 async def hazmat_worksheet_pdf(incident_id: str, tz: int = 0, user: dict = Depends(get_current_user)):
     """One-page hazmat tactical worksheet for the command post clipboard. `tz` = device minutes east of UTC."""
     inc = await load_incident(incident_id, user)
-    hazmat_state(inc)
-    pdf = build_hazmat_worksheet(inc, max(-840, min(840, tz)))
+    h = hazmat_state(inc)
+    un = (h.get("material") or {}).get("un") or ""
+    erg = {"info": None, "distances": None, "guide": []}
+    if re.fullmatch(r"\d{4}", un) and (info := erg_service.lookup(un)):
+        erg = {"info": info, "distances": await erg_service.distances(db, un), "guide": await erg_service.guide_text(info["guide"])}
+    pdf = build_hazmat_worksheet(inc, max(-840, min(840, tz)), erg)
     return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="hazmat-worksheet-{inc.get("number", incident_id)}.pdf"'})
 
 

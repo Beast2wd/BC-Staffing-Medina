@@ -85,3 +85,56 @@ def lookup(un: str) -> dict | None:
     g = hits[0]["guide"]
     return {"un": un, "guide": g, "guide_title": guide_title(g), "names": [m["name"] for m in hits], "tih": any(m["tih"] for m in hits), "note": next((m["note"] for m in hits if m["note"]), ""),
             "guide_url": f"https://pubchem.ncbi.nlm.nih.gov/erg/guide_2024.html#{g}", "edition": _DATA["edition"]}
+
+
+GUIDE_PAGE = "https://pubchem.ncbi.nlm.nih.gov/erg/guide_2024.html"
+GUIDE_CACHE = Path(__file__).resolve().parent.parent / "cache" / "erg" / "guide_2024.html"
+
+
+async def _guide_html() -> str:
+    """The whole orange-pages HTML (PubChem mirror of ERG 2024), fetched once and kept on disk for 90 days."""
+    if GUIDE_CACHE.exists() and datetime.fromtimestamp(GUIDE_CACHE.stat().st_mtime, timezone.utc) > datetime.now(timezone.utc) - timedelta(days=CACHE_DAYS):
+        return GUIDE_CACHE.read_text(encoding="utf-8", errors="ignore")
+    try:
+        async with httpx.AsyncClient(timeout=20, headers={"User-Agent": UA}, follow_redirects=True) as client:
+            r = await client.get(GUIDE_PAGE)
+        if r.status_code == 200 and 'id="111"' in r.text:
+            GUIDE_CACHE.parent.mkdir(parents=True, exist_ok=True)
+            GUIDE_CACHE.write_text(r.text, encoding="utf-8")
+            return r.text
+    except httpx.HTTPError:
+        pass
+    return GUIDE_CACHE.read_text(encoding="utf-8", errors="ignore") if GUIDE_CACHE.exists() else ""
+
+
+async def guide_text(guide: str) -> list:
+    """Orange-page guide as [(section, subsection, [bullets])] — Potential Hazards / Public Safety / Emergency Response."""
+    html = await _guide_html()
+    m = re.search(rf'<h2 id="{re.escape(guide)}">(.*?)(?=<h2 id="|\Z)', html, re.S)
+    if not m:
+        return []
+    out, sec, sub = [], "", ""
+    for kind, text in _walk(m.group(1)):
+        if kind == "h3":
+            sec, sub = _clean(text), ""
+        elif kind == "h4":
+            sub = _clean(text)
+        else:
+            t = _clean(text)
+            if not sec or not t or t.startswith("GUIDE ") or t == guide_title(guide):
+                continue
+            if not out or out[-1][0] != sec or out[-1][1] != sub:
+                out.append((sec, sub, []))
+            out[-1][2].append(t.lstrip("· ").strip())
+    return out
+
+
+def _walk(block: str) -> list:
+    """Linear token stream of ('h3'|'h4'|'', text) from a guide block."""
+    toks = []
+    for mm in re.finditer(r"<(h3|h4)>([^<]*)</(?:h3|h4)>|<[^>]+>|([^<]+)", block):
+        if mm.group(1):
+            toks.append((mm.group(1), mm.group(2)))
+        elif mm.group(3) and mm.group(3).strip():
+            toks.append(("", mm.group(3)))
+    return toks
