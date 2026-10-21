@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Input } from '../ui/input';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
@@ -43,6 +43,9 @@ const CONTAINERS = ['', 'DOT 406 (non-pressure cargo tank)', 'DOT 407 (low-press
 const STATES = ['', 'Gas / vapor', 'Liquid', 'Solid', 'Cryogenic', 'Mixed / unknown'];
 export const EIGHT_STEPS = ['Site management & control — isolate, zones, upwind CP', 'Identify the problem — placards, UN #, papers, ERG', 'Hazard & risk assessment — properties, weather, exposures', 'Select PPE — Level A / B / C / D', 'Information & resource coordination — mutual aid, agencies', 'Implement response objectives — defensive / offensive', 'Decontamination — gross & technical corridors', 'Termination — turnover, debrief, documentation'];
 const WARM_MIN = 5;
+// Decon timer: minutes out of the hot zone without "decon complete" before the board warns (amber) and then alerts (red). Set per board.
+export const deconLimits = (h) => { const w = Number(h?.tactics?.decon_warn) || 10, a = Number(h?.tactics?.decon_alert) || 15; return { warn: w, alert: Math.max(a, w) }; };
+const deconMins = (e) => (e.exited_at && !e.decon_at ? (Date.now() - new Date(e.exited_at).getTime()) / 60000 : null);
 
 // Text field that saves on blur through PATCH /hazmat/field.
 const F = ({ h, section, field, label, act, closed, placeholder, wide, testid }) => {
@@ -145,11 +148,20 @@ const DeconPlan = ({ h, act, closed }) => {
   const saved = h.tactics?.decon_plan || '';
   const [v, setV] = useState(saved);
   useEffect(() => { setV(saved); }, [saved]);
+  const lim = deconLimits(h);
   return (
-    <label className="block space-y-0.5 text-xs">
-      <span className="font-heading uppercase tracking-wide text-muted-foreground">Decon plan / setup</span>
-      <Textarea value={v} disabled={closed} rows={2} placeholder="Gross decon at warm-zone line, technical decon corridor, solution, runoff control, emergency decon…" onChange={e => setV(e.target.value)} onBlur={() => v !== saved && act('patch', '/hazmat/field', { section: 'tactics', field: 'decon_plan', text: v })} className="min-h-[56px] text-sm" data-testid="hz-decon-plan" />
-    </label>
+    <div className="space-y-1.5">
+      <label className="block space-y-0.5 text-xs">
+        <span className="font-heading uppercase tracking-wide text-muted-foreground">Decon plan / setup</span>
+        <Textarea value={v} disabled={closed} rows={2} placeholder="Gross decon at warm-zone line, technical decon corridor, solution, runoff control, emergency decon…" onChange={e => setV(e.target.value)} onBlur={() => v !== saved && act('patch', '/hazmat/field', { section: 'tactics', field: 'decon_plan', text: v })} className="min-h-[56px] text-sm" data-testid="hz-decon-plan" />
+      </label>
+      <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="hz-decon-limits">
+        <Droplets className="h-3.5 w-3.5 text-amber-300" /><span className="font-heading uppercase tracking-wide text-muted-foreground">Decon timer</span>
+        <label className="inline-flex items-center gap-1">warn at <Input type="number" min={1} max={120} disabled={closed} defaultValue={lim.warn} key={`w${lim.warn}`} onBlur={e => Number(e.target.value) !== lim.warn && act('patch', '/hazmat/field', { section: 'tactics', field: 'decon_warn', text: e.target.value })} className="h-7 w-16 text-sm" data-testid="hz-decon-warn-min" /> min</label>
+        <label className="inline-flex items-center gap-1">overdue at <Input type="number" min={1} max={180} disabled={closed} defaultValue={lim.alert} key={`a${lim.alert}`} onBlur={e => Number(e.target.value) !== lim.alert && act('patch', '/hazmat/field', { section: 'tactics', field: 'decon_alert', text: e.target.value })} className="h-7 w-16 text-sm" data-testid="hz-decon-alert-min" /> min</label>
+        <span className="text-[10px] text-muted-foreground">out of the hot zone without decon complete</span>
+      </div>
+    </div>
   );
 };
 
@@ -194,28 +206,30 @@ const EntryLog = ({ h, act, closed }) => {
       {!h.zones?.hot && !closed && <p className="text-[11px] text-amber-300" data-testid="hz-entry-needs-hot">Establish the hot zone above before an entry can be logged.</p>}
       {entries.length === 0 ? <p className="text-xs text-muted-foreground">No entries yet. Buddy system + backup team on every entry; pre-entry vitals before, post-entry vitals after.</p> : (
         <ul className="space-y-1.5" data-testid="hz-entry-list">
-          {entries.map(e => <EntryRow key={e.id} e={e} act={act} closed={closed} />)}
+          {entries.map(e => <EntryRow key={e.id} e={e} act={act} closed={closed} lim={deconLimits(h)} />)}
         </ul>
       )}
     </div>
   );
 };
 
-const EntryRow = ({ e, act, closed }) => {
+const EntryRow = ({ e, act, closed, lim }) => {
   const out = !!e.exited_at, deconned = !!e.decon_at;
   const left = out ? null : remaining(e);
-  const tone = deconned ? 'border-zinc-800 opacity-80' : out ? 'border-amber-400/60 bg-amber-950/20' : left <= 0 ? 'border-red-500 bg-red-950/50 animate-pulse' : left <= WARM_MIN ? 'border-amber-400 bg-amber-950/40' : 'border-sky-500/50 bg-sky-500/5';
+  const dm = deconMins(e);
+  const deconStage = dm === null ? null : dm >= lim.alert ? 'alert' : dm >= lim.warn ? 'warn' : null;
+  const tone = deconned ? 'border-zinc-800 opacity-80' : out ? (deconStage === 'alert' ? 'border-red-500 bg-red-950/50 animate-pulse' : deconStage === 'warn' ? 'border-amber-400 bg-amber-950/50 animate-pulse' : 'border-amber-400/60 bg-amber-950/20') : left <= 0 ? 'border-red-500 bg-red-950/50 animate-pulse' : left <= WARM_MIN ? 'border-amber-400 bg-amber-950/40' : 'border-sky-500/50 bg-sky-500/5';
   const mins = out ? Math.round((new Date(e.exited_at) - new Date(e.entered_at)) / 60000) : null;
-  const inDecon = out && !deconned ? Math.round((Date.now() - new Date(e.exited_at)) / 60000) : null;
+  const inDecon = dm === null ? null : Math.round(dm);
   const total = deconned ? Math.round((new Date(e.decon_at) - new Date(e.entered_at)) / 60000) : null;
   return (
-    <li className={`flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm ${tone}`} data-testid={`hz-entry-row-${e.id}`} data-state={deconned ? 'decon' : out ? 'out' : left <= 0 ? 'overdue' : left <= WARM_MIN ? 'low' : 'in'}>
+    <li className={`flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm ${tone}`} data-testid={`hz-entry-row-${e.id}`} data-state={deconned ? 'decon' : out ? (deconStage === 'alert' ? 'decon-overdue' : deconStage === 'warn' ? 'decon-warn' : 'out') : left <= 0 ? 'overdue' : left <= WARM_MIN ? 'low' : 'in'}>
       <span className="font-heading uppercase tracking-wide">{e.team}</span>
       <span className="rounded bg-zinc-800 px-1.5 text-[10px] uppercase">Level {e.ppe}</span>
       {e.task && <span className="text-xs text-muted-foreground">{e.task}</span>}
       <span className="ml-auto tabular-nums text-xs">
         In {fmtClock(e.entered_at)}{out ? ` · Out ${fmtClock(e.exited_at)} · ${mins} min hot zone` : left <= 0 ? ` · AIR TIME EXCEEDED by ${Math.ceil(-left)} min` : ` · ${Math.ceil(left)} of ${e.air_min} min air left`}
-        {deconned ? ` · Decon ${fmtClock(e.decon_at)} · ${total} min in suit` : inDecon !== null ? ` · in decon ${inDecon} min` : ''}
+        {deconned ? ` · Decon ${fmtClock(e.decon_at)} · ${total} min in suit` : inDecon !== null ? ` · in decon ${inDecon} min${deconStage === 'alert' ? ' — DECON OVERDUE' : deconStage === 'warn' ? ' — decon not complete' : ''}` : ''}
       </span>
       <button type="button" disabled={closed} onClick={() => act('post', `/hazmat/entry/${e.id}/vitals/pre`)} title="Pre-entry vitals" className={`rounded px-1.5 py-0.5 text-[10px] uppercase ${e.pre_vitals ? 'bg-emerald-700 text-white' : 'bg-zinc-800 text-muted-foreground'}`} data-testid={`hz-entry-pre-${e.id}`}><HeartPulse className="mr-0.5 inline h-3 w-3" />Pre</button>
       <button type="button" disabled={closed} onClick={() => act('post', `/hazmat/entry/${e.id}/vitals/post`)} title="Post-entry vitals" className={`rounded px-1.5 py-0.5 text-[10px] uppercase ${e.post_vitals ? 'bg-emerald-700 text-white' : 'bg-zinc-800 text-muted-foreground'}`} data-testid={`hz-entry-post-${e.id}`}><HeartPulse className="mr-0.5 inline h-3 w-3" />Post</button>
@@ -246,6 +260,33 @@ const AirAlarm = ({ h }) => {
   );
 };
 
+// Decon timer: entry teams out of the hot zone past the warn / overdue limits without "decon complete" — chime, toast, banner chip, timeline log (once per stage).
+const DeconAlarm = ({ h, act, closed }) => {
+  useMinuteTick();
+  const lim = deconLimits(h);
+  const waiting = (h.entries || []).filter(e => e.exited_at && !e.decon_at).map(e => ({ e, m: deconMins(e) })).filter(x => x.m >= lim.warn);
+  const seen = useRef({});
+  useEffect(() => {
+    waiting.forEach(({ e, m }) => {
+      const stage = m >= lim.alert ? 'alert' : 'warn'; const k = `${e.id}:${stage}`;
+      if (seen.current[k]) return;
+      seen.current[k] = true; chime();
+      toast[stage === 'alert' ? 'error' : 'warning'](stage === 'alert' ? `${e.team} — DECON OVERDUE: out of the hot zone ${Math.floor(m)} min, decon not complete` : `${e.team} — out of the hot zone ${Math.floor(m)} min without decon complete`, { duration: 15000 });
+      if (!closed && !e[`decon_${stage}_at`]) act('post', `/hazmat/entry/${e.id}/decon-alert`, { stage });
+    });
+  }, [waiting, lim.alert, closed, act]);
+  if (!waiting.length) return null;
+  const overdue = waiting.some(x => x.m >= lim.alert);
+  return (
+    <div className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm ${overdue ? 'border-red-500 bg-red-950/60 text-red-100' : 'border-amber-400 bg-amber-950/50 text-amber-100'}`} data-testid="hz-decon-alarm" data-stage={overdue ? 'alert' : 'warn'}>
+      <Droplets className={`h-4 w-4 ${overdue ? 'text-red-300' : 'text-amber-300'}`} />
+      <span className="font-heading uppercase tracking-wide">{overdue ? 'Decon overdue' : 'Decon warning'}</span>
+      {waiting.map(({ e, m }) => <span key={e.id} className={`rounded px-2 py-0.5 text-xs ${m >= lim.alert ? 'bg-red-900/70' : 'bg-amber-900/70'}`} data-testid={`hz-decon-chip-${e.id}`}>{e.team}: out {Math.floor(m)} min, no decon</span>)}
+      <span className="ml-auto text-[10px] opacity-80">warn {lim.warn} · overdue {lim.alert} min</span>
+    </div>
+  );
+};
+
 // Hazmat additions under the benchmarks: material & risk, zones, PPE, tactics/decon, comms & notifications, entry log w/ air clock, weather/wind, Eight-Step reference.
 export const HazmatPanel = ({ incident, act }) => {
   const h = incident.hazmat || { material: {}, zones: {}, ppe: {}, tactics: { checks: {} }, comms: { notifications: {} }, entries: [], weather_log: [] };
@@ -254,6 +295,7 @@ export const HazmatPanel = ({ incident, act }) => {
   return (
     <div className="space-y-2" data-testid="hazmat-panel">
       <AirAlarm h={h} />
+      <DeconAlarm h={h} act={act} closed={closed} />
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-yellow-500/60 bg-yellow-950/30 px-3 py-2 text-xs" data-testid="hz-summary">
         <span className="inline-flex items-center gap-1 font-heading uppercase tracking-wide text-yellow-300 text-sm"><Biohazard className="h-4 w-4" /> Hazmat</span>
         {lvl && <span className={`rounded px-2 py-0.5 font-heading uppercase tracking-wide ${lvl[0] === 'III' ? 'bg-red-600 text-white' : lvl[0] === 'II' ? 'bg-amber-500 text-black' : 'bg-emerald-600 text-white'}`} data-testid="hz-summary-level">{lvl[1]}</span>}

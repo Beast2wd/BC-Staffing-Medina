@@ -23,6 +23,7 @@ from models import UserRole
 from tenant_utils import add_tenant_to_query, get_tenant_id
 from routes.fillin_routes import dept_now
 from routes.ics_forms_routes import ICS_FORMS
+from routes.tactical_routes import HAZMAT_TACTIC_LABEL, HAZMAT_NOTIFY, HAZMAT_ZONES, MVC_HAZARD_LABEL, BRUSH_CHECK_LABEL
 
 router = APIRouter(prefix="/voice-command", tags=["Voice Command"])
 
@@ -258,7 +259,8 @@ TACTICAL WORKSHEET (ICS command board) orders — only when the officer is talki
 - {{"type":"tactical_assign", "unit_id", "group_id"}}  — "assign/move/send Engine 10 to fire attack", "put Ladder 10 in staging", "Engine 11 to RIT"
 - {{"type":"tactical_release", "unit_id"}}  — "release Engine 10", "Engine 10 is available / cleared"
 - {{"type":"tactical_par"}}  — "run a PAR", "start PAR", "personnel accountability report"
-- {{"type":"tactical_benchmark", "key": one of {json.dumps([k for k, _ in TACTICAL_BENCHMARKS])}}}  — "360 complete", "water supply established / hydrant secured / supply line charged" => "supply", "water on the fire" => "water", "primary all clear", "secondary all clear", "fire under control", "utilities secured", "loss stopped". On a BRUSH / GRASS fire board the keys are instead {json.dumps([k for k, _ in BRUSH_BENCHMARKS_VOICE])}: "recon done/complete" => "recon", "life safety addressed" => "life", "anchor point established" => "anchor", "all flanks contained / fire contained" => "flanks", "mop-up done/complete" => "mopup", "customer okay / homeowner contacted" => "customer". On an MVC / EXTRICATION board the keys are {json.dumps([k for k, _ in MVC_BENCHMARKS_VOICE])}: "size-up complete" => "sizeup", "vehicle stabilized / cribbed" => "stabilized", "patient access" => "access", "disentanglement done / patient free" => "disentangle", "all patients extricated / out of the car" => "extricated", "under control" => "control"
+- {{"type":"tactical_benchmark", "key": one of {json.dumps([k for k, _ in TACTICAL_BENCHMARKS])}}}  — "360 complete", "water supply established / hydrant secured / supply line charged" => "supply", "water on the fire" => "water", "primary all clear", "secondary all clear", "fire under control", "utilities secured", "loss stopped". On a BRUSH / GRASS fire board the keys are instead {json.dumps([k for k, _ in BRUSH_BENCHMARKS_VOICE])}: "recon done/complete" => "recon", "life safety addressed" => "life", "anchor point established" => "anchor", "all flanks contained / fire contained" => "flanks", "mop-up done/complete" => "mopup", "customer okay / homeowner contacted" => "customer". On an MVC / EXTRICATION board the keys are {json.dumps([k for k, _ in MVC_BENCHMARKS_VOICE])}: "size-up complete" => "sizeup", "vehicle stabilized / cribbed" => "stabilized", "patient access" => "access", "disentanglement done / patient free" => "disentangle", "all patients extricated / out of the car" => "extricated", "under control" => "control". On a HAZMAT board the keys are {json.dumps([k for k, _ in HAZMAT_BENCHMARKS_VOICE])}: "site isolated / zones set / isolation complete" => "isolate", "product identified / we have the product" => "identify", "hazard assessed / risk assessment done" => "assess", "PPE selected / going level B" => "ppe", "notifications made / agencies notified" => "notify", "release controlled / leak stopped" => "control", "decon operational / decon set up / decon is up" => "decon", "scene turned over / turnover complete" => "turnover". A spoken "complete / done / established" always MARKS the benchmark (never clears it).
+- {{"type":"tactical_check", "kind", "key"}}  — a WORKSHEET CHECKLIST item (not a benchmark) the officer reports done; kind/key must come from the CHECKLIST block below. {CHECK_WORDS} If the words match both a benchmark and a checklist item, prefer the benchmark only when they say "benchmark"; otherwise emit the checklist item.
 - {{"type":"tactical_strategy", "strategy":"offensive"|"defensive"|"transitional"}}  — "go defensive", "switch to offensive"
 - {{"type":"tactical_mayday", "unit_id"|null, "member": string|null}}  — "mayday", "mayday Engine 10", "mayday, firefighter Lopez down"
 - {{"type":"tactical_command", "unit_id"}}  — "Engine 11 assume command", "Engine 11 has command", "put Ladder 10 in command"
@@ -295,6 +297,31 @@ BRUSH_BENCHMARKS_VOICE = [("recon", "Recon Done"), ("life", "Life Safety Address
                           ("mopup", "Mop-Up Done"), ("customer", "Customer OK")]
 MVC_BENCHMARKS_VOICE = [("sizeup", "Size-Up Complete"), ("stabilized", "Vehicle Stabilized"), ("access", "Patient Access"), ("disentangle", "Disentanglement Done"),
                         ("extricated", "All Patients Extricated"), ("control", "Under Control / Terminated")]
+HAZMAT_BENCHMARKS_VOICE = [("isolate", "Site Isolated & Zones Set"), ("identify", "Product Identified"), ("assess", "Hazard / Risk Assessed"), ("ppe", "PPE Level Selected"),
+                           ("notify", "Notifications Made"), ("control", "Release Controlled"), ("decon", "Decon Operational"), ("turnover", "Scene Turned Over")]
+# Worksheet checklist items Chief can tick off by voice, per board: kind -> {key: label}
+HAZMAT_CHECKS = {"hazmat_tactic": HAZMAT_TACTIC_LABEL, "hazmat_notify": HAZMAT_NOTIFY, "hazmat_zone": HAZMAT_ZONES}
+MVC_CHECKS = {"mvc_hazard": MVC_HAZARD_LABEL}
+BRUSH_CHECKS = {"brush_check": BRUSH_CHECK_LABEL}
+CHECK_STATE = {"hazmat_tactic": lambda t: (t.get("hazmat") or {}).get("tactics", {}).get("checks", {}), "hazmat_notify": lambda t: (t.get("hazmat") or {}).get("comms", {}).get("notifications", {}),
+               "hazmat_zone": lambda t: {k: v for k, v in ((t.get("hazmat") or {}).get("zones") or {}).items() if v}, "mvc_hazard": lambda t: {k: v for k, v in ((t.get("mvc") or {}).get("hazards") or {}).items() if v},
+               "brush_check": lambda t: (t.get("brush") or {}).get("checklist", {})}
+CHECK_WORDS = ('Hazmat tactics: "dike / dam / divert it" => dike, "foam / vapor suppression" => vapor, "remote shutoff" => remote, "absorbent down / contained" => absorb, "plugged / patched / overpacked" => plug, "product transfer" => transfer, "valve closed / flange" => valve, "neutralized" => neutral. '
+               'Hazmat notifications: "CHEMTREC notified / called" => chemtrec, "national response center" => nrc, "TCEQ / state environmental" => state, "EPA" => epa, "shipper / carrier / facility rep" => facility, "PD / law enforcement has the perimeter" => le, "hospital notified" => hospital, "poison control" => poison. '
+               'Hazmat zones: "hot zone established" => hot, "warm zone / decon corridor set" => warm, "cold zone set" => cold. '
+               'MVC hazard checklist: "blocking in place / traffic control" => blocking, "protection line charged" => line, "battery disconnected" => battery, "high voltage isolated / EV shut down" => hv, "vehicle cribbed / stabilized" => stab (checklist, NOT the benchmark unless they say benchmark), "airbags / SRS checked" => srs, "glass managed" => glass, "fuel leak controlled" => fuel, "tool staging set" => tools. '
+               'Brush checklist: "IAP communicated" => iap, "staging established" => staging, "pre-plans / IRPG used" => preplans, "weather update given" => weather, "division boundaries" => boundaries, "lookouts posted" => lookouts, "complexity analysis done" => complexity, "area of origin protected" => origin, "red flag pause" => redflag, "briefings" => briefings, "logistics set" => logistics, "30-minute projection" => projection.')
+
+
+def check_tables_for(t: dict) -> dict:
+    kind = (t.get("incident_type") or "").lower()
+    if any(w in kind for w in ("brush", "grass", "wildland", "vegetation")):
+        return BRUSH_CHECKS
+    if any(w in kind for w in ("hazmat", "hazardous", "chemical", "spill", "leak", "release")):
+        return HAZMAT_CHECKS
+    if any(w in kind for w in ("mvc", "mva", "extrication", "rollover", "pin-in", "pin in", "collision", "crash", "accident")):
+        return MVC_CHECKS
+    return {}
 
 
 def bench_table_for(t: dict) -> list:
@@ -302,7 +329,7 @@ def bench_table_for(t: dict) -> list:
     if any(w in kind for w in ("brush", "grass", "wildland", "vegetation")):
         return BRUSH_BENCHMARKS_VOICE
     if any(w in kind for w in ("hazmat", "hazardous", "chemical", "spill", "leak", "release")):
-        return TACTICAL_BENCHMARKS
+        return HAZMAT_BENCHMARKS_VOICE
     if any(w in kind for w in ("mvc", "mva", "extrication", "rollover", "pin-in", "pin in", "collision", "crash", "accident")):
         return MVC_BENCHMARKS_VOICE
     return TACTICAL_BENCHMARKS
@@ -356,8 +383,16 @@ def tactical_block(ctx: dict) -> str:
         pts = "\n".join(f"  - patient_id={p['id']} | {p['label']}" + (f" in {p['vehicle']}" if p.get("vehicle") else "") + f" | triage {p.get('triage') or '-'} | {'ENTRAPPED since ' + p['entrapped_at'][11:16] + ' UTC' if p.get('entrapped') and not p.get('extricated_at') else 'extricated' if p.get('extricated_at') else 'not trapped'}" + (" | transported" if p.get("transported_at") else "") for p in m.get("patients", [])) or "  (none yet)"
         vehs = ", ".join(f"{v['label']} {v.get('type') or ''}".strip() for v in m.get("vehicles", [])) or "none logged"
         mvc = f"\nMVC / EXTRICATION BOARD — vehicles: {vehs}\nPATIENTS:\n{pts}\n"
+    checks = ""
+    tables = check_tables_for(t)
+    if tables:
+        lines = []
+        for kind, table in tables.items():
+            done = CHECK_STATE[kind](t)
+            lines.append(f"  - kind={kind}: " + "; ".join(f"key={k} ({lbl}){' DONE' if k in done else ''}" for k, lbl in table.items()))
+        checks = "\nCHECKLIST (tactical_check kind/key pairs):\n" + "\n".join(lines) + "\n"
     return mode + (f"TACTICAL WORKSHEET — ACTIVE command board #{t.get('number')} ({t.get('incident_type') or 'incident'}) at {t.get('address') or 'unknown address'} (incident_id={t['id']}), strategy {t.get('strategy') or 'not set'}, "
-            f"benchmarks done: {marks}{'; a PAR is in progress' if open_par else ''}{'; MAYDAY ACTIVE' if (t.get('mayday') or {}).get('active') else ''}{'; TAPPED OUT at ' + t['tapped_out_at'][11:16] + ' UTC (fire stopped, crews still on scene)' if t.get('tapped_out_at') else ''}.\nGROUPS:\n{groups}\nUNITS:\n{units}\n{mvc}"
+            f"benchmarks done: {marks}{'; a PAR is in progress' if open_par else ''}{'; MAYDAY ACTIVE' if (t.get('mayday') or {}).get('active') else ''}{'; TAPPED OUT at ' + t['tapped_out_at'][11:16] + ' UTC (fire stopped, crews still on scene)' if t.get('tapped_out_at') else ''}.\nGROUPS:\n{groups}\nUNITS:\n{units}\n{mvc}{checks}"
             "Questions about the fireground ('who is in fire attack', 'how many units on scene', 'what benchmarks are done', 'who is in RIT', 'how long has patient one been trapped') => intent question answered from this block.")
 
 
@@ -419,7 +454,26 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
         if not label:
             hint = " / ".join(lbl.lower() for _, lbl in bench_table_for(t))
             return {"type": "invalid", "problem": f"Which benchmark — {hint}?"}
+        done = next((b for b in t.get("benchmarks", []) if b["key"] == o["key"]), None)
+        if done:
+            return {"type": "invalid", "problem": f"{label} was already marked at {(done.get('at') or '')[11:16]} UTC — nothing to change."}
         return {**base, "type": "tactical_benchmark", "key": o["key"], "summary": f"Mark benchmark: {label}"}
+    if typ == "tactical_check":
+        tables = check_tables_for(t)
+        if not tables:
+            return {"type": "invalid", "problem": "This board has no worksheet checklist — say the benchmark instead."}
+        kind, key = o.get("kind"), o.get("key")
+        table = tables.get(kind)
+        if not table:
+            kind = next((kd for kd, tb in tables.items() if key in tb), None)
+            table = tables.get(kind)
+        label = (table or {}).get(key)
+        if not label:
+            return {"type": "invalid", "problem": "Which checklist item is that? Say it the way it reads on the worksheet."}
+        done = CHECK_STATE[kind](t).get(key)
+        if done:
+            return {"type": "invalid", "problem": f"{label} is already checked off at {(done.get('at') or '')[11:16]} UTC."}
+        return {**base, "type": "tactical_check", "kind": kind, "key": key, "summary": f"Check off: {label}"}
     if typ == "tactical_strategy":
         if t.get("mvc") is not None:
             return {"type": "invalid", "problem": "MVC / extrication boards don't use offensive or defensive strategy."}
@@ -607,7 +661,7 @@ async def parse_command(
         raise HTTPException(status_code=400, detail="Invalid date")
     scope = add_tenant_to_query({}, current_user)
     ctx = await load_context(scope, date)
-    tproj = {"_id": 0, "id": 1, "number": 1, "address": 1, "groups": 1, "units": 1, "benchmarks": 1, "strategy": 1, "par_runs": 1, "mayday": 1, "status": 1, "command_unit": 1, "priority_focus": 1, "tapped_out_at": 1, "started_at": 1, "incident_type": 1, "locked": 1, "mvc": 1}
+    tproj = {"_id": 0, "id": 1, "number": 1, "address": 1, "groups": 1, "units": 1, "benchmarks": 1, "strategy": 1, "par_runs": 1, "mayday": 1, "status": 1, "command_unit": 1, "priority_focus": 1, "tapped_out_at": 1, "started_at": 1, "incident_type": 1, "locked": 1, "mvc": 1, "hazmat": 1, "brush": 1}
     # On the tactical worksheet Chief is scoped to THAT incident (fireground mode); elsewhere, the latest active board.
     ctx["tactical_only"] = bool(incident_id)
     ctx["tactical"] = (await db.tactical_incidents.find_one({**scope, "id": incident_id}, tproj)) if incident_id else await db.tactical_incidents.find_one({**scope, "status": "active"}, tproj, sort=[("created_at", -1)])

@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ui/alert-dialog';
 import { Button } from '../ui/button';
-import { PenTool, Trash2, Maximize2, FileText, Star, Images } from 'lucide-react';
+import { PenTool, Trash2, Maximize2, FileText, Star, Images, Camera, Upload, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { openSketchWindow, sketchChannel } from './sketchWindow';
@@ -13,6 +13,22 @@ export const SketchGallery = ({ open, onOpenChange, base, items, mapId, locked, 
   const { api } = useAuth();
   const [thumbs, setThumbs] = useState({});
   const [del, setDel] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [askMap, setAskMap] = useState(null); // freshly captured photo: "make it box 4?"
+  const camRef = useRef(null), fileRef = useRef(null);
+  // Camera / file upload straight into the incident's ICS 201 attachments. First image becomes box 4; otherwise ask.
+  const upload = async (file) => {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const fd = new FormData(); fd.append('file', file);
+      const r = await api.post(base, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      sketchChannel()?.postMessage({ base }); onChanged?.();
+      if (!mapId) { await api.post(`${base}/${r.data.id}/map`).catch(() => {}); sketchChannel()?.postMessage({ base }); onChanged?.(); toast.success(`${r.data.name} added — it prints in box 4 of the ICS 201`); }
+      else { toast.success(`${r.data.name} added to the incident`); setAskMap(r.data); }
+    } catch (e) { toast.error(e?.response?.data?.detail || 'Upload failed'); }
+    finally { setBusy(false); }
+  };
   useEffect(() => {
     if (!open) return;
     (items || []).filter(a => a.content_type.startsWith('image/') && !thumbs[a.id]).forEach(a => {
@@ -38,6 +54,15 @@ export const SketchGallery = ({ open, onOpenChange, base, items, mapId, locked, 
           <DialogTitle className="flex items-center gap-2 font-heading uppercase tracking-wide"><Images className="h-5 w-5 text-emerald-400" /> Sketches &amp; photos</DialogTitle>
           <DialogDescription className="text-xs">Everything attached to this incident's ICS 201. The starred one prints in box 4. Reopen a sketch to keep drawing, or draw on a photo.</DialogDescription>
         </DialogHeader>
+        {!locked && (
+          <div className="flex flex-wrap items-center gap-2" data-testid="sketch-gallery-actions">
+            <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { upload(e.target.files?.[0]); e.target.value = ''; }} data-testid="sketch-gallery-camera-input" />
+            <input ref={fileRef} type="file" accept="application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif" className="hidden" onChange={e => { upload(e.target.files?.[0]); e.target.value = ''; }} data-testid="sketch-gallery-file-input" />
+            <Button size="sm" disabled={busy} onClick={() => camRef.current?.click()} className="gap-1.5 bg-emerald-700 hover:bg-emerald-600" data-testid="sketch-gallery-camera">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />} Take photo</Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => fileRef.current?.click()} className="gap-1.5" data-testid="sketch-gallery-upload"><Upload className="h-4 w-4" /> Upload photo / PDF</Button>
+            <span className="text-[10px] text-muted-foreground">Photos drop straight onto this incident and show up in the strip.</span>
+          </div>
+        )}
         {!pics.length && !pdfs.length && <p className="py-6 text-center text-sm text-muted-foreground" data-testid="sketch-gallery-empty">Nothing here yet — tap Sketch on the board to draw the scene.</p>}
         {pics.length > 0 && (
           <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4" data-testid="sketch-gallery-grid">
@@ -68,6 +93,12 @@ export const SketchGallery = ({ open, onOpenChange, base, items, mapId, locked, 
             {pdfs.map(a => <div key={a.id} className="flex items-center gap-2 rounded-md border border-zinc-800 px-2 py-1 text-xs"><FileText className="h-4 w-4 text-zinc-400" /><span className="truncate">{a.name}</span><Button size="sm" variant="ghost" className="ml-auto h-7 px-2 text-[11px]" onClick={() => view(a)}>View</Button>{!locked && <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px] text-red-300" onClick={() => setDel(a)} data-testid={`sketch-gallery-delete-${a.id}`}><Trash2 className="h-3 w-3" /></Button>}</div>)}
           </div>
         )}
+        <AlertDialog open={!!askMap} onOpenChange={(o) => !o && setAskMap(null)}>
+          <AlertDialogContent data-testid="sketch-gallery-askmap-dialog">
+            <AlertDialogHeader><AlertDialogTitle>Make this box 4?</AlertDialogTitle><AlertDialogDescription>{askMap?.name} was added to the incident. Use it as the map / sketch that prints in box 4 of the ICS 201, replacing the current one?</AlertDialogDescription></AlertDialogHeader>
+            <AlertDialogFooter><AlertDialogCancel data-testid="sketch-gallery-askmap-no">Keep current box 4</AlertDialogCancel><AlertDialogAction onClick={() => { const a = askMap; setAskMap(null); makeMap(a); }} className="bg-amber-500 text-black hover:bg-amber-400" data-testid="sketch-gallery-askmap-yes">Yes, use it in box 4</AlertDialogAction></AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
         <AlertDialog open={!!del} onOpenChange={(o) => !o && setDel(null)}>
           <AlertDialogContent data-testid="sketch-gallery-delete-dialog">
             <AlertDialogHeader><AlertDialogTitle>Delete {del?.name}?</AlertDialogTitle><AlertDialogDescription>{del?.id === mapId ? 'This is the box 4 image for the ICS 201 — the next remaining image will be used instead.' : 'It will be removed from the incident and from the ICS 201 printout.'}</AlertDialogDescription></AlertDialogHeader>

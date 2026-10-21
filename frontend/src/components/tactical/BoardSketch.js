@@ -53,7 +53,7 @@ export const BoardSketch = ({ incident }) => {
         <PenTool className="h-4 w-4" /> Sketch
         {count > 0 && <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setGallery(true); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); setGallery(true); } }} title="All sketches & photos" className="rounded bg-emerald-700/70 px-1.5 text-[10px] text-white hover:bg-emerald-600" data-testid="board-sketch-count">{count}</span>}
       </Button>
-      {count > 0 && <Button size="sm" variant="ghost" onClick={() => setGallery(true)} title="All sketches & photos" className="h-10 px-2 text-emerald-200" data-testid="board-sketch-view"><Images className="h-4 w-4" /></Button>}
+      <Button size="sm" variant="ghost" onClick={() => setGallery(true)} title="All sketches & photos — take or upload a photo" className="h-10 px-2 text-emerald-200" data-testid="board-sketch-view"><Images className="h-4 w-4" /></Button>
       <SketchGallery open={gallery} onOpenChange={setGallery} base={base} items={items} mapId={mapId} locked={incident.locked} un={un} title={`Incident sketch · #${incident.number}`} onChanged={load} />
       <SketchPad open={!!sketch} onOpenChange={(o) => !o && setSketch(null)} onDiscard={discard} onSave={save} initial={sketch?.initial} plume={plume}
         backLabel="Back to board" title="Incident sketch" saveLabel="Save sketch" description="Draw the scene with a finger, Apple Pencil or mouse — every stamp is available. Saved on this incident and fills box 4 of the ICS 201 when printed." />

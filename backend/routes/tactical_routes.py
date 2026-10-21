@@ -892,7 +892,7 @@ HAZMAT_FIELDS = {
     "material": ("product", "un", "placards", "container", "state", "source", "level", "quantity", "guide"),
     "zones": ("wind", "isolation", "protective", "cp", "staging"),
     "comms": ("command", "tactical", "entry", "evac_signal", "hospital"),
-    "tactics": ("decon_plan",),
+    "tactics": ("decon_plan", "decon_warn", "decon_alert"),
 }
 HAZMAT_ZONES = {"hot": "Hot zone (exclusion)", "warm": "Warm zone (decon corridor)", "cold": "Cold zone (support)"}
 HAZMAT_TACTICS = [("dike", "Diking / damming / diversion", "defensive"), ("vapor", "Vapor suppression (foam / fog)", "defensive"), ("remote", "Remote valve shut-off", "defensive"),
@@ -1632,3 +1632,67 @@ async def irpg_pdf(user: dict = Depends(require_role(OFFICERS))):
 @router.get("/benchmark-keys")
 async def benchmark_keys(user: dict = Depends(require_role(OFFICERS))):
     return [{"key": k, "label": v} for k, v in BENCHMARKS]
+
+
+# ---------- voice (Chief™) completions: mark done, never un-check ----------
+@router.post("/incidents/{incident_id}/benchmarks/{key}/complete")
+async def complete_benchmark(incident_id: str, key: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if key not in bench_labels(inc):
+        raise HTTPException(status_code=404, detail="Unknown benchmark")
+    if any(b["key"] == key for b in inc.get("benchmarks", [])):
+        return {**public(inc), "already_done": True}
+    return await toggle_benchmark(incident_id, key, user)
+
+
+# kind -> (label table, state getter: inc -> dict of done keys, toggle handler)
+CHECK_KINDS = {
+    "hazmat_tactic": (lambda: HAZMAT_TACTIC_LABEL, lambda inc: (inc.get("hazmat") or {}).get("tactics", {}).get("checks", {}), lambda i, k, u: hazmat_tactic(i, k, u)),
+    "hazmat_notify": (lambda: HAZMAT_NOTIFY, lambda inc: (inc.get("hazmat") or {}).get("comms", {}).get("notifications", {}), lambda i, k, u: hazmat_notify(i, k, u)),
+    "hazmat_zone": (lambda: HAZMAT_ZONES, lambda inc: {k: v for k, v in ((inc.get("hazmat") or {}).get("zones") or {}).items() if v}, lambda i, k, u: hazmat_zone(i, k, u)),
+    "mvc_hazard": (lambda: MVC_HAZARD_LABEL, lambda inc: {k: v for k, v in ((inc.get("mvc") or {}).get("hazards") or {}).items() if v}, lambda i, k, u: mvc_hazard(i, k, u)),
+    "brush_check": (lambda: BRUSH_CHECK_LABEL, lambda inc: (inc.get("brush") or {}).get("checklist", {}), lambda i, k, u: brush_check(i, k, u)),
+}
+
+
+class CheckComplete(BaseModel):
+    kind: str
+    key: str
+
+
+@router.post("/incidents/{incident_id}/checks/complete")
+async def complete_check(incident_id: str, data: CheckComplete, user: dict = Depends(require_role(OFFICERS))):
+    """Checklist item spoken to Chief ("CHEMTREC notified", "battery disconnected") — stamps it if it is still open."""
+    if data.kind not in CHECK_KINDS:
+        raise HTTPException(status_code=404, detail="Unknown checklist")
+    labels, state, handler = CHECK_KINDS[data.kind]
+    if data.key not in labels():
+        raise HTTPException(status_code=404, detail="Unknown checklist item")
+    inc = await load_incident(incident_id, user)
+    if data.key in state(inc):
+        return {**public(inc), "already_done": True}
+    return await handler(incident_id, data.key, user)
+
+
+class DeconAlert(BaseModel):
+    stage: str  # warn | alert
+
+
+@router.post("/incidents/{incident_id}/hazmat/entry/{entry_id}/decon-alert")
+async def hazmat_decon_alert(incident_id: str, entry_id: str, data: DeconAlert, user: dict = Depends(require_role(OFFICERS))):
+    """Board clock tripped the decon timer — log it once per stage on the timeline."""
+    if data.stage not in ("warn", "alert"):
+        raise HTTPException(status_code=400, detail="stage must be warn or alert")
+    inc = await load_incident(incident_id, user)
+    e = next((x for x in hazmat_state(inc)["entries"] if x["id"] == entry_id), None)
+    if not e:
+        raise HTTPException(status_code=404, detail="Entry not found")
+    if not e.get("exited_at") or e.get("decon_at"):
+        raise HTTPException(status_code=400, detail="Team is not waiting on decon")
+    flag = f"decon_{data.stage}_at"
+    if e.get(flag):
+        return public(inc)
+    e[flag] = now_iso()
+    mins = round((datetime.fromisoformat(e[flag]) - datetime.fromisoformat(e["exited_at"])).total_seconds() / 60)
+    text = f"DECON OVERDUE — {e['team']} out of hot zone {mins} min, decon not complete" if data.stage == "alert" else f"DECON WARNING — {e['team']} out of hot zone {mins} min without decon complete"
+    return await save(inc, user, entry("alarm", text, who(user)))
