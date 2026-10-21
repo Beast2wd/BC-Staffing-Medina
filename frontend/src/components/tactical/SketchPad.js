@@ -175,14 +175,14 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plu
     if (pinch.current) { if (pointers.current.size < 2) { snap(pinch.current.st); pinch.current = null; pop.current = null; redraw(); bump(n => n + 1); } return; }
     if (corner.current?.id === e.pointerId) { snap(corner.current.st); corner.current = null; redraw(); return; }
     const h = hold.current;
-    if (h && h.id === e.pointerId) { clearHold(); place(h.p, e.pointerId); cur.current = null; setCount(strokes.current.length); return; } // quick tap → new stamp
+    if (h && h.id === e.pointerId) { clearHold(); place(h.p, e.pointerId); cur.current = null; setStamp(null); setCount(strokes.current.length); return; } // quick tap → new stamp; tool goes back to the pen (one stamp per legend tap)
     const d = drag.current;
     if (d && d.id === e.pointerId) {
       drag.current = null; pop.current = null;
-      if (!d.moved) { setEditing(d.st); setLabel(d.st.label || ''); }
+      setEditing(d.st); setLabel(d.st.label || ''); // tapping or moving a stamp selects it (resize / rotate / label)
       redraw(); return;
     }
-    if (cur.current?.id === e.pointerId) { cur.current = null; setCount(strokes.current.length); }
+    if (cur.current?.id === e.pointerId) { if (cur.current.stamp) setStamp(null); cur.current = null; setCount(strokes.current.length); } // a placed stamp stays selected (move / resize / rotate); the next tap on empty canvas draws
   };
   // Tidy up after a gesture: rotation within 6° of 0/90/180/270 snaps square; a building within 8% of square becomes square.
   const snap = (st) => {
@@ -261,7 +261,7 @@ export const SketchPad = ({ open, onOpenChange, onSave, background, initial, plu
             </div>
           ))}
           <div className={`flex min-h-7 flex-wrap items-center gap-2 ${standalone ? 'basis-full' : 'pl-[72px]'}`}>
-              {editing && <span className="text-xs text-sky-200" data-testid="sketch-selected">{STAMPS[editing.kind].label} selected</span>}
+              {editing && <span className="text-xs text-sky-200" data-testid="sketch-selected">{STAMPS[editing.kind].label} selected <span className="text-[10px] text-muted-foreground">— drag to move · pinch or +/− to size · two fingers to turn · tap a legend stamp to place another</span></span>}
               {showLabel && (
                 <label className="flex items-center gap-1.5 text-xs text-sky-200">
                   <span className="whitespace-nowrap">{LABEL_CAPTION[editKind] || 'Unit #'}</span>
