@@ -17,7 +17,7 @@ from websocket_manager import manager
 from services import erg_service
 from services.hazmat_worksheet import build_hazmat_worksheet
 from services.mvc_worksheet import build_mvc_worksheet
-from services.vehicle_rescue import lookup_vehicle_rescue
+from services.vehicle_rescue import lookup_vehicle_rescue, cached_sheet
 
 router = APIRouter(prefix="/tactical", tags=["tactical"])
 
@@ -1315,8 +1315,9 @@ async def mvc_override(incident_id: str, data: Optional[MvcOverride] = None, use
 async def mvc_worksheet_pdf(incident_id: str, tz: int = 0, user: dict = Depends(get_current_user)):
     """One-page vehicle extrication tactical worksheet for the command post clipboard."""
     inc = await load_incident(incident_id, user)
-    mvc_state(inc)
-    pdf = build_mvc_worksheet(inc, max(-840, min(840, tz)))
+    m = mvc_state(inc)
+    sheets = [(v, await cached_sheet(v["make_model"])) for v in m.get("vehicles") or [] if v.get("make_model")]
+    pdf = build_mvc_worksheet(inc, max(-840, min(840, tz)), sheets or None)
     return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="mvc-worksheet-{inc.get("number", incident_id)}.pdf"'})
 
 
@@ -1568,10 +1569,11 @@ async def set_command_unit(incident_id: str, data: CommandBody, user: dict = Dep
 PRIORITIES = ["Rescue", "Exposure", "Confine", "Extinguish", "Overhaul", "Ventilate", "Salvage"]  # RECEO-VS
 # MVC / extrication operational priorities — the order the worksheet works: shield the scene, kill the hazards, crib, reach, free, package, go
 MVC_PRIORITIES = ["Scene Safety", "Hazard Control", "Stabilization", "Patient Access", "Disentanglement", "Patient Care", "Transport"]
+HAZMAT_PRIORITIES = ["Isolate", "Identify", "Protect", "Contain", "Decon"]  # hazmat operational sequence
 
 
 def priorities_for(inc: dict) -> List[str]:
-    return MVC_PRIORITIES if is_mvc(inc) else PRIORITIES
+    return MVC_PRIORITIES if is_mvc(inc) else HAZMAT_PRIORITIES if is_hazmat(inc) else PRIORITIES
 
 
 class PriorityBody(BaseModel):

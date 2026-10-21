@@ -1,11 +1,13 @@
 """One-page vehicle extrication tactical worksheet PDF (command post clipboard copy) built from the board's MVC state."""
 import io
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import inch
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from services.hazmat_worksheet import B, GRID, H, S, T, TZ, box, check, clock
 
@@ -29,7 +31,8 @@ def mins_between(a, b):
         return ""
 
 
-def build_mvc_worksheet(inc: dict, tz_min: int = 0) -> bytes:
+def build_mvc_worksheet(inc: dict, tz_min: int = 0, sheets: Optional[list] = None) -> bytes:
+    """`sheets` = [(vehicle dict, rescue sheet dict | None)] — when given, page 2 carries the vehicle rescue sheets for the cutting crew."""
     TZ["off"] = tz_min
     m = inc.get("mvc") or {}
     vehicles, patients, hz, bl, lz = m.get("vehicles") or [], m.get("patients") or [], m.get("hazards") or {}, m.get("blocking") or {}, m.get("lz") or {}
@@ -103,6 +106,51 @@ def build_mvc_worksheet(inc: dict, tz_min: int = 0) -> bytes:
     log_t = Table([[head("7 · TACTICAL PROGRESS LOG (chronology)", half - 2)]] + [[Table(log_rows, colWidths=[0.5 * inch, (half - 2) - 0.5 * inch], style=GRID)]], colWidths=[half - 2], style=TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 1), (-1, -1), 0)]))
     el.append(Table([[sec_t, log_t]], colWidths=[half, half], style=TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)])))
     el.append(Spacer(1, 3))
-    el.append(Paragraph(f"BC Staffing 360 Command · printed {datetime.now(timezone(timedelta(minutes=tz_min))).strftime('%b %d, %Y %H:%M')} · Block → protect → stabilize → isolate power → peel &amp; peek → glass → cut · <font name='ZapfDingbats' color='#15803d'>4</font> complete  <font name='ZapfDingbats' color='#6b7280'>o</font> open", S))
+    el.append(Paragraph(f"BC Staffing 360 Command · printed {datetime.now(timezone(timedelta(minutes=tz_min))).strftime('%b %d, %Y %H:%M')} · Block → protect → stabilize → isolate power → peel &amp; peek → glass → cut · <font name='ZapfDingbats' color='#15803d'>4</font> complete  <font name='ZapfDingbats' color='#6b7280'>o</font> open" + (" · page 2: vehicle rescue sheets" if sheets else ""), S))
+    if sheets:
+        el.append(PageBreak())
+        el.extend(rescue_page(inc, sheets, W))
     doc.build(el)
     return buf.getvalue()
+
+
+ORANGE = colors.HexColor("#c2410c")
+RB = ParagraphStyle("rb", parent=B, fontSize=7.8, leading=9.2)
+
+
+def _cell(label, value, w, tone=None):
+    if isinstance(value, list):
+        value = "<br/>".join(f"• {v}" for v in value if v) or "—"
+    return Table([[Paragraph(f"<font color='{tone or '#6b7280'}'><b>{label.upper()}</b></font>", S)], [Paragraph(str(value or "—"), RB)]], colWidths=[w],
+                 style=TableStyle([("BOX", (0, 0), (-1, -1), 0.4, colors.HexColor("#9ca3af")), ("TOPPADDING", (0, 0), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 2), ("LEFTPADDING", (0, 0), (-1, -1), 3), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+
+
+def rescue_page(inc: dict, sheets: list, W: float) -> list:
+    """Page 2 — one block per vehicle: HV battery / cables / disconnect, shutdown steps, 12V, SRS, no-cut zones, struts, structure, fuel."""
+    out = [Table([[Paragraph("VEHICLE RESCUE SHEETS — cutting crew copy", T), Paragraph(f"<b>#{inc.get('number', '')}</b> · {inc.get('address', '')}<br/>AI size-up aid — <b>verify with the manufacturer's Emergency Response Guide</b> and the labels on the vehicle. Treat every orange cable as live; peel &amp; peek before every cut.", B)]],
+                   colWidths=[3.2 * inch, W - 3.2 * inch], style=TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, 0), 1.2, ORANGE), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)])), Spacer(1, 4)]
+    half, third = W / 2, W / 3
+    for v, sh in sheets:
+        title = f"{v.get('label', '')} · {v.get('make_model') or v.get('type') or 'vehicle'}"
+        if not sh:
+            out.append(Table([[Paragraph(title, H)]], colWidths=[W], style=TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#6b7280")), ("LEFTPADDING", (0, 0), (-1, -1), 3)])))
+            out.append(Paragraph("No rescue sheet looked up yet — on the board, tap <b>Hazards</b> on this vehicle, then reprint.", B))
+            out.append(Spacer(1, 5))
+            continue
+        pt = (sh.get("powertrain") or "Unknown")
+        hv = pt.lower() not in ("ice", "unknown", "")
+        out.append(Table([[Paragraph(f"{title} — {sh.get('vehicle', '')}", H), Paragraph(f"<b>{pt.upper()}{' · HIGH VOLTAGE' if hv else ''}</b> · confidence {sh.get('confidence') or '—'}", H)]], colWidths=[W * 0.62, W * 0.38],
+                         style=TableStyle([("BACKGROUND", (0, 0), (-1, -1), ORANGE if hv else colors.HexColor("#1d4ed8")), ("LEFTPADDING", (0, 0), (-1, -1), 3), ("ALIGN", (1, 0), (1, 0), "RIGHT")])))
+        rows = []
+        if hv:
+            rows.append([_cell("HV battery location", sh.get("hv_battery_location"), third, "#c2410c"), _cell("HV cable routing — do not cut", sh.get("hv_cable_routing"), third, "#c2410c"), _cell("Service disconnect / cut loop", sh.get("service_disconnect"), third, "#c2410c")])
+        rows.append([_cell("Shutdown steps", sh.get("shutdown_steps"), half, "#1d4ed8"), _cell("No-cut zones", sh.get("no_cut_zones"), half, "#b91c1c")])
+        rows.append([_cell("Airbags / inflators", sh.get("airbags"), half, "#b91c1c"), Table([[_cell("12V battery", sh.get("battery_12v"), half)], [_cell("Pretensioners", sh.get("pretensioners"), half)]], colWidths=[half], style=TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))])
+        rows.append([_cell("Gas struts / bumper shocks", sh.get("gas_struts"), third), _cell("Stabilization / structure", sh.get("stabilization_notes"), third), _cell("Fuel system", sh.get("fuel_system"), third)])
+        if sh.get("notes"):
+            rows.append([_cell("Notes", sh.get("notes"), W)])
+        for r in rows:
+            n = len(r)
+            out.append(Table([r], colWidths=[W / n] * n if n > 1 else [W], style=TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0), ("VALIGN", (0, 0), (-1, -1), "TOP")])))
+        out.append(Spacer(1, 6))
+    return out

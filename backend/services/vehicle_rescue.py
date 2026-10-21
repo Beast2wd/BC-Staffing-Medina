@@ -84,3 +84,21 @@ async def lookup_vehicle_rescue(year: str, make: str, model: str, refresh: bool 
 
 def is_hv(sheet: Optional[dict]) -> bool:
     return bool(sheet) and (sheet.get("powertrain") or "").lower() not in ("ice", "unknown", "")
+
+
+def split_make_model(text: str) -> tuple:
+    """'2022 Tesla Model Y' -> ('2022', 'Tesla', 'Model Y'); year optional."""
+    m = re.match(r"^\s*((?:19|20)\d{2})?\s*([A-Za-z-]+)\s*(.*)$", text or "")
+    return (m.group(1) or "", m.group(2) or "", (m.group(3) or "").strip()) if m else ("", "", "")
+
+
+async def cached_sheet(make_model: str) -> Optional[dict]:
+    """Cached rescue sheet for a vehicle's free-text make/model — exact key first, then any sheet mentioning make + model (year ignored)."""
+    year, make, model = split_make_model(make_model)
+    if not make:
+        return None
+    hit = await db.vehicle_rescue_sheets.find_one({"key": norm(f"{year} {make} {model}")}, {"_id": 0})
+    if hit or not model:
+        return hit
+    words = [re.escape(w) for w in norm(f"{make} {model}").split()]
+    return await db.vehicle_rescue_sheets.find_one({"$and": [{"key": {"$regex": w, "$options": "i"}} for w in words]}, {"_id": 0}, sort=[("generated_at", -1)])
