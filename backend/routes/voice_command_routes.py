@@ -237,7 +237,7 @@ Return exactly this shape:
 {{
   "intent": "orders" | "question" | "report" | "unknown",
   "orders": [ ...zero or more order objects... ],
-  "answer": string|null,          // for intent "question": a spoken-style answer using ONLY the data above (staffing, weather, platform how-to)
+  "answer": string|null,          // for intent "question": a spoken-style answer using ONLY the data above (staffing, weather, platform how-to, and everything on the tactical worksheet block when one is active)
   "report": null | {{"type": one of {json.dumps(list(REPORT_TYPES.keys()))}|null, "start_date": "YYYY-MM-DD"|null, "end_date": "YYYY-MM-DD"|null, "action": "show"|"print"|"export_csv"|"export_pdf"}},
   "clarification": string|null    // if something is ambiguous / unmatched: one short sentence asking for what you need
 }}
@@ -363,6 +363,65 @@ def validate_share(o: dict, ctx: dict) -> dict:
             "summary": f"Share ICS {pf['code']} · {pf['title']} to {where}"}
 
 
+def _hm(iso: Optional[str]) -> str:
+    return (iso or "")[11:16] + " UTC" if iso else "-"
+
+
+def _mins_since(iso: Optional[str]) -> Optional[int]:
+    if not iso:
+        return None
+    try:
+        return int((datetime.now(timezone.utc) - datetime.fromisoformat(iso)).total_seconds() // 60)
+    except Exception:
+        return None
+
+
+def hazmat_detail(h: dict) -> str:
+    """Everything on the hazmat worksheet, for Chief to answer product / zone / entry / decon questions."""
+    m, z, c = h.get("material") or {}, h.get("zones") or {}, h.get("comms") or {}
+    mat = ", ".join(f"{k}: {v}" for k, v in (("product", m.get("product")), ("UN", m.get("un")), ("ERG guide", m.get("guide")), ("placards", m.get("placards")), ("container", m.get("container")), ("physical state", m.get("state")), ("source / leak", m.get("source")), ("quantity", m.get("quantity")), ("incident level", m.get("level"))) if v) or "nothing identified yet"
+    zones = ", ".join(f"{HAZMAT_ZONES[k].split(' (')[0]} set {_hm(v.get('at'))}" for k, v in (z.items()) if k in HAZMAT_ZONES and v) or "no zones set"
+    dist = ", ".join(f"{k}: {v}" for k, v in (("wind", z.get("wind")), ("isolation", z.get("isolation")), ("protective action", z.get("protective")), ("command post", z.get("cp")), ("staging", z.get("staging"))) if v)
+    ppe = h.get("ppe") or {}
+    ppe_s = "; ".join(f"Level {lvl}: {v['team']} (set {_hm(v.get('at'))})" for lvl, v in ppe.items() if v and v.get("team")) or "not selected"
+    lim_w, lim_a = int(float((h.get("tactics") or {}).get("decon_warn") or 0) or 10), int(float((h.get("tactics") or {}).get("decon_alert") or 0) or 15)
+    ents = []
+    for e in h.get("entries") or []:
+        if e.get("decon_at"):
+            st = f"DECON COMPLETE {_hm(e['decon_at'])} ({round((datetime.fromisoformat(e['decon_at']) - datetime.fromisoformat(e['entered_at'])).total_seconds() / 60)} min total in suit)"
+        elif e.get("exited_at"):
+            out = _mins_since(e["exited_at"])
+            st = f"OUT of hot zone {_hm(e['exited_at'])}, WAITING ON DECON {out} min" + (" — DECON OVERDUE" if out is not None and out >= lim_a else " — decon warning" if out is not None and out >= lim_w else "")
+        else:
+            inside = _mins_since(e["entered_at"]) or 0
+            st = f"IN THE HOT ZONE since {_hm(e['entered_at'])} ({inside} min in, {max(int(e.get('air_min') or 0) - inside, 0)} min of {e.get('air_min')} min air left)"
+        ents.append(f"  - {e['team']} | Level {e.get('ppe') or '-'} | {st}")
+    wx = (h.get("weather_log") or [])[-1:]
+    wx_s = (", ".join(f"{k}: {v}" for k, v in wx[0].items() if v and k not in ("id", "at", "by")) + f" (logged {_hm(wx[0].get('at'))})") if wx else "no readings logged"
+    notes = ", ".join(f"{k}: {v}" for k, v in (("command ch", c.get("command")), ("tactical ch", c.get("tactical")), ("entry ch", c.get("entry")), ("evac signal", c.get("evac_signal")), ("hospital", c.get("hospital"))) if v)
+    return (f"\nHAZMAT WORKSHEET — MATERIAL: {mat}.\nZONES: {zones}{'; ' + dist if dist else ''}.\nPPE: {ppe_s}. Decon plan: {(h.get('tactics') or {}).get('decon_plan') or 'not written'}; decon timer warn {lim_w} / overdue {lim_a} min.\n"
+            f"ENTRY TEAMS:\n" + ("\n".join(ents) or "  (no entries yet)") + f"\nWEATHER: {wx_s}.{(' COMMS: ' + notes + '.') if notes else ''}\n")
+
+
+def brush_detail(b: dict) -> str:
+    wx = (b.get("weather_log") or [])[-1:]
+    wx_s = (", ".join(f"{k}: {v}" for k, v in wx[0].items() if v and k not in ("id", "at", "by")) + f" (logged {_hm(wx[0].get('at'))})") if wx else "no readings logged"
+    brief = ", ".join(f"{k}: {v}" for k, v in (b.get("briefing") or {}).items() if v and k not in ("at", "by"))
+    return f"\nBRUSH WORKSHEET — WEATHER: {wx_s}.{(' BRIEFING: ' + brief + '.') if brief else ''}\n"
+
+
+def mvc_detail(m: dict) -> str:
+    vehs = "\n".join(f"  - {v['label']} | {v.get('type') or 'type ?'}" + (f" {v['make_model']}" if v.get("make_model") else "") + (f" | {v['position']}" if v.get("position") else "") + (f" | stabilization: {v['stabilization']}" if v.get("stabilization") else "") + (f" | {v['notes']}" if v.get("notes") else "") for v in m.get("vehicles") or []) or "  (none logged)"
+    hz = m.get("hazards") or {}
+    hz_s = ", ".join(f"{MVC_HAZARD_LABEL[k].split(' (')[0]} {'DONE ' + _hm(v.get('at')) if v else 'OPEN'}" for k, v in ((k, hz.get(k)) for k in MVC_HAZARD_LABEL))
+    bl = m.get("blocking") or {}
+    bl_s = ", ".join(f"{k}: {v}" for k, v in bl.items() if v) or "not set"
+    lz = m.get("lz") or {}
+    lz_s = ("requested — " + ", ".join(f"{k}: {v}" for k, v in lz.items() if v and k != "requested")) if lz.get("requested") in (True, "yes", "Y", "true") else "not requested"
+    ov = m.get("hazard_override")
+    return f"\nMVC DETAIL — VEHICLES:\n{vehs}\nHAZARD CHECKLIST: {hz_s}.{' EMERGENCY OVERRIDE ACTIVE: ' + str(ov.get('reason') or '') if ov else ''}\nBLOCKING: {bl_s}. AIR MEDICAL / LZ: {lz_s}.\n"
+
+
 def tactical_block(ctx: dict) -> str:
     t = ctx.get("tactical")
     mode = ("FIREGROUND MODE: the officer is standing on the Tactical Worksheet for THIS incident. Interpret EVERY order as a fireground order (tactical_*) for this incident only — "
@@ -380,9 +439,20 @@ def tactical_block(ctx: dict) -> str:
     mvc = ""
     if t.get("mvc") is not None:
         m = t["mvc"]
-        pts = "\n".join(f"  - patient_id={p['id']} | {p['label']}" + (f" in {p['vehicle']}" if p.get("vehicle") else "") + f" | triage {p.get('triage') or '-'} | {'ENTRAPPED since ' + p['entrapped_at'][11:16] + ' UTC' if p.get('entrapped') and not p.get('extricated_at') else 'extricated' if p.get('extricated_at') else 'not trapped'}" + (" | transported" if p.get("transported_at") else "") for p in m.get("patients", [])) or "  (none yet)"
+        pts = "\n".join(f"  - patient_id={p['id']} | {p['label']}" + (f" in {p['vehicle']}" if p.get("vehicle") else "") + f" | triage {p.get('triage') or '-'} | {'ENTRAPPED since ' + p['entrapped_at'][11:16] + ' UTC (' + str(_mins_since(p['entrapped_at'])) + ' min trapped so far)' if p.get('entrapped') and not p.get('extricated_at') else 'extricated' if p.get('extricated_at') else 'not trapped'}" + (" | transported" if p.get("transported_at") else "") for p in m.get("patients", [])) or "  (none yet)"
         vehs = ", ".join(f"{v['label']} {v.get('type') or ''}".strip() for v in m.get("vehicles", [])) or "none logged"
         mvc = f"\nMVC / EXTRICATION BOARD — vehicles: {vehs}\nPATIENTS:\n{pts}\n"
+    if t.get("hazmat") is not None:
+        mvc += hazmat_detail(t["hazmat"])
+    if t.get("brush") is not None:
+        mvc += brush_detail(t["brush"])
+    if t.get("mvc") is not None:
+        mvc += mvc_detail(t["mvc"])
+    done_keys = {b["key"] for b in t.get("benchmarks", [])}
+    open_marks = ", ".join(lbl for k, lbl in bench_table_for(t) if k not in done_keys) or "none — all benchmarks stamped"
+    marks_at = ", ".join(f"{b['label']} ({_hm(b.get('at'))})" for b in t.get("benchmarks", [])) or "none yet"
+    elapsed = _mins_since(t.get("started_at") or t.get("created_at"))
+    recent = "\n".join(f"  - {_hm(ev.get('at'))} {ev.get('text')}" for ev in (t.get("timeline") or [])[-8:]) or "  (nothing yet)"
     checks = ""
     tables = check_tables_for(t)
     if tables:
@@ -391,9 +461,11 @@ def tactical_block(ctx: dict) -> str:
             done = CHECK_STATE[kind](t)
             lines.append(f"  - kind={kind}: " + "; ".join(f"key={k} ({lbl}){' DONE' if k in done else ''}" for k, lbl in table.items()))
         checks = "\nCHECKLIST (tactical_check kind/key pairs):\n" + "\n".join(lines) + "\n"
-    return mode + (f"TACTICAL WORKSHEET — ACTIVE command board #{t.get('number')} ({t.get('incident_type') or 'incident'}) at {t.get('address') or 'unknown address'} (incident_id={t['id']}), strategy {t.get('strategy') or 'not set'}, "
-            f"benchmarks done: {marks}{'; a PAR is in progress' if open_par else ''}{'; MAYDAY ACTIVE' if (t.get('mayday') or {}).get('active') else ''}{'; TAPPED OUT at ' + t['tapped_out_at'][11:16] + ' UTC (fire stopped, crews still on scene)' if t.get('tapped_out_at') else ''}.\nGROUPS:\n{groups}\nUNITS:\n{units}\n{mvc}{checks}"
-            "Questions about the fireground ('who is in fire attack', 'how many units on scene', 'what benchmarks are done', 'who is in RIT', 'how long has patient one been trapped') => intent question answered from this block.")
+    return mode + (f"TACTICAL WORKSHEET — ACTIVE command board #{t.get('number')} ({t.get('incident_type') or 'incident'}) at {t.get('address') or 'unknown address'} (incident_id={t['id']}), IC {t.get('ic_name') or '-'}{' on ' + t['command_unit'] if t.get('command_unit') else ''}, "
+            f"{'alarm level ' + str(t['alarm_level']) + ', ' if t.get('alarm_level') else ''}elapsed {str(elapsed) + ' min' if elapsed is not None else 'timer not started'}, strategy {t.get('strategy') or 'not set'}, current priority {t.get('priority_focus') or 'not set'}, "
+            f"command post {t.get('command_post') or '-'}, tactical channel {t.get('tactical_channel') or '-'}.\nBENCHMARKS DONE: {marks_at}.\nBENCHMARKS OPEN: {open_marks}.{' A PAR IS IN PROGRESS.' if open_par else ''}{' MAYDAY ACTIVE.' if (t.get('mayday') or {}).get('active') else ''}{' TAPPED OUT at ' + t['tapped_out_at'][11:16] + ' UTC (fire stopped, crews still on scene).' if t.get('tapped_out_at') else ''}\nGROUPS:\n{groups}\nUNITS:\n{units}\n{mvc}{checks}RECENT TIMELINE:\n{recent}\n"
+            "Questions about ANYTHING on this worksheet ('what product are we dealing with', 'what's the ERG guide', 'what are the isolation distances', 'who is in the hot zone', 'how much air does entry one have', 'is anyone waiting on decon', 'what PPE level', 'who is in fire attack', 'how many units on scene', 'what benchmarks are open', 'what's our priority', 'how long has patient one been trapped', 'is the battery disconnected', 'what happened last') => intent question, answered ONLY from this block (never guess; if it isn't on the worksheet say it isn't logged yet). "
+            "'Chief, status' / 'status report' / 'give me a status' / 'where are we' / 'sitrep' => intent question with a spoken STATUS READBACK (4-8 short sentences, radio style): incident type + elapsed time, strategy/priority, benchmarks OPEN (then the last one done), units by group, then board specifics — hazmat: product + ERG guide, teams IN the hot zone with air left, anyone WAITING ON DECON (minutes), PPE level; MVC: patients still entrapped with minutes trapped, open critical hazards; any PAR in progress or MAYDAY first. Finish with the open items, not a question.")
 
 
 def validate_tactical(o: dict, ctx: dict) -> dict:
@@ -661,7 +733,7 @@ async def parse_command(
         raise HTTPException(status_code=400, detail="Invalid date")
     scope = add_tenant_to_query({}, current_user)
     ctx = await load_context(scope, date)
-    tproj = {"_id": 0, "id": 1, "number": 1, "address": 1, "groups": 1, "units": 1, "benchmarks": 1, "strategy": 1, "par_runs": 1, "mayday": 1, "status": 1, "command_unit": 1, "priority_focus": 1, "tapped_out_at": 1, "started_at": 1, "incident_type": 1, "locked": 1, "mvc": 1, "hazmat": 1, "brush": 1}
+    tproj = {"_id": 0, "id": 1, "number": 1, "address": 1, "groups": 1, "units": 1, "benchmarks": 1, "strategy": 1, "par_runs": 1, "mayday": 1, "status": 1, "command_unit": 1, "priority_focus": 1, "tapped_out_at": 1, "started_at": 1, "incident_type": 1, "locked": 1, "mvc": 1, "hazmat": 1, "brush": 1, "ic_name": 1, "command_post": 1, "tactical_channel": 1, "alarm_level": 1, "created_at": 1, "timeline": {"$slice": -10}}
     # On the tactical worksheet Chief is scoped to THAT incident (fireground mode); elsewhere, the latest active board.
     ctx["tactical_only"] = bool(incident_id)
     ctx["tactical"] = (await db.tactical_incidents.find_one({**scope, "id": incident_id}, tproj)) if incident_id else await db.tactical_incidents.find_one({**scope, "status": "active"}, tproj, sort=[("created_at", -1)])
