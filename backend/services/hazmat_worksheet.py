@@ -35,6 +35,14 @@ def clock(iso):
         return ""
 
 
+def ic_line(inc: dict) -> str:
+    """Current Incident Commander = the unit holding command (transfers tracked on the board); the board opener is shown separately."""
+    cu = inc.get("command_unit") or {}
+    if cu.get("name"):
+        return f"IC: <b>{cu['name']}</b>" + (f" (command since {clock(cu.get('since'))})" if cu.get("since") else "") + f" · Opened by {inc.get('ic_name') or '—'} {clock(inc.get('created_at'))}"
+    return f"IC: <b>{inc.get('ic_name') or '—'}</b> · Board opened {clock(inc.get('created_at'))}"
+
+
 def box(label, value, w):
     return Table([[Paragraph(label, S)], [Paragraph(value or "&nbsp;", B)]], colWidths=[w], style=GRID)
 
@@ -60,7 +68,7 @@ def build_hazmat_worksheet(inc: dict, tz_min: int = 0, erg: dict | None = None) 
     doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.5 * inch, rightMargin=0.5 * inch, topMargin=0.4 * inch, bottomMargin=0.35 * inch, title=f"Hazmat Tactical Worksheet — #{inc.get('number', '')}")
     el = []
     lvl = {"I": "LEVEL I — MINOR", "II": "LEVEL II — MODERATE", "III": "LEVEL III — SEVERE"}.get(m.get("level"), "Severity level: ____")
-    el.append(Table([[Paragraph("HAZMAT TACTICAL WORKSHEET", T), Paragraph(f"<b>#{inc.get('number', '')}</b> · {inc.get('incident_type', '')} · {inc.get('date', '')}<br/>{inc.get('address', '')}<br/>IC: {inc.get('ic_name') or '—'} · Board opened {clock(inc.get('created_at'))}", B), Paragraph(f"<b>{lvl}</b><br/>Approach upwind / uphill · isolate &amp; deny entry · identify before committing", B)]],
+    el.append(Table([[Paragraph("HAZMAT TACTICAL WORKSHEET", T), Paragraph(f"<b>#{inc.get('number', '')}</b> · {inc.get('incident_type', '')} · {inc.get('date', '')}<br/>{inc.get('address', '')}<br/>{ic_line(inc)}", B), Paragraph(f"<b>{lvl}</b><br/>Approach upwind / uphill · isolate &amp; deny entry · identify before committing", B)]],
                     colWidths=[2.6 * inch, 2.7 * inch, 2.2 * inch], style=TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, 0), 1.2, GOLD), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)])))
     el.append(Spacer(1, 4))
     # material + zones

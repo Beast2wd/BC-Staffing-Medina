@@ -9,7 +9,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import inch
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from services.hazmat_worksheet import B, GRID, H, S, T, TZ, box, check, clock
+from services.hazmat_worksheet import B, GRID, H, S, T, TZ, box, check, clock, ic_line
 
 BLUE = colors.HexColor("#1d4ed8")
 BENCH = [("sizeup", "On scene / size-up", "< 2 min"), ("stabilized", "Vehicle stabilized", "< 5 min"), ("access", "Patient access achieved", "< 5 min"),
@@ -45,7 +45,7 @@ def build_mvc_worksheet(inc: dict, tz_min: int = 0, sheets: Optional[list] = Non
     el = []
     trapped = [p for p in patients if p.get("entrapped") and not p.get("extricated_at")]
     status = f"<b>{len(trapped)} STILL ENTRAPPED</b>" if trapped else "<b>No one entrapped</b>" if patients else "<b>Patients: ____</b>"
-    el.append(Table([[Paragraph("VEHICLE EXTRICATION TACTICAL WORKSHEET", T), Paragraph(f"<b>#{inc.get('number', '')}</b> · {inc.get('incident_type', '')} · {inc.get('date', '')}<br/>{inc.get('address', '')}<br/>IC: {inc.get('ic_name') or '—'} · Dispatch / board {clock(inc.get('created_at'))}", B),
+    el.append(Table([[Paragraph("VEHICLE EXTRICATION TACTICAL WORKSHEET", T), Paragraph(f"<b>#{inc.get('number', '')}</b> · {inc.get('incident_type', '')} · {inc.get('date', '')}<br/>{inc.get('address', '')}<br/>{ic_line(inc)}", B),
                       Paragraph(f"{status}<br/>Vehicles: {len(vehicles) or '____'} · Patients: {len(patients) or '____'}<br/>Golden 20: disentangle within 20 min of arrival", B)]],
                     colWidths=[2.9 * inch, 2.6 * inch, 2.0 * inch], style=TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, 0), 1.2, BLUE), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)])))
     el.append(Spacer(1, 4))

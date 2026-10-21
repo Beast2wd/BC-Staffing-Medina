@@ -7,7 +7,7 @@ from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from services.hazmat_worksheet import B, GRID, S, T, TZ, box, check, clock, head
+from services.hazmat_worksheet import B, GRID, S, T, TZ, box, check, clock, head, ic_line
 
 BENCH = [("recon", "Recon done"), ("life", "Life safety addressed"), ("anchor", "Anchor point established"), ("flanks", "All flanks contained"), ("mopup", "Mop-up done"), ("customer", "Customer OK")]
 CHECKLIST = [("iap", "IAP communicated"), ("staging", "Staging area established"), ("preplans", "Pre-plans / IRPG used"), ("weather", "Weather updates to all personnel"),
@@ -33,7 +33,7 @@ def build_brush_worksheet(inc: dict, tz_min: int = 0) -> bytes:
     half = W / 2
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.5 * inch, rightMargin=0.5 * inch, topMargin=0.4 * inch, bottomMargin=0.35 * inch, title=f"Brush / Wildland Tactical Worksheet — #{inc.get('number', '')}")
-    el = [Table([[Paragraph("BRUSH / WILDLAND TACTICAL WORKSHEET", T), Paragraph(f"<b>#{inc.get('number', '')}</b> · {inc.get('incident_type', '')} · {inc.get('date', '')}<br/>{inc.get('address', '')}<br/>IC: {inc.get('ic_name') or '—'} · Board opened {clock(inc.get('created_at'))}", B),
+    el = [Table([[Paragraph("BRUSH / WILDLAND TACTICAL WORKSHEET", T), Paragraph(f"<b>#{inc.get('number', '')}</b> · {inc.get('incident_type', '')} · {inc.get('date', '')}<br/>{inc.get('address', '')}<br/>{ic_line(inc)}", B),
                  Paragraph(f"<b>Strategy: {(inc.get('strategy') or 'not set').upper()}</b> · Priority: {inc.get('priority_focus') or '—'}<br/>LCES · anchor &amp; flank · base actions on current and expected fire behavior", B)]],
                 colWidths=[2.9 * inch, 2.5 * inch, 2.1 * inch], style=TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, 0), 1.2, colors.HexColor("#c2410c")), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)])), Spacer(1, 4)]
     # 1 watch-outs
