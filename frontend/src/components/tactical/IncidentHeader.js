@@ -59,7 +59,7 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
           {editing ? (
             <div className="mt-1 flex flex-wrap gap-2 w-full max-w-2xl">
               <div className="w-full"><AddressInput compact value={draft} onChange={(patch) => setDraft(d => ({ ...d, ...patch }))} inputTestId="edit-address-input" /></div>
-              <Input value={draft.ic_name} onChange={e => setDraft(d => ({ ...d, ic_name: e.target.value }))} placeholder="Incident Commander" className="h-9 w-48" data-testid="edit-ic-input" />
+              <Input value={draft.ic_name} onChange={e => setDraft(d => ({ ...d, ic_name: e.target.value }))} placeholder="Board opened by" className="h-9 w-48" data-testid="edit-ic-input" />
               <Input value={draft.tactical_channel} onChange={e => setDraft(d => ({ ...d, tactical_channel: e.target.value }))} placeholder="Tac channel" className="h-9 w-32" data-testid="edit-channel-input" />
               <Button size="sm" onClick={saveEdit} data-testid="edit-save-btn"><Check className="h-4 w-4" /></Button>
             </div>
@@ -80,9 +80,8 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
             </div>
           )}
           <p className="text-sm text-muted-foreground mt-1" data-testid="incident-ic">
-            IC: <span className="text-foreground font-medium">{inc.ic_name}</span>
+            Board opened by: <span className="text-foreground font-medium">{inc.ic_name}</span> {fmtClock(inc.created_at)}
             {inc.tactical_channel && <> · <Radio className="inline h-3.5 w-3.5" /> {inc.tactical_channel}</>}
-            {' '}· Board opened {fmtClock(inc.created_at)}
           </p>
         </div>
 
