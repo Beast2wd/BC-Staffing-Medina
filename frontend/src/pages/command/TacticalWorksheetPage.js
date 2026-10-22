@@ -22,6 +22,7 @@ import { HazmatPanel } from '../../components/tactical/HazmatPanel';
 import { MvcPanel } from '../../components/tactical/MvcPanel';
 import { PriorityPrompt, boardKind } from '../../components/tactical/PriorityPrompt';
 import { BoardSketch } from '../../components/tactical/BoardSketch';
+import { PrintWorksheet } from '../../components/tactical/PrintWorksheet';
 import { IrpgPhone } from '../../components/tactical/IrpgPhone';
 import { WeatherReminder } from '../../components/tactical/WeatherReminder';
 import { WeatherBlock } from '../../components/tactical/WeatherBlock';
@@ -90,6 +91,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
         rowExtra={<div className="flex items-center gap-2">
           {isBrush(incident) && <Button size="sm" onClick={() => setIrpgOpen(true)} className="h-10 gap-2 bg-zinc-900 hover:bg-zinc-800 border border-orange-500/60 text-orange-200 font-heading uppercase tracking-wider" data-testid="irpg-btn"><img src="/irpg-icon.png" alt="" className="h-7 w-7" data-testid="irpg-icon" /> IRPG</Button>}
           <BoardSketch incident={incident} />
+          {!isBrush(incident) && !isHazmat(incident) && !isMvc(incident) && <PrintWorksheet incident={incident} kind="structure" big />}
           <Button size="sm" onClick={() => incident.locked ? toast.error('Worksheet is locked — ICS forms are closed') : setIcsOpen(true)} aria-disabled={!!incident.locked} title={incident.locked ? 'Worksheet is locked' : 'ICS forms'} className={`h-10 gap-2 bg-zinc-900 border font-heading uppercase tracking-wider ${incident.locked ? 'border-zinc-700 text-zinc-500 hover:bg-zinc-900 cursor-not-allowed' : 'hover:bg-zinc-800 border-sky-500/60 text-sky-200'}`} data-testid="ics-btn">{incident.locked ? <Lock className="h-4 w-4" /> : <FileText className="h-4 w-4" />} ICS</Button>
         </div>} />
       <IrpgPhone open={irpgOpen} onOpenChange={(o) => { setIrpgOpen(o); if (!o) setIrpgTarget(''); }} target={irpgTarget} />

@@ -7,6 +7,7 @@ import re
 from pydantic import BaseModel
 from typing import Optional, List
 from datetime import datetime, timezone
+import io
 import uuid
 
 from database import db
@@ -17,6 +18,7 @@ from websocket_manager import manager
 from services import erg_service
 from services.hazmat_worksheet import build_hazmat_worksheet
 from services.brush_worksheet import build_brush_worksheet
+from services.structure_worksheet import build_structure_worksheet
 from services.mvc_worksheet import build_mvc_worksheet
 from services.vehicle_rescue import lookup_vehicle_rescue, cached_sheet
 
@@ -1061,6 +1063,30 @@ async def hazmat_entry_decon(incident_id: str, entry_id: str, user: dict = Depen
     hot = round((datetime.fromisoformat(e["exited_at"]) - datetime.fromisoformat(e["entered_at"])).total_seconds() / 60)
     total = round((datetime.fromisoformat(e["decon_at"]) - datetime.fromisoformat(e["entered_at"])).total_seconds() / 60)
     return await save(inc, user, entry("par", f"DECON COMPLETE — {e['team']}: {hot} min in hot zone, {total} min total in suit", who(user)))
+
+
+@router.get("/incidents/{incident_id}/structure/worksheet.pdf")
+async def structure_worksheet_pdf(incident_id: str, tz: int = 0, user: dict = Depends(get_current_user)):
+    """One-page structure fire tactical worksheet for the command post clipboard, with the ICS 201 box-4 sketch when one exists."""
+    inc = await load_incident(incident_id, user)
+    if is_brush(inc) or is_hazmat(inc) or is_mvc(inc):
+        raise HTTPException(status_code=400, detail="Use this board's own worksheet print")
+    sketch = None
+    try:
+        from routes.ics_forms_routes import ATTACH_CODE, load_image
+        from routes.platform_routes import get_object
+        form = await db.tactical_ics_forms.find_one(add_tenant_to_query({"incident_id": incident_id, "code": ATTACH_CODE}, user), {"_id": 0, "attachments": 1, "map_attachment_id": 1})
+        images = [a for a in (form or {}).get("attachments") or [] if a.get("content_type") != "application/pdf"]
+        pick = next((a for a in images if a["id"] == (form or {}).get("map_attachment_id")), images[0] if images else None)
+        if pick:
+            data, _ = get_object(pick["storage_path"])
+            out = io.BytesIO()
+            load_image(data).save(out, format="PNG")
+            sketch = out.getvalue()
+    except Exception as e:  # a bad image must never block the worksheet
+        print(f"structure worksheet sketch skipped: {e}")
+    pdf = build_structure_worksheet(inc, max(-840, min(840, tz)), sketch)
+    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="structure-worksheet-{inc.get("number", incident_id)}.pdf"'})
 
 
 @router.get("/incidents/{incident_id}/brush/worksheet.pdf")
