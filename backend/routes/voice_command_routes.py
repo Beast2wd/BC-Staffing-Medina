@@ -363,8 +363,28 @@ def validate_share(o: dict, ctx: dict) -> dict:
             "summary": f"Share ICS {pf['code']} · {pf['title']} to {where}"}
 
 
+_TZ = {"zone": None}  # department zone for the current parse (set in parse_command); Chief speaks local clock time
+
+
+async def set_dept_zone(tenant_id: Optional[str]) -> None:
+    from zoneinfo import ZoneInfo
+    tz = "America/Chicago"
+    if tenant_id:
+        t = await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "timezone": 1, "settings": 1})
+        tz = (t or {}).get("timezone") or ((t or {}).get("settings") or {}).get("timezone") or tz
+    try:
+        _TZ["zone"] = ZoneInfo(tz)
+    except Exception:
+        _TZ["zone"] = timezone.utc
+
+
 def _hm(iso: Optional[str]) -> str:
-    return (iso or "")[11:16] + " UTC" if iso else "-"
+    if not iso:
+        return "-"
+    try:
+        return datetime.fromisoformat(iso).astimezone(_TZ["zone"] or timezone.utc).strftime("%H:%M")
+    except ValueError:
+        return iso[11:16]
 
 
 def _mins_since(iso: Optional[str]) -> Optional[int]:
@@ -439,7 +459,7 @@ def tactical_block(ctx: dict) -> str:
     mvc = ""
     if t.get("mvc") is not None:
         m = t["mvc"]
-        pts = "\n".join(f"  - patient_id={p['id']} | {p['label']}" + (f" in {p['vehicle']}" if p.get("vehicle") else "") + f" | triage {p.get('triage') or '-'} | {'ENTRAPPED since ' + p['entrapped_at'][11:16] + ' UTC (' + str(_mins_since(p['entrapped_at'])) + ' min trapped so far)' if p.get('entrapped') and not p.get('extricated_at') else 'extricated' if p.get('extricated_at') else 'not trapped'}" + (" | transported" if p.get("transported_at") else "") for p in m.get("patients", [])) or "  (none yet)"
+        pts = "\n".join(f"  - patient_id={p['id']} | {p['label']}" + (f" in {p['vehicle']}" if p.get("vehicle") else "") + f" | triage {p.get('triage') or '-'} | {'ENTRAPPED since ' + _hm(p['entrapped_at']) + ' (' + str(_mins_since(p['entrapped_at'])) + ' min trapped so far)' if p.get('entrapped') and not p.get('extricated_at') else 'extricated' if p.get('extricated_at') else 'not trapped'}" + (" | transported" if p.get("transported_at") else "") for p in m.get("patients", [])) or "  (none yet)"
         vehs = ", ".join(f"{v['label']} {v.get('type') or ''}".strip() for v in m.get("vehicles", [])) or "none logged"
         mvc = f"\nMVC / EXTRICATION BOARD — vehicles: {vehs}\nPATIENTS:\n{pts}\n"
     if t.get("hazmat") is not None:
@@ -464,9 +484,9 @@ def tactical_block(ctx: dict) -> str:
             done = CHECK_STATE[kind](t)
             lines.append(f"  - kind={kind}: " + "; ".join(f"key={k} ({lbl}){' DONE' if k in done else ''}" for k, lbl in table.items()))
         checks = "\nCHECKLIST (tactical_check kind/key pairs):\n" + "\n".join(lines) + "\n"
-    return mode + (f"TACTICAL WORKSHEET — ACTIVE command board #{t.get('number')} ({t.get('incident_type') or 'incident'}) at {t.get('address') or 'unknown address'} (incident_id={t['id']}), IC {t.get('ic_name') or '-'}{' on ' + t['command_unit'] if t.get('command_unit') else ''}, "
+    return mode + (f"TACTICAL WORKSHEET — ACTIVE command board #{t.get('number')} ({t.get('incident_type') or 'incident'}) at {t.get('address') or 'unknown address'} (incident_id={t['id']}), IC {t.get('ic_name') or '-'}{' — ' + t['command_unit']['name'] + ' holds command since ' + _hm(t['command_unit'].get('since')) if (t.get('command_unit') or {}).get('name') else ''}, "
             f"{'alarm level ' + str(t['alarm_level']) + ', ' if t.get('alarm_level') else ''}elapsed {str(elapsed) + ' min' if elapsed is not None else 'timer not started'}, strategy {t.get('strategy') or 'not set'}, current priority {t.get('priority_focus') or 'not set'}, "
-            f"command post {t.get('command_post') or '-'}, tactical channel {t.get('tactical_channel') or '-'}.\nBENCHMARKS DONE: {marks_at}.\nBENCHMARKS OPEN: {open_marks}.{' A PAR IS IN PROGRESS.' if open_par else ''}{' MAYDAY ACTIVE.' if (t.get('mayday') or {}).get('active') else ''}{' TAPPED OUT at ' + t['tapped_out_at'][11:16] + ' UTC (fire stopped, crews still on scene).' if t.get('tapped_out_at') else ''}\nGROUPS:\n{groups}\nUNITS:\n{units}\n{mvc}{checks}RECENT TIMELINE:\n{recent}\n"
+            f"command post {t.get('command_post') or '-'}, tactical channel {t.get('tactical_channel') or '-'}.\nBENCHMARKS DONE: {marks_at}.\nBENCHMARKS OPEN: {open_marks}.{' A PAR IS IN PROGRESS.' if open_par else ''}{' MAYDAY ACTIVE.' if (t.get('mayday') or {}).get('active') else ''}{' TAPPED OUT at ' + _hm(t['tapped_out_at']) + ' (fire stopped, crews still on scene).' if t.get('tapped_out_at') else ''}\nGROUPS:\n{groups}\nUNITS:\n{units}\n{mvc}{checks}RECENT TIMELINE:\n{recent}\nAll clock times on this board are department local time — say them as-is, never add 'UTC'."
             "Questions about ANYTHING on this worksheet ('what product are we dealing with', 'what's the ERG guide', 'what are the isolation distances', 'who is in the hot zone', 'how much air does entry one have', 'is anyone waiting on decon', 'what PPE level', 'who is in fire attack', 'how many units on scene', 'what benchmarks are open', 'what's our priority', 'how long has patient one been trapped', 'is the battery disconnected', 'what happened last') => intent question, answered ONLY from this block (never guess; if it isn't on the worksheet say it isn't logged yet). "
             "'Chief, status' / 'status report' / 'give me a status' / 'where are we' / 'sitrep' => intent question with a spoken STATUS READBACK (4-8 short sentences, radio style): incident type + elapsed time, strategy/priority, benchmarks OPEN (then the last one done), units by group, then board specifics — hazmat: product + ERG guide, teams IN the hot zone with air left, anyone WAITING ON DECON (minutes), PPE level; MVC: patients still entrapped with minutes trapped, open critical hazards; any PAR in progress or MAYDAY first. Finish with the open items, not a question.")
 
@@ -531,7 +551,7 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
             return {"type": "invalid", "problem": f"Which benchmark — {hint}?"}
         done = next((b for b in t.get("benchmarks", []) if b["key"] == o["key"]), None)
         if done:
-            return {"type": "invalid", "problem": f"{label} was already marked at {(done.get('at') or '')[11:16]} UTC — nothing to change."}
+            return {"type": "invalid", "problem": f"{label} was already marked at {_hm(done.get('at'))} — nothing to change."}
         return {**base, "type": "tactical_benchmark", "key": o["key"], "summary": f"Mark benchmark: {label}"}
     if typ == "tactical_check":
         tables = check_tables_for(t)
@@ -547,7 +567,7 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
             return {"type": "invalid", "problem": "Which checklist item is that? Say it the way it reads on the worksheet."}
         done = CHECK_STATE[kind](t).get(key)
         if done:
-            return {"type": "invalid", "problem": f"{label} is already checked off at {(done.get('at') or '')[11:16]} UTC."}
+            return {"type": "invalid", "problem": f"{label} is already checked off at {_hm(done.get('at'))}."}
         return {**base, "type": "tactical_check", "kind": kind, "key": key, "summary": f"Check off: {label}"}
     if typ == "tactical_strategy":
         if t.get("mvc") is not None:
@@ -759,6 +779,7 @@ async def parse_command(
         result["error"] = "I didn't catch that — try again."
     else:
         from emergentintegrations.llm.chat import LlmChat, UserMessage
+        await set_dept_zone(get_tenant_id(current_user))
         chat = LlmChat(api_key=api_key(), session_id=f"chief-{uuid.uuid4()}", system_message=build_system_prompt(ctx)).with_model("openai", "gpt-5.4")
         try:
             parsed = extract_json(await chat.send_message(UserMessage(text=f'Officer said: "{text}"')))
