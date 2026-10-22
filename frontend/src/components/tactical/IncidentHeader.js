@@ -10,6 +10,7 @@ const HAZMAT_PRIORITIES = ['Isolate', 'Identify', 'Protect', 'Contain', 'Decon']
 import { AddressInput } from './AddressInput';
 import { elapsedSec, fmtElapsed, fmtClock, STRATEGY_STYLE, chime } from './tacticalUtils';
 import { isMvc, isHazmat } from './BenchmarksBar';
+import { useChiefAudio } from '../chief/useChiefAudio';
 
 const useTick = (active) => {
   const [, setN] = useState(0);
@@ -36,7 +37,17 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
   const chimed = useRef(null);
   const parOff = !!inc.par_reminders_off;
   const parDue = !closed && !parOff && sincePar != null && sincePar >= parEvery && !parOpen;
-  useEffect(() => { if (parDue && chimed.current !== parAnchor) { chimed.current = parAnchor; chime(); } }, [parDue, parAnchor]);
+  const audio = useChiefAudio();
+  const live = useRef({}); live.current = { speak: audio.speak, units: inc.units || [] };
+  // PAR due: keep the chime + flashing board, then Chief announces it once per PAR cycle.
+  useEffect(() => {
+    if (!parDue || chimed.current === parAnchor) return;
+    chimed.current = parAnchor; chime();
+    setTimeout(() => {
+      const n = live.current.units.filter(u => ['staging', 'assigned', 'command'].includes(u.status)).length;
+      live.current.speak(`Chief. PAR is due. ${n ? `${n} ${n === 1 ? 'company' : 'companies'} on scene — ` : ''}start your personnel accountability report.`);
+    }, 900);
+  }, [parDue, parAnchor]);
   const nextParIn = sincePar != null ? Math.max(0, parEvery - sincePar) : null;
 
   const saveEdit = async () => { await act('patch', '', draft); setEditing(false); };
