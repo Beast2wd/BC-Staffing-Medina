@@ -1,0 +1,36 @@
+{
+  "summary": "Tactical worksheet live view for all ranks. Backend: 17/17 pytest pass. Firefighter (1234) can GET list, incident, settings, benchmark-keys and ICS attachments (200). Every mutation returns 403: create, toggle, par/start, patch, assign, delete, ICS upload. Admin still has full control. Frontend as firefighter: the Command nav link shows, the viewonly-card replaces Start Incident, and rows have no swipe-delete. The board shows the LIVE · VIEW ONLY badge with no PAR/Mayday/settings/ICS/terminate/tap-out/timer buttons. Strategy buttons are disabled, a benchmark tap shows the 'View only' toast and does not stamp, Sketch opens the read-only gallery, and 'All incidents' goes back to the list. LIVE SYNC: an admin unit assign plus 360 complete appeared on the firefighter's board within about 1 s over WebSocket, with no reload. Admin regression passed: Start Incident card, all header buttons, benchmarks stamp normally, no badge. Found and fixed 2 view-only UI bugs (details below).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "IncidentHeader", "issue": "FIXED BY TESTER: on an ACTIVE board, view-only users fell into the closed-board else-branch and saw 'Lock worksheet' and 'Reopen' buttons. Now hidden with `!viewOnly &&`.", "selector": "[data-testid='lock-btn'], [data-testid='reopen-btn']", "priority": "HIGH"},
+      {"component": "TacticalWorksheetPage Board", "issue": "FIXED BY TESTER: AvailablePanel, GroupColumn, TimelinePanel, commandCard and the New group column were gated on `closed` only. Viewers saw '+ Unit', group remove X, 'New group' add and the timeline note input (clicks only toasted). These now use `ro = closed || viewOnly`.", "selector": "[data-testid='add-unit-btn'], [data-testid^='group-remove-'], [data-testid='add-group-column'], [data-testid='timeline-note-send']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Incident list live view", "issue": "The viewonly-card says 'Active command boards update here in real time', but the list (loadLists) only loads on mount. There is no tactual_update WebSocket listener and no polling, so a new incident an officer opens, or a terminate, does not show up for viewers until they reload or navigate.", "affected_selectors": ["[data-testid='active-incidents']"]}
+    ],
+    "design_issues": [
+      {"screen": "Board (view only)", "issues": ["Benchmark tiles still read 'tap to stamp' for viewers, and a 'blocked' benchmark shows the 'Assign a company first' warning toast instead of 'View only'. Consider a neutral label when viewOnly.", "If an officer deletes the incident while a viewer is watching, the viewer gets an 'Incident not found' toast but stays on the stale board. Should navigate back to the list."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_tactical_viewonly.py", "/app/backend/tests/viewonly_seed.py", "/app/test_reports/pytest/pytest_viewonly.xml"],
+  "action_items": [
+    "Add a tactical_update WebSocket listener (plus light polling) to the TacticalWorksheetPage list view so active/recent incidents refresh live for viewers. Watch for event 'board' and status 'deleted'.",
+    "When the viewed incident is deleted (WebSocket status 'deleted' or a 404 on reload), return the viewer to the list.",
+    "Optional: hide the 'tap to stamp' hint and give blocked-benchmark taps the 'View only' toast when viewOnly.",
+    "Review the 2 tester fixes in IncidentHeader.js and TacticalWorksheetPage.js.",
+    "Legacy tests/test_tactical_worksheet.py has 2 stale failures (tap-out no longer closes the incident; strategy timeline text changed), and these failing tests leak 'Test ...' incidents. Update the tests. Not caused by this feature."
+  ],
+  "critical_code_review_comments": [
+    "TacticalWorksheetPage act wrapper correctly short-circuits all mutations for viewOnly; the backend is the real guard (require_role(OFFICERS)) and is correct.",
+    "ics_forms attach_target write=False path for incident scope is correct; download_attachment uses get_current_user with a tenant query, fine.",
+    "Brush/Hazmat/MVC/Weather/Priority panels are still rendered interactive for viewers and rely on the act toast. Acceptable, but consider passing viewOnly to disable inputs."
+  ],
+  "updated_files": ["/app/frontend/src/components/tactical/IncidentHeader.js", "/app/frontend/src/pages/command/TacticalWorksheetPage.js", "/app/backend/tests/test_tactical_viewonly.py", "/app/backend/tests/viewonly_seed.py"],
+  "success_rate": {"backend": "100% (17/17)", "frontend": "100% of requested checks after 2 tester fixes; 1 open integration gap (list not live)"},
+  "seed_data_creation": "Created the 'Live View Test' and TEST_ViewOnly Backend incidents and cleaned both up (terminate + delete). Also cleaned 9 'Test ...' incidents leaked by the legacy test_tactical_worksheet.py run. Rail Car Deployment and Pease River are untouched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Benchmarks require an assigned unit (status assigned in a non-staging group) before toggle/complete. Add a manual unit via POST /incidents/{id}/units, then assign it. Benchmarks are a list of {key, at, by}. viewonly_seed.py create|mutate|cleanup helps with UI live-sync tests. Live sync can be triggered from inside Playwright via fetch with an admin token.",
+  "rca of the issue": "IncidentHeader used `ro = closed || viewOnly`, but the terminate-vs-lock/reopen ternary assumed ro meant closed, so view-only users got the closed-board controls. Board children received disabled={closed} instead of the combined read-only flag."
+}

@@ -44,6 +44,7 @@ const IncidentList = ({ title, icon: Icon, items, onOpen, onDelete, testid }) =>
 const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPanelHandled, focusGroup, onFocus, viewOnly = false }) => {
   const boardRef = useRef(null);
   const closed = incident.status === 'closed';
+  const ro = closed || viewOnly;  // hide edit affordances for terminated boards and live viewers
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [parOpen, setParOpen] = useState(false);
   const [maydayOpen, setMaydayOpen] = useState(false);
@@ -77,7 +78,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
   const groups = [...incident.groups].sort((a, b) => a.order - b.order);
   const focused = focusGroup ? groups.find(g => g.id === focusGroup) : null;
   const visibleGroups = focused ? [focused] : groups;
-  const commandCard = commandUnit ? <UnitCard unit={commandUnit} groups={groups} onMove={move} onCommand={command} isCommand compact disabled={closed} transferCandidates={incident.units.filter(u => u.id !== commandUnit.id && u.status !== 'released')} dragProps={drag.tileProps({ personnelId: commandUnit.id, fromStationId: 'command', label: commandUnit.name })} /> : null;
+  const commandCard = commandUnit ? <UnitCard unit={commandUnit} groups={groups} onMove={move} onCommand={command} isCommand compact disabled={ro} transferCandidates={incident.units.filter(u => u.id !== commandUnit.id && u.status !== 'released')} dragProps={drag.tileProps({ personnelId: commandUnit.id, fromStationId: 'command', label: commandUnit.name })} /> : null;
   return (
     <div ref={boardRef} className="space-y-3" data-testid="tactical-board">
       {focused && (
@@ -104,18 +105,18 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       {!isBrush(incident) && !isHazmat(incident) && <WeatherBlock incident={incident} act={act} />}
       {boardKind(incident) && <PriorityPrompt incident={incident} act={act} />}
       <div className="flex gap-3 overflow-x-auto pb-3 items-stretch min-h-[60vh]" data-testid="board-columns">
-        <AvailablePanel units={incident.units} groups={groups} onMove={move} onCommand={command} onTask={setTask} commandUnitId={commandUnitId} drag={drag} act={act} disabled={closed} />
+        <AvailablePanel units={incident.units} groups={groups} onMove={move} onCommand={command} onTask={setTask} commandUnitId={commandUnitId} drag={drag} act={act} disabled={ro} />
         {visibleGroups.map(g => (
-          <GroupColumn key={g.id} group={g} units={incident.units.filter(u => u.group_id === g.id && u.status !== 'released' && u.status !== 'command')} allUnits={incident.units} allGroups={groups} onMove={move} onCommand={command} onTask={setTask} onOfficer={setOfficer} commandUnitId={commandUnitId} drag={drag} act={act} disabled={closed} onFocus={onFocus} focused={focused?.id === g.id} />
+          <GroupColumn key={g.id} group={g} units={incident.units.filter(u => u.group_id === g.id && u.status !== 'released' && u.status !== 'command')} allUnits={incident.units} allGroups={groups} onMove={move} onCommand={command} onTask={setTask} onOfficer={setOfficer} commandUnitId={commandUnitId} drag={drag} act={act} disabled={ro} onFocus={onFocus} focused={focused?.id === g.id} />
         ))}
-        {!closed && !focused && (
+        {!ro && !focused && (
           <div className="flex w-56 shrink-0 flex-col justify-start gap-2 rounded-xl border border-dashed border-zinc-700 p-3" data-testid="add-group-column">
             <p className="font-heading uppercase tracking-wide text-muted-foreground">New group</p>
             <Input value={newGroup} onChange={e => setNewGroup(e.target.value)} onKeyDown={e => e.key === 'Enter' && addGroup()} placeholder="Exposure B, Roof…" className="h-9" data-testid="new-group-input" />
             <Button size="sm" variant="outline" onClick={addGroup} disabled={!newGroup.trim() || busy} data-testid="new-group-btn"><Plus className="h-4 w-4 mr-1" /> Add</Button>
           </div>
         )}
-        <TimelinePanel timeline={incident.timeline} act={act} disabled={closed} />
+        <TimelinePanel timeline={incident.timeline} act={act} disabled={ro} />
       </div>
       {drag.ghost && drag.dragging && (
         <div className="pointer-events-none fixed z-50 rounded-md bg-red-600 px-3 py-1.5 font-heading uppercase text-white shadow-xl" style={{ left: drag.ghost.x + 12, top: drag.ghost.y - 20 }}>{drag.dragging.label}</div>

@@ -139,7 +139,7 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
           )}
           {!ro ? (
             <Button onClick={() => setTerminate(true)} className="h-11 sm:h-12 px-3 sm:px-4 bg-zinc-800 hover:bg-red-700 border border-red-500/50 font-heading uppercase tracking-wider" data-testid="terminate-btn"><PhoneOff className="h-4 w-4 mr-2" /> <span className="sm:hidden">Terminate</span><span className="hidden sm:inline">Terminate Command</span></Button>
-          ) : (
+          ) : !viewOnly && (
             <>
               {onLock && <Button variant={locked ? 'default' : 'outline'} onClick={onLock} className={locked ? 'bg-amber-600 hover:bg-amber-500 text-black' : 'border-amber-500/60 text-amber-300 hover:bg-amber-500/10'} data-testid={locked ? 'unlock-btn' : 'lock-btn'}>{locked ? <Unlock className="h-4 w-4 mr-2" /> : <Lock className="h-4 w-4 mr-2" />} {locked ? 'Unlock' : 'Lock worksheet'}</Button>}
               <Button variant="outline" onClick={() => act('post', '/reopen')} disabled={locked} title={locked ? 'Unlock the worksheet first' : 'Reopen incident'} data-testid="reopen-btn">Reopen</Button>
