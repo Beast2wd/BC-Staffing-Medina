@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
 import { Mic, Ear, EarOff } from 'lucide-react';
-import { onChiefSpeaking } from './useChiefAudio';
+import { onChiefSpeaking, setChiefVolume } from './useChiefAudio';
 import { ChiefDialog } from './ChiefDialog';
 import { useWakeWord } from './useWakeWord';
 import { MicPermissionTip } from './MicPermissionTip';
@@ -46,7 +46,7 @@ export const ChiefLauncher = () => {
   const eligible = user && OFFICER_ROLES.includes(user.role);
   useEffect(() => {
     if (!eligible) return undefined;
-    api.get('/users/me/preferences').then(r => setPrefs(r.data)).catch(() => {});
+    api.get('/users/me/preferences').then(r => { setPrefs(r.data); if (r.data.chief_voice_volume) setChiefVolume(r.data.chief_voice_volume); }).catch(() => {});
     const onChange = (e) => setPrefs(e.detail);
     window.addEventListener('min-staffing-pref-changed', onChange);
     return () => window.removeEventListener('min-staffing-pref-changed', onChange);

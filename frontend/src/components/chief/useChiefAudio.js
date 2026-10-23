@@ -13,7 +13,11 @@ const speakListeners = new Set();
 let speakingNow = 0;
 const notifySpeaking = (on) => { speakingNow = Math.max(0, speakingNow + (on ? 1 : -1)); speakListeners.forEach(cb => cb(speakingNow > 0)); };
 export const onChiefSpeaking = (cb) => { speakListeners.add(cb); cb(speakingNow > 0); return () => speakListeners.delete(cb); };
-const SPEAK_GAIN = 1.9;  // output boost through Web Audio (with a limiter) — mobile speakers need it
+// Chief voice volume (user preference, mirrored in localStorage so every hook instance picks it up instantly).
+export const CHIEF_VOLUMES = { normal: 1.3, loud: 1.9, bay: 2.8 };
+const volumeKey = () => { try { return localStorage.getItem('chief_voice_volume') || 'loud'; } catch { return 'loud'; } };
+export const setChiefVolume = (level) => { if (CHIEF_VOLUMES[level]) { try { localStorage.setItem('chief_voice_volume', level); } catch { /* private mode */ } } };
+export const getChiefVolume = () => (CHIEF_VOLUMES[volumeKey()] ? volumeKey() : 'loud');
 
 // Mic sensitivity profiles: minimum speech threshold, noise-floor multiplier, and extra pause before auto-stop.
 export const SENSITIVITY = {
@@ -110,7 +114,7 @@ export const useChiefAudio = (sensitivity = 'normal') => {
     try {
       const ctx = new Ctx();
       const src = ctx.createMediaElementSource(player());
-      const gain = ctx.createGain(); gain.gain.value = SPEAK_GAIN;
+      const gain = ctx.createGain(); gain.gain.value = CHIEF_VOLUMES[getChiefVolume()];
       const lim = ctx.createDynamicsCompressor();
       lim.threshold.value = -6; lim.knee.value = 6; lim.ratio.value = 12; lim.attack.value = 0.003; lim.release.value = 0.2;
       src.connect(gain); gain.connect(lim); lim.connect(ctx.destination);
@@ -141,6 +145,7 @@ export const useChiefAudio = (sensitivity = 'normal') => {
       const a = player();
       const b = boostFn.current();
       await b?.ctx.resume?.().catch(() => {});
+      if (b) b.gain.gain.value = CHIEF_VOLUMES[getChiefVolume()];
       await new Promise(r => setTimeout(r, 350));  // let iOS leave the mic / voice-call route before playing
       a.muted = false; a.volume = 1;
       a.src = URL.createObjectURL(data);

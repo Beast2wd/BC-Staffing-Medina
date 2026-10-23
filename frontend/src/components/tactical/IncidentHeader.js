@@ -38,15 +38,22 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
   const parOff = !!inc.par_reminders_off;
   const parDue = !closed && !parOff && sincePar != null && sincePar >= parEvery && !parOpen;
   const audio = useChiefAudio();
-  const live = useRef({}); live.current = { speak: audio.speak, units: inc.units || [] };
-  // PAR due: keep the chime + flashing board, then Chief announces it once per PAR cycle.
+  const live = useRef({}); live.current = { speak: audio.speak, units: inc.units || [], overdue: sincePar != null ? Math.max(1, Math.round((sincePar - parEvery) / 60)) : 1 };
+  // PAR due: keep the chime + flashing board, then Chief announces it once per PAR cycle and nags every 2 min until the PAR is started.
   useEffect(() => {
-    if (!parDue || chimed.current === parAnchor) return;
-    chimed.current = parAnchor; chime();
-    setTimeout(() => {
-      const n = live.current.units.filter(u => ['staging', 'assigned', 'command'].includes(u.status)).length;
-      live.current.speak(`Chief. PAR is due. ${n ? `${n} ${n === 1 ? 'company' : 'companies'} on scene — ` : ''}start your personnel accountability report.`);
-    }, 900);
+    if (!parDue) return undefined;
+    if (chimed.current !== parAnchor) {
+      chimed.current = parAnchor; chime();
+      setTimeout(() => {
+        const n = live.current.units.filter(u => ['staging', 'assigned', 'command'].includes(u.status)).length;
+        live.current.speak(`Chief. PAR is due. ${n ? `${n} ${n === 1 ? 'company' : 'companies'} on scene — ` : ''}start your personnel accountability report.`);
+      }, 900);
+    }
+    const nag = setInterval(() => {
+      chime();
+      setTimeout(() => live.current.speak(`Chief. PAR still due — ${live.current.overdue} minutes overdue. Start your PAR.`), 900);
+    }, 120000);
+    return () => clearInterval(nag);
   }, [parDue, parAnchor]);
   const nextParIn = sincePar != null ? Math.max(0, parEvery - sincePar) : null;
 
