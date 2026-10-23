@@ -18,6 +18,18 @@ export const CHIEF_VOLUMES = { normal: 1.3, loud: 1.9, bay: 2.8 };
 const volumeKey = () => { try { return localStorage.getItem('chief_voice_volume') || 'loud'; } catch { return 'loud'; } };
 export const setChiefVolume = (level) => { if (CHIEF_VOLUMES[level]) { try { localStorage.setItem('chief_voice_volume', level); } catch { /* private mode */ } } };
 export const getChiefVolume = () => (CHIEF_VOLUMES[volumeKey()] ? volumeKey() : 'loud');
+// Spoken TTS cache (text -> mp3 bytes) so repeated lines (PAR due, nags, prompts) start instantly.
+const ttsCache = new Map();
+const cacheTts = (text, buf) => { if (ttsCache.size > 24) ttsCache.delete(ttsCache.keys().next().value); ttsCache.set(text, buf); };
+// "13 minutes 7 seconds" — the way Chief reads any duration aloud.
+export const sayDuration = (totalSec) => {
+  const sec = Math.max(0, Math.round(totalSec || 0));
+  const m = Math.floor(sec / 60), s2 = sec % 60;
+  const parts = [];
+  if (m) parts.push(`${m} ${m === 1 ? 'minute' : 'minutes'}`);
+  if (s2 || !m) parts.push(`${s2} ${s2 === 1 ? 'second' : 'seconds'}`);
+  return parts.join(' ');
+};
 
 // Mic sensitivity profiles: minimum speech threshold, noise-floor multiplier, and extra pause before auto-stop.
 export const SENSITIVITY = {
@@ -94,8 +106,10 @@ export const useChiefAudio = (sensitivity = 'normal') => {
   const stop = useCallback(() => { if (recRef.current?.state === 'recording') recRef.current.stop(); }, []);
   const cancelRecording = useCallback(() => { if (recRef.current) { recRef.current.onstop = () => { stopTracks(); setRecording(false); setLevel(0); setVoiceState('idle'); }; if (recRef.current.state === 'recording') recRef.current.stop(); recRef.current = null; } }, []);
 
+  const srcNodeRef = useRef(null);
   const stopSpeaking = useCallback(() => {
     if (audioRef.current) { audioRef.current.pause(); if (audioRef.current.src.startsWith('blob:')) URL.revokeObjectURL(audioRef.current.src); audioRef.current.removeAttribute('src'); }
+    if (srcNodeRef.current) { try { srcNodeRef.current.onended = null; srcNodeRef.current.stop(); } catch { /* already stopped */ } srcNodeRef.current = null; }
     setSpeaking(false);
   }, []);
 
@@ -135,29 +149,52 @@ export const useChiefAudio = (sensitivity = 'normal') => {
     return () => window.removeEventListener('pointerdown', unlock);
   }, []);
 
+  // Fetch (and cache) the spoken audio for a line without playing it — call it while the beeps play so speech starts right after.
+  const fetchTts = useCallback((text) => {
+    if (ttsCache.has(text)) return ttsCache.get(text);
+    const p = api.post('/voice-command/speak', { text }, { responseType: 'arraybuffer' }).then(r => r.data);
+    p.catch(() => ttsCache.delete(text));
+    cacheTts(text, p);  // cache the in-flight promise so prefetch + speak share one request
+    return p;
+  }, [api]);
+  const prefetch = useCallback((text) => { if (text) fetchTts(text).catch(() => {}); }, [fetchTts]);
+
   // Resolves when playback ends (or immediately on failure) so callers can chain "listen for confirm".
-  const speak = useCallback(async (text) => {
+  // Plays through Web Audio with a short silent lead-in so iOS has switched off the mic route before the
+  // first word (otherwise "Chief" gets clipped); falls back to the <audio> element if the context is locked.
+  const speak = useCallback(async (text, { leadInMs = 450 } = {}) => {
     if (!text) return;
     stopSpeaking();
     notifySpeaking(true);
     try {
-      const { data } = await api.post('/voice-command/speak', { text }, { responseType: 'blob' });
-      const a = player();
+      const bytes = await fetchTts(text);
       const b = boostFn.current();
       await b?.ctx.resume?.().catch(() => {});
       if (b) b.gain.gain.value = CHIEF_VOLUMES[getChiefVolume()];
-      await new Promise(r => setTimeout(r, 350));  // let iOS leave the mic / voice-call route before playing
-      a.muted = false; a.volume = 1;
-      a.src = URL.createObjectURL(data);
       setSpeaking(true);
-      await new Promise((resolve) => {
-        a.onended = resolve; a.onerror = resolve;
-        a.play().catch(() => { toast.message('Tap the speaker icon to hear Chief', { description: 'The browser needs one tap before it can play audio.' }); resolve(); });
-      });
+      if (b && b.ctx.state === 'running') {
+        const buffer = await b.ctx.decodeAudioData(bytes.slice(0));
+        await new Promise((resolve) => {
+          const node = b.ctx.createBufferSource();
+          node.buffer = buffer; node.connect(b.gain); node.onended = resolve;
+          srcNodeRef.current = node;
+          node.start(b.ctx.currentTime + leadInMs / 1000);
+        });
+        srcNodeRef.current = null;
+      } else {
+        const a = player();
+        await new Promise(r => setTimeout(r, leadInMs));
+        a.muted = false; a.volume = 1;
+        a.src = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
+        await new Promise((resolve) => {
+          a.onended = resolve; a.onerror = resolve;
+          a.play().catch(() => { toast.message('Tap the speaker icon to hear Chief', { description: 'The browser needs one tap before it can play audio.' }); resolve(); });
+        });
+      }
     } catch { /* speech is best-effort */ }
     setSpeaking(false);
     notifySpeaking(false);
-  }, [api, stopSpeaking]);
+  }, [fetchTts, stopSpeaking]);
 
   const transcribe = useCallback(async (blob) => {
     const fd = new FormData();
@@ -170,5 +207,5 @@ export const useChiefAudio = (sensitivity = 'normal') => {
 
   const micError = () => toast.error('Microphone access is needed for Chief. Allow the mic and try again.');
 
-  return { supported, recording, speaking, level, voiceState, record, stop, cancelRecording, speak, stopSpeaking, transcribe, micError };
+  return { supported, recording, speaking, level, voiceState, record, stop, cancelRecording, speak, prefetch, stopSpeaking, transcribe, micError };
 };

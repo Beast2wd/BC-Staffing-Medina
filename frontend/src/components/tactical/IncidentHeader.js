@@ -10,7 +10,7 @@ const HAZMAT_PRIORITIES = ['Isolate', 'Identify', 'Protect', 'Contain', 'Decon']
 import { AddressInput } from './AddressInput';
 import { elapsedSec, fmtElapsed, fmtClock, STRATEGY_STYLE, chime } from './tacticalUtils';
 import { isMvc, isHazmat } from './BenchmarksBar';
-import { useChiefAudio } from '../chief/useChiefAudio';
+import { useChiefAudio, sayDuration } from '../chief/useChiefAudio';
 
 const useTick = (active) => {
   const [, setN] = useState(0);
@@ -38,21 +38,25 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
   const parOff = !!inc.par_reminders_off;
   const parDue = !closed && !parOff && sincePar != null && sincePar >= parEvery && !parOpen;
   const audio = useChiefAudio();
-  const live = useRef({}); live.current = { speak: audio.speak, units: inc.units || [], overdue: sincePar != null ? Math.max(1, Math.round((sincePar - parEvery) / 60)) : 1 };
+  // Chief's PAR line is known ahead of time (the due moment is parAnchor + interval), so the audio is fetched ~45 s early
+  // and plays right after the beeps instead of waiting on text-to-speech.
+  const onScene = (inc.units || []).filter(u => ['staging', 'assigned', 'command'].includes(u.status)).length;
+  const elapsedAtDue = parAnchor && inc.started_at ? parEvery + Math.max(0, Math.round((new Date(parAnchor) - new Date(inc.started_at)) / 1000)) : parEvery;
+  const dueLine = `Chief. PAR is due. Elapsed time ${sayDuration(elapsedAtDue)}. ${onScene ? `${onScene} ${onScene === 1 ? 'company' : 'companies'} on scene. ` : ''}Start your personnel accountability report.`;
+  const nagLine = (overdueSec) => `Chief. PAR still due. ${sayDuration(overdueSec)} overdue. Start your PAR.`;
+  const live = useRef({}); live.current = { speak: audio.speak, prefetch: audio.prefetch, dueLine, overdue: sincePar != null ? Math.max(0, sincePar - parEvery) : 0 };
+  const prefetched = useRef(null);
+  const soon = !closed && !parOff && !parOpen && sincePar != null && sincePar >= parEvery - 45 && sincePar < parEvery;
+  useEffect(() => { if (soon && prefetched.current !== dueLine) { prefetched.current = dueLine; live.current.prefetch(dueLine); } }, [soon, dueLine]);
   // PAR due: keep the chime + flashing board, then Chief announces it once per PAR cycle and nags every 2 min until the PAR is started.
+  const announce = (line) => { live.current.prefetch(line); chime(); setTimeout(() => live.current.speak(line), 650); };
   useEffect(() => {
     if (!parDue) return undefined;
-    if (chimed.current !== parAnchor) {
-      chimed.current = parAnchor; chime();
-      setTimeout(() => {
-        const n = live.current.units.filter(u => ['staging', 'assigned', 'command'].includes(u.status)).length;
-        live.current.speak(`Chief. PAR is due. ${n ? `${n} ${n === 1 ? 'company' : 'companies'} on scene — ` : ''}start your personnel accountability report.`);
-      }, 900);
-    }
-    const nag = setInterval(() => {
-      chime();
-      setTimeout(() => live.current.speak(`Chief. PAR still due — ${live.current.overdue} minutes overdue. Start your PAR.`), 900);
-    }, 120000);
+    if (chimed.current !== parAnchor) { chimed.current = parAnchor; announce(live.current.dueLine); }
+    const overdue0 = live.current.overdue;
+    let k = 1;
+    live.current.prefetch(nagLine(overdue0 + 120));
+    const nag = setInterval(() => { announce(nagLine(overdue0 + 120 * k)); k += 1; live.current.prefetch(nagLine(overdue0 + 120 * k)); }, 120000);
     return () => clearInterval(nag);
   }, [parDue, parAnchor]);
   const nextParIn = sincePar != null ? Math.max(0, parEvery - sincePar) : null;
