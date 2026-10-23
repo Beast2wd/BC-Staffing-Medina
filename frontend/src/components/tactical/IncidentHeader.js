@@ -10,7 +10,7 @@ const HAZMAT_PRIORITIES = ['Isolate', 'Identify', 'Protect', 'Contain', 'Decon']
 import { AddressInput } from './AddressInput';
 import { elapsedSec, fmtElapsed, fmtClock, STRATEGY_STYLE, chime } from './tacticalUtils';
 import { isMvc, isHazmat } from './BenchmarksBar';
-import { useChiefAudio, sayDuration } from '../chief/useChiefAudio';
+import { useChiefAudio } from '../chief/useChiefAudio';
 
 const useTick = (active) => {
   const [, setN] = useState(0);
@@ -18,6 +18,10 @@ const useTick = (active) => {
 };
 
 // Incident header: address/type/alarm, IC, strategy, elapsed timer + PAR prompt, Tap Out.
+// Chief reads PAR times in whole minutes only.
+const sayMin = (sec) => { const m = Math.max(1, Math.round(sec / 60)); return `${m} ${m === 1 ? 'minute' : 'minutes'}`; };
+const nagLine = (overdueSec) => `Chief. PAR still due. ${sayMin(overdueSec)} overdue. Start your PAR.`;
+
 export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, onMayday, onLock, commandCard, rowExtra }) => {
   const closed = inc.status === 'closed';
   const locked = !!inc.locked;
@@ -42,9 +46,11 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
   // and plays right after the beeps instead of waiting on text-to-speech.
   const onScene = (inc.units || []).filter(u => ['staging', 'assigned', 'command'].includes(u.status)).length;
   const elapsedAtDue = parAnchor && inc.started_at ? parEvery + Math.max(0, Math.round((new Date(parAnchor) - new Date(inc.started_at)) / 1000)) : parEvery;
-  const dueLine = `Chief. PAR is due. Elapsed time ${sayDuration(elapsedAtDue)}. ${onScene ? `${onScene} ${onScene === 1 ? 'company' : 'companies'} on scene. ` : ''}Start your personnel accountability report.`;
-  const nagLine = (overdueSec) => `Chief. PAR still due. ${sayDuration(overdueSec)} overdue. Start your PAR.`;
-  const live = useRef({}); live.current = { speak: audio.speak, prefetch: audio.prefetch, dueLine, overdue: sincePar != null ? Math.max(0, sincePar - parEvery) : 0 };
+  const dueLine = `Chief. PAR is due. Elapsed time ${sayMin(elapsedAtDue)}. ${onScene ? `${onScene} ${onScene === 1 ? 'company' : 'companies'} on scene. ` : ''}Start your personnel accountability report.`;
+  // Opening a board that is already well past due: say the real elapsed minutes instead of the pre-built "at due" line.
+  const elapsedNow = inc.started_at ? elapsedSec(inc.started_at) : 0;
+  const lineNow = Math.abs(elapsedNow - elapsedAtDue) < 60 ? dueLine : dueLine.replace(sayMin(elapsedAtDue), sayMin(elapsedNow));
+  const live = useRef({}); live.current = { speak: audio.speak, prefetch: audio.prefetch, lineNow, overdue: sincePar != null ? Math.max(0, sincePar - parEvery) : 0 };
   const prefetched = useRef(null);
   const soon = !closed && !parOff && !parOpen && sincePar != null && sincePar >= parEvery - 45 && sincePar < parEvery;
   useEffect(() => { if (soon && prefetched.current !== dueLine) { prefetched.current = dueLine; live.current.prefetch(dueLine); } }, [soon, dueLine]);
@@ -52,7 +58,7 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
   const announce = (line) => { live.current.prefetch(line); chime(); setTimeout(() => live.current.speak(line), 650); };
   useEffect(() => {
     if (!parDue) return undefined;
-    if (chimed.current !== parAnchor) { chimed.current = parAnchor; announce(live.current.dueLine); }
+    if (chimed.current !== parAnchor) { chimed.current = parAnchor; announce(live.current.lineNow); }
     const overdue0 = live.current.overdue;
     let k = 1;
     live.current.prefetch(nagLine(overdue0 + 120));
