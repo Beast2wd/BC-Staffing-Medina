@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
 import { pickMimeType, blobToFile } from './chiefUtils';
 import { markMicGranted } from './micPermission';
+import { getSharedAudioContext } from '../../utils/audioContext';
 
 const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
 
@@ -32,10 +33,9 @@ const player = () => {
 };
 const chain = () => {
   if (engine.ctx) return engine;
-  const Ctx = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
-  if (!Ctx) return null;
+  const ctx = getSharedAudioContext();
+  if (!ctx) return null;
   try {
-    const ctx = new Ctx();
     const src = ctx.createMediaElementSource(player());
     const gain = ctx.createGain(); gain.gain.value = CHIEF_VOLUMES[getChiefVolume()];
     const lim = ctx.createDynamicsCompressor();
@@ -140,10 +140,12 @@ export const useChiefAudio = (sensitivity = 'normal') => {
 
   const srcNodeRef = useRef(null);
   const speakRef = useRef(null);
+  const endRef = useRef(null);
   const stopSpeaking = useCallback(() => {
     const a = engine.audio;
     if (a) { a.pause(); if (a.src.startsWith('blob:')) URL.revokeObjectURL(a.src); a.removeAttribute('src'); }
     if (srcNodeRef.current) { try { srcNodeRef.current.onended = null; srcNodeRef.current.stop(); } catch { /* already stopped */ } srcNodeRef.current = null; }
+    if (endRef.current) { const r = endRef.current; endRef.current = null; r(); }  // interrupted line still settles its promise
     setSpeaking(false);
   }, []);
 
@@ -164,6 +166,7 @@ export const useChiefAudio = (sensitivity = 'normal') => {
     if (!text) return;
     stopSpeaking();
     notifySpeaking(true);
+    window.dispatchEvent(new CustomEvent('chief-speak', { detail: text }));
     try {
       const bytes = await fetchTts(text);
       const b = chain();
@@ -174,11 +177,12 @@ export const useChiefAudio = (sensitivity = 'normal') => {
         const buffer = await b.ctx.decodeAudioData(bytes.slice(0));
         await new Promise((resolve) => {
           const node = b.ctx.createBufferSource();
+          endRef.current = resolve;
           node.buffer = buffer; node.connect(b.gain); node.onended = resolve;
           srcNodeRef.current = node;
           node.start(b.ctx.currentTime + leadInMs / 1000);
         });
-        srcNodeRef.current = null;
+        endRef.current = null; srcNodeRef.current = null;
       } else {
         const a = player();
         await new Promise(r => setTimeout(r, leadInMs));

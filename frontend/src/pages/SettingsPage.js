@@ -11,6 +11,7 @@ import { useAuth } from '../context/AuthContext';
 import { useWebSocket } from '../contexts/WebSocketContext';
 import { toast } from 'sonner';
 import { Settings, Bell, RotateCcw, Wifi, WifiOff, Volume2, VolumeX, AlertTriangle, Mic } from 'lucide-react';
+import { playTones } from '../utils/audioContext';
 
 export const SettingsPage = () => {
   const { settings, updateSetting, resetSettings } = useSettings();
@@ -57,27 +58,8 @@ export const SettingsPage = () => {
   };
 
   // Function to play notification sound
-  const playNotificationSound = () => {
-    try {
-      const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-      const oscillator = audioContext.createOscillator();
-      const gainNode = audioContext.createGain();
-      
-      oscillator.connect(gainNode);
-      gainNode.connect(audioContext.destination);
-      
-      oscillator.frequency.value = 800;
-      oscillator.type = 'sine';
-      
-      gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
-      gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.3);
-      
-      oscillator.start(audioContext.currentTime);
-      oscillator.stop(audioContext.currentTime + 0.3);
-    } catch (e) {
-      console.log('Audio not supported');
-    }
-  };
+  const playNotificationSound = () => playTones([[800, 0, 0.3]], 0.3);
+
 
   const handleReset = () => {
     resetSettings();

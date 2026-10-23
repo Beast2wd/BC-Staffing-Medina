@@ -1,3 +1,4 @@
+import { playTones } from '../../utils/audioContext';
 export const fmtClock = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '--:--';
 export const fmtClockSec = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
 
@@ -33,14 +34,5 @@ export const TIMELINE_ICON_COLOR = {
 };
 
 // Short chime for PAR prompts (no asset needed)
-export const chime = () => {
-  try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    [0, 0.18, 0.36].forEach((t, i) => {
-      const o = ctx.createOscillator(); const g = ctx.createGain();
-      o.type = 'sine'; o.frequency.value = i === 2 ? 1320 : 880;
-      g.gain.setValueAtTime(0.0001, ctx.currentTime + t); g.gain.exponentialRampToValueAtTime(0.3, ctx.currentTime + t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t + 0.16);
-      o.connect(g); g.connect(ctx.destination); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.18);
-    });
-  } catch { /* no audio */ }
-};
+// Three-tone board chime (PAR due, air alarm, decon timer) on the app-wide shared AudioContext.
+export const chime = () => playTones([[880, 0, 0.18], [880, 0.18, 0.18], [1320, 0.36, 0.18]], 0.3);
