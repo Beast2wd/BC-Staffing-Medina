@@ -30,7 +30,7 @@ import { IcsFormsDialog } from '../../components/tactical/IcsFormsDialog';
 import { deleteWithUndo } from '../../utils/undoDelete';
 import { ParRunner } from '../../components/tactical/ParRunner';
 import { MaydayDialog, MaydayBanner } from '../../components/tactical/MaydayPanel';
-import { Plus, ArrowLeft, Flame, History, FileText, Lock } from 'lucide-react';
+import { Plus, ArrowLeft, Flame, History, FileText, Lock, Eye } from 'lucide-react';
 
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -41,7 +41,7 @@ const IncidentList = ({ title, icon: Icon, items, onOpen, onDelete, testid }) =>
   </div>
 ) : null;
 
-const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPanelHandled, focusGroup, onFocus }) => {
+const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPanelHandled, focusGroup, onFocus, viewOnly = false }) => {
   const boardRef = useRef(null);
   const closed = incident.status === 'closed';
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -68,7 +68,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
   const setOfficer = useCallback((group, unit) => act('patch', `/groups/${group.id}`, unit ? { supervisor_unit_id: unit.id } : { clear_supervisor: true }), [act]);
   const commandUnitId = incident.command_unit?.unit_id || null;
   const commandUnit = incident.units.find(u => u.id === commandUnitId && u.status === 'command');
-  const drag = usePersonDrag(boardRef, !closed, (d, target) => {
+  const drag = usePersonDrag(boardRef, !closed && !viewOnly, (d, target) => {
     const unit = incident.units.find(u => u.id === d.personnelId);
     if (!unit) return;
     move(unit, target.stationId === 'available' ? null : target.stationId);
@@ -87,12 +87,12 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
         </div>
       )}
       <MaydayBanner incident={incident} act={act} onRunPar={() => setParOpen(true)} />
-      <IncidentHeader incident={incident} act={act} onOpenSettings={() => setSettingsOpen(true)} onRunPar={() => setParOpen(true)} onMayday={() => setMaydayOpen(true)} onLock={() => setLockOpen(true)} commandCard={commandCard}
+      <IncidentHeader incident={incident} act={act} onOpenSettings={() => setSettingsOpen(true)} onRunPar={() => setParOpen(true)} onMayday={() => setMaydayOpen(true)} onLock={() => setLockOpen(true)} commandCard={commandCard} viewOnly={viewOnly}
         rowExtra={<div className="flex items-center gap-2">
           {isBrush(incident) && <Button size="sm" onClick={() => setIrpgOpen(true)} className="h-10 gap-2 bg-zinc-900 hover:bg-zinc-800 border border-orange-500/60 text-orange-200 font-heading uppercase tracking-wider" data-testid="irpg-btn"><img src="/irpg-icon.png" alt="" className="h-7 w-7" data-testid="irpg-icon" /> IRPG</Button>}
-          <BoardSketch incident={incident} />
+          <BoardSketch incident={incident} viewOnly={viewOnly} />
           {!isBrush(incident) && !isHazmat(incident) && !isMvc(incident) && <PrintWorksheet incident={incident} kind="structure" big />}
-          <Button size="sm" onClick={() => incident.locked ? toast.error('Worksheet is locked — ICS forms are closed') : setIcsOpen(true)} aria-disabled={!!incident.locked} title={incident.locked ? 'Worksheet is locked' : 'ICS forms'} className={`h-10 gap-2 bg-zinc-900 border font-heading uppercase tracking-wider ${incident.locked ? 'border-zinc-700 text-zinc-500 hover:bg-zinc-900 cursor-not-allowed' : 'hover:bg-zinc-800 border-sky-500/60 text-sky-200'}`} data-testid="ics-btn">{incident.locked ? <Lock className="h-4 w-4" /> : <FileText className="h-4 w-4" />} ICS</Button>
+          {!viewOnly && <Button size="sm" onClick={() => incident.locked ? toast.error('Worksheet is locked — ICS forms are closed') : setIcsOpen(true)} aria-disabled={!!incident.locked} title={incident.locked ? 'Worksheet is locked' : 'ICS forms'} className={`h-10 gap-2 bg-zinc-900 border font-heading uppercase tracking-wider ${incident.locked ? 'border-zinc-700 text-zinc-500 hover:bg-zinc-900 cursor-not-allowed' : 'hover:bg-zinc-800 border-sky-500/60 text-sky-200'}`} data-testid="ics-btn">{incident.locked ? <Lock className="h-4 w-4" /> : <FileText className="h-4 w-4" />} ICS</Button>}
         </div>} />
       <IrpgPhone open={irpgOpen} onOpenChange={(o) => { setIrpgOpen(o); if (!o) setIrpgTarget(''); }} target={irpgTarget} />
       {hasWeather(incident) && <WeatherReminder incident={incident} act={act} />}
@@ -129,14 +129,16 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
 };
 
 export default function TacticalWorksheetPage() {
-  const { api } = useAuth();
+  const { api, canEdit } = useAuth();
+  const viewOnly = !canEdit;  // every rank can watch a live board; only Lt and above can open or run one
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const incidentId = params.get('id');
   const openPanel = params.get('open');
   const focusGroup = params.get('focus');
   const setFocus = useCallback((gid) => { const p = new URLSearchParams(params); if (gid) p.set('focus', gid); else p.delete('focus'); setParams(p, { replace: true }); }, [params, setParams]);
-  const { incident, loading, busy, act, reload } = useIncident(incidentId);
+  const { incident, loading, busy, act: boardAct, reload } = useIncident(incidentId);
+  const act = useCallback(async (...args) => { if (viewOnly) { toast.message('View only', { description: 'Lieutenants and above run the board — you are watching it live.' }); return false; } return boardAct(...args); }, [viewOnly, boardAct]);
   // Chief™ voice orders update the board out-of-band → refresh right away
   useEffect(() => { const h = () => reload(); window.addEventListener('tactical-updated', h); return () => window.removeEventListener('tactical-updated', h); }, [reload]);
   const clearPanel = useCallback(() => { const p = new URLSearchParams(params); p.delete('open'); setParams(p, { replace: true }); }, [params, setParams]);
@@ -178,19 +180,24 @@ export default function TacticalWorksheetPage() {
             </div>
           </div>
           {incidentId && !loading && incident?.status === 'active' && (
-            <Button variant="outline" onClick={() => setParams({})} data-testid="new-incident-btn"><Plus className="h-4 w-4 mr-1" /> Another incident</Button>
+            <Button variant="outline" onClick={() => setParams({})} data-testid="new-incident-btn">{viewOnly ? <><Flame className="h-4 w-4 mr-1" /> All incidents</> : <><Plus className="h-4 w-4 mr-1" /> Another incident</>}</Button>
           )}
         </div>
 
         {incidentId ? (
           loading || !incident ? <p className="text-muted-foreground" data-testid="board-loading">Loading board…</p>
-            : <Board incident={incident} act={act} busy={busy} settings={settings} onSettingsSaved={setSettings} openPanel={openPanel} onPanelHandled={clearPanel} focusGroup={focusGroup} onFocus={setFocus} />
+            : <Board incident={incident} act={act} busy={busy} settings={settings} onSettingsSaved={setSettings} openPanel={openPanel} onPanelHandled={clearPanel} focusGroup={focusGroup} onFocus={setFocus} viewOnly={viewOnly} />
         ) : (
           <div className="grid gap-6 lg:grid-cols-[minmax(0,560px)_1fr]">
-            <StartIncidentCard templates={settings?.templates} defaultTemplate={settings?.default_template} onStart={start} starting={starting} />
+            {viewOnly ? (
+              <div className="rounded-xl border border-sky-500/40 bg-sky-500/5 p-5 space-y-2 self-start" data-testid="viewonly-card">
+                <p className="font-heading text-lg uppercase tracking-wide flex items-center gap-2 text-sky-200"><Eye className="h-5 w-5" /> Live view</p>
+                <p className="text-sm text-muted-foreground">Active command boards update here in real time as the IC works them. Opening and running a board is for Lieutenants and above.</p>
+              </div>
+            ) : <StartIncidentCard templates={settings?.templates} defaultTemplate={settings?.default_template} onStart={start} starting={starting} />}
             <div className="space-y-6">
-              <IncidentList title="Active incidents" icon={Flame} items={active} onOpen={(id) => setParams({ id })} onDelete={remove} testid="active-incidents" />
-              <IncidentList title="Recent" icon={History} items={recent} onOpen={(id) => setParams({ id })} onDelete={remove} testid="recent-incidents" />
+              <IncidentList title="Active incidents" icon={Flame} items={active} onOpen={(id) => setParams({ id })} onDelete={viewOnly ? undefined : remove} testid="active-incidents" />
+              <IncidentList title="Recent" icon={History} items={recent} onOpen={(id) => setParams({ id })} onDelete={viewOnly ? undefined : remove} testid="recent-incidents" />
               {!active.length && !recent.length && <p className="text-sm text-muted-foreground" data-testid="no-incidents">No incidents yet. Open a board when tones drop — it loads today's rigs and crews automatically.</p>}
               <button type="button" onClick={() => navigate('/reports?type=tactical&start=2026-01-01&auto=1')} className="block text-xs text-sky-400 underline-offset-2 hover:underline" data-testid="go-incident-history">All closed incidents & after-action reports → Reports › Incident History</button>
               <button type="button" onClick={() => navigate('/deputy-chief/day-of-staffing')} className="text-xs text-muted-foreground underline-offset-2 hover:underline" data-testid="go-day-of-staffing">Crews come from today's riding assignments → Day of Staffing</button>

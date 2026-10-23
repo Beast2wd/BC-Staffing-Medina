@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ui/alert-dialog';
-import { Timer, Play, RotateCcw, PhoneOff, Pencil, Check, Radio, Settings, Siren, ClipboardCheck, Star, FlameKindling, Lock, Unlock } from 'lucide-react';
+import { Timer, Play, RotateCcw, PhoneOff, Pencil, Check, Radio, Settings, Siren, ClipboardCheck, Star, FlameKindling, Lock, Unlock, Eye } from 'lucide-react';
 
 const PRIORITIES = ['Rescue', 'Exposure', 'Confine', 'Extinguish', 'Overhaul', 'Ventilate', 'Salvage']; // RECEO-VS
 const MVC_PRIORITIES = ['Scene Safety', 'Hazard Control', 'Stabilization', 'Patient Access', 'Disentanglement', 'Patient Care', 'Transport']; // extrication phases
@@ -22,8 +22,9 @@ const useTick = (active) => {
 const sayMin = (sec) => { const m = Math.max(1, Math.round(sec / 60)); return `${m} ${m === 1 ? 'minute' : 'minutes'}`; };
 const nagLine = (overdueSec) => `Chief. PAR still due. ${sayMin(overdueSec)} overdue. Start your PAR.`;
 
-export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, onMayday, onLock, commandCard, rowExtra }) => {
+export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, onMayday, onLock, commandCard, rowExtra, viewOnly = false }) => {
   const closed = inc.status === 'closed';
+  const ro = closed || viewOnly;  // read-only controls (terminated board, or a non-officer watching live)
   const locked = !!inc.locked;
   const tappedOut = !!inc.tapped_out_at;
   const [terminate, setTerminate] = useState(false);
@@ -61,14 +62,14 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
   // PAR due: keep the chime + flashing board, then Chief announces it once per PAR cycle and nags every 2 min until the PAR is started.
   const announce = (line) => { live.current.prefetch(line); chime(); setTimeout(() => live.current.speak(line), 650); };
   useEffect(() => {
-    if (!parDue) return undefined;
+    if (!parDue || viewOnly) return undefined;  // watchers see the flashing board, officers get the beeps + Chief
     if (chimed.current !== parAnchor) { chimed.current = parAnchor; announce(live.current.lineNow); }
     const overdue0 = live.current.overdue;
     let k = 1;
     live.current.prefetch(nagLine(overdue0 + 120));
     const nag = setInterval(() => { announce(nagLine(overdue0 + 120 * k)); k += 1; live.current.prefetch(nagLine(overdue0 + 120 * k)); }, 120000);
     return () => clearInterval(nag);
-  }, [parDue, parAnchor]);
+  }, [parDue, parAnchor, viewOnly]);
   const nextParIn = sincePar != null ? Math.max(0, parEvery - sincePar) : null;
 
   const saveEdit = async () => { await act('patch', '', draft); setEditing(false); };
@@ -86,6 +87,7 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
             <span>·</span><span className="text-red-400 font-semibold" data-testid="incident-alarm">Alarm {inc.alarm_level}</span>
             {tappedOut && <span className="rounded bg-emerald-700/70 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-100" data-testid="tapped-out-badge">TAPPED OUT {fmtClock(inc.tapped_out_at)}</span>}
             {closed && <span className="rounded bg-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-200" data-testid="incident-closed-badge">COMMAND TERMINATED</span>}
+            {viewOnly && !closed && <span className="rounded bg-sky-900/70 px-1.5 py-0.5 text-[10px] text-sky-200 flex items-center gap-1" data-testid="incident-viewonly-badge"><Eye className="h-3 w-3" /> LIVE · VIEW ONLY</span>}
             {locked && <span className="inline-flex items-center gap-1 rounded bg-amber-600/80 px-1.5 py-0.5 text-[10px] font-semibold text-black" data-testid="incident-locked-badge"><Lock className="h-3 w-3" /> LOCKED</span>}
           </div>
           {editing ? (
@@ -96,9 +98,9 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
               <Button size="sm" onClick={saveEdit} data-testid="edit-save-btn"><Check className="h-4 w-4" /></Button>
             </div>
           ) : (
-            <button type="button" onClick={() => !closed && setEditing(true)} className="mt-0.5 flex items-center gap-2 text-left group" data-testid="incident-title-btn">
+            <button type="button" onClick={() => !ro && setEditing(true)} className="mt-0.5 flex items-center gap-2 text-left group" data-testid="incident-title-btn">
               <h1 className="font-heading text-2xl sm:text-3xl md:text-4xl uppercase tracking-wide leading-none break-words" data-testid="incident-address">{inc.address || 'Unnamed incident'}</h1>
-              {!closed && <Pencil className="h-4 w-4 text-muted-foreground opacity-0 group-hover:opacity-100" />}
+              {!ro && <Pencil className="h-4 w-4 text-muted-foreground opacity-0 group-hover:opacity-100" />}
             </button>
           )}
           {inc.command_unit && (
@@ -124,18 +126,18 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
             {!closed && parOff && <p className="text-[11px] text-amber-300" data-testid="par-countdown-off">PAR prompts off</p>}
             {!closed && !parOff && nextParIn != null && <p className="text-[11px] text-muted-foreground" data-testid="par-countdown">PAR in {fmtElapsed(nextParIn)}</p>}
           </div>
-          {!closed && (
+          {!ro && (
             <Button variant="outline" size="icon" className="h-12 w-12" onClick={() => act('post', '/timer/start')} title={inc.started_at ? 'Restart incident timer' : 'Start incident timer'} data-testid="timer-start-btn">
               {inc.started_at ? <RotateCcw className="h-5 w-5" /> : <Play className="h-5 w-5" />}
             </Button>
           )}
-          {!closed && <Button variant="ghost" size="icon" className="h-12 w-12" onClick={onOpenSettings} title="Board settings" data-testid="board-settings-btn"><Settings className="h-5 w-5" /></Button>}
-          {!closed && <Button onClick={onRunPar} className={`h-12 font-heading uppercase tracking-wider ${parDue ? 'bg-fuchsia-600 hover:bg-fuchsia-500' : 'bg-zinc-800 hover:bg-fuchsia-700 border border-fuchsia-500/50'}`} data-testid="run-par-btn"><ClipboardCheck className="h-4 w-4 mr-2" /> {parOpen ? 'PAR in progress' : parDue ? 'PAR DUE' : 'PAR'}</Button>}
-          {!closed && !inc.mayday?.active && <Button onClick={onMayday} className="h-11 sm:h-12 px-3 sm:px-4 bg-red-600 hover:bg-red-500 font-heading uppercase tracking-widest shadow-lg shadow-red-900/40" data-testid="mayday-btn"><Siren className="h-5 w-5 mr-2" /> Mayday</Button>}
-          {!closed && (
+          {!ro && <Button variant="ghost" size="icon" className="h-12 w-12" onClick={onOpenSettings} title="Board settings" data-testid="board-settings-btn"><Settings className="h-5 w-5" /></Button>}
+          {!ro && <Button onClick={onRunPar} className={`h-12 font-heading uppercase tracking-wider ${parDue ? 'bg-fuchsia-600 hover:bg-fuchsia-500' : 'bg-zinc-800 hover:bg-fuchsia-700 border border-fuchsia-500/50'}`} data-testid="run-par-btn"><ClipboardCheck className="h-4 w-4 mr-2" /> {parOpen ? 'PAR in progress' : parDue ? 'PAR DUE' : 'PAR'}</Button>}
+          {!ro && !inc.mayday?.active && <Button onClick={onMayday} className="h-11 sm:h-12 px-3 sm:px-4 bg-red-600 hover:bg-red-500 font-heading uppercase tracking-widest shadow-lg shadow-red-900/40" data-testid="mayday-btn"><Siren className="h-5 w-5 mr-2" /> Mayday</Button>}
+          {!ro && (
             <Button onClick={() => act('post', '/tap-out')} disabled={tappedOut} title={tappedOut ? `Tapped out at ${fmtClock(inc.tapped_out_at)}` : 'Fire / emergency stopped — crews stay on scene, clock keeps running'} className={`h-11 sm:h-12 px-3 sm:px-4 font-heading uppercase tracking-wider border ${tappedOut ? 'bg-emerald-800/60 border-emerald-500/60 text-emerald-100 disabled:opacity-100' : 'bg-zinc-800 hover:bg-emerald-700 border-emerald-500/50'}`} data-testid="tap-out-btn"><FlameKindling className="h-4 w-4 mr-2" /> {tappedOut ? 'Tapped out' : 'Tap Out'}</Button>
           )}
-          {!closed ? (
+          {!ro ? (
             <Button onClick={() => setTerminate(true)} className="h-11 sm:h-12 px-3 sm:px-4 bg-zinc-800 hover:bg-red-700 border border-red-500/50 font-heading uppercase tracking-wider" data-testid="terminate-btn"><PhoneOff className="h-4 w-4 mr-2" /> <span className="sm:hidden">Terminate</span><span className="hidden sm:inline">Terminate Command</span></Button>
           ) : (
             <>
@@ -150,7 +152,7 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
         {!mvc && (<>
         <span className="text-[10px] uppercase tracking-wider text-muted-foreground mr-1">Strategy</span>
         {['offensive', 'transitional', 'defensive'].map(s => (
-          <button key={s} type="button" disabled={closed} onClick={async () => { if (inc.strategy === s) return; const isChange = !!inc.strategy; if (await act('patch', '', { strategy: s }) && isChange) onRunPar?.(); }} data-testid={`strategy-${s}`}
+          <button key={s} type="button" disabled={ro} onClick={async () => { if (inc.strategy === s) return; const isChange = !!inc.strategy; if (await act('patch', '', { strategy: s }) && isChange) onRunPar?.(); }} data-testid={`strategy-${s}`}
             className={`rounded-full border px-3 py-1 text-xs font-heading uppercase tracking-wider transition-colors ${inc.strategy === s ? STRATEGY_STYLE[s] : 'border-input text-muted-foreground hover:bg-muted'}`}>{s}</button>
         ))}
         {inc.strategy_changed_at && <span className="text-[11px] text-muted-foreground tabular-nums" data-testid="strategy-since">since {fmtClock(inc.strategy_changed_at)}{inc.strategy_history?.length > 1 ? ` · ${inc.strategy_history.length} changes` : ''}</span>}
@@ -158,7 +160,7 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
         </>)}
         <span className="text-[10px] uppercase tracking-wider text-muted-foreground mr-1">Alarm</span>
         {[1, 2, 3, 4, 5].map(n => (
-          <button key={n} type="button" disabled={closed} onClick={() => act('patch', '', { alarm_level: n })} data-testid={`alarm-${n}`}
+          <button key={n} type="button" disabled={ro} onClick={() => act('patch', '', { alarm_level: n })} data-testid={`alarm-${n}`}
             className={`h-7 w-7 rounded border font-heading text-sm ${inc.alarm_level === n ? 'bg-red-600 border-red-500 text-white' : 'border-input text-muted-foreground hover:bg-muted'}`}>{n}</button>
         ))}
         {lastRun?.result === 'missed' && !parOpen && (
@@ -170,7 +172,7 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
       <div className="flex flex-wrap items-center gap-1.5 border-t border-zinc-800 pt-2" data-testid="priorities-strip" data-set={mvc ? 'mvc' : hazmat ? 'hazmat' : 'receo-vs'}>
         <span className="text-[10px] uppercase tracking-wider text-muted-foreground mr-1" title={mvc ? 'Extrication operational priorities' : hazmat ? 'Hazmat operational priorities' : 'RECEO-VS tactical priorities'}>Priorities</span>
         {priorities.map((p, i) => (
-          <button key={p} type="button" disabled={closed} onClick={() => act('post', '/priority', { priority: inc.priority_focus === p ? null : p })} data-testid={`priority-${p.toLowerCase().replace(/\s+/g, '-')}`}
+          <button key={p} type="button" disabled={ro} onClick={() => act('post', '/priority', { priority: inc.priority_focus === p ? null : p })} data-testid={`priority-${p.toLowerCase().replace(/\s+/g, '-')}`}
             className={`rounded-md border px-2 py-0.5 text-xs font-heading uppercase tracking-wider transition-colors ${inc.priority_focus === p ? 'bg-amber-500 text-black border-amber-400' : 'border-zinc-700 text-zinc-400 hover:border-zinc-500'}`}>
             <span className="text-[10px] opacity-70 mr-1">{numbered ? i + 1 : p[0]}</span>{p}
           </button>

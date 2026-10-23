@@ -10,7 +10,7 @@ import { useAuth } from '../../context/AuthContext';
 
 // Incident sketch straight from the board (no ICS 201 needed). Opens in its own browser window so the IC can flip between the
 // sketch and the board; saved to the incident's map / sketch attachments, so it also fills box 4 if the IC later prints a 201.
-export const BoardSketch = ({ incident }) => {
+export const BoardSketch = ({ incident, viewOnly = false }) => {
   const { api } = useAuth();
   const base = `/tactical/ics-attachments/incident/${incident.id}`;
   const [items, setItems] = useState([]);
@@ -28,6 +28,7 @@ export const BoardSketch = ({ incident }) => {
   }, [incident.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = [...items].reverse().find(a => a.editable);
   const open = async () => {
+    if (viewOnly) { setGallery(true); return; }  // watchers open the gallery (read-only) instead of the pad
     if (incident.locked) { toast.error('Worksheet is locked — the sketch is read-only'); return; }
     if (openSketchWindow({ base, att: latest?.id, un, mode: 'board', title: `Incident sketch · #${incident.number}` })) return;
     if (!latest) { setSketch({}); return; }
@@ -54,7 +55,7 @@ export const BoardSketch = ({ incident }) => {
         {count > 0 && <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setGallery(true); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); setGallery(true); } }} title="All sketches & photos" className="rounded bg-emerald-700/70 px-1.5 text-[10px] text-white hover:bg-emerald-600" data-testid="board-sketch-count">{count}</span>}
       </Button>
       <Button size="sm" variant="ghost" onClick={() => setGallery(true)} title="All sketches & photos — take or upload a photo" className="h-10 px-2 text-emerald-200" data-testid="board-sketch-view"><Images className="h-4 w-4" /></Button>
-      <SketchGallery open={gallery} onOpenChange={setGallery} base={base} items={items} mapId={mapId} locked={incident.locked} un={un} title={`Incident sketch · #${incident.number}`} onChanged={load} />
+      <SketchGallery open={gallery} onOpenChange={setGallery} base={base} items={items} mapId={mapId} locked={incident.locked || viewOnly} un={un} title={`Incident sketch · #${incident.number}`} onChanged={load} />
       <SketchPad open={!!sketch} onOpenChange={(o) => !o && setSketch(null)} onDiscard={discard} onSave={save} initial={sketch?.initial} plume={plume}
         backLabel="Back to board" title="Incident sketch" saveLabel="Save sketch" description="Draw the scene with a finger, Apple Pencil or mouse — every stamp is available. Saved on this incident and fills box 4 of the ICS 201 when printed." />
     </>

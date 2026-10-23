@@ -266,7 +266,7 @@ async def attach_target(scope: str, ref: str, user: dict, write: bool = True):
     """Resolve where an ICS 201's attachments live: incident board form, personal form or shared form. Returns (collection, query, doc)."""
     if scope == "incident":
         inc = await load_incident(ref, user)
-        if user.get("role") not in OFFICERS:
+        if write and user.get("role") not in OFFICERS:
             raise HTTPException(status_code=403, detail="Officers only")
         if write and inc.get("locked"):
             raise HTTPException(status_code=423, detail="Worksheet is locked")

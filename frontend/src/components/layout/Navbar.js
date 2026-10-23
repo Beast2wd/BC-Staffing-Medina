@@ -127,13 +127,11 @@ export const Navbar = () => {
             On Duty
           </NavLink>
 
-          {/* Command — tactical worksheet (officers) */}
-          {canAccessFullMenu && (
-            <Link to="/command/tactical" data-testid="nav-link-command"
-              className={`px-1.5 xl:px-3 py-2 font-heading text-xs xl:text-sm uppercase tracking-wider whitespace-nowrap flex items-center gap-1 transition-colors ${isActive('/command') ? 'border-b-2 border-red-500 text-red-500' : 'text-red-400/90 hover:text-red-300'}`}>
-              <Flame className="h-4 w-4" /> Command
-            </Link>
-          )}
+          {/* Command — tactical worksheet (every rank can watch live; Lt+ run it) */}
+          <Link to="/command/tactical" data-testid="nav-link-command"
+            className={`px-1.5 xl:px-3 py-2 font-heading text-xs xl:text-sm uppercase tracking-wider whitespace-nowrap flex items-center gap-1 transition-colors ${isActive('/command') ? 'border-b-2 border-red-500 text-red-500' : 'text-red-400/90 hover:text-red-300'}`}>
+            <Flame className="h-4 w-4" /> Command
+          </Link>
 
           {/* Battalion Chief Dropdown */}
           {canAccessFullMenu && (
@@ -496,11 +494,9 @@ export const Navbar = () => {
             <Link to="/on-duty" className="px-4 py-2 hover:bg-muted rounded-md" data-testid="mobile-nav-onduty" onClick={() => setMobileMenuOpen(false)}>
               <Users className="h-4 w-4 inline mr-2" /> On Duty
             </Link>
-            {canAccessFullMenu && (
-              <Link to="/command/tactical" className="px-4 py-2 hover:bg-muted rounded-md text-red-400 font-semibold" data-testid="mobile-nav-command" onClick={() => setMobileMenuOpen(false)}>
-                <Flame className="h-4 w-4 inline mr-2" /> Command — Tactical Worksheet
-              </Link>
-            )}
+            <Link to="/command/tactical" className="px-4 py-2 hover:bg-muted rounded-md text-red-400 font-semibold" data-testid="mobile-nav-command" onClick={() => setMobileMenuOpen(false)}>
+              <Flame className="h-4 w-4 inline mr-2" /> Command — Tactical Worksheet
+            </Link>
             
             {/* Battalion Chief Section */}
             {canAccessFullMenu && (

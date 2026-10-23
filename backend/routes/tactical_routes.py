@@ -144,7 +144,7 @@ class SettingsUpdate(BaseModel):
 
 
 @router.get("/settings")
-async def read_settings(user: dict = Depends(require_role(OFFICERS))):
+async def read_settings(user: dict = Depends(get_current_user)):
     return {**await get_settings(get_tenant_id(user)), "templates": TEMPLATES}
 
 
@@ -281,7 +281,8 @@ def summarize(inc: dict) -> dict:
 
 
 @router.get("/incidents")
-async def list_incidents(status: Optional[str] = None, limit: int = 50, user: dict = Depends(require_role(OFFICERS))):
+async def list_incidents(status: Optional[str] = None, limit: int = 50, user: dict = Depends(get_current_user)):
+    """Every rank may watch the boards; only officers (Lt+) may open or run one."""
     q = add_tenant_to_query({}, user)
     if status:
         q["status"] = status
@@ -334,7 +335,7 @@ async def create_incident(data: IncidentCreate, user: dict = Depends(require_rol
 
 
 @router.get("/incidents/{incident_id}")
-async def read_incident(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
+async def read_incident(incident_id: str, user: dict = Depends(get_current_user)):
     return public(await load_incident(incident_id, user))
 
 
@@ -1665,7 +1666,7 @@ async def irpg_pdf(user: dict = Depends(require_role(OFFICERS))):
 
 
 @router.get("/benchmark-keys")
-async def benchmark_keys(user: dict = Depends(require_role(OFFICERS))):
+async def benchmark_keys(user: dict = Depends(get_current_user)):
     return [{"key": k, "label": v} for k, v in BENCHMARKS]
 
 
