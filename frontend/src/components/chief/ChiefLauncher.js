@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
 import { Mic, Ear, EarOff } from 'lucide-react';
+import { onChiefSpeaking } from './useChiefAudio';
 import { ChiefDialog } from './ChiefDialog';
 import { useWakeWord } from './useWakeWord';
 import { MicPermissionTip } from './MicPermissionTip';
@@ -78,7 +79,10 @@ export const ChiefLauncher = () => {
   const onPage = eligible && prefs && !NO_CHIEF.includes(location.pathname) && !location.pathname.startsWith('/platform');
   const showFab = onPage && prefs.chief_everywhere !== false && !FAB_HIDDEN_ON.includes(location.pathname);
   const wakeEnabled = !!onPage && prefs.chief_wake_word !== false;
-  const { active: wakeActive, blocked, supported } = useWakeWord(wakeEnabled && micGranted, open, ({ command }) => { setLaunch({ autoStart: !command, command }); setOpen(true); });
+  const [chiefTalking, setChiefTalking] = useState(false);
+  useEffect(() => onChiefSpeaking(setChiefTalking), []);
+  // Wake word releases the mic while Chief talks so iOS plays him at full speaker volume, then re-arms.
+  const { active: wakeActive, blocked, supported } = useWakeWord(wakeEnabled && micGranted, open || chiefTalking, ({ command }) => { setLaunch({ autoStart: !command, command }); setOpen(true); });
   // Typed / scripted commands (e.g. a "Say it to Chief" button): window.dispatchEvent(new CustomEvent('chief-command', { detail: 'cancel weather checks' }))
   useEffect(() => {
     const h = (e) => { if (!onPage || !e.detail) return; setLaunch({ autoStart: false, command: String(e.detail) }); setOpen(true); };

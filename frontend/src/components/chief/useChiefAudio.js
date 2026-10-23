@@ -6,6 +6,15 @@ import { markMicGranted } from './micPermission';
 
 const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
 
+// Global "Chief is talking" signal so the wake-word listener can release the microphone while he speaks.
+// iOS drops the speaker to the quiet "voice call" audio route whenever the mic is open — that's why Chief
+// sounded low even at full volume. Closing recognition first lets iOS switch back to full media playback.
+const speakListeners = new Set();
+let speakingNow = 0;
+const notifySpeaking = (on) => { speakingNow = Math.max(0, speakingNow + (on ? 1 : -1)); speakListeners.forEach(cb => cb(speakingNow > 0)); };
+export const onChiefSpeaking = (cb) => { speakListeners.add(cb); cb(speakingNow > 0); return () => speakListeners.delete(cb); };
+const SPEAK_GAIN = 1.9;  // output boost through Web Audio (with a limiter) — mobile speakers need it
+
 // Mic sensitivity profiles: minimum speech threshold, noise-floor multiplier, and extra pause before auto-stop.
 export const SENSITIVITY = {
   quiet:  { minThreshold: 0.008, floorMult: 2.0, pauseBonus: 0 },     // quiet office / station day room
@@ -88,13 +97,32 @@ export const useChiefAudio = (sensitivity = 'normal') => {
 
   // One persistent <audio> element, unlocked on the first tap/click so Safari/Chrome let Chief talk after a
   // voice-only launch (autoplay rules). The same element is then reused for every spoken reply.
+  const boostRef = useRef(null);
   const player = () => {
     if (!audioRef.current) { audioRef.current = new Audio(); audioRef.current.preload = 'auto'; }
     return audioRef.current;
   };
+  // Route the player through a gain + limiter so Chief is louder on phone / tablet speakers (built once per element).
+  const boost = () => {
+    if (boostRef.current) return boostRef.current;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    try {
+      const ctx = new Ctx();
+      const src = ctx.createMediaElementSource(player());
+      const gain = ctx.createGain(); gain.gain.value = SPEAK_GAIN;
+      const lim = ctx.createDynamicsCompressor();
+      lim.threshold.value = -6; lim.knee.value = 6; lim.ratio.value = 12; lim.attack.value = 0.003; lim.release.value = 0.2;
+      src.connect(gain); gain.connect(lim); lim.connect(ctx.destination);
+      boostRef.current = { ctx, gain };
+    } catch { boostRef.current = null; }
+    return boostRef.current;
+  };
+  const boostFn = useRef(boost); boostFn.current = boost;
   useEffect(() => {
     const unlock = () => {
       const a = player();
+      boostFn.current()?.ctx.resume?.().catch(() => {});
       if (a.src && !a.paused) return;
       a.muted = true; a.src = SILENT_WAV;
       a.play().then(() => { a.pause(); a.muted = false; }).catch(() => { a.muted = false; });
@@ -107,10 +135,14 @@ export const useChiefAudio = (sensitivity = 'normal') => {
   const speak = useCallback(async (text) => {
     if (!text) return;
     stopSpeaking();
+    notifySpeaking(true);
     try {
       const { data } = await api.post('/voice-command/speak', { text }, { responseType: 'blob' });
       const a = player();
-      a.muted = false;
+      const b = boostFn.current();
+      await b?.ctx.resume?.().catch(() => {});
+      await new Promise(r => setTimeout(r, 350));  // let iOS leave the mic / voice-call route before playing
+      a.muted = false; a.volume = 1;
       a.src = URL.createObjectURL(data);
       setSpeaking(true);
       await new Promise((resolve) => {
@@ -119,6 +151,7 @@ export const useChiefAudio = (sensitivity = 'normal') => {
       });
     } catch { /* speech is best-effort */ }
     setSpeaking(false);
+    notifySpeaking(false);
   }, [api, stopSpeaking]);
 
   const transcribe = useCallback(async (blob) => {
