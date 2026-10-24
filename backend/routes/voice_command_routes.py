@@ -138,6 +138,15 @@ def speakable(text: str) -> str:
     return re.sub(r"\s*[·—]\s*", ", ", text).strip()
 
 
+SPOKEN_WORDS = {"RIT": "ritt", "PAR": "par"}  # fireground acronyms said as words, never spelled out
+
+
+def pronounce(text: str) -> str:
+    text = re.sub(r"\bR[.\- ]I[.\- ]T\b\.?", "ritt", text or "")
+    return re.sub(r"\b(RIT|PAR)\b", lambda m: SPOKEN_WORDS[m.group(1)], text)
+
+
+
 HEAT_BANDS = [  # NWS heat index bands (same as the weather widget)
     (125, "Extreme Danger", "extreme", "Heat stroke is likely. Limit exterior work, rotate crews every 15 to 20 minutes, mandatory rehab and active cooling, and push hydration."),
     (103, "Danger", "danger", "Heat stroke risk. Stage rehab early, rotate crews often, push hydration, and watch for cramps, exhaustion and confusion."),
@@ -910,7 +919,7 @@ async def speak(data: SpeakRequest, current_user: dict = Depends(get_current_use
     """Any rank: watchers of a live board hear Chief's Mayday call-outs too. Returns a WAV already boosted to the
     requested level with a silent lead-in, so the browser can play it through a plain <audio> element (most reliable on iOS)."""
     from emergentintegrations.llm.openai import OpenAITextToSpeech
-    text = data.text.strip()[:1200]
+    text = pronounce(data.text.strip()[:1200])
     if not text:
         raise HTTPException(status_code=400, detail="Nothing to say")
     try:
