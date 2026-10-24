@@ -26,10 +26,16 @@ const cacheTts = (text, buf) => { if (ttsCache.size > 24) ttsCache.delete(ttsCac
 // (louder on tablet / phone speakers). It is unlocked by ANY tap anywhere in the app — including the tap that
 // opens an incident — so Chief can talk the moment a board mounts with a PAR already due. If a line is asked
 // for before the first tap, it is queued and plays on the next tap.
-const engine = { audio: null, ctx: null, gain: null, pending: null };
+const engine = { audio: null, plain: null, ctx: null, gain: null, pending: null };
 const player = () => {
   if (!engine.audio) { engine.audio = new Audio(); engine.audio.preload = 'auto'; }
   return engine.audio;
+};
+// Plain element for the fallback path: once `audio` is wired into the context it is silent whenever the context
+// isn't running (iOS reports 'interrupted' after the mic was used), so the fallback must bypass the context.
+const plainPlayer = () => {
+  if (!engine.plain) { engine.plain = new Audio(); engine.plain.preload = 'auto'; }
+  return engine.plain;
 };
 const chain = () => {
   if (engine.ctx) return engine;
@@ -45,12 +51,14 @@ const chain = () => {
   } catch { return null; }
   return engine;
 };
-const unlock = () => {
-  const a = player();
-  chain()?.ctx.resume?.().then(() => { const run = engine.pending; engine.pending = null; run?.(); }).catch(() => {});
+const prime = (a) => {
   if (a.src && !a.paused) return;
   a.muted = true; a.src = SILENT_WAV;
   a.play().then(() => { a.pause(); a.muted = false; }).catch(() => { a.muted = false; });
+};
+const unlock = () => {
+  chain()?.ctx.resume?.().then(() => { const run = engine.pending; engine.pending = null; run?.(); }).catch(() => {});
+  prime(player()); prime(plainPlayer());
 };
 if (typeof window !== 'undefined') ['pointerdown', 'touchend', 'keydown'].forEach(ev => window.addEventListener(ev, unlock, { passive: true }));
 
@@ -88,13 +96,13 @@ export const useChiefAudio = (sensitivity = 'normal') => {
   // (or after `graceMs` if nothing was said at all). Returns a cleanup function.
   const watchSilence = (stream, rec, { silenceMs, graceMs }) => {
     const prof = SENSITIVITY[sensitivity] || SENSITIVITY.normal;
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return () => {};
-    const ctx = new Ctx();
+    const ctx = getSharedAudioContext();  // never a private context: iOS mutes playback once a page has opened/closed a few
+    if (!ctx) return () => {};
     ctx.resume?.().catch(() => {});
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 1024;
-    ctx.createMediaStreamSource(stream).connect(analyser);
+    const micNode = ctx.createMediaStreamSource(stream);
+    micNode.connect(analyser);
     const buf = new Float32Array(analyser.fftSize);
     const started = Date.now();
     let heard = false, lastVoice = 0, floor = 0.004, samples = 0;
@@ -114,7 +122,7 @@ export const useChiefAudio = (sensitivity = 'normal') => {
         if (rec.state === 'recording') rec.stop();
       }
     }, 100);
-    return () => { clearInterval(tick); ctx.close().catch(() => {}); setLevel(0); setVoiceState('idle'); };
+    return () => { clearInterval(tick); try { micNode.disconnect(); analyser.disconnect(); } catch { /* already gone */ } setLevel(0); setVoiceState('idle'); };
   };
 
   // Resolves with the recorded Blob when the speaker goes quiet, stop() is called, or maxMs elapses.
@@ -142,8 +150,7 @@ export const useChiefAudio = (sensitivity = 'normal') => {
   const speakRef = useRef(null);
   const endRef = useRef(null);
   const stopSpeaking = useCallback(() => {
-    const a = engine.audio;
-    if (a) { a.pause(); if (a.src.startsWith('blob:')) URL.revokeObjectURL(a.src); a.removeAttribute('src'); }
+    [engine.audio, engine.plain].forEach(a => { if (a) { a.pause(); if (a.src.startsWith('blob:')) URL.revokeObjectURL(a.src); a.removeAttribute('src'); } });
     if (srcNodeRef.current) { try { srcNodeRef.current.onended = null; srcNodeRef.current.stop(); } catch { /* already stopped */ } srcNodeRef.current = null; }
     if (endRef.current) { const r = endRef.current; endRef.current = null; r(); }  // interrupted line still settles its promise
     setSpeaking(false);
@@ -171,6 +178,7 @@ export const useChiefAudio = (sensitivity = 'normal') => {
       const bytes = await fetchTts(text);
       const b = chain();
       await b?.ctx.resume?.().catch(() => {});
+      if (b && b.ctx.state !== 'running') { await new Promise(r => setTimeout(r, 250)); await b.ctx.resume?.().catch(() => {}); }  // iOS 'interrupted' after mic use
       if (b) b.gain.gain.value = CHIEF_VOLUMES[getChiefVolume()];
       setSpeaking(true);
       if (b && b.ctx.state === 'running') {
@@ -184,7 +192,7 @@ export const useChiefAudio = (sensitivity = 'normal') => {
         });
         endRef.current = null; srcNodeRef.current = null;
       } else {
-        const a = player();
+        const a = plainPlayer();
         await new Promise(r => setTimeout(r, leadInMs));
         a.muted = false; a.volume = 1;
         a.src = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
