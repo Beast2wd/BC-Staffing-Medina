@@ -848,6 +848,8 @@ async def transcribe_only(audio: UploadFile = File(...), current_user: dict = De
 
 class SpeakRequest(BaseModel):
     text: str
+    volume: Optional[str] = "loud"   # normal | loud | bay
+    lead_in_ms: int = 400
 
 
 class ReportSummaryRequest(BaseModel):
@@ -878,19 +880,48 @@ async def summarize_report(req: ReportSummaryRequest, current_user: dict = Depen
         return {"summary": f"The {req.title} for {when} is on screen."}
 
 
+SPEAK_GAIN = {"normal": 1.0, "loud": 1.7, "bay": 2.6}
+
+
+def _loud_wav(wav: bytes, gain: float, lead_in_ms: int) -> bytes:
+    """Amplify a 16-bit PCM WAV with soft clipping and prepend silence (iOS clips the first ~300 ms after an audio-route change)."""
+    import io
+    import wave
+    import numpy as np
+    with wave.open(io.BytesIO(wav), "rb") as w:  # OpenAI streams WAV with a bogus frame count — read to EOF, don't trust nframes
+        ch, sw, rate = w.getnchannels(), w.getsampwidth(), w.getframerate()
+        frames = w.readframes(1 << 30)
+    if sw != 2:
+        return wav
+    x = np.frombuffer(frames[: len(frames) - len(frames) % 2], dtype=np.int16).astype(np.float32) / 32768.0
+    if gain != 1.0:
+        x = np.tanh(x * gain) / np.tanh(gain) if gain > 1 else x * gain
+    pad = np.zeros(int(rate * ch * lead_in_ms / 1000), dtype=np.float32)
+    y = (np.clip(np.concatenate([pad, x]), -1, 1) * 32767).astype(np.int16)
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(ch); w.setsampwidth(sw); w.setframerate(rate)
+        w.writeframes(y.tobytes())
+    return out.getvalue()
+
+
 @router.post("/speak")
 async def speak(data: SpeakRequest, current_user: dict = Depends(get_current_user)):
-    """Any rank: watchers of a live board hear Chief's Mayday call-outs too."""
+    """Any rank: watchers of a live board hear Chief's Mayday call-outs too. Returns a WAV already boosted to the
+    requested level with a silent lead-in, so the browser can play it through a plain <audio> element (most reliable on iOS)."""
     from emergentintegrations.llm.openai import OpenAITextToSpeech
     text = data.text.strip()[:1200]
     if not text:
         raise HTTPException(status_code=400, detail="Nothing to say")
     try:
-        audio = await OpenAITextToSpeech(api_key=api_key()).generate_speech(text=text, model="tts-1", voice="onyx", speed=1.05)
+        audio = await OpenAITextToSpeech(api_key=api_key()).generate_speech(text=text, model="tts-1", voice="onyx", speed=1.05, response_format="wav")
+        audio = _loud_wav(audio, SPEAK_GAIN.get(data.volume or "loud", 1.7), max(0, min(2000, data.lead_in_ms)))
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"Chief speak error: {e}")
         raise HTTPException(status_code=502, detail="Speech unavailable")
-    return Response(content=audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+    return Response(content=audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 
 # ---------- Chief log (locked transcript record) ----------

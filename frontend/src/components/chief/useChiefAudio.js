@@ -24,43 +24,22 @@ export const getChiefVolume = () => (CHIEF_VOLUMES[volumeKey()] ? volumeKey() : 
 // Spoken TTS cache (text -> mp3 bytes) so repeated lines (PAR due, nags, prompts) start instantly.
 const ttsCache = new Map();
 const cacheTts = (text, buf) => { if (ttsCache.size > 24) ttsCache.delete(ttsCache.keys().next().value); ttsCache.set(text, buf); };
-// One shared audio engine for the whole session: a persistent <audio> element routed through gain + limiter
-// (louder on tablet / phone speakers). It is unlocked by ANY tap anywhere in the app — including the tap that
-// opens an incident — so Chief can talk the moment a board mounts with a PAR already due. If a line is asked
-// for before the first tap, it is queued and plays on the next tap.
-const engine = { audio: null, plain: null, ctx: null, gain: null, pending: null };
+// One shared <audio> element for every Chief line in the session. Speech comes from the server already boosted
+// to the chosen volume (WAV with a silent lead-in), so it plays through a plain element — the most reliable path on
+// iOS, which mutes Web Audio whenever the microphone / wake word changes the audio route. The element is unlocked by
+// ANY tap anywhere in the app (including the tap that opens an incident); a line requested before the first tap is
+// queued and plays on the next tap.
+const engine = { audio: null, pending: null };
 const player = () => {
   if (!engine.audio) { engine.audio = new Audio(); engine.audio.preload = 'auto'; }
   return engine.audio;
 };
-// Plain element for the fallback path: once `audio` is wired into the context it is silent whenever the context
-// isn't running (iOS reports 'interrupted' after the mic was used), so the fallback must bypass the context.
-const plainPlayer = () => {
-  if (!engine.plain) { engine.plain = new Audio(); engine.plain.preload = 'auto'; }
-  return engine.plain;
-};
-const chain = () => {
-  if (engine.ctx) return engine;
-  const ctx = getSharedAudioContext();
-  if (!ctx) return null;
-  try {
-    const src = ctx.createMediaElementSource(player());
-    const gain = ctx.createGain(); gain.gain.value = CHIEF_VOLUMES[getChiefVolume()];
-    const lim = ctx.createDynamicsCompressor();
-    lim.threshold.value = -6; lim.knee.value = 6; lim.ratio.value = 12; lim.attack.value = 0.003; lim.release.value = 0.2;
-    src.connect(gain); gain.connect(lim); lim.connect(ctx.destination);
-    engine.ctx = ctx; engine.gain = gain;
-  } catch { return null; }
-  return engine;
-};
-const prime = (a) => {
+const unlock = () => {
+  const a = player();
+  const run = engine.pending; engine.pending = null; run?.();
   if (a.src && !a.paused) return;
   a.muted = true; a.src = SILENT_WAV;
   a.play().then(() => { a.pause(); a.muted = false; }).catch(() => { a.muted = false; });
-};
-const unlock = () => {
-  chain()?.ctx.resume?.().then(() => { const run = engine.pending; engine.pending = null; run?.(); }).catch(() => {});
-  prime(player()); prime(plainPlayer());
 };
 if (typeof window !== 'undefined') ['pointerdown', 'touchend', 'keydown'].forEach(ev => window.addEventListener(ev, unlock, { passive: true }));
 
@@ -148,22 +127,22 @@ export const useChiefAudio = (sensitivity = 'normal') => {
   const stop = useCallback(() => { if (recRef.current?.state === 'recording') recRef.current.stop(); }, []);
   const cancelRecording = useCallback(() => { if (recRef.current) { recRef.current.onstop = () => { stopTracks(); setRecording(false); setLevel(0); setVoiceState('idle'); }; if (recRef.current.state === 'recording') recRef.current.stop(); recRef.current = null; } }, []);
 
-  const srcNodeRef = useRef(null);
   const speakRef = useRef(null);
   const endRef = useRef(null);
   const stopSpeaking = useCallback(() => {
-    [engine.audio, engine.plain].forEach(a => { if (a) { a.pause(); if (a.src.startsWith('blob:')) URL.revokeObjectURL(a.src); a.removeAttribute('src'); } });
-    if (srcNodeRef.current) { try { srcNodeRef.current.onended = null; srcNodeRef.current.stop(); } catch { /* already stopped */ } srcNodeRef.current = null; }
+    const a = engine.audio;
+    if (a) { a.pause(); if (a.src.startsWith('blob:')) URL.revokeObjectURL(a.src); a.removeAttribute('src'); }
     if (endRef.current) { const r = endRef.current; endRef.current = null; r(); }  // interrupted line still settles its promise
     setSpeaking(false);
   }, []);
 
   // Fetch (and cache) the spoken audio for a line without playing it — call it while the beeps play so speech starts right after.
   const fetchTts = useCallback((text) => {
-    if (ttsCache.has(text)) return ttsCache.get(text);
-    const p = api.post('/voice-command/speak', { text }, { responseType: 'arraybuffer' }).then(r => r.data);
-    p.catch(() => ttsCache.delete(text));
-    cacheTts(text, p);  // cache the in-flight promise so prefetch + speak share one request
+    const key = `${getChiefVolume()}|${text}`;
+    if (ttsCache.has(key)) return ttsCache.get(key);
+    const p = api.post('/voice-command/speak', { text, volume: getChiefVolume(), lead_in_ms: 400 }, { responseType: 'arraybuffer' }).then(r => r.data);
+    p.catch(() => ttsCache.delete(key));
+    cacheTts(key, p);  // cache the in-flight promise so prefetch + speak share one request
     return p;
   }, [api]);
   const prefetch = useCallback((text) => { if (text) fetchTts(text).catch(() => {}); }, [fetchTts]);
@@ -171,50 +150,28 @@ export const useChiefAudio = (sensitivity = 'normal') => {
   // Resolves when playback ends (or immediately on failure) so callers can chain "listen for confirm".
   // Plays through Web Audio with a short silent lead-in so iOS has switched off the mic route before the
   // first word (otherwise "Chief" gets clipped); falls back to the <audio> element if the context is locked.
-  const speak = useCallback(async (text, { leadInMs = 450 } = {}) => {
+  const speak = useCallback(async (text) => {
     if (!text) return;
     stopSpeaking();
     notifySpeaking(true);
     window.dispatchEvent(new CustomEvent('chief-speak', { detail: text }));
     try {
       const bytes = await fetchTts(text);
-      const b = chain();
-      await b?.ctx.resume?.().catch(() => {});
-      if (b && b.ctx.state !== 'running') { await new Promise(r => setTimeout(r, 250)); await b.ctx.resume?.().catch(() => {}); }  // iOS 'interrupted' after mic use
-      if (b) b.gain.gain.value = CHIEF_VOLUMES[getChiefVolume()];
+      const a = player();
       setSpeaking(true);
-      let played = false;
-      if (b && b.ctx.state === 'running') {
-        const buffer = await b.ctx.decodeAudioData(bytes.slice(0));
-        played = await new Promise((resolve) => {
-          const node = b.ctx.createBufferSource();
-          endRef.current = () => resolve(true);
-          node.buffer = buffer; node.connect(b.gain); node.onended = () => resolve(true);
-          srcNodeRef.current = node;
-          const t0 = b.ctx.currentTime;
-          node.start(t0 + leadInMs / 1000);
-          // Watchdog: if iOS interrupted the context (clock not advancing / state not running) the node is silent — bail to the plain element.
-          setTimeout(() => {
-            if (b.ctx.state !== 'running' || b.ctx.currentTime - t0 < 0.15) { try { node.onended = null; node.stop(); } catch { /* not started */ } resolve(false); }
-          }, leadInMs + 400);
+      a.muted = false; a.volume = 1;
+      a.src = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+      await new Promise((resolve) => {
+        endRef.current = resolve;
+        a.onended = resolve; a.onerror = resolve;
+        a.play().catch(() => {
+          // Locked until the first tap: queue this line so it plays on the next touch anywhere.
+          engine.pending = () => speakRef.current(text);
+          toast.message('Tap anywhere to hear Chief', { description: 'The browser needs one tap before it can play audio.' });
+          resolve();
         });
-        endRef.current = null; srcNodeRef.current = null;
-      }
-      if (!played) {
-        const a = plainPlayer();
-        if (!(b && b.ctx.state === 'running')) await new Promise(r => setTimeout(r, leadInMs));
-        a.muted = false; a.volume = 1;
-        a.src = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
-        await new Promise((resolve) => {
-          a.onended = resolve; a.onerror = resolve;
-          a.play().catch(() => {
-            // Locked until the first tap: queue this line so it plays on the next touch anywhere.
-            engine.pending = () => speakRef.current(text, { leadInMs: 150 });
-            toast.message('Tap anywhere to hear Chief', { description: 'The browser needs one tap before it can play audio.' });
-            resolve();
-          });
-        });
-      }
+      });
+      endRef.current = null;
     } catch { /* speech is best-effort */ }
     setSpeaking(false);
     notifySpeaking(false);
