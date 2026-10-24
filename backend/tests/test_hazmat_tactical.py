@@ -62,7 +62,7 @@ def get_inc(client, inc_id):
 # ---------- Hazmat incident creation ----------
 class TestHazmatCreation:
     def test_groups_match_template(self, hazmat_inc):
-        expected = ["Staging", "Hazmat Group / Entry", "Backup Team", "Decon", "Research & Monitoring",
+        expected = ["Staging", "Hazmat Group / Entry", "RIT / Backup Team", "Decon", "Research & Monitoring",
                     "Site Access / Isolation", "Medical / Rehab", "Protective Actions (Evac / Shelter)",
                     "Fire Protection / Water Supply"]
         names = [g["name"] for g in hazmat_inc["groups"]]

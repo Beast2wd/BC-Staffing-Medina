@@ -31,7 +31,7 @@ TEMPLATES = {  # order = order shown under "Board layout"
     "minimal": ["Staging", "Fire Attack", "Search", "RIT", "Rehab"],
     "standard": ["Staging", "Fire Attack", "Search & Rescue", "Ventilation", "Water Supply", "RIT", "Rehab", "Medical", "Division A", "Division B", "Division C", "Division D"],
     "brush": ["Staging", "Left Flank", "Right Flank", "Head", "Structure Protection", "Water Supply / Tenders", "Lookout", "Rehab", "Medical"],
-    "hazmat": ["Staging", "Hazmat Group / Entry", "Backup Team", "Decon", "Research & Monitoring", "Site Access / Isolation", "Medical / Rehab", "Protective Actions (Evac / Shelter)", "Fire Protection / Water Supply"],
+    "hazmat": ["Staging", "Hazmat Group / Entry", "RIT / Backup Team", "Decon", "Research & Monitoring", "Site Access / Isolation", "Medical / Rehab", "Protective Actions (Evac / Shelter)", "Fire Protection / Water Supply"],
     "mvc": ["Staging", "Extrication Group", "Medical Group / Triage", "Hazard Control / Fire", "Traffic / Blocking", "Transport", "LZ / Air Medical", "Rehab"],
 }
 BRUSH_TYPES = ("brush", "grass", "wildland", "vegetation")
@@ -80,6 +80,12 @@ def clean(doc: dict) -> dict:
 
 
 ON_SCENE = ("staging", "assigned", "command")
+
+
+def is_rit_group(name: str) -> bool:
+    """RIT / RIC / FAST — on hazmat boards the 'RIT / Backup Team' crew covers the RIT duties."""
+    up = (name or "").upper()
+    return up in ("RIT", "RIC", "FAST") or up.startswith("RIT ") or up.startswith("RIT/") or "RIT /" in up or "BACKUP" in up
 CHIEF_WORDS = ("chief", "battalion", "deputy", "command", "bc")
 
 
@@ -1547,7 +1553,7 @@ async def declare_mayday(incident_id: str, data: MaydayBody, user: dict = Depend
         raise HTTPException(status_code=400, detail="Incident is closed")
     u = next((u for u in inc.get("units", []) if u["id"] == data.unit_id), None) if data.unit_id else None
     gname = {g["id"]: g["name"] for g in inc.get("groups", [])}
-    rit = next((g for g in inc.get("groups", []) if g["name"].upper() in ("RIT", "RIC", "FAST")), None)
+    rit = next((g for g in inc.get("groups", []) if is_rit_group(g["name"])), None)
     ts = now_iso()
     inc["mayday"] = {
         "active": True, "declared_at": ts, "declared_by": who(user), "unit_id": u["id"] if u else None,
