@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from database import db
-from auth import require_role, get_shift_for_date
+from auth import require_role, get_current_user, get_shift_for_date
 from models import UserRole
 from tenant_utils import add_tenant_to_query, get_tenant_id
 from routes.fillin_routes import dept_now
@@ -879,7 +879,8 @@ async def summarize_report(req: ReportSummaryRequest, current_user: dict = Depen
 
 
 @router.post("/speak")
-async def speak(data: SpeakRequest, current_user: dict = Depends(require_role(OFFICER_ROLES))):
+async def speak(data: SpeakRequest, current_user: dict = Depends(get_current_user)):
+    """Any rank: watchers of a live board hear Chief's Mayday call-outs too."""
     from emergentintegrations.llm.openai import OpenAITextToSpeech
     text = data.text.strip()[:1200]
     if not text:
