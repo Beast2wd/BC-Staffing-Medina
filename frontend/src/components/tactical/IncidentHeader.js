@@ -10,7 +10,7 @@ const HAZMAT_PRIORITIES = ['Isolate', 'Identify', 'Protect', 'Contain', 'Decon']
 import { AddressInput } from './AddressInput';
 import { elapsedSec, fmtElapsed, fmtClock, STRATEGY_STYLE, chime } from './tacticalUtils';
 import { isMvc, isHazmat } from './BenchmarksBar';
-import { useChiefAudio } from '../chief/useChiefAudio';
+import { useChiefAudio, holdMic } from '../chief/useChiefAudio';
 
 const useTick = (active) => {
   const [, setN] = useState(0);
@@ -60,7 +60,7 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
   const soon = !closed && !parOff && !parOpen && sincePar != null && sincePar >= parEvery - 45 && sincePar < parEvery;
   useEffect(() => { if (soon && prefetched.current !== dueLine) { prefetched.current = dueLine; live.current.prefetch(dueLine); } }, [soon, dueLine]);
   // PAR due: keep the chime + flashing board, then Chief announces it once per PAR cycle and nags every 2 min until the PAR is started.
-  const announce = (line) => { live.current.prefetch(line); chime(); setTimeout(() => live.current.speak(line), 650); };
+  const announce = (line) => { const release = holdMic(); live.current.prefetch(line); chime(); setTimeout(() => live.current.speak(line).finally(release), 650); };
   useEffect(() => {
     if (!parDue || viewOnly) return undefined;  // watchers see the flashing board, officers get the beeps + Chief
     if (chimed.current !== parAnchor) { chimed.current = parAnchor; announce(live.current.lineNow); }

@@ -14,6 +14,8 @@ const speakListeners = new Set();
 let speakingNow = 0;
 const notifySpeaking = (on) => { speakingNow = Math.max(0, speakingNow + (on ? 1 : -1)); speakListeners.forEach(cb => cb(speakingNow > 0)); };
 export const onChiefSpeaking = (cb) => { speakListeners.add(cb); cb(speakingNow > 0); return () => speakListeners.delete(cb); };
+// Release the wake-word mic *before* an announcement's beeps so iOS has re-routed audio by the time Chief talks.
+export const holdMic = () => { notifySpeaking(true); let done = false; return () => { if (!done) { done = true; notifySpeaking(false); } }; };
 // Chief voice volume (user preference, mirrored in localStorage so every hook instance picks it up instantly).
 export const CHIEF_VOLUMES = { normal: 1.3, loud: 1.9, bay: 2.8 };
 const volumeKey = () => { try { return localStorage.getItem('chief_voice_volume') || 'loud'; } catch { return 'loud'; } };
@@ -181,19 +183,26 @@ export const useChiefAudio = (sensitivity = 'normal') => {
       if (b && b.ctx.state !== 'running') { await new Promise(r => setTimeout(r, 250)); await b.ctx.resume?.().catch(() => {}); }  // iOS 'interrupted' after mic use
       if (b) b.gain.gain.value = CHIEF_VOLUMES[getChiefVolume()];
       setSpeaking(true);
+      let played = false;
       if (b && b.ctx.state === 'running') {
         const buffer = await b.ctx.decodeAudioData(bytes.slice(0));
-        await new Promise((resolve) => {
+        played = await new Promise((resolve) => {
           const node = b.ctx.createBufferSource();
-          endRef.current = resolve;
-          node.buffer = buffer; node.connect(b.gain); node.onended = resolve;
+          endRef.current = () => resolve(true);
+          node.buffer = buffer; node.connect(b.gain); node.onended = () => resolve(true);
           srcNodeRef.current = node;
-          node.start(b.ctx.currentTime + leadInMs / 1000);
+          const t0 = b.ctx.currentTime;
+          node.start(t0 + leadInMs / 1000);
+          // Watchdog: if iOS interrupted the context (clock not advancing / state not running) the node is silent — bail to the plain element.
+          setTimeout(() => {
+            if (b.ctx.state !== 'running' || b.ctx.currentTime - t0 < 0.15) { try { node.onended = null; node.stop(); } catch { /* not started */ } resolve(false); }
+          }, leadInMs + 400);
         });
         endRef.current = null; srcNodeRef.current = null;
-      } else {
+      }
+      if (!played) {
         const a = plainPlayer();
-        await new Promise(r => setTimeout(r, leadInMs));
+        if (!(b && b.ctx.state === 'running')) await new Promise(r => setTimeout(r, leadInMs));
         a.muted = false; a.volume = 1;
         a.src = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
         await new Promise((resolve) => {
