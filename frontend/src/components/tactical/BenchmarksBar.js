@@ -16,7 +16,7 @@ export const BRUSH_BENCHMARKS = [
 ];
 // Hazmat: the Eight-Step Process as benchmarks
 export const HAZMAT_BENCHMARKS = [
-  ['isolate', 'Site Isolated & Zones Set', []], ['rit', 'RIT / Backup Established', RIT_KEYS], ['identify', 'Product Identified', []], ['assess', 'Hazard / Risk Assessed', []], ['ppe', 'PPE Level Selected', []],
+  ['identify', 'Product Identified', []], ['isolate', 'Site Isolated & Zones Set', []], ['rit', 'RIT / Backup Established', RIT_KEYS], ['assess', 'Hazard / Risk Assessed', []], ['ppe', 'PPE Level Selected', []],
   ['notify', 'Notifications Made', []], ['control', 'Release Controlled', []], ['decon', 'Decon Operational', []], ['turnover', 'Scene Turned Over', []],
 ];
 export const isBrush = (inc) => /brush|grass|wildland|vegetation/i.test(inc?.incident_type || '');

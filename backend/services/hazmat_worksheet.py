@@ -14,7 +14,7 @@ TACTICS = [("dike", "Diking / damming / diversion"), ("vapor", "Vapor suppressio
            ("plug", "Plug / patch / overpack"), ("transfer", "Product transfer"), ("valve", "Direct valve / flange"), ("neutral", "Neutralization")]
 NOTIFY = [("chemtrec", "CHEMTREC 1-800-424-9300"), ("nrc", "National Response Center 1-800-424-8802"), ("state", "State / local environmental"), ("epa", "EPA"),
           ("facility", "Shipper / carrier / facility"), ("le", "Law enforcement"), ("hospital", "Receiving hospital"), ("poison", "Poison control 1-800-222-1222")]
-BENCH = [("isolate", "Site isolated & zones set"), ("rit", "RIT / Backup established"), ("identify", "Product identified"), ("assess", "Hazard / risk assessed"), ("ppe", "PPE level selected"),
+BENCH = [("identify", "Product identified"), ("isolate", "Site isolated & zones set"), ("rit", "RIT / Backup established"), ("assess", "Hazard / risk assessed"), ("ppe", "PPE level selected"),
          ("notify", "Notifications made"), ("control", "Release controlled"), ("decon", "Decon operational"), ("turnover", "Scene turned over")]
 
 H = ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=8.2, leading=9.5, textColor=colors.white)

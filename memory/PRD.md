@@ -1612,3 +1612,5 @@ NOTE: auth changes require integration_expert playbook first.
 - Structure benchmarks now: 360 → RIT Established → Water Supply → Utilities Secured → Water on Fire → Primary → Secondary → Under Control → Loss Stopped. Hazmat adds "RIT / Backup Established" after Site Isolated.
 - Auto-stamped (green, `auto: true`) when the first company is assigned to the RIT / RIC / FAST / Backup group (`stamp_rit_established` in assign_unit); manual tap blocked until RIT is staffed. Stays stamped; when the last company leaves RIT the tile turns amber "RIT VACANT — assign another company" + toast, timeline "RIT VACANT — assign another company to RIT". No Chief call-out (user choice).
 - Print worksheets (structure + hazmat) use `bench_rows()` for 9-item grids; fixed latent hazmat PDF crash when benchmarks existed (bm was a list). Voice key "rit" added. Tests: backend/tests/test_iter70_rit_benchmark.py (+ hazmat/iter66 regression 50 passed).
+
+- 2026-06: Hazmat benchmark order now Product Identified → Site Isolated → RIT / Backup Established → Assess → Notify → Control → Decon → Turnover (board, voice, print worksheet).
