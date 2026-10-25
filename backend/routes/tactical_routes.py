@@ -119,7 +119,11 @@ async def load_incident(incident_id: str, user: dict) -> dict:
     doc = await db.tactical_incidents.find_one(add_tenant_to_query({"id": incident_id}, user))
     if not doc:
         raise HTTPException(status_code=404, detail="Incident not found")
-    return clean(doc)
+    inc = clean(doc)
+    h = inc.get("hazmat") or {}
+    if (h.get("material") or {}).get("product") and h.get("niosh") is None:  # boards identified before the matcher improved
+        h["niosh"] = niosh_service.find(h["material"].get("un"), h["material"]["product"])
+    return inc
 
 
 async def save(inc: dict, user: dict, log: Optional[dict] = None, allow_locked: bool = False) -> dict:

@@ -50,6 +50,16 @@ def test_product_identification_attaches_niosh():
         requests.delete(base, headers=H)
 
 
+def test_erg_names_and_synonyms_match():
+    cases = {("1005", "Ammonia, anhydrous · UN 1005"): "Ammonia", ("1789", "Hydrochloric acid · UN 1789"): "Hydrogen chloride", ("1170", "Ethanol · UN 1170"): "Ethyl alcohol",
+             ("1075", "Petroleum gases, liquefied · UN 1075"): "L.P.G.", (None, "Anhydrous ammonia"): "Ammonia", ("2014", "Hydrogen peroxide, aqueous solution · UN 2014"): "Hydrogen peroxide",
+             ("2809", "Mercury · UN 2809"): "Mercury compounds [except (organo) alkyls] (as Hg)", ("1086", "Vinyl chloride, stabilized · UN 1086"): "Vinyl chloride", (None, "Xylenes"): "m-Xylene"}
+    for (un, name), want in cases.items():
+        got = niosh_service.find(un, name)
+        assert got and got["name"] == want, (name, got and got["name"])
+    assert niosh_service.find("1202", "Diesel fuel · UN 1202") is None  # not in the NPG
+
+
 def test_generic_un_has_no_guess():
     assert niosh_service.find("1993", "Diesel fuel · UN 1993") is None  # several NIOSH chemicals share UN 1993
     assert niosh_service.find("1993", "Isophorone · UN 1993")["name"] == "Isophorone"  # name disambiguates a shared UN
