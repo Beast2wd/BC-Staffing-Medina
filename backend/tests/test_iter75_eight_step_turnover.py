@@ -99,3 +99,33 @@ def test_termination_checklist_autostamps():
     finally:
         requests.post(f"{base}/terminate", headers=H)
         requests.delete(base, headers=H)
+
+
+def test_entry_vitals_per_member_with_flags():
+    inc, base = _inc()
+    try:
+        requests.post(f"{base}/hazmat/zones/hot/toggle", headers=H).raise_for_status()
+        d = requests.post(f"{base}/hazmat/entry", json={"team": "Entry 1", "ppe": "B", "air_min": 30, "task": "recon"}, headers=H).json()
+        eid = d["hazmat"]["entries"][-1]["id"]
+        members = [{"name": "Smith", "bp": "122/80", "pulse": 78, "resp": 16, "temp": 98.4, "spo2": 98},
+                   {"name": "Jones", "bp": "168/94", "pulse": 112, "resp": 20, "temp": 100.9, "spo2": 93}]
+        d = requests.post(f"{base}/hazmat/entry/{eid}/vitals/pre", json={"members": members}, headers=H).json()
+        e = next(x for x in d["hazmat"]["entries"] if x["id"] == eid)
+        assert len(e["pre_vitals"]["members"]) == 2 and e["pre_vitals"]["members"][0]["flags"] == []
+        assert e["pre_vitals"]["members"][1]["flags"] == ["BP 168/94", "pulse 112", "temp 100.9", "SpO2 93%"]
+        assert d["timeline"][-1]["text"].startswith("MEDICAL — pre-entry vitals: Entry 1, 2 members — FLAG: Jones (BP 168/94, pulse 112") and d["timeline"][-1]["type"] == "alarm"
+        # legacy no-body call clears
+        d = requests.post(f"{base}/hazmat/entry/{eid}/vitals/pre", headers=H).json()
+        assert next(x for x in d["hazmat"]["entries"] if x["id"] == eid)["pre_vitals"] is None
+        # empty rows rejected, blank-only rows dropped
+        assert requests.post(f"{base}/hazmat/entry/{eid}/vitals/post", json={"members": [{"name": "  "}]}, headers=H).status_code == 400
+        d = requests.post(f"{base}/hazmat/entry/{eid}/vitals/post", json={"members": [{"name": "Smith", "pulse": 88}, {"name": ""}]}, headers=H).json()
+        e = next(x for x in d["hazmat"]["entries"] if x["id"] == eid)
+        assert len(e["post_vitals"]["members"]) == 1 and d["timeline"][-1]["text"].endswith("1 member — all within limits")
+        pdf = requests.get(f"{base}/hazmat/worksheet.pdf", headers=H)
+        import fitz
+        text = "".join(p.get_text() for p in fitz.open(stream=pdf.content, filetype="pdf"))
+        assert "Smith" in text and "88" in text
+    finally:
+        requests.post(f"{base}/terminate", headers=H)
+        requests.delete(base, headers=H)

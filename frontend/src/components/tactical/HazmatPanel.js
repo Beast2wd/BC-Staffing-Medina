@@ -10,6 +10,7 @@ import { ErgLookup, ErgCard } from './ErgLookup';
 import { NioshStrip } from './NioshStrip';
 import { MeterLog } from './MeterLog';
 import { PrintWorksheet } from './PrintWorksheet';
+import { VitalsDialog } from './VitalsDialog';
 
 
 const useMinuteTick = () => { const [, s] = useState(0); useEffect(() => { const t = setInterval(() => s(n => n + 1), 15000); return () => clearInterval(t); }, []); };
@@ -196,6 +197,7 @@ const EntryLog = ({ h, act, closed }) => {
 };
 
 const EntryRow = ({ e, act, closed, lim }) => {
+  const [vitals, setVitals] = useState(null);
   const out = !!e.exited_at, deconned = !!e.decon_at;
   const left = out ? null : remaining(e);
   const dm = deconMins(e);
@@ -213,8 +215,14 @@ const EntryRow = ({ e, act, closed, lim }) => {
         In {fmtClock(e.entered_at)}{out ? ` · Out ${fmtClock(e.exited_at)} · ${mins} min hot zone` : left <= 0 ? ` · AIR TIME EXCEEDED by ${Math.ceil(-left)} min` : ` · ${Math.ceil(left)} of ${e.air_min} min air left`}
         {deconned ? ` · Decon ${fmtClock(e.decon_at)} · ${total} min in suit` : inDecon !== null ? ` · in decon ${inDecon} min${deconStage === 'alert' ? ' — DECON OVERDUE' : deconStage === 'warn' ? ' — decon not complete' : ''}` : ''}
       </span>
-      <button type="button" disabled={closed} onClick={() => act('post', `/hazmat/entry/${e.id}/vitals/pre`)} title="Pre-entry vitals" className={`rounded px-1.5 py-0.5 text-[10px] uppercase ${e.pre_vitals ? 'bg-emerald-700 text-white' : 'bg-zinc-800 text-muted-foreground'}`} data-testid={`hz-entry-pre-${e.id}`}><HeartPulse className="mr-0.5 inline h-3 w-3" />Pre</button>
-      <button type="button" disabled={closed} onClick={() => act('post', `/hazmat/entry/${e.id}/vitals/post`)} title="Post-entry vitals" className={`rounded px-1.5 py-0.5 text-[10px] uppercase ${e.post_vitals ? 'bg-emerald-700 text-white' : 'bg-zinc-800 text-muted-foreground'}`} data-testid={`hz-entry-post-${e.id}`}><HeartPulse className="mr-0.5 inline h-3 w-3" />Post</button>
+      {['pre', 'post'].map(ph => { const v = e[`${ph}_vitals`]; const flagged = (v?.members || []).filter(m => m.flags?.length).length; return (
+        <button key={ph} type="button" disabled={closed} onClick={() => setVitals(ph)} title={`${ph === 'pre' ? 'Pre' : 'Post'}-entry baseline vitals`} data-testid={`hz-entry-${ph}-${e.id}`} data-done={v ? 'true' : 'false'} data-flagged={flagged ? 'true' : 'false'}
+          className={`rounded px-1.5 py-0.5 text-[10px] uppercase ${flagged ? 'bg-red-700 text-white' : v ? 'bg-emerald-700 text-white' : 'bg-zinc-800 text-muted-foreground'}`}>
+          <HeartPulse className="mr-0.5 inline h-3 w-3" />{ph === 'pre' ? 'Pre' : 'Post'}{v ? ` ${v.members?.length || ''}` : ''}{flagged ? ` · ${flagged} flag` : ''}
+        </button>); })}
+      <VitalsDialog open={!!vitals} phase={vitals || 'pre'} entry={e} onClose={() => setVitals(null)}
+        onSave={async (members) => { const ph = vitals; setVitals(null); await act('post', `/hazmat/entry/${e.id}/vitals/${ph}`, { members }); }}
+        onClear={async () => { const ph = vitals; setVitals(null); await act('post', `/hazmat/entry/${e.id}/vitals/${ph}`, { clear: true }); }} />
       {!out && !closed && <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => act('post', `/hazmat/entry/${e.id}/exit`)} data-testid={`hz-entry-exit-${e.id}`}><LogOut className="mr-1 h-3.5 w-3.5" /> Out to decon</Button>}
       {out && !deconned && !closed && <Button size="sm" className="h-7 bg-amber-600 px-2 text-xs text-black hover:bg-amber-500" onClick={() => act('post', `/hazmat/entry/${e.id}/decon`)} data-testid={`hz-entry-decon-${e.id}`}><Droplets className="mr-1 h-3.5 w-3.5" /> Decon complete</Button>}
       {deconned && !closed && <button type="button" onClick={() => act('post', `/hazmat/entry/${e.id}/decon`)} className="rounded bg-emerald-800 px-1.5 py-0.5 text-[10px] uppercase text-white" title="Tap to undo decon stamp" data-testid={`hz-entry-decon-undo-${e.id}`}>Decon ✓</button>}

@@ -68,6 +68,32 @@ def bench_rows(bm: dict, bench: list) -> list:
     return [[check(bm.get(bench[i][0]), bench[i][1]), check(bm.get(bench[i + rows][0]), bench[i + rows][1]) if i + rows < len(bench) else blank] for i in range(rows)]
 
 
+def vitals_cell(e: dict) -> str:
+    def part(phase):
+        v = e.get(f"{phase}_vitals")
+        if not v:
+            return f"{phase} —"
+        n = len(v.get("members") or [])
+        flagged = sum(1 for m in v.get("members") or [] if m.get("flags"))
+        return f"{phase} ✓" + (f" ({n})" if n else "") + (f" <font color='#b91c1c'>{flagged} flag</font>" if flagged else "")
+    return part("pre") + " " + part("post")
+
+
+def vitals_rows(h: dict) -> list:
+    """Per-member baseline vitals under the entry log; out-of-range values in red."""
+    rows = []
+    for e in (h.get("entries") or [])[:6]:
+        for phase in ("pre", "post"):
+            for m in ((e.get(f"{phase}_vitals") or {}).get("members") or []):
+                flags = m.get("flags") or []
+                red = lambda label, val: Paragraph(f"<font color='#b91c1c'><b>{val}</b></font>" if any(f.startswith(label) for f in flags) else str(val), B)  # noqa: E731
+                rows.append([Paragraph(e.get("team", ""), B), Paragraph(phase, B), Paragraph(m.get("name") or "", B), red("BP", m.get("bp") or ""), red("pulse", m.get("pulse") if m.get("pulse") is not None else ""),
+                             Paragraph(str(m.get("resp")) if m.get("resp") is not None else "", B), red("temp", f"{m['temp']:g}" if m.get("temp") is not None else ""), red("SpO2", f"{m['spo2']}%" if m.get("spo2") is not None else ""),
+                             Paragraph(f"<font color='#b91c1c'>{', '.join(flags)}</font>" if flags else "ok", B)])
+    return rows
+
+
+
 def check(done, label):
     stamp = f" <font color='#6b7280'>{clock(done.get('at'))}</font>" if isinstance(done, dict) and done.get("at") else ""
     agency = f" <font color='#6b7280'>→ {done['agency']}</font>" if isinstance(done, dict) and done.get("agency") else ""
@@ -129,10 +155,13 @@ def build_hazmat_worksheet(inc: dict, tz_min: int = 0, erg: dict | None = None) 
         if e.get("decon_at"):
             tot = f"{round((datetime.fromisoformat(e['decon_at']) - datetime.fromisoformat(e['entered_at'])).total_seconds() / 60)} min"
         rows.append([Paragraph(e.get("team", ""), B), Paragraph(e.get("ppe", ""), B), Paragraph(e.get("task") or "", B), Paragraph(clock(e.get("entered_at")), B), Paragraph(clock(e.get("exited_at")) or "in", B), Paragraph(hot, B), Paragraph(clock(e.get("decon_at")), B), Paragraph(tot, B), Paragraph(f"{e.get('air_min', '')} min", B),
-                     Paragraph(("pre ✓ " if e.get("pre_vitals") else "pre — ") + ("post ✓" if e.get("post_vitals") else "post —"), B)])
+                     Paragraph(vitals_cell(e), B)])
     while len(rows) < 5:
         rows.append([Paragraph("&nbsp;", B)] + [""] * 9)
     el.append(Table(rows, colWidths=[1.45 * inch, 0.45 * inch, 1.25 * inch, 0.5 * inch, 0.5 * inch, 0.6 * inch, 0.65 * inch, 0.7 * inch, 0.5 * inch, 0.9 * inch], style=GRID))
+    vit = vitals_rows(h)
+    if vit:
+        el.append(Table([[Paragraph(x, S) for x in ("Team", "Phase", "Member", "BP", "Pulse", "Resp", "Temp", "SpO2", "Flags")]] + vit, colWidths=[1.3 * inch, 0.5 * inch, 1.4 * inch, 0.7 * inch, 0.5 * inch, 0.5 * inch, 0.5 * inch, 0.5 * inch, W - 5.9 * inch], style=GRID))
     el.append(Spacer(1, 3))
     # benchmarks + weather
     term = h.get("termination") or {}

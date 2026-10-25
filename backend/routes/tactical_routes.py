@@ -1261,8 +1261,38 @@ async def hazmat_entry_exit(incident_id: str, entry_id: str, user: dict = Depend
     return await save(inc, user, entry("par", f"EXIT — {e['team']} out of hot zone to decon after {mins} min", who(user)))
 
 
+class VitalsMember(BaseModel):
+    name: str = ""
+    bp: str = ""
+    pulse: Optional[int] = None
+    resp: Optional[int] = None
+    temp: Optional[float] = None
+    spo2: Optional[int] = None
+
+
+class VitalsBody(BaseModel):
+    members: List[VitalsMember] = []
+    clear: bool = False
+
+
+def vitals_flags(m: dict) -> List[str]:
+    """NFPA 1584-style rehab flags: pulse > 100, SBP > 160 or < 90, temp > 100.4 °F, SpO2 < 95 %."""
+    flags = []
+    sbp = re.match(r"\s*(\d{2,3})", m.get("bp") or "")
+    if sbp and (int(sbp.group(1)) > 160 or int(sbp.group(1)) < 90):
+        flags.append(f"BP {m['bp'].strip()}")
+    if m.get("pulse") is not None and m["pulse"] > 100:
+        flags.append(f"pulse {m['pulse']}")
+    if m.get("temp") is not None and m["temp"] > 100.4:
+        flags.append(f"temp {m['temp']:g}")
+    if m.get("spo2") is not None and m["spo2"] < 95:
+        flags.append(f"SpO2 {m['spo2']}%")
+    return flags
+
+
 @router.post("/incidents/{incident_id}/hazmat/entry/{entry_id}/vitals/{phase}")
-async def hazmat_entry_vitals(incident_id: str, entry_id: str, phase: str, user: dict = Depends(require_role(OFFICERS))):
+async def hazmat_entry_vitals(incident_id: str, entry_id: str, phase: str, body: Optional[VitalsBody] = None, user: dict = Depends(require_role(OFFICERS))):
+    """Pre / post-entry baseline vitals per team member; out-of-range values are flagged on the board, timeline and worksheet."""
     inc = await load_incident(incident_id, user)
     if phase not in ("pre", "post"):
         raise HTTPException(status_code=404, detail="phase must be pre or post")
@@ -1270,11 +1300,24 @@ async def hazmat_entry_vitals(incident_id: str, entry_id: str, phase: str, user:
     if not e:
         raise HTTPException(status_code=404, detail="Entry not found")
     key = f"{phase}_vitals"
-    if e.get(key):
+    if body is None or body.clear or not body.members:
         e[key] = None
-        return await save(inc, user)
-    e[key] = {"at": now_iso(), "by": who(user)}
-    return await save(inc, user, entry("note", f"MEDICAL — {phase}-entry vitals done: {e['team']}", who(user)))
+        return await save(inc, user, entry("note", f"MEDICAL — {phase}-entry vitals cleared: {e['team']}", who(user)))
+    members = []
+    for m in body.members:
+        d = m.model_dump()
+        d["name"] = d["name"].strip()[:80]
+        d["bp"] = d["bp"].strip()[:12]
+        if not d["name"] and not any(d[k] not in (None, "") for k in ("bp", "pulse", "resp", "temp", "spo2")):
+            continue
+        d["flags"] = vitals_flags(d)
+        members.append(d)
+    if not members:
+        raise HTTPException(status_code=400, detail="Enter at least one team member")
+    e[key] = {"at": now_iso(), "by": who(user), "members": members}
+    flagged = [f"{m['name'] or 'member'} ({', '.join(m['flags'])})" for m in members if m["flags"]]
+    text = f"MEDICAL — {phase}-entry vitals: {e['team']}, {len(members)} member{'' if len(members) == 1 else 's'}" + (f" — FLAG: {'; '.join(flagged)}" if flagged else " — all within limits")
+    return await save(inc, user, entry("alarm" if flagged else "note", text, who(user)))
 
 
 @router.post("/incidents/{incident_id}/hazmat/entry/{entry_id}/decon")
