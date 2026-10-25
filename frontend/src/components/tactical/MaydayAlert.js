@@ -23,7 +23,7 @@ export const MaydayAlert = ({ incident }) => {
   const activeKey = m?.active ? `mayday:${m.declared_at}` : null;
   const last = (incident.mayday_history || [])[incident.mayday_history?.length - 1];
   const clearedKey = !m?.active && last?.cleared_at ? `clear:${last.cleared_at}` : null;
-  const clearedLine = last ? `Mayday cleared. ${last.unit_name || last.member || 'The crew'} is accounted for${last.resolution ? ` — ${last.resolution}` : ''}. Resume operations.` : '';
+  const clearedLine = last ? `Mayday cleared. ${last.unit_name || last.member || 'The crew'} is accounted for${last.resolution ? ` — ${last.resolution}` : ''}.${last.par_company ? ` ${last.par_company} PAR complete.` : ''} Resume operations.` : '';
 
   useEffect(() => {
     if (!activeKey || announced.has(activeKey)) return;

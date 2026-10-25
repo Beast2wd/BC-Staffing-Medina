@@ -1604,3 +1604,6 @@ NOTE: auth changes require integration_expert playbook first.
 - `mayday.rit_teams = [{n, deployed_at, air_min, out_at, by}]` replaces `mayday.rit`. Deploy with no team → next number (unlimited, ≤20); `{team:n}` targets a team. Out with 2+ inside and no team → 400 "Which team?". Clear Mayday logs all inside teams out.
 - Banner: one `TeamClock` per team inside (`rit-clock-{n}`, `rit-out-btn-{n}`), "Deploy RIT n" button; voice `tactical_rit_deploy/out {team}` ("backup RIT deployed" = next team). Separate Chief call-outs per team, serialized; disabled via `rit_callouts_enabled`.
 - Tests: test_iter67, test_iter68, test_iter69_rit_teams.py; report test_reports/iteration_68.json (all pass).
+
+## 2026-06 — PAR complete on Mayday clear (tested)
+- `clear_mayday` resolves the located firefighter's company (mayday unit_id, else crew-list last-name match) → marks it `ok` in the open PAR (opens a PAR if none), logs "PAR COMPLETE — Ladder 10 (FF Lopez located)", stores `par_company` on the mayday record; Chief's cleared call-out adds "… Ladder 10 PAR complete." Tests: backend/tests/test_iter69_par_on_clear.py.

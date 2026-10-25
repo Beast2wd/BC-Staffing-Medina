@@ -1488,12 +1488,17 @@ async def par_start(incident_id: str, user: dict = Depends(require_role(OFFICERS
     open_run = next((r for r in inc.get("par_runs", []) if not r.get("completed_at")), None)
     if open_run:
         return public(inc)
+    run = new_par_run(inc, user)
+    return await save(inc, user, entry("par", f"PAR started — {len(run['units'])} units to account for", who(user)))
+
+
+def new_par_run(inc: dict, user: dict) -> dict:
     gname = {g["id"]: g["name"] for g in inc.get("groups", [])}
     gname[None] = None
     run = {"id": str(uuid.uuid4()), "started_at": now_iso(), "started_by": who(user), "completed_at": None, "result": None,
            "units": [{"unit_id": u["id"], "name": ulabel(u), "group": "Command" if u.get("status") == "command" else gname.get(u.get("group_id")), "crew_count": u.get("crew_count", 0), "status": "pending", "at": None} for u in on_scene(inc)]}
     inc.setdefault("par_runs", []).append(run)
-    return await save(inc, user, entry("par", f"PAR started — {len(run['units'])} units to account for", who(user)))
+    return run
 
 
 @router.post("/incidents/{incident_id}/par/{run_id}/unit/{unit_id}")
@@ -1592,10 +1597,35 @@ async def clear_mayday(incident_id: str, data: MaydayClear, user: dict = Depends
     still_in = rit_inside(m)
     for t in still_in:
         t["out_at"] = m["cleared_at"]
+    out_note = (" — " + ", ".join(f"RIT {t['n']}" for t in still_in) + " out") if still_in else ""
+    inc.setdefault("timeline", []).append(entry("mayday", "MAYDAY CLEARED" + (f" — {m['resolution']}" if m["resolution"] else "") + out_note, who(user)))
+    # The located firefighter's company is accounted for: mark it PAR OK (opening a PAR if none is running).
+    company = mayday_company(inc, m)
+    m["par_company"] = ulabel(company) if company else None
     inc.setdefault("mayday_history", []).append(m)
     inc["mayday"] = None
-    out_note = (" — " + ", ".join(f"RIT {t['n']}" for t in still_in) + " out") if still_in else ""
-    return await save(inc, user, entry("mayday", "MAYDAY CLEARED" + (f" — {m['resolution']}" if m["resolution"] else "") + out_note, who(user)))
+    if not company:
+        return await save(inc, user)
+    run = next((r for r in inc.get("par_runs", []) if not r.get("completed_at")), None)
+    if not run:
+        run = new_par_run(inc, user)
+        inc["timeline"].append(entry("par", f"PAR started — {len(run['units'])} units to account for", who(user)))
+    pu = next((x for x in run["units"] if x["unit_id"] == company["id"]), None)
+    if pu:
+        pu["status"], pu["at"] = "ok", m["cleared_at"]
+    return await save(inc, user, entry("par", f"PAR COMPLETE — {ulabel(company)}" + (f" ({m['member']} located)" if m.get("member") else " (crew located)"), who(user)))
+
+
+def mayday_company(inc: dict, m: dict) -> Optional[dict]:
+    """The Mayday unit, or the on-scene company whose crew list carries the named firefighter."""
+    units = [u for u in inc.get("units", []) if u.get("status") in ON_SCENE]
+    u = next((u for u in units if u["id"] == m.get("unit_id")), None)
+    if u or not m.get("member"):
+        return u
+    last = m["member"].strip().lower().split()[-1].strip(".,")
+    if len(last) < 3:
+        return None
+    return next((u for u in units if any((c.get("name") or "").lower().split()[-1:] == [last] for c in u.get("crew", []))), None)
 
 
 class RitTeamBody(BaseModel):
