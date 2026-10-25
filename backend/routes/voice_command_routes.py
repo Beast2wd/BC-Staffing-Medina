@@ -319,8 +319,8 @@ TACTICAL WORKSHEET (ICS command board) orders — only when the officer is talki
 - {{"type":"tactical_check", "kind", "key"}}  — a WORKSHEET CHECKLIST item (not a benchmark) the officer reports done; kind/key must come from the CHECKLIST block below. {CHECK_WORDS} If the words match both a benchmark and a checklist item, prefer the benchmark only when they say "benchmark"; otherwise emit the checklist item.
 - {{"type":"tactical_strategy", "strategy":"offensive"|"defensive"|"transitional"}}  — "go defensive", "switch to offensive"
 - {{"type":"tactical_mayday", "unit_id"|null, "member": string|null}}  — "mayday", "mayday Engine 10", "mayday, firefighter Lopez down"
-- {{"type":"tactical_rit_deploy"}}  — "RIT deployed", "RIT is deployed / going in / making entry", "deploy RIT", "send in RIT" (logs the RIT entry time and starts the RIT air clock; needs an active Mayday). NOT a tactical_assign.
-- {{"type":"tactical_rit_out"}}  — "RIT out", "RIT is out", "RIT clear", "RIT exited / has exited", "RIT out with the firefighter" (logs the exit and stops the air clock). NOT a tactical_release.
+- {{"type":"tactical_rit_deploy", "team": int|null}}  — "RIT deployed", "RIT 2 deployed", "backup RIT going in / making entry", "deploy RIT", "second RIT in" (logs that team's entry time and starts its air clock; needs an active Mayday). team = the spoken number; null when no number ("backup"/"second" RIT = null too). NOT a tactical_assign.
+- {{"type":"tactical_rit_out", "team": int|null}}  — "RIT out", "RIT 1 is out", "RIT clear", "backup RIT exited", "RIT out with the firefighter" (logs that team's exit and stops its air clock). NOT a tactical_release.
 - {{"type":"tactical_command", "unit_id"}}  — "Engine 11 assume command", "Engine 11 has command", "put Ladder 10 in command"
 - {{"type":"tactical_tapout"}}  — "tap out", "fire is out", "fire's knocked down / extinguished" (fire stopped; crews stay on scene, clock keeps running)
 - {{"type":"tactical_terminate"}}  — "terminate command", "incident is over", "close the incident", "all units released" (stops the clock and closes the board)
@@ -504,14 +504,15 @@ def mayday_note(t: dict) -> str:
     m = t.get("mayday") or {}
     if not m.get("active"):
         return ""
-    r = m.get("rit") or {}
     whom = m.get("unit_name") or m.get("member") or "unknown unit"
-    if r.get("deployed_at") and not r.get("out_at"):
-        rit = f" RIT DEPLOYED at {_hm(r['deployed_at'])} ({_mins_since(r['deployed_at'])} min in" + (f", {r['air_min']}-min air clock)" if r.get("air_min") else ", air clock off)")
-    elif r.get("out_at"):
-        rit = f" RIT OUT at {_hm(r['out_at'])}."
-    else:
-        rit = " RIT activated, not yet deployed."
+    teams = m.get("rit_teams") or []
+    parts = []
+    for x in teams:
+        if x.get("out_at"):
+            parts.append(f"RIT {x['n']} out at {_hm(x['out_at'])}")
+        else:
+            parts.append(f"RIT {x['n']} inside since {_hm(x['deployed_at'])} ({_mins_since(x['deployed_at'])} min in" + (f", {x['air_min']}-min air clock)" if x.get("air_min") else ", air clock off)"))
+    rit = (" " + "; ".join(parts) + ".") if parts else " RIT activated, no team deployed yet."
     return f" MAYDAY ACTIVE — {whom} since {_hm(m.get('declared_at'))}.{rit}"
 
 
@@ -600,16 +601,21 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
         m = t.get("mayday") or {}
         if not m.get("active"):
             return {"type": "invalid", "problem": "There is no active Mayday — RIT deploys on a Mayday. Say “mayday” first."}
-        r = m.get("rit") or {}
-        going = bool(r.get("deployed_at")) and not r.get("out_at")
-        crews = ", ".join(m.get("rit_units") or []) or "RIT"
+        teams = m.get("rit_teams") or []
+        inside = [x for x in teams if x.get("deployed_at") and not x.get("out_at")]
+        team = o.get("team") if isinstance(o.get("team"), int) and o.get("team") > 0 else None
         if typ == "tactical_rit_deploy":
-            if going:
-                return {"type": "invalid", "problem": f"RIT is already deployed (since {_hm(r['deployed_at'])}). Say “RIT out” when they exit."}
-            return {**base, "type": "tactical_rit_deploy", "summary": f"RIT DEPLOYED — {crews} — log entry time, start the RIT air clock"}
-        if not going:
-            return {"type": "invalid", "problem": "RIT is not deployed right now."}
-        return {**base, "type": "tactical_rit_out", "summary": f"RIT OUT — {crews} — log exit time, stop the air clock"}
+            n = team or (max([x["n"] for x in teams], default=0) + 1)
+            if any(x["n"] == n for x in inside):
+                return {"type": "invalid", "problem": f"RIT {n} is already inside (since {_hm(next(x['deployed_at'] for x in inside if x['n'] == n))}). Say “RIT {n} out” when they exit."}
+            return {**base, "type": "tactical_rit_deploy", "team": n, "summary": f"RIT {n} DEPLOYED — log entry time, start its air clock"}
+        if team:
+            inside = [x for x in inside if x["n"] == team]
+        if not inside:
+            return {"type": "invalid", "problem": f"RIT {team} is not inside right now." if team else "No RIT team is inside right now."}
+        if len(inside) > 1:
+            return {"type": "invalid", "problem": " and ".join(f"RIT {x['n']}" for x in inside) + " are both inside — which team is out?"}
+        return {**base, "type": "tactical_rit_out", "team": inside[0]["n"], "summary": f"RIT {inside[0]['n']} OUT — log exit time, stop its air clock"}
     if typ in ("tactical_assign", "tactical_release", "tactical_mayday", "tactical_command"):
         u = units.get(o.get("unit_id"))
         if typ != "tactical_mayday" and not u:

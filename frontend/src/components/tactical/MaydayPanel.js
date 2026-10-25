@@ -47,28 +47,36 @@ export const MaydayDialog = ({ open, onOpenChange, incident, act, onDeclared }) 
   );
 };
 
-// RIT entry clock on the Mayday banner: "RIT deployed" logs entry + starts the air clock, "RIT out" stops it.
-export const RitClock = ({ m, act }) => {
-  const r = m.rit;
-  const going = !!r?.deployed_at && !r.out_at;
-  if (!going) {
-    return (
-      <div className="flex items-center justify-between gap-2" data-testid="rit-clock-idle">
-        {r?.out_at ? <span className="text-xs text-emerald-200">RIT out at {fmtClock(r.out_at)} after {Math.max(1, Math.round(elapsedSec(r.deployed_at, r.out_at) / 60))} min</span> : <span className="text-xs text-amber-200/80">RIT not yet deployed</span>}
-        <Button size="sm" onClick={() => act('post', '/mayday/rit/deploy', {})} className="h-9 bg-amber-600 hover:bg-amber-500 font-heading uppercase tracking-wider" data-testid="rit-deploy-btn"><ShieldAlert className="h-4 w-4 mr-1" /> RIT deployed</Button>
-      </div>
-    );
-  }
-  const inSec = elapsedSec(r.deployed_at);
-  const left = r.air_min ? r.air_min * 60 - inSec : null;
+// Numbered RIT teams on the Mayday banner: each team inside gets its own entry + air clock; "Deploy RIT n" adds the next team.
+const TeamClock = ({ t, act }) => {
+  const inSec = elapsedSec(t.deployed_at);
+  const left = t.air_min ? t.air_min * 60 - inSec : null;
   const expired = left != null && left <= 0;
   return (
-    <div className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 ${expired ? 'border-red-300 bg-red-600/50 animate-pulse' : 'border-amber-400/60 bg-black/30'}`} data-testid="rit-clock">
+    <div className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 ${expired ? 'border-red-300 bg-red-600/50 animate-pulse' : 'border-amber-400/60 bg-black/30'}`} data-testid={`rit-clock-${t.n}`}>
       <div>
-        <p className="font-heading uppercase tracking-wide text-amber-200 text-xs leading-none">RIT in <span className="text-xl text-white tabular-nums" data-testid="rit-clock-elapsed">{fmtElapsed(inSec)}</span></p>
-        <p className="text-xs text-amber-100/90 mt-1" data-testid="rit-clock-air">{left == null ? 'Air clock off' : expired ? `AIR CLOCK EXPIRED — ${Math.floor(-left / 60)} min over` : `${fmtElapsed(left)} air left of ${r.air_min} min`}{r.units?.length ? ` · ${r.units.join(', ')}` : ''}</p>
+        <p className="font-heading uppercase tracking-wide text-amber-200 text-xs leading-none">RIT {t.n} in <span className="text-xl text-white tabular-nums" data-testid={`rit-clock-elapsed-${t.n}`}>{fmtElapsed(inSec)}</span></p>
+        <p className="text-xs text-amber-100/90 mt-1" data-testid={`rit-clock-air-${t.n}`}>{left == null ? 'Air clock off' : expired ? `AIR CLOCK EXPIRED — ${Math.floor(-left / 60)} min over` : `${fmtElapsed(left)} air left of ${t.air_min} min`}</p>
       </div>
-      <Button size="sm" variant="outline" onClick={() => act('post', '/mayday/rit/out')} className="h-9 border-emerald-400/60 text-emerald-200 hover:bg-emerald-500/10 font-heading uppercase tracking-wider" data-testid="rit-out-btn">RIT out</Button>
+      <Button size="sm" variant="outline" onClick={() => act('post', '/mayday/rit/out', { team: t.n })} className="h-9 border-emerald-400/60 text-emerald-200 hover:bg-emerald-500/10 font-heading uppercase tracking-wider" data-testid={`rit-out-btn-${t.n}`}>RIT {t.n} out</Button>
+    </div>
+  );
+};
+
+export const RitClock = ({ m, act }) => {
+  const teams = m.rit_teams || [];
+  const inside = teams.filter(t => !t.out_at);
+  const out = teams.filter(t => t.out_at);
+  const next = Math.max(0, ...teams.map(t => t.n)) + 1;
+  return (
+    <div className="flex flex-col gap-2" data-testid="rit-teams">
+      {inside.map(t => <TeamClock key={`${t.n}-${t.deployed_at}`} t={t} act={act} />)}
+      <div className="flex items-center justify-between gap-2" data-testid="rit-clock-idle">
+        <span className="text-xs text-amber-200/80" data-testid="rit-out-summary">
+          {out.length ? out.map(t => `RIT ${t.n} out ${fmtClock(t.out_at)} (${Math.max(1, Math.round(elapsedSec(t.deployed_at, t.out_at) / 60))} min)`).join(' · ') : inside.length ? `${inside.length} team${inside.length > 1 ? 's' : ''} inside` : 'RIT not yet deployed'}
+        </span>
+        <Button size="sm" onClick={() => act('post', '/mayday/rit/deploy', { team: next })} className="h-9 bg-amber-600 hover:bg-amber-500 font-heading uppercase tracking-wider shrink-0" data-testid="rit-deploy-btn"><ShieldAlert className="h-4 w-4 mr-1" /> {inside.length ? `Deploy RIT ${next}` : 'RIT deployed'}</Button>
+      </div>
     </div>
   );
 };

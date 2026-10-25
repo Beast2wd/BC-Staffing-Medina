@@ -1,5 +1,5 @@
 """Tactical Worksheet — ICS command board (Phase 1: incidents, units, groups, timer, timeline)."""
-from fastapi import Response, APIRouter, HTTPException, Depends
+from fastapi import Response, APIRouter, HTTPException, Depends, Body
 from fastapi.responses import FileResponse
 from pathlib import Path
 import os
@@ -1589,16 +1589,27 @@ async def clear_mayday(incident_id: str, data: MaydayClear, user: dict = Depends
     if not m or not m.get("active"):
         return public(inc)
     m["active"], m["cleared_at"], m["resolution"] = False, now_iso(), data.resolution.strip() or None
-    r = m.get("rit") or {}
-    if r.get("deployed_at") and not r.get("out_at"):
-        r["out_at"] = m["cleared_at"]
+    still_in = rit_inside(m)
+    for t in still_in:
+        t["out_at"] = m["cleared_at"]
     inc.setdefault("mayday_history", []).append(m)
     inc["mayday"] = None
-    return await save(inc, user, entry("mayday", "MAYDAY CLEARED" + (f" — {m['resolution']}" if m["resolution"] else "") + (" — RIT out" if r.get("out_at") == m["cleared_at"] else ""), who(user)))
+    out_note = (" — " + ", ".join(f"RIT {t['n']}" for t in still_in) + " out") if still_in else ""
+    return await save(inc, user, entry("mayday", "MAYDAY CLEARED" + (f" — {m['resolution']}" if m["resolution"] else "") + out_note, who(user)))
 
 
-class RitDeploy(BaseModel):
+class RitTeamBody(BaseModel):
+    team: Optional[int] = None
     air_min: Optional[int] = None
+
+
+def rit_teams(m: dict) -> list:
+    """Numbered RIT teams on a Mayday (RIT 1, RIT 2, …). Each carries its own entry/exit time and air clock."""
+    return m.setdefault("rit_teams", [])
+
+
+def rit_inside(m: dict) -> list:
+    return [t for t in rit_teams(m) if t.get("deployed_at") and not t.get("out_at")]
 
 
 def rit_mins(r: dict, until: str) -> int:
@@ -1606,36 +1617,43 @@ def rit_mins(r: dict, until: str) -> int:
 
 
 @router.post("/incidents/{incident_id}/mayday/rit/deploy")
-async def rit_deploy(incident_id: str, data: RitDeploy, user: dict = Depends(require_role(OFFICERS))):
-    """RIT makes entry on the Mayday — logs the entry time and starts the department's RIT air clock (if enabled)."""
+async def rit_deploy(incident_id: str, data: RitTeamBody = Body(RitTeamBody()), user: dict = Depends(require_role(OFFICERS))):
+    """A RIT team makes entry on the Mayday — logs the entry time and starts that team's air clock (if enabled).
+    No team number = the next team (RIT 1, then RIT 2, …); any number of teams can be inside at once."""
     inc = await load_incident(incident_id, user)
     m = inc.get("mayday")
     if not m or not m.get("active"):
         raise HTTPException(status_code=400, detail="Declare a Mayday first — RIT deploys on a Mayday")
-    prev = m.get("rit") or {}
-    if prev.get("deployed_at") and not prev.get("out_at"):
-        raise HTTPException(status_code=400, detail="RIT is already deployed")
+    teams = rit_teams(m)
+    n = data.team or (max([t["n"] for t in teams], default=0) + 1)
+    if n < 1 or n > 20:
+        raise HTTPException(status_code=400, detail="RIT team number must be 1–20")
+    if any(t["n"] == n for t in rit_inside(m)):
+        raise HTTPException(status_code=400, detail=f"RIT {n} is already inside")
     s = await get_settings(get_tenant_id(user))
     air = data.air_min if data.air_min else (s["rit_clock_min"] if s.get("rit_clock_enabled", True) else None)
     if air is not None and not 5 <= air <= 60:
         raise HTTPException(status_code=400, detail="RIT air clock must be 5–60 minutes")
-    if prev.get("deployed_at"):
-        m.setdefault("rit_history", []).append(prev)
-    m["rit"] = {"deployed_at": now_iso(), "air_min": air, "out_at": None, "by": who(user), "units": list(m.get("rit_units") or [])}
-    crews = f" — {', '.join(m['rit']['units'])}" if m["rit"]["units"] else ""
-    return await save(inc, user, entry("mayday", f"RIT DEPLOYED{crews} — " + (f"{air}-minute air clock started" if air else "air clock off"), who(user)))
+    teams.append({"n": n, "deployed_at": now_iso(), "air_min": air, "out_at": None, "by": who(user)})
+    return await save(inc, user, entry("mayday", f"RIT {n} DEPLOYED — " + (f"{air}-minute air clock started" if air else "air clock off"), who(user)))
 
 
 @router.post("/incidents/{incident_id}/mayday/rit/out")
-async def rit_out(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
+async def rit_out(incident_id: str, data: RitTeamBody = Body(RitTeamBody()), user: dict = Depends(require_role(OFFICERS))):
     inc = await load_incident(incident_id, user)
     m = inc.get("mayday")
-    r = (m or {}).get("rit") or {}
-    if not m or not m.get("active") or not r.get("deployed_at") or r.get("out_at"):
-        raise HTTPException(status_code=400, detail="RIT is not deployed")
+    if not m or not m.get("active"):
+        raise HTTPException(status_code=400, detail="No active Mayday")
+    inside = rit_inside(m)
+    if data.team:
+        inside = [t for t in inside if t["n"] == data.team]
+    if not inside:
+        raise HTTPException(status_code=400, detail=f"RIT {data.team} is not inside" if data.team else "No RIT team is inside")
+    if len(inside) > 1:
+        raise HTTPException(status_code=400, detail="Which team? " + " and ".join(f"RIT {t['n']}" for t in inside) + " are inside")
+    r = inside[0]
     r["out_at"] = now_iso()
-    crews = f" — {', '.join(r['units'])}" if r.get("units") else ""
-    return await save(inc, user, entry("mayday", f"RIT OUT{crews} — {rit_mins(r, r['out_at'])} min in", who(user)))
+    return await save(inc, user, entry("mayday", f"RIT {r['n']} OUT — {rit_mins(r, r['out_at'])} min in", who(user)))
 
 
 # ---------- unit in command / tactical priority ----------

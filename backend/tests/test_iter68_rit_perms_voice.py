@@ -117,20 +117,20 @@ def test_rit_voice_and_perms(H, board):
     # captain can deploy
     d = requests.post(f"{base}/mayday/rit/deploy", json={}, headers=H["cap"])
     assert d.status_code == 200, d.text
-    assert d.json()["mayday"]["rit"]["air_min"] == 15
-    again = requests.post(f"{base}/mayday/rit/deploy", json={}, headers=a)
-    assert again.status_code == 400 and "already deployed" in again.json()["detail"]
+    assert d.json()["mayday"]["rit_teams"][0]["air_min"] == 15
+    again = requests.post(f"{base}/mayday/rit/deploy", json={"team": 1}, headers=a)
+    assert again.status_code == 400 and "already inside" in again.json()["detail"]
     s = parse(a, iid, "Chief, status")
     blob = str(s).lower()
-    assert "rit" in blob and "deploy" in blob, s
+    assert "rit 1" in blob, s
     p = parse(a, iid, "RIT is out")
     assert [o["type"] for o in p.get("orders", [])] == ["tactical_rit_out"], p
     assert requests.post(f"{base}/mayday/rit/out", headers=H["ff"]).status_code == 403
     o = requests.post(f"{base}/mayday/rit/out", headers=H["lt"])
-    assert o.status_code == 200 and o.json()["mayday"]["rit"]["out_at"]
-    assert any(e["text"].startswith("RIT OUT") and "min in" in e["text"] for e in o.json()["timeline"])
+    assert o.status_code == 200 and o.json()["mayday"]["rit_teams"][0]["out_at"]
+    assert any(e["text"].startswith("RIT 1 OUT") and "min in" in e["text"] for e in o.json()["timeline"])
     # redeploy then clear auto-outs
     assert requests.post(f"{base}/mayday/rit/deploy", json={}, headers=a).status_code == 200
     c = requests.post(f"{base}/mayday/clear", json={"resolution": "found"}, headers=a).json()
-    assert c["mayday"] is None and c["timeline"][-1]["text"].endswith("RIT out")
+    assert c["mayday"] is None and c["timeline"][-1]["text"].endswith("RIT 2 out")
     assert requests.post(f"{base}/mayday/rit/out", headers=a).status_code == 400
