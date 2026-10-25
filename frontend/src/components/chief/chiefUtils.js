@@ -62,6 +62,8 @@ const executeTactical = async (api, o) => {
   if (o.type === 'tactical_check') return done((await api.post(`${base}/checks/complete`, { kind: o.kind, key: o.key })).data);
   if (o.type === 'tactical_strategy') return done((await api.patch(base, { strategy: o.strategy })).data, { ...nav, open: 'par' });
   if (o.type === 'tactical_mayday') { const { data } = await api.post(`${base}/mayday`, { unit_id: o.unit_id, member: o.member }); await api.post(`${base}/par/start`).catch(() => {}); return done(data, { ...nav, open: 'par' }); }
+  if (o.type === 'tactical_rit_deploy') return done((await api.post(`${base}/mayday/rit/deploy`, {})).data, nav);
+  if (o.type === 'tactical_rit_out') return done((await api.post(`${base}/mayday/rit/out`)).data, nav);
   if (o.type === 'tactical_command') return done((await api.post(`${base}/command`, { unit_id: o.unit_id })).data);
   if (o.type === 'tactical_tapout') { const { data } = await api.post(`${base}/tap-out`); return done(data, { announce: tapOutAnnouncement(data) }); }
   if (o.type === 'tactical_terminate') return done((await api.post(`${base}/terminate`)).data);

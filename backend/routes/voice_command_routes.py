@@ -139,11 +139,58 @@ def speakable(text: str) -> str:
 
 
 SPOKEN_WORDS = {"RIT": "ritt", "PAR": "par"}  # fireground acronyms said as words, never spelled out
+PRON_EDITORS = [UserRole.ADMIN, UserRole.BATTALION_CHIEF]
 
 
-def pronounce(text: str) -> str:
-    text = re.sub(r"\bR[.\- ]I[.\- ]T\b\.?", "ritt", text or "")
-    return re.sub(r"\b(RIT|PAR)\b", lambda m: SPOKEN_WORDS[m.group(1)], text)
+def pronounce(text: str, custom: list = ()) -> str:
+    """Department say-it-like-this list first (longest match wins), then the built-in fireground words."""
+    text = text or ""
+    for it in sorted(custom, key=lambda i: -len(i.get("word", ""))):
+        w = (it.get("word") or "").strip()
+        if w:
+            text = re.sub(r"(?<!\w)" + re.escape(w) + r"(?!\w)", lambda m, s=it.get("say", ""): s, text, flags=re.I)
+    custom_words = {(it.get("word") or "").strip().lower() for it in custom}
+    if "rit" not in custom_words:
+        text = re.sub(r"\bR[.\- ]I[.\- ]T\b\.?", "ritt", text)
+    return re.sub(r"\b(RIT|PAR)\b", lambda m: m.group(1) if m.group(1).lower() in custom_words else SPOKEN_WORDS[m.group(1)], text)
+
+
+async def tenant_pronunciations(tenant_id: Optional[str]) -> list:
+    doc = await db.chief_pronunciations.find_one({"tenant_id": tenant_id}, {"_id": 0, "items": 1})
+    return (doc or {}).get("items", [])
+
+
+class PronunciationItem(BaseModel):
+    word: str
+    say: str
+
+
+class PronunciationList(BaseModel):
+    items: List[PronunciationItem]
+
+
+@router.get("/pronunciations")
+async def read_pronunciations(current_user: dict = Depends(get_current_user)):
+    return {"items": await tenant_pronunciations(get_tenant_id(current_user)), "can_edit": current_user.get("role") in PRON_EDITORS}
+
+
+@router.put("/pronunciations")
+async def write_pronunciations(data: PronunciationList, current_user: dict = Depends(require_role(PRON_EDITORS))):
+    """Department-wide list of words Chief must say a certain way (unit names, streets, chemicals)."""
+    if len(data.items) > 200:
+        raise HTTPException(status_code=400, detail="Keep the list under 200 words")
+    seen, items = set(), []
+    for it in data.items:
+        word, say = it.word.strip()[:40], it.say.strip()[:80]
+        if not word or not say:
+            raise HTTPException(status_code=400, detail="Each entry needs the word and how to say it")
+        if word.lower() in seen:
+            continue
+        seen.add(word.lower())
+        items.append({"id": str(uuid.uuid4()), "word": word, "say": say})
+    tenant_id = get_tenant_id(current_user)
+    await db.chief_pronunciations.update_one({"tenant_id": tenant_id}, {"$set": {"tenant_id": tenant_id, "items": items, "updated_at": datetime.now(timezone.utc).isoformat(), "updated_by": current_user.get("name")}}, upsert=True)
+    return {"items": items, "can_edit": True}
 
 
 
@@ -272,6 +319,8 @@ TACTICAL WORKSHEET (ICS command board) orders — only when the officer is talki
 - {{"type":"tactical_check", "kind", "key"}}  — a WORKSHEET CHECKLIST item (not a benchmark) the officer reports done; kind/key must come from the CHECKLIST block below. {CHECK_WORDS} If the words match both a benchmark and a checklist item, prefer the benchmark only when they say "benchmark"; otherwise emit the checklist item.
 - {{"type":"tactical_strategy", "strategy":"offensive"|"defensive"|"transitional"}}  — "go defensive", "switch to offensive"
 - {{"type":"tactical_mayday", "unit_id"|null, "member": string|null}}  — "mayday", "mayday Engine 10", "mayday, firefighter Lopez down"
+- {{"type":"tactical_rit_deploy"}}  — "RIT deployed", "RIT is deployed / going in / making entry", "deploy RIT", "send in RIT" (logs the RIT entry time and starts the RIT air clock; needs an active Mayday). NOT a tactical_assign.
+- {{"type":"tactical_rit_out"}}  — "RIT out", "RIT is out", "RIT clear", "RIT exited / has exited", "RIT out with the firefighter" (logs the exit and stops the air clock). NOT a tactical_release.
 - {{"type":"tactical_command", "unit_id"}}  — "Engine 11 assume command", "Engine 11 has command", "put Ladder 10 in command"
 - {{"type":"tactical_tapout"}}  — "tap out", "fire is out", "fire's knocked down / extinguished" (fire stopped; crews stay on scene, clock keeps running)
 - {{"type":"tactical_terminate"}}  — "terminate command", "incident is over", "close the incident", "all units released" (stops the clock and closes the board)
@@ -451,6 +500,21 @@ def mvc_detail(m: dict) -> str:
     return f"\nMVC DETAIL — VEHICLES:\n{vehs}\nHAZARD CHECKLIST: {hz_s}.{' EMERGENCY OVERRIDE ACTIVE: ' + str(ov.get('reason') or '') if ov else ''}\nBLOCKING: {bl_s}. AIR MEDICAL / LZ: {lz_s}.\n"
 
 
+def mayday_note(t: dict) -> str:
+    m = t.get("mayday") or {}
+    if not m.get("active"):
+        return ""
+    r = m.get("rit") or {}
+    whom = m.get("unit_name") or m.get("member") or "unknown unit"
+    if r.get("deployed_at") and not r.get("out_at"):
+        rit = f" RIT DEPLOYED at {_hm(r['deployed_at'])} ({_mins_since(r['deployed_at'])} min in" + (f", {r['air_min']}-min air clock)" if r.get("air_min") else ", air clock off)")
+    elif r.get("out_at"):
+        rit = f" RIT OUT at {_hm(r['out_at'])}."
+    else:
+        rit = " RIT activated, not yet deployed."
+    return f" MAYDAY ACTIVE — {whom} since {_hm(m.get('declared_at'))}.{rit}"
+
+
 def tactical_block(ctx: dict) -> str:
     t = ctx.get("tactical")
     mode = ("FIREGROUND MODE: the officer is standing on the Tactical Worksheet for THIS incident. Interpret EVERY order as a fireground order (tactical_*) for this incident only — "
@@ -495,7 +559,7 @@ def tactical_block(ctx: dict) -> str:
         checks = "\nCHECKLIST (tactical_check kind/key pairs):\n" + "\n".join(lines) + "\n"
     return mode + (f"TACTICAL WORKSHEET — ACTIVE command board #{t.get('number')} ({t.get('incident_type') or 'incident'}) at {t.get('address') or 'unknown address'} (incident_id={t['id']}), IC {t.get('ic_name') or '-'}{' — ' + t['command_unit']['name'] + ' holds command since ' + _hm(t['command_unit'].get('since')) if (t.get('command_unit') or {}).get('name') else ''}, "
             f"{'alarm level ' + str(t['alarm_level']) + ', ' if t.get('alarm_level') else ''}elapsed {str(elapsed) + ' min' if elapsed is not None else 'timer not started'}, strategy {t.get('strategy') or 'not set'}, current priority {t.get('priority_focus') or 'not set'}, "
-            f"command post {t.get('command_post') or '-'}, tactical channel {t.get('tactical_channel') or '-'}.\nBENCHMARKS DONE: {marks_at}.\nBENCHMARKS OPEN: {open_marks}.{' A PAR IS IN PROGRESS.' if open_par else ''}{' MAYDAY ACTIVE.' if (t.get('mayday') or {}).get('active') else ''}{' TAPPED OUT at ' + _hm(t['tapped_out_at']) + ' (fire stopped, crews still on scene).' if t.get('tapped_out_at') else ''}\nGROUPS:\n{groups}\nUNITS:\n{units}\n{mvc}{checks}RECENT TIMELINE:\n{recent}\nAll clock times on this board are department local time — say them as-is, never add 'UTC'."
+            f"command post {t.get('command_post') or '-'}, tactical channel {t.get('tactical_channel') or '-'}.\nBENCHMARKS DONE: {marks_at}.\nBENCHMARKS OPEN: {open_marks}.{' A PAR IS IN PROGRESS.' if open_par else ''}{mayday_note(t)}{' TAPPED OUT at ' + _hm(t['tapped_out_at']) + ' (fire stopped, crews still on scene).' if t.get('tapped_out_at') else ''}\nGROUPS:\n{groups}\nUNITS:\n{units}\n{mvc}{checks}RECENT TIMELINE:\n{recent}\nAll clock times on this board are department local time — say them as-is, never add 'UTC'."
             "Questions about ANYTHING on this worksheet ('what product are we dealing with', 'what's the ERG guide', 'what are the isolation distances', 'who is in the hot zone', 'how much air does entry one have', 'is anyone waiting on decon', 'what PPE level', 'who is in fire attack', 'how many units on scene', 'what benchmarks are open', 'what's our priority', 'how long has patient one been trapped', 'is the battery disconnected', 'what happened last') => intent question, answered ONLY from this block (never guess; if it isn't on the worksheet say it isn't logged yet). "
             "'Chief, status' / 'status report' / 'give me a status' / 'where are we' / 'sitrep' => intent question with a spoken STATUS READBACK (4-8 short sentences, radio style): incident type + elapsed time, strategy/priority, benchmarks OPEN (then the last one done), units by group, then board specifics — hazmat: product + ERG guide, teams IN the hot zone with air left, anyone WAITING ON DECON (minutes), PPE level; MVC: patients still entrapped with minutes trapped, open critical hazards; any PAR in progress or MAYDAY first. Finish with the open items, not a question.")
 
@@ -532,6 +596,20 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
     units = {u["id"]: u for u in t.get("units", [])}
     groups = {g["id"]: g for g in t.get("groups", [])}
     ulabel = lambda u: f"{u.get('agency') + ' ' if u.get('agency') else ''}{u['name']}"
+    if typ in ("tactical_rit_deploy", "tactical_rit_out"):
+        m = t.get("mayday") or {}
+        if not m.get("active"):
+            return {"type": "invalid", "problem": "There is no active Mayday — RIT deploys on a Mayday. Say “mayday” first."}
+        r = m.get("rit") or {}
+        going = bool(r.get("deployed_at")) and not r.get("out_at")
+        crews = ", ".join(m.get("rit_units") or []) or "RIT"
+        if typ == "tactical_rit_deploy":
+            if going:
+                return {"type": "invalid", "problem": f"RIT is already deployed (since {_hm(r['deployed_at'])}). Say “RIT out” when they exit."}
+            return {**base, "type": "tactical_rit_deploy", "summary": f"RIT DEPLOYED — {crews} — log entry time, start the RIT air clock"}
+        if not going:
+            return {"type": "invalid", "problem": "RIT is not deployed right now."}
+        return {**base, "type": "tactical_rit_out", "summary": f"RIT OUT — {crews} — log exit time, stop the air clock"}
     if typ in ("tactical_assign", "tactical_release", "tactical_mayday", "tactical_command"):
         u = units.get(o.get("unit_id"))
         if typ != "tactical_mayday" and not u:
@@ -919,7 +997,7 @@ async def speak(data: SpeakRequest, current_user: dict = Depends(get_current_use
     """Any rank: watchers of a live board hear Chief's Mayday call-outs too. Returns a WAV already boosted to the
     requested level with a silent lead-in, so the browser can play it through a plain <audio> element (most reliable on iOS)."""
     from emergentintegrations.llm.openai import OpenAITextToSpeech
-    text = pronounce(data.text.strip()[:1200])
+    text = pronounce(data.text.strip()[:1200], await tenant_pronunciations(get_tenant_id(current_user)))
     if not text:
         raise HTTPException(status_code=400, detail="Nothing to say")
     try:

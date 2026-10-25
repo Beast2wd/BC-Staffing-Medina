@@ -47,6 +47,32 @@ export const MaydayDialog = ({ open, onOpenChange, incident, act, onDeclared }) 
   );
 };
 
+// RIT entry clock on the Mayday banner: "RIT deployed" logs entry + starts the air clock, "RIT out" stops it.
+export const RitClock = ({ m, act }) => {
+  const r = m.rit;
+  const going = !!r?.deployed_at && !r.out_at;
+  if (!going) {
+    return (
+      <div className="flex items-center justify-between gap-2" data-testid="rit-clock-idle">
+        {r?.out_at ? <span className="text-xs text-emerald-200">RIT out at {fmtClock(r.out_at)} after {Math.max(1, Math.round(elapsedSec(r.deployed_at, r.out_at) / 60))} min</span> : <span className="text-xs text-amber-200/80">RIT not yet deployed</span>}
+        <Button size="sm" onClick={() => act('post', '/mayday/rit/deploy', {})} className="h-9 bg-amber-600 hover:bg-amber-500 font-heading uppercase tracking-wider" data-testid="rit-deploy-btn"><ShieldAlert className="h-4 w-4 mr-1" /> RIT deployed</Button>
+      </div>
+    );
+  }
+  const inSec = elapsedSec(r.deployed_at);
+  const left = r.air_min ? r.air_min * 60 - inSec : null;
+  const expired = left != null && left <= 0;
+  return (
+    <div className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 ${expired ? 'border-red-300 bg-red-600/50 animate-pulse' : 'border-amber-400/60 bg-black/30'}`} data-testid="rit-clock">
+      <div>
+        <p className="font-heading uppercase tracking-wide text-amber-200 text-xs leading-none">RIT in <span className="text-xl text-white tabular-nums" data-testid="rit-clock-elapsed">{fmtElapsed(inSec)}</span></p>
+        <p className="text-xs text-amber-100/90 mt-1" data-testid="rit-clock-air">{left == null ? 'Air clock off' : expired ? `AIR CLOCK EXPIRED — ${Math.floor(-left / 60)} min over` : `${fmtElapsed(left)} air left of ${r.air_min} min`}{r.units?.length ? ` · ${r.units.join(', ')}` : ''}</p>
+      </div>
+      <Button size="sm" variant="outline" onClick={() => act('post', '/mayday/rit/out')} className="h-9 border-emerald-400/60 text-emerald-200 hover:bg-emerald-500/10 font-heading uppercase tracking-wider" data-testid="rit-out-btn">RIT out</Button>
+    </div>
+  );
+};
+
 // Accountability lock-in while a Mayday is active.
 export const MaydayBanner = ({ incident, act, onRunPar }) => {
   const m = incident.mayday;
@@ -74,7 +100,8 @@ export const MaydayBanner = ({ incident, act, onRunPar }) => {
             </p>
           </div>
         </div>
-        <div className="flex flex-col gap-2 min-w-[220px]">
+        <div className="flex flex-col gap-2 min-w-[260px]">
+          <RitClock m={m} act={act} />
           <Button onClick={onRunPar} className="bg-fuchsia-600 hover:bg-fuchsia-500 font-heading uppercase tracking-wider h-11" data-testid="mayday-par-btn"><ClipboardCheck className="h-4 w-4 mr-2" /> PAR all units</Button>
           <div className="flex gap-1">
             <Input value={resolution} onChange={e => setResolution(e.target.value)} placeholder="Resolution (member located…)" className="h-10 bg-black/30" data-testid="mayday-resolution-input" />

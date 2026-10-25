@@ -24,6 +24,7 @@ import { PriorityPrompt, boardKind } from '../../components/tactical/PriorityPro
 import { BoardSketch } from '../../components/tactical/BoardSketch';
 import { PrintWorksheet } from '../../components/tactical/PrintWorksheet';
 import { MaydayAlert } from '../../components/tactical/MaydayAlert';
+import { RitAlert } from '../../components/tactical/RitAlert';
 import { IrpgPhone } from '../../components/tactical/IrpgPhone';
 import { WeatherReminder } from '../../components/tactical/WeatherReminder';
 import { WeatherBlock } from '../../components/tactical/WeatherBlock';
@@ -106,6 +107,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       {!isBrush(incident) && !isHazmat(incident) && <WeatherBlock incident={incident} act={act} />}
       {boardKind(incident) && <PriorityPrompt incident={incident} act={act} />}
       <MaydayAlert incident={incident} />
+      <RitAlert incident={incident} settings={settings} />
       <div className="flex gap-3 overflow-x-auto pb-3 items-stretch min-h-[60vh]" data-testid="board-columns">
         <AvailablePanel units={incident.units} groups={groups} onMove={move} onCommand={command} onTask={setTask} commandUnitId={commandUnitId} drag={drag} act={act} disabled={ro} />
         {visibleGroups.map(g => (

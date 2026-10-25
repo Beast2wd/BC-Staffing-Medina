@@ -18,6 +18,7 @@ export const onChiefSpeaking = (cb) => { speakListeners.add(cb); cb(speakingNow 
 export const holdMic = () => { notifySpeaking(true); let done = false; return () => { if (!done) { done = true; notifySpeaking(false); } }; };
 // Chief voice volume (user preference, mirrored in localStorage so every hook instance picks it up instantly).
 export const CHIEF_VOLUMES = { normal: 1.3, loud: 1.9, bay: 2.8 };
+export const clearTtsCache = () => ttsCache.clear();
 const volumeKey = () => { try { return localStorage.getItem('chief_voice_volume') || 'loud'; } catch { return 'loud'; } };
 export const setChiefVolume = (level) => { if (CHIEF_VOLUMES[level]) { try { localStorage.setItem('chief_voice_volume', level); } catch { /* private mode */ } } };
 export const getChiefVolume = () => (CHIEF_VOLUMES[volumeKey()] ? volumeKey() : 'loud');

@@ -58,7 +58,7 @@ def new_hazmat_state() -> dict:
 
 def new_mvc_state() -> dict:
     return {"vehicles": [], "patients": [], "hazards": {}, "hazard_override": None, "override_log": [], "blocking": {}, "lz": {}}
-DEFAULT_SETTINGS = {"par_interval_min": 30, "default_template": "standard", "custom_groups": []}
+DEFAULT_SETTINGS = {"par_interval_min": 30, "default_template": "standard", "custom_groups": [], "rit_clock_enabled": True, "rit_clock_min": 15, "rit_callouts_enabled": True}
 STRATEGIES = {"offensive", "defensive", "transitional"}
 
 
@@ -147,6 +147,9 @@ class SettingsUpdate(BaseModel):
     par_interval_min: Optional[int] = None
     default_template: Optional[str] = None
     custom_groups: Optional[List[str]] = None
+    rit_clock_enabled: Optional[bool] = None
+    rit_clock_min: Optional[int] = None
+    rit_callouts_enabled: Optional[bool] = None
 
 
 @router.get("/settings")
@@ -161,6 +164,8 @@ async def write_settings(data: SettingsUpdate, user: dict = Depends(require_role
         raise HTTPException(status_code=400, detail="PAR interval must be 10–120 minutes in steps of 10")
     if "default_template" in upd and upd["default_template"] not in TEMPLATES and upd["default_template"] != "custom":
         raise HTTPException(status_code=400, detail="Unknown template")
+    if "rit_clock_min" in upd and not 5 <= upd["rit_clock_min"] <= 60:
+        raise HTTPException(status_code=400, detail="RIT air clock must be 5–60 minutes")
     tenant_id = get_tenant_id(user)
     await db.tactical_settings.update_one({"tenant_id": tenant_id}, {"$set": {**upd, "tenant_id": tenant_id, "updated_at": now_iso(), "updated_by": who(user)}}, upsert=True)
     return {**await get_settings(tenant_id), "templates": TEMPLATES}
@@ -1584,9 +1589,53 @@ async def clear_mayday(incident_id: str, data: MaydayClear, user: dict = Depends
     if not m or not m.get("active"):
         return public(inc)
     m["active"], m["cleared_at"], m["resolution"] = False, now_iso(), data.resolution.strip() or None
+    r = m.get("rit") or {}
+    if r.get("deployed_at") and not r.get("out_at"):
+        r["out_at"] = m["cleared_at"]
     inc.setdefault("mayday_history", []).append(m)
     inc["mayday"] = None
-    return await save(inc, user, entry("mayday", "MAYDAY CLEARED" + (f" — {m['resolution']}" if m["resolution"] else ""), who(user)))
+    return await save(inc, user, entry("mayday", "MAYDAY CLEARED" + (f" — {m['resolution']}" if m["resolution"] else "") + (" — RIT out" if r.get("out_at") == m["cleared_at"] else ""), who(user)))
+
+
+class RitDeploy(BaseModel):
+    air_min: Optional[int] = None
+
+
+def rit_mins(r: dict, until: str) -> int:
+    return round((datetime.fromisoformat(until) - datetime.fromisoformat(r["deployed_at"])).total_seconds() / 60)
+
+
+@router.post("/incidents/{incident_id}/mayday/rit/deploy")
+async def rit_deploy(incident_id: str, data: RitDeploy, user: dict = Depends(require_role(OFFICERS))):
+    """RIT makes entry on the Mayday — logs the entry time and starts the department's RIT air clock (if enabled)."""
+    inc = await load_incident(incident_id, user)
+    m = inc.get("mayday")
+    if not m or not m.get("active"):
+        raise HTTPException(status_code=400, detail="Declare a Mayday first — RIT deploys on a Mayday")
+    prev = m.get("rit") or {}
+    if prev.get("deployed_at") and not prev.get("out_at"):
+        raise HTTPException(status_code=400, detail="RIT is already deployed")
+    s = await get_settings(get_tenant_id(user))
+    air = data.air_min if data.air_min else (s["rit_clock_min"] if s.get("rit_clock_enabled", True) else None)
+    if air is not None and not 5 <= air <= 60:
+        raise HTTPException(status_code=400, detail="RIT air clock must be 5–60 minutes")
+    if prev.get("deployed_at"):
+        m.setdefault("rit_history", []).append(prev)
+    m["rit"] = {"deployed_at": now_iso(), "air_min": air, "out_at": None, "by": who(user), "units": list(m.get("rit_units") or [])}
+    crews = f" — {', '.join(m['rit']['units'])}" if m["rit"]["units"] else ""
+    return await save(inc, user, entry("mayday", f"RIT DEPLOYED{crews} — " + (f"{air}-minute air clock started" if air else "air clock off"), who(user)))
+
+
+@router.post("/incidents/{incident_id}/mayday/rit/out")
+async def rit_out(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    m = inc.get("mayday")
+    r = (m or {}).get("rit") or {}
+    if not m or not m.get("active") or not r.get("deployed_at") or r.get("out_at"):
+        raise HTTPException(status_code=400, detail="RIT is not deployed")
+    r["out_at"] = now_iso()
+    crews = f" — {', '.join(r['units'])}" if r.get("units") else ""
+    return await save(inc, user, entry("mayday", f"RIT OUT{crews} — {rit_mins(r, r['out_at'])} min in", who(user)))
 
 
 # ---------- unit in command / tactical priority ----------

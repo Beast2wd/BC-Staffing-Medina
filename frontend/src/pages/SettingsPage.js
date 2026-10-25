@@ -6,6 +6,7 @@ import { Label } from '../components/ui/label';
 import { Button } from '../components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { ChiefVolumeSetting } from '../components/chief/ChiefVolumeSetting';
+import { ChiefPronunciations } from '../components/chief/ChiefPronunciations';
 import { useSettings } from '../contexts/SettingsContext';
 import { useAuth } from '../context/AuthContext';
 import { useWebSocket } from '../contexts/WebSocketContext';
@@ -201,6 +202,7 @@ export const SettingsPage = () => {
                   </Select>
                 </div>
                 <ChiefVolumeSetting value={prefs.chief_voice_volume || 'loud'} onChange={(v) => savePrefs({ chief_voice_volume: v }, `Chief voice set to ${v === 'bay' ? 'apparatus bay' : v}`)} />
+                <ChiefPronunciations />
               </CardContent>
             </Card>
           )}

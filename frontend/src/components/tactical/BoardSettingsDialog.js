@@ -3,9 +3,11 @@ import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../ui/dialog';
 import { Button } from '../ui/button';
 import { Label } from '../ui/label';
+import { Switch } from '../ui/switch';
 import { useAuth } from '../../context/AuthContext';
 
 const PAR_STEPS = [10, 20, 30, 40, 50, 60];
+const RIT_STEPS = [10, 15, 20, 30, 45];
 
 // Department defaults (BC/admin) + this incident's PAR interval.
 export const BoardSettingsDialog = ({ open, onOpenChange, settings, onSettingsSaved, incident, act }) => {
@@ -13,19 +15,20 @@ export const BoardSettingsDialog = ({ open, onOpenChange, settings, onSettingsSa
   const canEditDept = ['admin', 'battalion_chief'].includes(user?.role);
   const [par, setPar] = useState(settings?.par_interval_min || 30);
   const [tpl, setTpl] = useState(settings?.default_template || 'standard');
+  const [rit, setRit] = useState({ enabled: settings?.rit_clock_enabled !== false, min: settings?.rit_clock_min || 15, callouts: settings?.rit_callouts_enabled !== false });
   const [incPar, setIncPar] = useState(incident?.par_interval_min || 30);
-  useEffect(() => { setPar(settings?.par_interval_min || 30); setTpl(settings?.default_template || 'standard'); }, [settings]);
+  useEffect(() => { setPar(settings?.par_interval_min || 30); setTpl(settings?.default_template || 'standard'); setRit({ enabled: settings?.rit_clock_enabled !== false, min: settings?.rit_clock_min || 15, callouts: settings?.rit_callouts_enabled !== false }); }, [settings]);
   useEffect(() => { setIncPar(incident?.par_interval_min || 30); }, [incident]);
 
   const saveDept = async () => {
-    try { const r = await api.put('/tactical/settings', { par_interval_min: par, default_template: tpl }); onSettingsSaved?.(r.data); toast.success('Department board defaults saved'); }
+    try { const r = await api.put('/tactical/settings', { par_interval_min: par, default_template: tpl, rit_clock_enabled: rit.enabled, rit_clock_min: rit.min, rit_callouts_enabled: rit.callouts }); onSettingsSaved?.(r.data); toast.success('Department board defaults saved'); }
     catch (e) { toast.error(e?.response?.data?.detail || 'Could not save settings'); }
   };
   const saveIncident = async () => { if (await act('patch', '', { par_interval_min: incPar })) toast.success(`PAR every ${incPar} min for this incident`); };
 
-  const Steps = ({ value, onChange, testPrefix }) => (
+  const Steps = ({ value, onChange, testPrefix, steps = PAR_STEPS }) => (
     <div className="flex flex-wrap gap-2">
-      {PAR_STEPS.map(n => <button key={n} type="button" onClick={() => onChange(n)} data-testid={`${testPrefix}-${n}`} className={`h-10 w-14 rounded-md border font-heading text-lg ${value === n ? 'bg-fuchsia-600 border-fuchsia-500 text-white' : 'border-input hover:bg-muted'}`}>{n}</button>)}
+      {steps.map(n => <button key={n} type="button" onClick={() => onChange(n)} data-testid={`${testPrefix}-${n}`} className={`h-10 w-14 rounded-md border font-heading text-lg ${value === n ? 'bg-fuchsia-600 border-fuchsia-500 text-white' : 'border-input hover:bg-muted'}`}>{n}</button>)}
     </div>
   );
 
@@ -56,6 +59,17 @@ export const BoardSettingsDialog = ({ open, onOpenChange, settings, onSettingsSa
             <Label>Default board layout</Label>
             <div className="flex gap-2">
               {['standard', 'minimal'].map(k => <button key={k} type="button" disabled={!canEditDept} onClick={() => setTpl(k)} data-testid={`dept-template-${k}`} className={`rounded-md border px-3 py-2 text-sm capitalize ${tpl === k ? 'border-red-500 bg-red-500/10' : 'border-input hover:bg-muted'}`}>{k}</button>)}
+            </div>
+          </div>
+          <div className="space-y-2 border-t border-input pt-3">
+            <div className="flex items-center justify-between gap-2">
+              <Label>RIT air clock on “RIT deployed”</Label>
+              <Switch checked={rit.enabled} disabled={!canEditDept} onCheckedChange={(c) => setRit(s => ({ ...s, enabled: c }))} data-testid="dept-rit-clock-toggle" />
+            </div>
+            {rit.enabled && <Steps value={rit.min} onChange={canEditDept ? (n) => setRit(s => ({ ...s, min: n })) : () => {}} testPrefix="dept-rit" steps={RIT_STEPS} />}
+            <div className="flex items-center justify-between gap-2">
+              <Label className="text-sm text-muted-foreground">Chief calls out “RIT 5 minutes in…” every 5 minutes</Label>
+              <Switch checked={rit.callouts} disabled={!canEditDept} onCheckedChange={(c) => setRit(s => ({ ...s, callouts: c }))} data-testid="dept-rit-callouts-toggle" />
             </div>
           </div>
           {canEditDept ? <Button size="sm" variant="outline" onClick={saveDept} data-testid="dept-settings-save">Save department defaults</Button>
