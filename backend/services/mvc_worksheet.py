@@ -9,7 +9,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import inch
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from services.hazmat_worksheet import B, GRID, H, S, T, TZ, box, check, clock, ic_line
+from services.hazmat_worksheet import B, GRID, H, S, T, TZ, order_bench, box, check, clock, ic_line
 
 BLUE = colors.HexColor("#1d4ed8")
 BENCH = [("sizeup", "On scene / size-up", "< 2 min"), ("stabilized", "Vehicle stabilized", "< 5 min"), ("access", "Patient access achieved", "< 5 min"),
@@ -51,7 +51,7 @@ def build_mvc_worksheet(inc: dict, tz_min: int = 0, sheets: Optional[list] = Non
     el.append(Spacer(1, 4))
     # 1 benchmarks + 2 hazards side by side
     half = W / 2
-    bench_rows = [[check(bm.get(k), f"{lbl} <font color='#6b7280'>{tgt}</font>" if tgt else lbl)] for k, lbl, tgt in BENCH]
+    bench_rows = [[check(bm.get(k), f"{lbl} <font color='#6b7280'>{tgt}</font>" if tgt else lbl)] for k, lbl, tgt in order_bench(BENCH, inc.get("_bench_order"))]
     bench_t = Table([[head("1 · TIME &amp; BENCHMARK TRACKING", half - 2)]] + bench_rows, colWidths=[half - 2], style=TableStyle([("GRID", (0, 1), (-1, -1), 0.4, colors.HexColor("#9ca3af")), ("LEFTPADDING", (0, 0), (-1, -1), 2), ("TOPPADDING", (0, 1), (-1, -1), 1.8), ("BOTTOMPADDING", (0, 1), (-1, -1), 1.8)]))
     ov = m.get("hazard_override")
     haz_rows = [[check(hz.get(k), lbl)] for k, lbl in HAZARDS]

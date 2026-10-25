@@ -4,20 +4,6 @@ import { toast } from 'sonner';
 import { Input } from '../ui/input';
 import { useAuth } from '../../context/AuthContext';
 
-const hwy = (d) => d.table3?.find(r => /highway/i.test(r.container)) || d.table3?.[0];
-const fmtSmall = (d) => {
-  if (!d?.small) return '';
-  const large = /table 3/i.test(d.large?.isolate || '') && d.table3?.length ? `Large spill: see Table 3 (hwy tank ${hwy(d).isolate}, rail car ${d.table3.find(r => /rail/i.test(r.container))?.isolate || hwy(d).isolate})` : `Large spill: isolate ${d.large?.isolate || '—'}`;
-  return `Small spill: isolate ${d.small.isolate} all directions · ${large}`;
-};
-const fmtProtect = (d) => {
-  if (!d?.small) return '';
-  const large = d.large?.day?.toLowerCase().includes('table 3') && d.table3?.length
-    ? `Large (Table 3, hwy tank, moderate wind): ${hwy(d).day.moderate} day / ${hwy(d).night.moderate} night`
-    : `Large: ${d.large?.day || '—'} day / ${d.large?.night || '—'} night`;
-  return `Small: ${d.small.day} day / ${d.small.night} night downwind · ${large}`;
-};
-
 // Product / UN # field with ERG 2024 lookup: pick a match and the guide, isolation and protective-action distances fill in for the IC.
 export const ErgLookup = ({ h, act, closed }) => {
   const { api } = useAuth();
@@ -34,33 +20,26 @@ export const ErgLookup = ({ h, act, closed }) => {
     if (val.trim().length < 2) return;
     t.current = setTimeout(() => api.get('/tactical/erg/search', { params: { q: val } }).then(r => setHits(r.data)).catch(() => setHits([])), 250);
   };
-  const pick = async (m) => {
-    setOpen(false); setBusy(true);
+  const tz = -new Date().getTimezoneOffset();
+  // Saving the product makes the server fill UN, guide and Table 1 distances (day/night by the clock) when it matches one ERG material.
+  const saveProduct = async (text) => {
+    setBusy(true);
     try {
-      const r = await api.get(`/tactical/erg/${m.un}`);
-      const d = r.data, dist = d.distances || {};
-      const product = `${m.name} · UN ${m.un}`;
-      setV(product);
-      await act('patch', '/hazmat/field', { section: 'material', field: 'product', text: product });
-      await act('patch', '/hazmat/field', { section: 'material', field: 'un', text: m.un });
-      await act('patch', '/hazmat/field', { section: 'material', field: 'guide', text: `ERG Guide ${d.guide} — ${d.guide_title}${d.tih ? ' · TIH / PIH' : ''}` });
-      if (dist.small) {
-        await act('patch', '/hazmat/field', { section: 'zones', field: 'isolation', text: fmtSmall(dist) });
-        await act('patch', '/hazmat/field', { section: 'zones', field: 'protective', text: fmtProtect(dist) });
-        toast.success(`ERG Guide ${d.guide} + Table 1 distances filled in for UN ${m.un}`);
-      } else {
-        toast.success(`ERG Guide ${d.guide} filled in — no green-page distances for UN ${m.un}; use the guide's Public Safety section`);
-      }
-    } catch { toast.error('ERG lookup failed — fill the fields by hand'); }
-    finally { setBusy(false); }
+      const inc = await act('patch', `/hazmat/field?tz=${tz}`, { section: 'material', field: 'product', text });
+      const mat = inc?.hazmat?.material || {};
+      if (inc && mat.un && inc.hazmat?.zones?.isolation) toast.success(`${mat.guide} + Table 1 distances filled in for UN ${mat.un}`);
+      else if (inc && mat.un) toast.success(`${mat.guide} filled in — no green-page distances for UN ${mat.un}; use the guide's Public Safety section`);
+      else if (inc && text.trim()) toast.message('Product saved', { description: 'No single ERG match — pick one from the list to fill the guide and distances.' });
+    } finally { setBusy(false); }
   };
+  const pick = (m) => { setOpen(false); const product = `${m.name} · UN ${m.un}`; setV(product); saveProduct(product); };
   return (
     <div className="relative sm:col-span-2" data-testid="hz-erg">
       <label className="space-y-0.5 text-xs">
         <span className="font-heading uppercase tracking-wide text-muted-foreground">Product name / UN # <span className="normal-case text-sky-300">— type a UN number or name for ERG lookup</span></span>
         <div className="relative">
           <Search className="pointer-events-none absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input value={v} disabled={closed} placeholder="e.g. 1005 or anhydrous ammonia" onChange={e => onChange(e.target.value)} onFocus={() => hits.length && setOpen(true)} onBlur={() => { setTimeout(() => setOpen(false), 150); if (v !== saved) act('patch', '/hazmat/field', { section: 'material', field: 'product', text: v }); }} className="h-9 pl-8 text-sm" data-testid="hz-material-product" />
+          <Input value={v} disabled={closed} placeholder="e.g. 1005 or anhydrous ammonia" onChange={e => onChange(e.target.value)} onFocus={() => hits.length && setOpen(true)} onBlur={() => { setTimeout(() => setOpen(false), 150); if (v !== saved) saveProduct(v); }} className="h-9 pl-8 text-sm" data-testid="hz-material-product" />
           {busy && <Loader2 className="absolute right-2 top-2.5 h-4 w-4 animate-spin text-sky-300" />}
         </div>
       </label>

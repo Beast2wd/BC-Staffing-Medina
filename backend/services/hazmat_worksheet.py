@@ -51,6 +51,14 @@ def head(text, span):
     return Table([[Paragraph(text, H)]], colWidths=[span], style=TableStyle([("BACKGROUND", (0, 0), (-1, -1), GOLD), ("TOPPADDING", (0, 0), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5), ("LEFTPADDING", (0, 0), (-1, -1), 3)]))
 
 
+def order_bench(bench: list, order) -> list:
+    """Department benchmark order (keys) applied to a worksheet's benchmark tuples; unknown keys keep default position."""
+    if not order:
+        return list(bench)
+    by = {b[0]: b for b in bench}
+    return [by[k] for k in order if k in by] + [b for b in bench if b[0] not in order]
+
+
 def bench_rows(bm: dict, bench: list) -> list:
     """Two-column benchmark grid, left column first; odd counts leave the last right cell blank."""
     rows = (len(bench) + 1) // 2
@@ -121,7 +129,7 @@ def build_hazmat_worksheet(inc: dict, tz_min: int = 0, erg: dict | None = None) 
     el.append(Table(rows, colWidths=[1.45 * inch, 0.45 * inch, 1.25 * inch, 0.5 * inch, 0.5 * inch, 0.6 * inch, 0.65 * inch, 0.7 * inch, 0.5 * inch, 0.9 * inch], style=GRID))
     el.append(Spacer(1, 3))
     # benchmarks + weather
-    bench_t = Table([[head("7 · BENCHMARKS (Eight-Step)", half - 2)]] + bench_rows(bm, BENCH),
+    bench_t = Table([[head("7 · BENCHMARKS (Eight-Step)", half - 2)]] + bench_rows(bm, order_bench(BENCH, inc.get("_bench_order"))),
                     colWidths=[half / 2 - 1, half / 2 - 1], style=TableStyle([("SPAN", (0, 0), (-1, 0)), ("GRID", (0, 1), (-1, -1), 0.4, colors.HexColor("#9ca3af")), ("LEFTPADDING", (0, 0), (-1, -1), 2), ("TOPPADDING", (0, 1), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 1), (-1, -1), 1.5)]))
     wx_rows = [[Paragraph(x, S) for x in ("Time", "Temp", "RH", "Wind", "Change")]]
     for w in (h.get("weather_log") or [])[-4:]:

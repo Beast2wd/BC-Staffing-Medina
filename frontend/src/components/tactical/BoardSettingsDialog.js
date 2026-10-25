@@ -4,6 +4,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Button } from '../ui/button';
 import { Label } from '../ui/label';
 import { Switch } from '../ui/switch';
+import { BenchmarkOrderEditor } from './BenchmarkOrderEditor';
+import { BENCH_BY_KIND, orderBench } from './BenchmarksBar';
+
+// Every board kind, every key — the server validates complete lists.
+const fullOrder = (order) => Object.fromEntries(Object.keys(BENCH_BY_KIND).map(k => [k, orderBench(BENCH_BY_KIND[k], order?.[k]).map(b => b[0])]));
 import { useAuth } from '../../context/AuthContext';
 
 const PAR_STEPS = [10, 20, 30, 40, 50, 60];
@@ -16,12 +21,13 @@ export const BoardSettingsDialog = ({ open, onOpenChange, settings, onSettingsSa
   const [par, setPar] = useState(settings?.par_interval_min || 30);
   const [tpl, setTpl] = useState(settings?.default_template || 'standard');
   const [rit, setRit] = useState({ enabled: settings?.rit_clock_enabled !== false, min: settings?.rit_clock_min || 15, callouts: settings?.rit_callouts_enabled !== false });
+  const [order, setOrder] = useState(settings?.benchmark_order || {});
   const [incPar, setIncPar] = useState(incident?.par_interval_min || 30);
-  useEffect(() => { setPar(settings?.par_interval_min || 30); setTpl(settings?.default_template || 'standard'); setRit({ enabled: settings?.rit_clock_enabled !== false, min: settings?.rit_clock_min || 15, callouts: settings?.rit_callouts_enabled !== false }); }, [settings]);
+  useEffect(() => { setPar(settings?.par_interval_min || 30); setTpl(settings?.default_template || 'standard'); setRit({ enabled: settings?.rit_clock_enabled !== false, min: settings?.rit_clock_min || 15, callouts: settings?.rit_callouts_enabled !== false }); setOrder(settings?.benchmark_order || {}); }, [settings]);
   useEffect(() => { setIncPar(incident?.par_interval_min || 30); }, [incident]);
 
   const saveDept = async () => {
-    try { const r = await api.put('/tactical/settings', { par_interval_min: par, default_template: tpl, rit_clock_enabled: rit.enabled, rit_clock_min: rit.min, rit_callouts_enabled: rit.callouts }); onSettingsSaved?.(r.data); toast.success('Department board defaults saved'); }
+    try { const r = await api.put('/tactical/settings', { par_interval_min: par, default_template: tpl, rit_clock_enabled: rit.enabled, rit_clock_min: rit.min, rit_callouts_enabled: rit.callouts, benchmark_order: fullOrder(order) }); onSettingsSaved?.(r.data); toast.success('Department board defaults saved'); }
     catch (e) { toast.error(e?.response?.data?.detail || 'Could not save settings'); }
   };
   const saveIncident = async () => { if (await act('patch', '', { par_interval_min: incPar })) toast.success(`PAR every ${incPar} min for this incident`); };
@@ -34,7 +40,7 @@ export const BoardSettingsDialog = ({ open, onOpenChange, settings, onSettingsSa
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg" data-testid="board-settings-dialog">
+      <DialogContent className="max-w-lg max-h-[92vh] overflow-y-auto" data-testid="board-settings-dialog">
         <DialogHeader>
           <DialogTitle className="font-heading uppercase tracking-wide">Board settings</DialogTitle>
           <DialogDescription>PAR prompts repeat for the whole incident at the chosen interval (steps of 10 minutes).</DialogDescription>
@@ -71,6 +77,9 @@ export const BoardSettingsDialog = ({ open, onOpenChange, settings, onSettingsSa
               <Label className="text-sm text-muted-foreground">Chief calls out “RIT 5 minutes in…” every 5 minutes</Label>
               <Switch checked={rit.callouts} disabled={!canEditDept} onCheckedChange={(c) => setRit(s => ({ ...s, callouts: c }))} data-testid="dept-rit-callouts-toggle" />
             </div>
+          </div>
+          <div className="border-t border-input pt-3">
+            <BenchmarkOrderEditor order={order} onChange={setOrder} disabled={!canEditDept} />
           </div>
           {canEditDept ? <Button size="sm" variant="outline" onClick={saveDept} data-testid="dept-settings-save">Save department defaults</Button>
             : <p className="text-xs text-muted-foreground">Battalion Chiefs and admins can change department defaults.</p>}

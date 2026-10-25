@@ -38,7 +38,11 @@ export const mvcHazardsMissing = (inc) => {
 export const hasWeather = (inc) => !!inc;
 // Weather log lives on the hazmat / brush state for those boards; every other board (structure fire, MVC) keeps it under incident.weather (reminders default off).
 export const wxOf = (inc) => (isHazmat(inc) ? inc?.hazmat : isBrush(inc) ? inc?.brush : inc?.weather || { weather_log: [], weather_reminders_off: true }) || { weather_log: [] };
-export const benchmarksFor = (inc) => (isBrush(inc) ? BRUSH_BENCHMARKS : isHazmat(inc) ? HAZMAT_BENCHMARKS : isMvc(inc) ? MVC_BENCHMARKS : BENCHMARKS);
+export const boardKind = (inc) => (isBrush(inc) ? 'brush' : isHazmat(inc) ? 'hazmat' : isMvc(inc) ? 'mvc' : 'structure');
+export const BENCH_BY_KIND = { structure: BENCHMARKS, hazmat: HAZMAT_BENCHMARKS, brush: BRUSH_BENCHMARKS, mvc: MVC_BENCHMARKS };
+// Department order (saved keys) first, then anything new in its default spot.
+export const orderBench = (list, order) => (order?.length ? [...order.map(k => list.find(b => b[0] === k)).filter(Boolean), ...list.filter(b => !order.includes(b[0]))] : list);
+export const benchmarksFor = (inc, settings) => orderBench(BENCH_BY_KIND[boardKind(inc)], settings?.benchmark_order?.[boardKind(inc)]);
 
 const isRitGroup = (name = '') => { const up = name.toUpperCase(); return ['RIT', 'RIC', 'FAST'].includes(up) || up.startsWith('RIT ') || up.startsWith('RIT/') || up.includes('RIT /') || up.includes('BACKUP'); };
 export const ritStaffed = (inc) => { const ids = new Set((inc.groups || []).filter(g => isRitGroup(g.name)).map(g => g.id)); return (inc.units || []).some(u => u.status === 'assigned' && ids.has(u.group_id)); };
@@ -65,7 +69,7 @@ const targetState = (incident, target) => {
 };
 
 // Tap to stamp a tactical benchmark (time + who); tap again to clear.
-export const BenchmarksBar = ({ incident, act }) => {
+export const BenchmarksBar = ({ incident, act, settings }) => {
   const done = Object.fromEntries((incident.benchmarks || []).map(b => [b.key, b]));
   const closed = incident.status !== 'active';
   const mvc = isMvc(incident);
@@ -73,7 +77,7 @@ export const BenchmarksBar = ({ incident, act }) => {
   useEffect(() => { if (ritVacant) toast.warning('RIT is vacant', { description: 'Assign another company to RIT.', id: 'rit-vacant' }); }, [ritVacant]);
   return (
     <div className="flex flex-wrap gap-2" data-testid="benchmarks-bar" data-brush={isBrush(incident) ? 'true' : 'false'} data-hazmat={isHazmat(incident) ? 'true' : 'false'} data-mvc={mvc ? 'true' : 'false'}>
-      {benchmarksFor(incident).map(([key, label, keys, target]) => {
+      {benchmarksFor(incident, settings).map(([key, label, keys, target]) => {
         const b = done[key];
         const blocker = !b && !closed ? benchmarkBlocker(incident, keys, key) : null;
         const tgt = !b && !closed ? targetState(incident, target) : null;

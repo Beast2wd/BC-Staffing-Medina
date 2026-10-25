@@ -7,7 +7,7 @@ from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from services.hazmat_worksheet import B, GRID, S, T, TZ, box, check, clock, head, ic_line
+from services.hazmat_worksheet import B, GRID, S, T, TZ, bench_rows, order_bench, box, check, clock, head, ic_line
 
 BENCH = [("recon", "Recon done"), ("life", "Life safety addressed"), ("anchor", "Anchor point established"), ("flanks", "All flanks contained"), ("mopup", "Mop-up done"), ("customer", "Customer OK")]
 CHECKLIST = [("iap", "IAP communicated"), ("staging", "Staging area established"), ("preplans", "Pre-plans / IRPG used"), ("weather", "Weather updates to all personnel"),
@@ -41,7 +41,7 @@ def build_brush_worksheet(inc: dict, tz_min: int = 0) -> bytes:
     el.append(Table([[Paragraph(f"<b>{i + 1}.</b> {w}", B) for i, w in enumerate(WATCH_OUTS)]], colWidths=[W / 4] * 4, style=GRID))
     el.append(Spacer(1, 3))
     # 2 benchmarks + 3 checklist
-    bench_t = Table([[head("2 · BENCHMARKS", half - 2)]] + [[check(bm.get(BENCH[i][0]), BENCH[i][1]), check(bm.get(BENCH[i + 3][0]), BENCH[i + 3][1])] for i in range(3)],
+    bench_t = Table([[head("2 · BENCHMARKS", half - 2)]] + bench_rows(bm, order_bench(BENCH, inc.get("_bench_order"))),
                     colWidths=[half / 2 - 1, half / 2 - 1], style=TableStyle([("SPAN", (0, 0), (-1, 0)), ("GRID", (0, 1), (-1, -1), 0.4, colors.HexColor("#9ca3af")), ("LEFTPADDING", (0, 0), (-1, -1), 2), ("TOPPADDING", (0, 1), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 1), (-1, -1), 1.5)]))
     chk_t = Table([[head("3 · WILDLAND CHECKLIST", half - 2)]] + [[check(checks.get(CHECKLIST[i][0]), CHECKLIST[i][1]), check(checks.get(CHECKLIST[i + 6][0]), CHECKLIST[i + 6][1])] for i in range(6)],
                   colWidths=[half / 2 - 1, half / 2 - 1], style=TableStyle([("SPAN", (0, 0), (-1, 0)), ("GRID", (0, 1), (-1, -1), 0.4, colors.HexColor("#9ca3af")), ("LEFTPADDING", (0, 0), (-1, -1), 2), ("TOPPADDING", (0, 1), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 1), (-1, -1), 1.5)]))

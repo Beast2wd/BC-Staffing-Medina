@@ -44,8 +44,8 @@ const Checklist = ({ brush, act, closed }) => (
 export const WeatherLog = ({ brush, act, closed, hint }) => {
   const [f, setF] = useState({ temp: '', rh: '', wind: '', change: '' });
   const [auto, setAuto] = useState(false);
-  const add = async () => { if (await act('post', '/brush/weather', f)) setF({ temp: '', rh: '', wind: '', change: '' }); };
-  const pull = async () => { setAuto(true); await act('post', '/brush/weather/auto'); setAuto(false); };
+  const add = async () => { if (await act('post', `/brush/weather?tz=${-new Date().getTimezoneOffset()}`, f)) setF({ temp: '', rh: '', wind: '', change: '' }); };
+  const pull = async () => { setAuto(true); await act('post', `/brush/weather/auto?tz=${-new Date().getTimezoneOffset()}`); setAuto(false); };
   const log = [...(brush.weather_log || [])].reverse();
   return (
     <div className="space-y-2" data-testid="brush-weather">

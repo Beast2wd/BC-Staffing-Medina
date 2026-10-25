@@ -5,8 +5,8 @@ from pathlib import Path
 import os
 import re
 from pydantic import BaseModel
-from typing import Optional, List
-from datetime import datetime, timezone
+from typing import Optional, List, Dict
+from datetime import datetime, timezone, timedelta
 import io
 import uuid
 
@@ -58,7 +58,8 @@ def new_hazmat_state() -> dict:
 
 def new_mvc_state() -> dict:
     return {"vehicles": [], "patients": [], "hazards": {}, "hazard_override": None, "override_log": [], "blocking": {}, "lz": {}}
-DEFAULT_SETTINGS = {"par_interval_min": 30, "default_template": "standard", "custom_groups": [], "rit_clock_enabled": True, "rit_clock_min": 15, "rit_callouts_enabled": True}
+DEFAULT_SETTINGS = {"par_interval_min": 30, "default_template": "standard", "custom_groups": [], "rit_clock_enabled": True, "rit_clock_min": 15, "rit_callouts_enabled": True,
+                    "benchmark_order": {}}  # board kind -> [benchmark keys] in the department's preferred order
 STRATEGIES = {"offensive", "defensive", "transitional"}
 
 
@@ -150,6 +151,7 @@ class SettingsUpdate(BaseModel):
     rit_clock_enabled: Optional[bool] = None
     rit_clock_min: Optional[int] = None
     rit_callouts_enabled: Optional[bool] = None
+    benchmark_order: Optional[Dict[str, List[str]]] = None
 
 
 @router.get("/settings")
@@ -166,6 +168,13 @@ async def write_settings(data: SettingsUpdate, user: dict = Depends(require_role
         raise HTTPException(status_code=400, detail="Unknown template")
     if "rit_clock_min" in upd and not 5 <= upd["rit_clock_min"] <= 60:
         raise HTTPException(status_code=400, detail="RIT air clock must be 5–60 minutes")
+    if "benchmark_order" in upd:
+        for kind, keys in upd["benchmark_order"].items():
+            if kind not in BENCH_BY_KIND:
+                raise HTTPException(status_code=400, detail=f"Unknown board kind {kind}")
+            valid = {k for k, _ in BENCH_BY_KIND[kind]}
+            if set(keys) != valid or len(keys) != len(valid):
+                raise HTTPException(status_code=400, detail=f"{kind} order must list every benchmark exactly once")
     tenant_id = get_tenant_id(user)
     await db.tactical_settings.update_one({"tenant_id": tenant_id}, {"$set": {**upd, "tenant_id": tenant_id, "updated_at": now_iso(), "updated_by": who(user)}}, upsert=True)
     return {**await get_settings(tenant_id), "templates": TEMPLATES}
@@ -701,6 +710,19 @@ HAZMAT_LABEL = dict(HAZMAT_BENCHMARKS)
 MVC_BENCHMARKS = [("sizeup", "Size-Up Complete"), ("stabilized", "Vehicle Stabilized"), ("access", "Patient Access"), ("disentangle", "Disentanglement Done"),
                   ("extricated", "All Patients Extricated"), ("control", "Under Control / Terminated")]
 MVC_LABEL = dict(MVC_BENCHMARKS)
+BENCH_BY_KIND = {"structure": BENCHMARKS, "hazmat": HAZMAT_BENCHMARKS, "brush": BRUSH_BENCHMARKS, "mvc": MVC_BENCHMARKS}
+
+
+def bench_kind(inc: dict) -> str:
+    return "brush" if is_brush(inc) else "hazmat" if is_hazmat(inc) else "mvc" if is_mvc(inc) else "structure"
+
+
+def ordered_bench(bench: list, order: Optional[list]) -> list:
+    """Department order first (unknown keys ignored), then any benchmark not in the saved order in default position."""
+    if not order:
+        return list(bench)
+    by = dict(bench)
+    return [(k, by[k]) for k in order if k in by] + [(k, v) for k, v in bench if k not in order]
 MVC_CUTTING = ("disentangle", "extricated")  # verify the hazard checklist before cutting (or log an emergency override)
 BRUSH_CHECKLIST = [("iap", "IAP communicated"), ("staging", "Staging area established"), ("preplans", "Pre-plans / IRPG used"), ("weather", "Weather updates to all personnel"),
                    ("boundaries", "Division boundaries communicated"), ("lookouts", "Lookouts / patrol downwind"), ("complexity", "Incident complexity analysis done"),
@@ -842,7 +864,7 @@ async def brush_check(incident_id: str, key: str, user: dict = Depends(require_r
 
 
 @router.post("/incidents/{incident_id}/brush/weather")
-async def brush_weather(incident_id: str, data: WeatherObs, user: dict = Depends(require_role(OFFICERS))):
+async def brush_weather(incident_id: str, data: WeatherObs, tz: int = 0, user: dict = Depends(require_role(OFFICERS))):
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
@@ -851,6 +873,7 @@ async def brush_weather(incident_id: str, data: WeatherObs, user: dict = Depends
         raise HTTPException(status_code=400, detail="Enter at least one reading")
     b = wx_state(inc)
     b["weather_log"].append({"id": str(uuid.uuid4()), "at": now_iso(), "by": who(user), **obs})
+    weather_to_zones(inc, obs, tz)
     parts = [f"{k.upper() if k == 'rh' else k}: {v}" for k, v in obs.items() if v]
     return await save(inc, user, entry("note", "WEATHER — " + ", ".join(parts), who(user)))
 
@@ -880,7 +903,7 @@ async def toggle_reminders(incident_id: str, data: ReminderToggle, user: dict = 
 
 
 @router.post("/incidents/{incident_id}/brush/weather/auto")
-async def brush_weather_auto(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
+async def brush_weather_auto(incident_id: str, tz: int = 0, user: dict = Depends(require_role(OFFICERS))):
     """One tap: pull current temp / RH / wind for the incident location (or the department's weather city) into the log."""
     import httpx
     inc = await load_incident(incident_id, user)
@@ -908,6 +931,7 @@ async def brush_weather_auto(incident_id: str, user: dict = Depends(require_role
     obs = {"temp": f"{round(cur['temp_f'])}°F", "rh": f"{cur['humidity']}%", "wind": f"{cur.get('wind_dir', '')} {round(cur['wind_mph'])}{gust} mph".strip(), "change": None,
            "source": "WeatherAPI", "condition": (cur.get("condition") or {}).get("text")}
     b["weather_log"].append({"id": str(uuid.uuid4()), "at": now_iso(), "by": who(user), **obs})
+    weather_to_zones(inc, obs, tz, bool(cur.get("is_day", 1)))
     return await save(inc, user, entry("note", f"WEATHER (auto) — temp: {obs['temp']}, RH: {obs['rh']}, wind: {obs['wind']}" + (f", {obs['condition']}" if obs["condition"] else ""), who(user)))
 
 
@@ -956,17 +980,111 @@ class HazmatEntry(BaseModel):
     task: str = ""
 
 
+def auto_stamp(inc: dict, key: str, user: dict, note: str) -> Optional[dict]:
+    """Stamp a benchmark from a worksheet action (once); returns the timeline entry or None if already stamped."""
+    labels = bench_labels(inc)
+    if key not in labels or any(b["key"] == key for b in inc.get("benchmarks", [])):
+        return None
+    inc.setdefault("benchmarks", []).append({"key": key, "label": labels[key], "at": now_iso(), "by": who(user), "auto": True})
+    return entry("benchmark", f"BENCHMARK — {labels[key]} — {note}", who(user))
+
+
+COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
+
+
+def downwind(wind: str) -> Optional[str]:
+    m = re.match(r"\s*([NSEW]{1,3})\b", (wind or "").upper())
+    return COMPASS[(COMPASS.index(m.group(1)) + 8) % 16] if m and m.group(1) in COMPASS else None
+
+
+def is_daytime(tz_min: int, is_day: Optional[bool] = None) -> bool:
+    if is_day is not None:
+        return is_day
+    hour = (datetime.now(timezone.utc) + timedelta(minutes=max(-840, min(840, tz_min)))).hour
+    return 7 <= hour < 19
+
+
+def _hwy(d: dict) -> Optional[dict]:
+    t3 = d.get("table3") or []
+    return next((r for r in t3 if re.search("highway", r["container"], re.I)), t3[0] if t3 else None)
+
+
+def erg_isolation_text(d: dict) -> str:
+    small, large, hwy = d.get("small") or {}, d.get("large") or {}, _hwy(d)
+    if re.search("table 3", large.get("isolate") or "", re.I) and hwy:
+        rail = next((r for r in d["table3"] if re.search("rail", r["container"], re.I)), hwy)
+        big = f"Large spill: see Table 3 (hwy tank {hwy['isolate']}, rail car {rail['isolate']})"
+    else:
+        big = f"Large spill: isolate {large.get('isolate') or '—'}"
+    return f"Small spill: isolate {small.get('isolate')} all directions · {big}"
+
+
+def erg_protective_text(d: dict, day: bool) -> str:
+    small, large, hwy = d.get("small") or {}, d.get("large") or {}, _hwy(d)
+    now = "day" if day else "night"
+    if re.search("table 3", large.get("day") or "", re.I) and hwy:
+        big_now, big = hwy[now]["moderate"], f"Large (Table 3, hwy tank, moderate wind): {hwy['day']['moderate']} day / {hwy['night']['moderate']} night"
+    else:
+        big_now, big = large.get(now) or "—", f"Large: {large.get('day') or '—'} day / {large.get('night') or '—'} night"
+    return f"NOW ({now.upper()}): small {small.get(now)} · large {big_now} downwind · Small: {small.get('day')} day / {small.get('night')} night · {big}"
+
+
+async def erg_autofill(inc: dict, h: dict, user: dict, tz_min: int) -> Optional[dict]:
+    """Product typed or picked → UN, guide, Table 1 isolation + protective-action distances (day/night by the clock)."""
+    product = h["material"].get("product") or ""
+    m = re.search(r"\bUN\s*(\d{4})\b", product, re.I)
+    un = m.group(1) if m else None
+    if not un:
+        hits = erg_service.search(product, limit=10)
+        exact = {x["un"] for x in hits if x["name"].strip().lower() == product.strip().lower()}
+        uns = exact or {x["un"] for x in hits}
+        un = uns.pop() if len(uns) == 1 else None
+    if not un:
+        return None
+    base = erg_service.lookup(un)
+    if not base:
+        return None
+    dist = await erg_service.distances(db, un)
+    h["material"]["un"] = un
+    h["material"]["guide"] = f"ERG Guide {base['guide']} — {base['guide_title']}{' · TIH / PIH' if base.get('tih') else ''}"
+    h["erg"] = {"un": un, "dist": dist, "at": now_iso()}
+    if not dist.get("small"):
+        return entry("note", f"ERG — Guide {base['guide']} for UN {un}; no green-page distances — use the guide's Public Safety section", who(user))
+    h["zones"]["isolation"] = erg_isolation_text(dist)
+    h["zones"]["protective"] = erg_protective_text(dist, is_daytime(tz_min))
+    return entry("note", f"ERG — Guide {base['guide']} + Table 1 distances filled for UN {un} ({'day' if is_daytime(tz_min) else 'night'} values)", who(user))
+
+
+def weather_to_zones(inc: dict, obs: dict, tz_min: int, is_day: Optional[bool] = None) -> None:
+    """Each weather stamp on a hazmat board refreshes the wind / downwind line and the day-night protective distance."""
+    if not is_hazmat(inc):
+        return
+    h = hazmat_state(inc)
+    if obs.get("wind"):
+        dw = downwind(obs["wind"])
+        h["zones"]["wind"] = f"{obs['wind']}" + (f" → downwind {dw}" if dw else "") + f" ({clock_hm(now_iso())})"
+    dist = (h.get("erg") or {}).get("dist") or {}
+    if dist.get("small"):
+        h["zones"]["protective"] = erg_protective_text(dist, is_daytime(tz_min, is_day))
+
+
+def clock_hm(iso: str) -> str:
+    return datetime.fromisoformat(iso).strftime("%H:%MZ")
+
+
 @router.patch("/incidents/{incident_id}/hazmat/field")
-async def hazmat_field(incident_id: str, data: HazmatField, user: dict = Depends(require_role(OFFICERS))):
+async def hazmat_field(incident_id: str, data: HazmatField, tz: int = 0, user: dict = Depends(require_role(OFFICERS))):
     inc = await load_incident(incident_id, user)
     if data.field not in HAZMAT_FIELDS.get(data.section, ()):
         raise HTTPException(status_code=404, detail="Unknown hazmat field")
     h = hazmat_state(inc)
     h.setdefault(data.section, {})[data.field] = data.text.strip()[:600]
     log = None
-    if data.section == "material" and data.field == "product" and h["material"]["product"] and not any(b["key"] == "identify" for b in inc.get("benchmarks", [])):
-        inc.setdefault("benchmarks", []).append({"key": "identify", "label": HAZMAT_LABEL["identify"], "at": now_iso(), "by": who(user), "auto": True})
-        log = entry("benchmark", f"BENCHMARK — Product Identified — {h['material']['product']}", who(user))
+    if data.section == "material" and data.field == "product" and h["material"]["product"]:
+        erg_log = await erg_autofill(inc, h, user, tz)
+        if erg_log:
+            inc.setdefault("timeline", []).append(erg_log)
+        log = auto_stamp(inc, "identify", user, h["material"]["product"])
     return await save(inc, user, log)
 
 
@@ -984,6 +1102,11 @@ async def hazmat_zone(incident_id: str, zone: str, user: dict = Depends(require_
     else:
         z[zone] = {"at": now_iso(), "by": who(user)}
         log = entry("benchmark", f"ZONE — {HAZMAT_ZONES[zone]} established", who(user))
+        if all(z.get(k) for k in HAZMAT_ZONES):
+            stamp = auto_stamp(inc, "isolate", user, "hot, warm and cold zones set")
+            if stamp:
+                inc.setdefault("timeline", []).append(log)
+                log = stamp
     return await save(inc, user, log)
 
 
@@ -997,6 +1120,12 @@ async def hazmat_ppe(incident_id: str, data: HazmatPpe, user: dict = Depends(req
     team = data.team.strip()[:200]
     h["ppe"][data.level] = {"team": team, "at": now_iso(), "by": who(user)} if team else None
     log = entry("note", f"PPE — Level {data.level}: {team}", who(user)) if team and team != prev else None
+    if team:
+        stamp = auto_stamp(inc, "ppe", user, f"Level {data.level}: {team}")
+        if stamp:
+            if log:
+                inc.setdefault("timeline", []).append(log)
+            log = stamp
     return await save(inc, user, log)
 
 
@@ -1121,6 +1250,7 @@ async def structure_worksheet_pdf(incident_id: str, tz: int = 0, user: dict = De
             sketch = out.getvalue()
     except Exception as e:  # a bad image must never block the worksheet
         print(f"structure worksheet sketch skipped: {e}")
+    inc["_bench_order"] = ((await get_settings(get_tenant_id(user))).get("benchmark_order") or {}).get(bench_kind(inc))
     pdf = build_structure_worksheet(inc, max(-840, min(840, tz)), sketch)
     return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="structure-worksheet-{inc.get("number", incident_id)}.pdf"'})
 
@@ -1130,6 +1260,7 @@ async def brush_worksheet_pdf(incident_id: str, tz: int = 0, user: dict = Depend
     """One-page brush / wildland tactical worksheet for the command post clipboard. `tz` = device minutes east of UTC."""
     inc = await load_incident(incident_id, user)
     brush_state(inc)
+    inc["_bench_order"] = ((await get_settings(get_tenant_id(user))).get("benchmark_order") or {}).get(bench_kind(inc))
     pdf = build_brush_worksheet(inc, max(-840, min(840, tz)))
     return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="brush-worksheet-{inc.get("number", incident_id)}.pdf"'})
 
@@ -1143,6 +1274,7 @@ async def hazmat_worksheet_pdf(incident_id: str, tz: int = 0, user: dict = Depen
     erg = {"info": None, "distances": None, "guide": []}
     if re.fullmatch(r"\d{4}", un) and (info := erg_service.lookup(un)):
         erg = {"info": info, "distances": await erg_service.distances(db, un), "guide": await erg_service.guide_text(info["guide"])}
+    inc["_bench_order"] = ((await get_settings(get_tenant_id(user))).get("benchmark_order") or {}).get(bench_kind(inc))
     pdf = build_hazmat_worksheet(inc, max(-840, min(840, tz)), erg)
     return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="hazmat-worksheet-{inc.get("number", incident_id)}.pdf"'})
 
@@ -1392,6 +1524,7 @@ async def mvc_worksheet_pdf(incident_id: str, tz: int = 0, user: dict = Depends(
     inc = await load_incident(incident_id, user)
     m = mvc_state(inc)
     sheets = [(v, await cached_sheet(v["make_model"])) for v in m.get("vehicles") or [] if v.get("make_model")]
+    inc["_bench_order"] = ((await get_settings(get_tenant_id(user))).get("benchmark_order") or {}).get(bench_kind(inc))
     pdf = build_mvc_worksheet(inc, max(-840, min(840, tz)), sheets or None)
     return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="mvc-worksheet-{inc.get("number", incident_id)}.pdf"'})
 
@@ -1793,8 +1926,11 @@ async def irpg_pdf(user: dict = Depends(require_role(OFFICERS))):
 
 
 @router.get("/benchmark-keys")
-async def benchmark_keys(user: dict = Depends(get_current_user)):
-    return [{"key": k, "label": v} for k, v in BENCHMARKS]
+async def benchmark_keys(kind: str = "structure", user: dict = Depends(get_current_user)):
+    if kind not in BENCH_BY_KIND:
+        raise HTTPException(status_code=404, detail="Unknown board kind")
+    order = ((await get_settings(get_tenant_id(user))).get("benchmark_order") or {}).get(kind)
+    return [{"key": k, "label": v} for k, v in ordered_bench(BENCH_BY_KIND[kind], order)]
 
 
 # ---------- voice (Chief™) completions: mark done, never un-check ----------

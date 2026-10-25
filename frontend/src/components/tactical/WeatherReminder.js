@@ -42,7 +42,7 @@ export const WeatherReminder = ({ incident, act }) => {
         <AlertDialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
           <AlertDialogCancel onClick={() => setSnoozedUntil(Date.now() + 10 * 60000)} className="mt-0 w-full sm:mr-auto sm:w-auto" data-testid="weather-reminder-snooze">Snooze 10 min</AlertDialogCancel>
           <AlertDialogAction onClick={cancelFuture} className="w-full bg-zinc-700 hover:bg-zinc-600 sm:w-auto" data-testid="weather-reminder-cancel-future"><BellOff className="h-4 w-4 mr-1.5" /> Cancel future weather checks</AlertDialogAction>
-          <AlertDialogAction onClick={() => act('post', '/brush/weather/auto')} className="w-full bg-sky-700 hover:bg-sky-600 sm:w-auto" data-testid="weather-reminder-pull"><CloudDownload className="h-4 w-4 mr-1.5" /> Pull current weather</AlertDialogAction>
+          <AlertDialogAction onClick={() => act('post', `/brush/weather/auto?tz=${-new Date().getTimezoneOffset()}`)} className="w-full bg-sky-700 hover:bg-sky-600 sm:w-auto" data-testid="weather-reminder-pull"><CloudDownload className="h-4 w-4 mr-1.5" /> Pull current weather</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

@@ -8,7 +8,7 @@ from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
 from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from services.hazmat_worksheet import B, GRID, S, T, TZ, bench_rows, box, check, clock, head, ic_line
+from services.hazmat_worksheet import B, GRID, S, T, TZ, bench_rows, order_bench, box, check, clock, head, ic_line
 
 BENCH = [("360", "360° complete"), ("rit", "RIT established"), ("supply", "Water supply established"), ("utilities", "Utilities secured"), ("water", "Water on fire"),
          ("primary", "Primary all clear"), ("secondary", "Secondary all clear"), ("control", "Under control"), ("loss", "Loss stopped")]
@@ -78,7 +78,7 @@ def build_structure_worksheet(inc: dict, tz_min: int = 0, sketch_png: Optional[b
     sh = ", ".join(f"{(h.get('from') or 'start').capitalize()} → {(h.get('to') or '').capitalize()} {clock(h.get('at'))}" for h in hist[-4:]) or "no changes"
     strat_t = Table([[head("1 · STRATEGY &amp; PRIORITIES (RECEO-VS)", half - 2)], [Table([s_cells], colWidths=[(half - 2) / 3] * 3, style=GRID)], [Table([pri_cells], colWidths=pri_w, style=GRID)], [Paragraph(f"Strategy changes: {sh}", S)]],
                     colWidths=[half - 2], style=TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 1), (-1, -1), 0), ("BOTTOMPADDING", (0, 1), (-1, -1), 1)]))
-    bench_t = Table([[head("2 · BENCHMARKS", half - 2)]] + bench_rows(bm, BENCH),
+    bench_t = Table([[head("2 · BENCHMARKS", half - 2)]] + bench_rows(bm, order_bench(BENCH, inc.get("_bench_order"))),
                     colWidths=[half / 2 - 1, half / 2 - 1], style=TableStyle([("SPAN", (0, 0), (-1, 0)), ("GRID", (0, 1), (-1, -1), 0.4, colors.HexColor("#9ca3af")), ("LEFTPADDING", (0, 0), (-1, -1), 2), ("TOPPADDING", (0, 1), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 1), (-1, -1), 1.5)]))
     el.append(Table([[strat_t, bench_t]], colWidths=[half, half], style=SIDE))
     el.append(Spacer(1, 3))

@@ -25,6 +25,7 @@ import { BoardSketch } from '../../components/tactical/BoardSketch';
 import { PrintWorksheet } from '../../components/tactical/PrintWorksheet';
 import { MaydayAlert } from '../../components/tactical/MaydayAlert';
 import { RitAlert } from '../../components/tactical/RitAlert';
+import { ProductIdPrompt } from '../../components/tactical/ProductIdPrompt';
 import { IrpgPhone } from '../../components/tactical/IrpgPhone';
 import { WeatherReminder } from '../../components/tactical/WeatherReminder';
 import { WeatherBlock } from '../../components/tactical/WeatherBlock';
@@ -100,7 +101,8 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       <IrpgPhone open={irpgOpen} onOpenChange={(o) => { setIrpgOpen(o); if (!o) setIrpgTarget(''); }} target={irpgTarget} />
       {hasWeather(incident) && <WeatherReminder incident={incident} act={act} />}
       <IcsFormsDialog open={icsOpen} onOpenChange={(o) => { setIcsOpen(o); if (!o) setIcsForm(null); }} incident={incident} initialForm={icsForm} />
-      <BenchmarksBar incident={incident} act={act} />
+      <BenchmarksBar incident={incident} act={act} settings={settings} />
+      {isHazmat(incident) && <ProductIdPrompt incident={incident} viewOnly={viewOnly} />}
       {isBrush(incident) && <BrushPanel incident={incident} act={act} />}
       {isHazmat(incident) && <HazmatPanel incident={incident} act={act} />}
       {isMvc(incident) && <MvcPanel incident={incident} act={act} />}
