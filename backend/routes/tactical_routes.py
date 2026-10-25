@@ -963,7 +963,11 @@ async def hazmat_field(incident_id: str, data: HazmatField, user: dict = Depends
         raise HTTPException(status_code=404, detail="Unknown hazmat field")
     h = hazmat_state(inc)
     h.setdefault(data.section, {})[data.field] = data.text.strip()[:600]
-    return await save(inc, user)
+    log = None
+    if data.section == "material" and data.field == "product" and h["material"]["product"] and not any(b["key"] == "identify" for b in inc.get("benchmarks", [])):
+        inc.setdefault("benchmarks", []).append({"key": "identify", "label": HAZMAT_LABEL["identify"], "at": now_iso(), "by": who(user), "auto": True})
+        log = entry("benchmark", f"BENCHMARK — Product Identified — {h['material']['product']}", who(user))
+    return await save(inc, user, log)
 
 
 @router.post("/incidents/{incident_id}/hazmat/zones/{zone}/toggle")

@@ -1614,3 +1614,4 @@ NOTE: auth changes require integration_expert playbook first.
 - Print worksheets (structure + hazmat) use `bench_rows()` for 9-item grids; fixed latent hazmat PDF crash when benchmarks existed (bm was a list). Voice key "rit" added. Tests: backend/tests/test_iter70_rit_benchmark.py (+ hazmat/iter66 regression 50 passed).
 
 - 2026-06: Hazmat benchmark order now Product Identified → Site Isolated → PPE Level Selected → RIT / Backup Established → Assess → Notify → Control → Decon → Turnover (board, voice, print worksheet).
+- 2026-06: Hazmat `PATCH /hazmat/field` material.product (typed or ERG pick) auto-stamps the Product Identified benchmark (auto:true, once); timeline 'BENCHMARK — Product Identified — <product>'. Test in test_iter70_rit_benchmark.py.
