@@ -1593,3 +1593,9 @@ NOTE: auth changes require integration_expert playbook first.
 ## 2026-06 — Chief pronunciation
 - `/api/voice-command/speak` now runs text through `pronounce()` (voice_command_routes.py): RIT/R-I-T → spoken as the word "rit" (never spelled out), PAR stays a word. User confirmed preference: "rit" as one word.
 - Mayday post-tone audibility on iPad/iPhone still awaiting user confirmation.
+
+## 2026-06 — Custom pronunciations + RIT deployed readback / air clock (iteration 67, tested)
+- Settings → Chief card → "Custom pronunciations" (admin/BC): dept-wide say-it-like-this list, stored in `chief_pronunciations` (tenant); `GET/PUT /api/voice-command/pronunciations`; applied in `/speak` via `pronounce()` (custom first, then built-in RIT→"ritt", PAR→"par"; a custom RIT/PAR entry overrides the built-in).
+- Mayday banner RIT clock (`RitClock` in MaydayPanel.js): "RIT deployed" → `POST /mayday/rit/deploy` logs entry + starts air clock (dept default 15 min, 5–60, can be disabled); "RIT out" → `POST /mayday/rit/out`. Clearing a Mayday auto-logs RIT out. Voice: "Chief, RIT deployed" / "RIT out|clear" → `tactical_rit_deploy` / `tactical_rit_out` (needs active Mayday). Chief status readback includes RIT state.
+- Chief call-outs on every device (`RitAlert.js`): entry, every 5 min "RIT N minutes in, M minutes of air left", expiry red tone, exit. Dept settings in Board settings dialog: rit_clock_enabled, rit_clock_min, rit_callouts_enabled (`/api/tactical/settings`).
+- Tests: backend/tests/test_iter67_rit_pronounce.py, test_iter68_rit_perms_voice.py; report test_reports/iteration_67.json (all pass). Real iPad audio for the call-outs still awaits user confirmation.

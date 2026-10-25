@@ -1,0 +1,37 @@
+{
+  "summary": "Tested RIT deploy/out + RIT air clock settings and Chief custom pronunciations end to end. Backend: the existing iter67 and iter66 regression suites pass (3/3). A new suite, test_iter68_rit_perms_voice.py, passes 6/6. It covers settings defaults and validation (4 and 61 return 400; 5 and 60 return 200; Captain gets 403 on settings), access rules for pronunciations (firefighter, Captain and Lieutenant can read with can_edit=false and get 403 on PUT; BC and admin get 200; a blank word returns 400), /speak returning a RIFF WAV for both admin and firefighter, and RIT deploy/out by Captain and Lieutenant (firefighter gets 403). It also covers the Chief voice parse cases: 'RIT deployed' without a Mayday returns unknown with a Mayday clarification; with a Mayday it returns a single tactical_rit_deploy order; 'RIT is out' returns tactical_rit_out; 'Chief, status' mentions RIT deployed. Clearing the Mayday automatically sets RIT out and appends ' — RIT out'. Frontend (admin): declared a Mayday and saw the 'RIT not yet deployed' idle state. Deploying showed the elapsed clock ticking (00:00 to 00:02), '14:58 air left of 15 min', and 'RIT DEPLOYED' on the timeline. RIT out showed 'RIT out at … after 1 min' and 'RIT OUT' on the timeline. /speak requests fired for the Mayday, RIT deployed and RIT out call-outs. In Board settings, all RIT controls are present. Choosing 20 and saving persisted after reload. Turning the clock off hid the step buttons, and the next deploy showed 'Air clock off'. Defaults were restored. Settings page pronunciations: adding, upserting a case-insensitive duplicate, the Test button (fires /speak) and delete all work, entries persist across reload, and pron-empty reappears after delete. Firefighter view-only: sees the banner and RIT clock live and hears the call-outs; clicking RIT out only shows the 'View only' toast, with no 403 and no crash. Cleanup is done: the test incident was terminated and deleted, settings are back to defaults, pronunciations are cleared, and the temporary TEST captain and lieutenant users were removed.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/tactical/incidents/{id}/mayday/rit/out", "issue": "The timeline text rounds to the nearest minute, so a quick exit logs 'RIT OUT — 0 min in'. The UI banner and the Chief voice line use max(1, …) and say 'after 1 min'. The timeline and what the user sees and hears are inconsistent."},
+      {"endpoint": "pronounce() in voice_command_routes.py", "issue": "Custom entries are replaced one after another, longest first, on the already-modified text. A shorter word can therefore match inside the 'say' text of an earlier replacement. Edge case only."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ChiefPronunciations (Settings page Chief card)", "issue": "Ignores can_edit from GET /pronunciations. Captains and Lieutenants who see the Chief card get editable inputs, Add and Delete buttons, and only find out on save, when the PUT returns 403. The list should be read-only (or the controls hidden) when can_edit is false.", "selector": "[data-testid='pron-add-btn'], [data-testid^='pron-delete-']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "BoardSettingsDialog", "issues": ["The RIT steps are only 10/15/20/30/45, but the backend accepts 5–60. If the value is set to 5 or 60 another way (API or Chief), no step is highlighted."]},
+      {"screen": "Mayday banner (view-only)", "issues": ["Firefighters see live-looking RIT out, Clear and PAR buttons that only show a toast. Consider disabling or hiding them for view-only ranks."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter68_rit_perms_voice.py", "/app/backend/tests/test_iter67_rit_pronounce.py", "/app/backend/tests/test_iter66_chief_status.py", "/app/test_reports/pytest/iter68.xml"],
+  "action_items": [
+    "ChiefPronunciations: respect can_edit (make it read-only for Captain and Lieutenant)",
+    "Make the RIT OUT timeline minutes match the UI and voice (use max(1, …) or show seconds)",
+    "Optional: disable the Mayday/RIT action buttons for view-only ranks; add 5 and 60 to RIT_STEPS or show custom values"
+  ],
+  "critical_code_review_comments": [
+    "RitAlert keeps its 'spoken' set at module level. After a page reload while the Mayday is still active and RIT is already out, the 'RIT out' line is announced again on every device that loads the board.",
+    "RitAlert's RIT-deployed call-out only fires while inMin === 0, checked every 5s. A device that joins after the first minute never hears the entry call-out (probably intended), and the 5-minute call-outs depend on the 5s polling landing inside that minute."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter68_rit_perms_voice.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Temporary users TESTCAP68 (captain) and TESTLT68 (lieutenant) are created and deleted by the pytest fixture. No captain or lieutenant accounts exist in the DB, so test_credentials.md lists none.",
+  "test_credentials": "admin 100001/admin123, BC 100002/bc123, FF 1234/firefighter123",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "For RIT and pronunciation regressions, run tests/test_iter67_rit_pronounce.py and tests/test_iter68_rit_perms_voice.py. Board settings open from data-testid board-settings-btn, which is hidden for view-only users. Audio is verified by watching for /api/voice-command/speak requests."
+}
