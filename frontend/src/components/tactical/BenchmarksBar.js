@@ -1,11 +1,13 @@
+import { useEffect } from 'react';
 import { CheckCircle2, Circle, Lock, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { fmtClock } from './tacticalUtils';
 
+export const RIT_KEYS = ['rit', 'ric', 'fast', 'backup'];
 export const BENCHMARKS = [
-  ['360', '360° Complete', []], ['supply', 'Water Supply Established', ['water supply', 'supply']], ['water', 'Water on Fire', ['fire attack', 'attack']],
-  ['primary', 'Primary All Clear', ['search']], ['secondary', 'Secondary All Clear', ['search']], ['control', 'Under Control', ['fire attack', 'attack']],
-  ['utilities', 'Utilities Secured', ['utilit']], ['loss', 'Loss Stopped', ['salvage', 'loss', 'overhaul']],
+  ['360', '360° Complete', []], ['rit', 'RIT Established', RIT_KEYS], ['supply', 'Water Supply Established', ['water supply', 'supply']], ['utilities', 'Utilities Secured', ['utilit']],
+  ['water', 'Water on Fire', ['fire attack', 'attack']], ['primary', 'Primary All Clear', ['search']], ['secondary', 'Secondary All Clear', ['search']],
+  ['control', 'Under Control', ['fire attack', 'attack']], ['loss', 'Loss Stopped', ['salvage', 'loss', 'overhaul']],
 ];
 
 export const BRUSH_BENCHMARKS = [
@@ -14,7 +16,7 @@ export const BRUSH_BENCHMARKS = [
 ];
 // Hazmat: the Eight-Step Process as benchmarks
 export const HAZMAT_BENCHMARKS = [
-  ['isolate', 'Site Isolated & Zones Set', []], ['identify', 'Product Identified', []], ['assess', 'Hazard / Risk Assessed', []], ['ppe', 'PPE Level Selected', []],
+  ['isolate', 'Site Isolated & Zones Set', []], ['rit', 'RIT / Backup Established', RIT_KEYS], ['identify', 'Product Identified', []], ['assess', 'Hazard / Risk Assessed', []], ['ppe', 'PPE Level Selected', []],
   ['notify', 'Notifications Made', []], ['control', 'Release Controlled', []], ['decon', 'Decon Operational', []], ['turnover', 'Scene Turned Over', []],
 ];
 export const isBrush = (inc) => /brush|grass|wildland|vegetation/i.test(inc?.incident_type || '');
@@ -38,11 +40,15 @@ export const hasWeather = (inc) => !!inc;
 export const wxOf = (inc) => (isHazmat(inc) ? inc?.hazmat : isBrush(inc) ? inc?.brush : inc?.weather || { weather_log: [], weather_reminders_off: true }) || { weather_log: [] };
 export const benchmarksFor = (inc) => (isBrush(inc) ? BRUSH_BENCHMARKS : isHazmat(inc) ? HAZMAT_BENCHMARKS : isMvc(inc) ? MVC_BENCHMARKS : BENCHMARKS);
 
+const isRitGroup = (name = '') => { const up = name.toUpperCase(); return ['RIT', 'RIC', 'FAST'].includes(up) || up.startsWith('RIT ') || up.startsWith('RIT/') || up.includes('RIT /') || up.includes('BACKUP'); };
+export const ritStaffed = (inc) => { const ids = new Set((inc.groups || []).filter(g => isRitGroup(g.name)).map(g => g.id)); return (inc.units || []).some(u => u.status === 'assigned' && ids.has(u.group_id)); };
+
 // Mirrors the server rule: a benchmark needs a company working the matching task ([] = any assigned company).
 export const benchmarkBlocker = (incident, keys, key) => {
   const groups = incident.groups || [];
   const working = (incident.units || []).filter(u => u.status === 'assigned');
   if (!working.length) return 'Assign a company first';
+  if (key === 'rit') return ritStaffed(incident) ? null : 'Assign a company to RIT — stamps automatically';
   if (isMvc(incident)) { const miss = MVC_CUTTING.includes(key) ? mvcHazardsMissing(incident) : []; return miss.length ? `Verify before cutting: ${miss.join(', ')}` : null; }
   if (!keys.length || isBrush(incident) || isHazmat(incident)) return null;
   if (working.some(u => keys.some(k => (u.task || '').toLowerCase().includes(k)))) return null;
@@ -63,6 +69,8 @@ export const BenchmarksBar = ({ incident, act }) => {
   const done = Object.fromEntries((incident.benchmarks || []).map(b => [b.key, b]));
   const closed = incident.status !== 'active';
   const mvc = isMvc(incident);
+  const ritVacant = !closed && !!done.rit && !ritStaffed(incident);
+  useEffect(() => { if (ritVacant) toast.warning('RIT is vacant', { description: 'Assign another company to RIT.', id: 'rit-vacant' }); }, [ritVacant]);
   return (
     <div className="flex flex-wrap gap-2" data-testid="benchmarks-bar" data-brush={isBrush(incident) ? 'true' : 'false'} data-hazmat={isHazmat(incident) ? 'true' : 'false'} data-mvc={mvc ? 'true' : 'false'}>
       {benchmarksFor(incident).map(([key, label, keys, target]) => {
@@ -70,12 +78,13 @@ export const BenchmarksBar = ({ incident, act }) => {
         const blocker = !b && !closed ? benchmarkBlocker(incident, keys, key) : null;
         const tgt = !b && !closed ? targetState(incident, target) : null;
         const cutting = blocker && mvc && MVC_CUTTING.includes(key) && blocker.startsWith('Verify');
-        const sub = b ? `${fmtClock(b.at)} · ${b.by}` : [blocker, target ? `target < ${target} min${tgt === 'over' ? ' · OVER' : ''}` : (blocker ? '' : 'tap to stamp')].filter(Boolean).join(' · ');
+        const vacant = key === 'rit' && ritVacant;
+        const sub = vacant ? 'RIT VACANT — assign another company' : b ? `${fmtClock(b.at)} · ${b.by}` : [blocker, target ? `target < ${target} min${tgt === 'over' ? ' · OVER' : ''}` : (blocker ? '' : 'tap to stamp')].filter(Boolean).join(' · ');
         return (
           <button key={key} type="button" disabled={closed} title={blocker || (target ? `Target < ${target} min from dispatch` : '')} data-blocked={blocker ? 'true' : 'false'} data-target={tgt || ''}
-            onClick={() => blocker ? toast.warning(blocker, { description: cutting ? 'Finish the hazard checklist in the MVC panel, or tap "Emergency extrication override" there to cut now.' : 'Benchmarks are stamped only when a company is assigned to that task.' }) : act('post', `/benchmarks/${key}/toggle`)} data-testid={`benchmark-${key}`} data-done={b ? 'true' : 'false'}
-            className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${b ? 'border-emerald-500/70 bg-emerald-500/15 text-emerald-200' : cutting ? 'border-red-500/60 bg-red-950/30 text-red-200' : blocker ? 'border-zinc-800 bg-zinc-950/40 text-zinc-500' : tgt === 'over' ? 'border-red-500/70 bg-red-950/40 text-red-100' : tgt === 'warn' ? 'border-amber-400/70 bg-amber-950/30 text-amber-100' : 'border-zinc-700 bg-zinc-900/60 text-zinc-300 hover:border-zinc-500'} disabled:opacity-70`}>
-            {b ? <CheckCircle2 className="h-5 w-5 text-emerald-400" /> : cutting ? <AlertTriangle className="h-5 w-5 text-red-400" /> : blocker ? <Lock className="h-4 w-4 text-zinc-600" /> : <Circle className={`h-5 w-5 ${tgt === 'over' ? 'text-red-400' : tgt === 'warn' ? 'text-amber-400' : 'text-zinc-500'}`} />}
+            onClick={() => blocker ? toast.warning(blocker, { description: cutting ? 'Finish the hazard checklist in the MVC panel, or tap "Emergency extrication override" there to cut now.' : 'Benchmarks are stamped only when a company is assigned to that task.' }) : act('post', `/benchmarks/${key}/toggle`)} data-testid={`benchmark-${key}`} data-done={b ? 'true' : 'false'} data-vacant={vacant ? 'true' : 'false'}
+            className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${vacant ? 'border-amber-400/80 bg-amber-950/40 text-amber-100 animate-pulse' : b ? 'border-emerald-500/70 bg-emerald-500/15 text-emerald-200' : cutting ? 'border-red-500/60 bg-red-950/30 text-red-200' : blocker ? 'border-zinc-800 bg-zinc-950/40 text-zinc-500' : tgt === 'over' ? 'border-red-500/70 bg-red-950/40 text-red-100' : tgt === 'warn' ? 'border-amber-400/70 bg-amber-950/30 text-amber-100' : 'border-zinc-700 bg-zinc-900/60 text-zinc-300 hover:border-zinc-500'} disabled:opacity-70`}>
+            {vacant ? <AlertTriangle className="h-5 w-5 text-amber-400" /> : b ? <CheckCircle2 className="h-5 w-5 text-emerald-400" /> : cutting ? <AlertTriangle className="h-5 w-5 text-red-400" /> : blocker ? <Lock className="h-4 w-4 text-zinc-600" /> : <Circle className={`h-5 w-5 ${tgt === 'over' ? 'text-red-400' : tgt === 'warn' ? 'text-amber-400' : 'text-zinc-500'}`} />}
             <span className="leading-tight">
               <span className="block font-heading uppercase tracking-wide text-sm">{label}</span>
               <span className="block text-[11px] tabular-nums opacity-80">{sub}</span>

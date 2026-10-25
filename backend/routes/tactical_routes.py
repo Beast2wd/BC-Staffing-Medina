@@ -577,6 +577,7 @@ async def assign_unit(incident_id: str, unit_id: str, data: AssignBody, user: di
     label = ulabel(u)
     ts = now_iso()
     notes = []
+    was_rit = rit_staffed(inc)
     if u.get("status") == "command":
         inc["command_unit"] = None
         notes.append("released command")
@@ -598,7 +599,11 @@ async def assign_unit(incident_id: str, unit_id: str, data: AssignBody, user: di
         text = f"{label} → {g['name']}" + (f" (from {prev})" if prev and prev != g["name"] else "")
     if notes:
         text += " — " + ", ".join(notes)
-    return await save(inc, user, entry("assign", text, who(user)))
+    inc.setdefault("timeline", []).append(entry("assign", text, who(user)))
+    rit_log = stamp_rit_established(inc, user, label) if u.get("status") == "assigned" and is_rit_group(next((g["name"] for g in inc["groups"] if g["id"] == u.get("group_id")), "")) else None
+    if not rit_log and was_rit and not rit_staffed(inc) and any(b["key"] == "rit" for b in inc.get("benchmarks", [])):
+        rit_log = entry("benchmark", "RIT VACANT — assign another company to RIT", who(user))
+    return await save(inc, user, rit_log)
 
 
 class TaskBody(BaseModel):
@@ -681,15 +686,15 @@ async def reverse_geocode(lat: float, lon: float, user: dict = Depends(require_r
 
 
 # ---------- benchmarks ----------
-BENCHMARKS = [("360", "360° Complete"), ("supply", "Water Supply Established"), ("water", "Water on Fire"), ("primary", "Primary All Clear"),
-              ("secondary", "Secondary All Clear"), ("control", "Under Control"), ("utilities", "Utilities Secured"), ("loss", "Loss Stopped")]
+BENCHMARKS = [("360", "360° Complete"), ("rit", "RIT Established"), ("supply", "Water Supply Established"), ("utilities", "Utilities Secured"), ("water", "Water on Fire"),
+              ("primary", "Primary All Clear"), ("secondary", "Secondary All Clear"), ("control", "Under Control"), ("loss", "Loss Stopped")]
 BENCH_LABEL = dict(BENCHMARKS)
 # Brush / grass fire benchmarks — wildland tactics (anchor → flank → contain → mop-up → customer)
 BRUSH_BENCHMARKS = [("recon", "Recon Done"), ("life", "Life Safety Addressed"), ("anchor", "Anchor Point Established"), ("flanks", "All Flanks Contained"),
                     ("mopup", "Mop-Up Done"), ("customer", "Customer OK")]
 BRUSH_LABEL = dict(BRUSH_BENCHMARKS)
 # Hazmat benchmarks — the Eight-Step Process (site management → identify → assess → PPE → coordinate → objectives → decon → terminate)
-HAZMAT_BENCHMARKS = [("isolate", "Site Isolated & Zones Set"), ("identify", "Product Identified"), ("assess", "Hazard / Risk Assessed"), ("ppe", "PPE Level Selected"),
+HAZMAT_BENCHMARKS = [("isolate", "Site Isolated & Zones Set"), ("rit", "RIT / Backup Established"), ("identify", "Product Identified"), ("assess", "Hazard / Risk Assessed"), ("ppe", "PPE Level Selected"),
                      ("notify", "Notifications Made"), ("control", "Release Controlled"), ("decon", "Decon Operational"), ("turnover", "Scene Turned Over")]
 HAZMAT_LABEL = dict(HAZMAT_BENCHMARKS)
 # MVC / extrication benchmarks — size-up → stabilize → access → disentangle → extricate → control (targets in minutes from dispatch)
@@ -708,8 +713,21 @@ BRIEFING_FIELDS = ("situation", "mission", "communication", "service", "risk", "
 def bench_labels(inc: dict) -> dict:
     return BRUSH_LABEL if is_brush(inc) else HAZMAT_LABEL if is_hazmat(inc) else MVC_LABEL if is_mvc(inc) else BENCH_LABEL
 # A benchmark can only be stamped once a company is working the matching task (group name keywords); [] = any assigned company.
-BENCH_REQUIRES = {"360": [], "supply": ["water supply", "supply"], "water": ["fire attack", "attack"], "primary": ["search"], "secondary": ["search"],
+BENCH_REQUIRES = {"360": [], "rit": ["rit", "ric", "fast", "backup"], "supply": ["water supply", "supply"], "water": ["fire attack", "attack"], "primary": ["search"], "secondary": ["search"],
                   "control": ["fire attack", "attack"], "utilities": ["utilit"], "loss": ["salvage", "loss", "overhaul"]}
+
+
+def rit_staffed(inc: dict) -> bool:
+    rit_ids = {g["id"] for g in inc.get("groups", []) if is_rit_group(g["name"])}
+    return any(u.get("status") == "assigned" and u.get("group_id") in rit_ids for u in inc.get("units", []))
+
+
+def stamp_rit_established(inc: dict, user: dict, label: str) -> Optional[dict]:
+    """First company into RIT stamps the RIT Established benchmark (stays stamped; a vacant RIT is flagged on the board)."""
+    if "rit" not in bench_labels(inc) or any(b["key"] == "rit" for b in inc.get("benchmarks", [])):
+        return None
+    inc.setdefault("benchmarks", []).append({"key": "rit", "label": bench_labels(inc)["rit"], "at": now_iso(), "by": who(user), "auto": True})
+    return entry("benchmark", f"BENCHMARK — {bench_labels(inc)['rit']} — {label}", who(user))
 
 
 def benchmark_blocker(inc: dict, key: str) -> Optional[str]:
@@ -717,6 +735,8 @@ def benchmark_blocker(inc: dict, key: str) -> Optional[str]:
     working = [u for u in inc.get("units", []) if u.get("status") == "assigned" and u.get("group_id") in groups]
     if not working:
         return "Assign a company to the board first"
+    if key == "rit" and not rit_staffed(inc):
+        return "Assign a company to RIT first — it stamps RIT Established automatically"
     if is_mvc(inc):
         if key in MVC_CUTTING:
             missing = mvc_hazards_missing(inc)

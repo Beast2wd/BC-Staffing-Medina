@@ -14,7 +14,7 @@ TACTICS = [("dike", "Diking / damming / diversion"), ("vapor", "Vapor suppressio
            ("plug", "Plug / patch / overpack"), ("transfer", "Product transfer"), ("valve", "Direct valve / flange"), ("neutral", "Neutralization")]
 NOTIFY = [("chemtrec", "CHEMTREC 1-800-424-9300"), ("nrc", "National Response Center 1-800-424-8802"), ("state", "State / local environmental"), ("epa", "EPA"),
           ("facility", "Shipper / carrier / facility"), ("le", "Law enforcement"), ("hospital", "Receiving hospital"), ("poison", "Poison control 1-800-222-1222")]
-BENCH = [("isolate", "Site isolated & zones set"), ("identify", "Product identified"), ("assess", "Hazard / risk assessed"), ("ppe", "PPE level selected"),
+BENCH = [("isolate", "Site isolated & zones set"), ("rit", "RIT / Backup established"), ("identify", "Product identified"), ("assess", "Hazard / risk assessed"), ("ppe", "PPE level selected"),
          ("notify", "Notifications made"), ("control", "Release controlled"), ("decon", "Decon operational"), ("turnover", "Scene turned over")]
 
 H = ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=8.2, leading=9.5, textColor=colors.white)
@@ -51,6 +51,13 @@ def head(text, span):
     return Table([[Paragraph(text, H)]], colWidths=[span], style=TableStyle([("BACKGROUND", (0, 0), (-1, -1), GOLD), ("TOPPADDING", (0, 0), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5), ("LEFTPADDING", (0, 0), (-1, -1), 3)]))
 
 
+def bench_rows(bm: dict, bench: list) -> list:
+    """Two-column benchmark grid, left column first; odd counts leave the last right cell blank."""
+    rows = (len(bench) + 1) // 2
+    blank = Paragraph("", B)
+    return [[check(bm.get(bench[i][0]), bench[i][1]), check(bm.get(bench[i + rows][0]), bench[i + rows][1]) if i + rows < len(bench) else blank] for i in range(rows)]
+
+
 def check(done, label):
     stamp = f" <font color='#6b7280'>{clock(done.get('at'))}</font>" if isinstance(done, dict) and done.get("at") else ""
     mark = "<font name='ZapfDingbats' color='#15803d'>4</font> " if done else "<font name='ZapfDingbats' color='#6b7280'>o</font> "
@@ -62,7 +69,7 @@ def build_hazmat_worksheet(inc: dict, tz_min: int = 0, erg: dict | None = None) 
     TZ["off"] = tz_min
     h = inc.get("hazmat") or {}
     m, z, c = h.get("material") or {}, h.get("zones") or {}, h.get("comms") or {}
-    checks, notes, bm = (h.get("tactics") or {}).get("checks") or {}, c.get("notifications") or {}, inc.get("benchmarks") or {}
+    checks, notes, bm = (h.get("tactics") or {}).get("checks") or {}, c.get("notifications") or {}, {x["key"]: x for x in inc.get("benchmarks") or []}
     W = 7.5 * inch
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.5 * inch, rightMargin=0.5 * inch, topMargin=0.4 * inch, bottomMargin=0.35 * inch, title=f"Hazmat Tactical Worksheet — #{inc.get('number', '')}")
@@ -114,7 +121,7 @@ def build_hazmat_worksheet(inc: dict, tz_min: int = 0, erg: dict | None = None) 
     el.append(Table(rows, colWidths=[1.45 * inch, 0.45 * inch, 1.25 * inch, 0.5 * inch, 0.5 * inch, 0.6 * inch, 0.65 * inch, 0.7 * inch, 0.5 * inch, 0.9 * inch], style=GRID))
     el.append(Spacer(1, 3))
     # benchmarks + weather
-    bench_t = Table([[head("7 · BENCHMARKS (Eight-Step)", half - 2)]] + [[check(bm.get(BENCH[i][0]), BENCH[i][1]), check(bm.get(BENCH[i + 4][0]), BENCH[i + 4][1])] for i in range(4)],
+    bench_t = Table([[head("7 · BENCHMARKS (Eight-Step)", half - 2)]] + bench_rows(bm, BENCH),
                     colWidths=[half / 2 - 1, half / 2 - 1], style=TableStyle([("SPAN", (0, 0), (-1, 0)), ("GRID", (0, 1), (-1, -1), 0.4, colors.HexColor("#9ca3af")), ("LEFTPADDING", (0, 0), (-1, -1), 2), ("TOPPADDING", (0, 1), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 1), (-1, -1), 1.5)]))
     wx_rows = [[Paragraph(x, S) for x in ("Time", "Temp", "RH", "Wind", "Change")]]
     for w in (h.get("weather_log") or [])[-4:]:
