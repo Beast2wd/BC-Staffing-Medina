@@ -694,7 +694,7 @@ BRUSH_BENCHMARKS = [("recon", "Recon Done"), ("life", "Life Safety Addressed"), 
                     ("mopup", "Mop-Up Done"), ("customer", "Customer OK")]
 BRUSH_LABEL = dict(BRUSH_BENCHMARKS)
 # Hazmat benchmarks — the Eight-Step Process (site management → identify → assess → PPE → coordinate → objectives → decon → terminate)
-HAZMAT_BENCHMARKS = [("identify", "Product Identified"), ("isolate", "Site Isolated & Zones Set"), ("rit", "RIT / Backup Established"), ("assess", "Hazard / Risk Assessed"), ("ppe", "PPE Level Selected"),
+HAZMAT_BENCHMARKS = [("identify", "Product Identified"), ("isolate", "Site Isolated & Zones Set"), ("ppe", "PPE Level Selected"), ("rit", "RIT / Backup Established"), ("assess", "Hazard / Risk Assessed"),
                      ("notify", "Notifications Made"), ("control", "Release Controlled"), ("decon", "Decon Operational"), ("turnover", "Scene Turned Over")]
 HAZMAT_LABEL = dict(HAZMAT_BENCHMARKS)
 # MVC / extrication benchmarks — size-up → stabilize → access → disentangle → extricate → control (targets in minutes from dispatch)
