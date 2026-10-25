@@ -83,7 +83,7 @@ def test_zone_toggle_no_duplicate():
         for z in ("hot", "warm", "cold"):
             d = requests.post(f"{base}/hazmat/zones/{z}/toggle", headers=H).json()
         assert len(_bench(d, "isolate")) == 1
-        assert d["timeline"][-1]["text"] == "BENCHMARK — Site Isolated & Zones Set — hot, warm and cold zones set"
+        assert d["timeline"][-1]["text"] == "BENCHMARK — Site Management & Control — hot, warm and cold zones set"
         d = requests.post(f"{base}/hazmat/zones/warm/toggle", headers=H).json()
         assert not d["hazmat"]["zones"].get("warm")
         d = requests.post(f"{base}/hazmat/zones/warm/toggle", headers=H).json()
@@ -100,7 +100,7 @@ def test_ppe_autostamp_once():
         p = requests.patch(f"{base}/hazmat/ppe", json={"level": "B", "team": "Entry 1"}, headers=H).json()
         b = _bench(p, "ppe")
         assert len(b) == 1 and b[0]["auto"] is True
-        assert p["timeline"][-1]["text"] == "BENCHMARK — PPE Level Selected — Level B: Entry 1"
+        assert p["timeline"][-1]["text"] == "BENCHMARK — Select PPE — Level B: Entry 1"
         p = requests.patch(f"{base}/hazmat/ppe", json={"level": "C", "team": "Decon"}, headers=H).json()
         assert len(_bench(p, "ppe")) == 1
         assert requests.patch(f"{base}/hazmat/ppe", json={"level": "Z", "team": "x"}, headers=H).status_code == 404
@@ -111,7 +111,7 @@ def test_ppe_autostamp_once():
 # Benchmark order: validation, RBAC, worksheets
 def test_benchmark_order_validation_and_pdfs():
     default = [k["key"] for k in requests.get(f"{API}/api/tactical/benchmark-keys?kind=hazmat", headers=H).json()]
-    assert default[:4] == ["identify", "isolate", "ppe", "rit"] and len(default) == 9
+    assert default[:5] == ["isolate", "identify", "assess", "rit", "ppe"] and default[-2:] == ["terminate", "turnover"] and len(default) == 10
     assert requests.get(f"{API}/api/tactical/benchmark-keys?kind=bogus", headers=H).status_code in (400, 404)
     assert requests.put(f"{API}/api/tactical/settings", json={"benchmark_order": {"bogus": ["a"]}}, headers=H).status_code == 400
     assert requests.put(f"{API}/api/tactical/settings", json={"benchmark_order": {"hazmat": default[:3]}}, headers=H).status_code == 400

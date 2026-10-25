@@ -712,8 +712,8 @@ BRUSH_BENCHMARKS = [("recon", "Recon Done"), ("life", "Life Safety Addressed"), 
                     ("mopup", "Mop-Up Done"), ("customer", "Customer OK")]
 BRUSH_LABEL = dict(BRUSH_BENCHMARKS)
 # Hazmat benchmarks — the Eight-Step Process (site management → identify → assess → PPE → coordinate → objectives → decon → terminate)
-HAZMAT_BENCHMARKS = [("identify", "Product Identified"), ("isolate", "Site Isolated & Zones Set"), ("ppe", "PPE Level Selected"), ("rit", "RIT / Backup Established"), ("assess", "Hazard / Risk Assessed"),
-                     ("notify", "Notifications Made"), ("control", "Release Controlled"), ("decon", "Decon Operational"), ("turnover", "Scene Turned Over")]
+HAZMAT_BENCHMARKS = [("isolate", "Site Management & Control"), ("identify", "Identify the Problem"), ("assess", "Hazard & Risk Assessment"), ("rit", "RIT Established"), ("ppe", "Select PPE"),
+                     ("notify", "Information & Resource Coordination"), ("control", "Implement Response Objectives"), ("decon", "Decontamination"), ("terminate", "Termination"), ("turnover", "Scene Turned Over")]
 HAZMAT_LABEL = dict(HAZMAT_BENCHMARKS)
 # MVC / extrication benchmarks — size-up → stabilize → access → disentangle → extricate → control (targets in minutes from dispatch)
 MVC_BENCHMARKS = [("sizeup", "Size-Up Complete"), ("stabilized", "Vehicle Stabilized"), ("access", "Patient Access"), ("disentangle", "Disentanglement Done"),
@@ -727,8 +727,8 @@ def bench_kind(inc: dict) -> str:
 
 
 def ordered_bench(bench: list, order: Optional[list]) -> list:
-    """Department order first (unknown keys ignored), then any benchmark not in the saved order in default position."""
-    if not order:
+    """Department order applies only while it still covers the same benchmark set; a stale order (benchmarks added / renamed) falls back to the default."""
+    if not order or set(order) != {k for k, _ in bench}:
         return list(bench)
     by = dict(bench)
     return [(k, by[k]) for k in order if k in by] + [(k, v) for k, v in bench if k not in order]
@@ -789,8 +789,12 @@ def benchmark_blocker(inc: dict, key: str) -> Optional[str]:
     return f"Assign a company to {matching_groups[0]['name']} (or task one with it) before marking {BENCH_LABEL[key]}"
 
 
+class BenchBody(BaseModel):
+    agency: Optional[str] = None  # hazmat "Scene Turned Over" — agency receiving the scene
+
+
 @router.post("/incidents/{incident_id}/benchmarks/{key}/toggle")
-async def toggle_benchmark(incident_id: str, key: str, user: dict = Depends(require_role(OFFICERS))):
+async def toggle_benchmark(incident_id: str, key: str, body: Optional[BenchBody] = None, user: dict = Depends(require_role(OFFICERS))):
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
@@ -806,8 +810,12 @@ async def toggle_benchmark(incident_id: str, key: str, user: dict = Depends(requ
         blocker = benchmark_blocker(inc, key)
         if blocker:
             raise HTTPException(status_code=400, detail=blocker)
-        marks.append({"key": key, "label": labels[key], "at": now_iso(), "by": who(user)})
-        log = entry("benchmark", f"BENCHMARK — {labels[key]}", who(user))
+        agency = (body.agency or "").strip() if body else ""
+        mark = {"key": key, "label": labels[key], "at": now_iso(), "by": who(user)}
+        if agency:
+            mark["agency"] = agency
+        marks.append(mark)
+        log = entry("benchmark", f"BENCHMARK — {labels[key]}" + (f" — to {agency}" if agency else ""), who(user))
     return await save(inc, user, log)
 
 
@@ -2024,7 +2032,7 @@ async def complete_benchmark(incident_id: str, key: str, user: dict = Depends(re
         raise HTTPException(status_code=404, detail="Unknown benchmark")
     if any(b["key"] == key for b in inc.get("benchmarks", [])):
         return {**public(inc), "already_done": True}
-    return await toggle_benchmark(incident_id, key, user)
+    return await toggle_benchmark(incident_id, key, None, user)
 
 
 # kind -> (label table, state getter: inc -> dict of done keys, toggle handler)

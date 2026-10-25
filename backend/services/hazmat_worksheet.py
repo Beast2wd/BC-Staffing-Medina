@@ -14,8 +14,8 @@ TACTICS = [("dike", "Diking / damming / diversion"), ("vapor", "Vapor suppressio
            ("plug", "Plug / patch / overpack"), ("transfer", "Product transfer"), ("valve", "Direct valve / flange"), ("neutral", "Neutralization")]
 NOTIFY = [("chemtrec", "CHEMTREC 1-800-424-9300"), ("nrc", "National Response Center 1-800-424-8802"), ("state", "State / local environmental"), ("epa", "EPA"),
           ("facility", "Shipper / carrier / facility"), ("le", "Law enforcement"), ("hospital", "Receiving hospital"), ("poison", "Poison control 1-800-222-1222")]
-BENCH = [("identify", "Product identified"), ("isolate", "Site isolated & zones set"), ("ppe", "PPE level selected"), ("rit", "RIT / Backup established"), ("assess", "Hazard / risk assessed"),
-         ("notify", "Notifications made"), ("control", "Release controlled"), ("decon", "Decon operational"), ("turnover", "Scene turned over")]
+BENCH = [("isolate", "Site management & control"), ("identify", "Identify the problem"), ("assess", "Hazard & risk assessment"), ("rit", "RIT established"), ("ppe", "Select PPE"),
+         ("notify", "Information & resource coordination"), ("control", "Implement response objectives"), ("decon", "Decontamination"), ("terminate", "Termination"), ("turnover", "Scene turned over")]
 
 H = ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=8.2, leading=9.5, textColor=colors.white)
 B = ParagraphStyle("b", fontName="Helvetica", fontSize=7.4, leading=8.6)
@@ -52,8 +52,8 @@ def head(text, span):
 
 
 def order_bench(bench: list, order) -> list:
-    """Department benchmark order (keys) applied to a worksheet's benchmark tuples; unknown keys keep default position."""
-    if not order:
+    """Department benchmark order (keys) applied to a worksheet's benchmark tuples; a stale order (different key set) falls back to default."""
+    if not order or set(order) != {b[0] for b in bench}:
         return list(bench)
     by = {b[0]: b for b in bench}
     return [by[k] for k in order if k in by] + [b for b in bench if b[0] not in order]
@@ -68,8 +68,9 @@ def bench_rows(bm: dict, bench: list) -> list:
 
 def check(done, label):
     stamp = f" <font color='#6b7280'>{clock(done.get('at'))}</font>" if isinstance(done, dict) and done.get("at") else ""
+    agency = f" <font color='#6b7280'>→ {done['agency']}</font>" if isinstance(done, dict) and done.get("agency") else ""
     mark = "<font name='ZapfDingbats' color='#15803d'>4</font> " if done else "<font name='ZapfDingbats' color='#6b7280'>o</font> "
-    return Paragraph(mark + label + stamp, B)
+    return Paragraph(mark + label + stamp + agency, B)
 
 
 def build_hazmat_worksheet(inc: dict, tz_min: int = 0, erg: dict | None = None) -> bytes:

@@ -356,8 +356,8 @@ BRUSH_BENCHMARKS_VOICE = [("recon", "Recon Done"), ("life", "Life Safety Address
                           ("mopup", "Mop-Up Done"), ("customer", "Customer OK")]
 MVC_BENCHMARKS_VOICE = [("sizeup", "Size-Up Complete"), ("stabilized", "Vehicle Stabilized"), ("access", "Patient Access"), ("disentangle", "Disentanglement Done"),
                         ("extricated", "All Patients Extricated"), ("control", "Under Control / Terminated")]
-HAZMAT_BENCHMARKS_VOICE = [("identify", "Product Identified"), ("isolate", "Site Isolated & Zones Set"), ("ppe", "PPE Level Selected"), ("rit", "RIT / Backup Established"), ("assess", "Hazard / Risk Assessed"),
-                           ("notify", "Notifications Made"), ("control", "Release Controlled"), ("decon", "Decon Operational"), ("turnover", "Scene Turned Over")]
+HAZMAT_BENCHMARKS_VOICE = [("isolate", "Site Management & Control"), ("identify", "Identify the Problem"), ("assess", "Hazard & Risk Assessment"), ("rit", "RIT Established"), ("ppe", "Select PPE"),
+                           ("notify", "Information & Resource Coordination"), ("control", "Implement Response Objectives"), ("decon", "Decontamination"), ("terminate", "Termination"), ("turnover", "Scene Turned Over")]
 # Worksheet checklist items Chief can tick off by voice, per board: kind -> {key: label}
 HAZMAT_CHECKS = {"hazmat_tactic": HAZMAT_TACTIC_LABEL, "hazmat_notify": HAZMAT_NOTIFY, "hazmat_zone": HAZMAT_ZONES}
 MVC_CHECKS = {"mvc_hazard": MVC_HAZARD_LABEL}

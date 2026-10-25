@@ -16,7 +16,7 @@ def test_voice_checks_decon():
         unit = inc["units"][0]; grp = next(g for g in inc["groups"] if "taging" not in g["name"])
         s, inc = call("post", f"/incidents/{iid}/units/{unit['id']}/assign", json={"group_id": grp["id"]}); assert s == 200
         s, inc = call("post", f"/incidents/{iid}/benchmarks/decon/complete"); assert s == 200 and any(b["key"] == "decon" for b in inc["benchmarks"]) and not inc.get("already_done"), inc.get("detail")
-        assert inc["timeline"][-1]["text"] == "BENCHMARK — Decon Operational", inc["timeline"][-1]
+        assert inc["timeline"][-1]["text"] == "BENCHMARK — Decontamination", inc["timeline"][-1]
         n = len(inc["timeline"])
         s, inc = call("post", f"/incidents/{iid}/benchmarks/decon/complete"); assert s == 200 and inc.get("already_done") and len(inc["timeline"]) == n and any(b["key"] == "decon" for b in inc["benchmarks"]); print("benchmark complete is idempotent")
         s, r = call("post", f"/incidents/{iid}/benchmarks/water/complete"); assert s == 404

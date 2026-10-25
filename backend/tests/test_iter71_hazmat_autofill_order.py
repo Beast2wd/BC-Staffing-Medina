@@ -45,7 +45,7 @@ def test_product_autofills_erg_and_weather_refreshes_zones():
         assert d2["hazmat"]["material"]["product"] == "acid" and d2["hazmat"]["material"]["un"] == "1005"  # previous fill kept
         # PPE team → stamps PPE Level Selected once
         p = requests.patch(f"{base}/hazmat/ppe", json={"level": "B", "team": "Entry team 1"}, headers=H).json()
-        assert _bench(p, "ppe") and _bench(p, "ppe")["auto"] is True and p["timeline"][-1]["text"].startswith("BENCHMARK — PPE Level Selected — Level B")
+        assert _bench(p, "ppe") and _bench(p, "ppe")["auto"] is True and p["timeline"][-1]["text"].startswith("BENCHMARK — Select PPE — Level B")
         p2 = requests.patch(f"{base}/hazmat/ppe", json={"level": "A", "team": "Entry team 2"}, headers=H).json()
         assert len([b for b in p2["benchmarks"] if b["key"] == "ppe"]) == 1
         # zones: all three → Site Isolated stamped
@@ -53,7 +53,7 @@ def test_product_autofills_erg_and_weather_refreshes_zones():
             zz = requests.post(f"{base}/hazmat/zones/{z}/toggle", headers=H).json()
             assert not _bench(zz, "isolate")
         zz = requests.post(f"{base}/hazmat/zones/cold/toggle", headers=H).json()
-        assert _bench(zz, "isolate") and zz["timeline"][-1]["text"] == "BENCHMARK — Site Isolated & Zones Set — hot, warm and cold zones set"
+        assert _bench(zz, "isolate") and zz["timeline"][-1]["text"] == "BENCHMARK — Site Management & Control — hot, warm and cold zones set"
         assert requests.get(f"{base}/hazmat/worksheet.pdf", headers=H).status_code == 200
     finally:
         _cleanup(base)
@@ -70,7 +70,7 @@ def test_typed_unique_name_autofills():
 
 def test_benchmark_order_setting():
     default = [k["key"] for k in requests.get(f"{API}/api/tactical/benchmark-keys?kind=hazmat", headers=H).json()]
-    assert default[0] == "identify"
+    assert default[0] == "isolate" and default[1] == "identify"
     bad = requests.put(f"{API}/api/tactical/settings", json={"benchmark_order": {"hazmat": ["identify", "ppe"]}}, headers=H)
     assert bad.status_code == 400
     new = list(reversed(default))

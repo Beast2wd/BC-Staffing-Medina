@@ -68,7 +68,7 @@ def test_hazmat_rit_backup_established():
         rit = _group(inc, lambda n: "RIT" in n.upper() or "BACKUP" in n.upper())
         d = requests.post(f"{base}/units/{inc['units'][0]['id']}/assign", json={"group_id": rit["id"]}, headers=H).json()
         rb = next(b for b in d["benchmarks"] if b["key"] == "rit")
-        assert rb["label"] == "RIT / Backup Established"
+        assert rb["label"] == "RIT Established"
         pdf = requests.get(f"{base}/hazmat/worksheet.pdf", headers=H)
         assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
     finally:
@@ -82,8 +82,8 @@ def test_hazmat_product_typed_stamps_identified():
         assert not any(b["key"] == "identify" for b in d["benchmarks"])  # UN alone is not the product
         d = requests.patch(f"{base}/hazmat/field", json={"section": "material", "field": "product", "text": "Anhydrous ammonia"}, headers=H).json()
         b = next(b for b in d["benchmarks"] if b["key"] == "identify")
-        assert b["label"] == "Product Identified" and b.get("auto") is True
-        assert d["timeline"][-1]["text"] == "BENCHMARK — Product Identified — Anhydrous ammonia"
+        assert b["label"] == "Identify the Problem" and b.get("auto") is True
+        assert d["timeline"][-1]["text"] == "BENCHMARK — Identify the Problem — Anhydrous ammonia"
         d2 = requests.patch(f"{base}/hazmat/field", json={"section": "material", "field": "product", "text": "Chlorine"}, headers=H).json()
         assert len([b for b in d2["benchmarks"] if b["key"] == "identify"]) == 1  # no duplicate on edit
         assert requests.get(f"{base}/hazmat/worksheet.pdf", headers=H).status_code == 200
