@@ -59,3 +59,43 @@ def test_turnover_records_agency_and_prints():
     finally:
         requests.post(f"{base}/terminate", headers=H)
         requests.delete(base, headers=H)
+
+
+def test_benchmarks_unlocked_everywhere():
+    for kind, key in (("Structure Fire", "primary"), ("MVC", "disentangle"), ("Hazmat", "decon"), ("Brush", "flanks")):
+        inc = requests.post(f"{API}/api/tactical/incidents", json={"date": "2026-06-10", "address": "TEST_iter75_unlock", "template": "standard", "incident_type": kind}, headers=H).json()
+        base = f"{API}/api/tactical/incidents/{inc['id']}"
+        try:
+            r = requests.post(f"{base}/benchmarks/{key}/toggle", headers=H)
+            assert r.status_code == 200 and any(b["key"] == key for b in r.json()["benchmarks"]), (kind, r.text)
+        finally:
+            requests.post(f"{base}/terminate", headers=H)
+            requests.delete(base, headers=H)
+
+
+def test_termination_checklist_autostamps():
+    inc, base = _inc()
+    try:
+        for k in ("turnover", "debrief"):
+            d = requests.post(f"{base}/hazmat/termination/{k}/toggle", headers=H).json()
+            assert d["hazmat"]["termination"][k]["at"] and not any(b["key"] == "terminate" for b in d["benchmarks"])
+        assert d["timeline"][-1]["text"] == "TERMINATION — Crew debrief held"
+        d = requests.post(f"{base}/hazmat/termination/docs/toggle", headers=H).json()
+        t = next(b for b in d["benchmarks"] if b["key"] == "terminate")
+        assert t["auto"] is True and d["timeline"][-1]["text"] == "BENCHMARK — Termination — turnover, debrief and documentation done"
+        # clearing an item does not un-stamp; re-checking does not duplicate
+        d = requests.post(f"{base}/hazmat/termination/docs/toggle", headers=H).json()
+        assert d["hazmat"]["termination"]["docs"] is None and any(b["key"] == "terminate" for b in d["benchmarks"])
+        d = requests.post(f"{base}/hazmat/termination/docs/toggle", headers=H).json()
+        assert len([b for b in d["benchmarks"] if b["key"] == "terminate"]) == 1
+        assert requests.post(f"{base}/hazmat/termination/bogus/toggle", headers=H).status_code == 404
+        # Chief voice path
+        v = requests.post(f"{base}/checks/complete", json={"kind": "hazmat_term", "key": "debrief"}, headers=H)
+        assert v.status_code == 200 and v.json().get("already_done") in (True, None)
+        import fitz
+        pdf = requests.get(f"{base}/hazmat/worksheet.pdf", headers=H)
+        text = "".join(p.get_text() for p in fitz.open(stream=pdf.content, filetype="pdf"))
+        assert "Debrief" in text and "Documentation" in text
+    finally:
+        requests.post(f"{base}/terminate", headers=H)
+        requests.delete(base, headers=H)

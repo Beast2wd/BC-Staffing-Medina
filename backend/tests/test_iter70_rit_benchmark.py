@@ -37,9 +37,9 @@ def test_structure_rit_established():
         rit, attack = _group(inc, lambda n: n == "RIT"), _group(inc, lambda n: n == "Fire Attack")
         u1, u2 = inc["units"][0], inc["units"][1]
         requests.post(f"{base}/units/{u2['id']}/assign", json={"group_id": attack["id"]}, headers=H).raise_for_status()
-        # manual stamp blocked until a company is in RIT
-        blocked = requests.post(f"{base}/benchmarks/rit/toggle", headers=H)
-        assert blocked.status_code == 400 and "RIT" in blocked.json()["detail"]
+        # benchmarks are unlocked — a manual RIT stamp works any time (toggle twice to leave it clear for the auto-stamp check)
+        assert requests.post(f"{base}/benchmarks/rit/toggle", headers=H).status_code == 200
+        assert requests.post(f"{base}/benchmarks/rit/toggle", headers=H).status_code == 200
         d = requests.post(f"{base}/units/{u1['id']}/assign", json={"group_id": rit["id"]}, headers=H).json()
         rb = next(b for b in d["benchmarks"] if b["key"] == "rit")
         assert rb["label"] == "RIT Established" and rb["at"] and rb.get("auto") is True

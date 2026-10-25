@@ -258,14 +258,14 @@ class TestHazmatWeather:
 
 # ---------- benchmarks ----------
 class TestHazmatBenchmarks:
-    def test_bench_requires_unit(self, client):
+    def test_bench_unlocked_without_unit(self, client):
         r = client.post(f"{API}/tactical/incidents",
                         json={"incident_type": "Hazmat", "address": "TEST bench " + str(int(time.time())), "date": "2026-01-14"}, timeout=15)
         inc_id = r.json()["id"]
         try:
             r = client.post(f"{API}/tactical/incidents/{inc_id}/benchmarks/isolate/toggle", timeout=15)
-            assert r.status_code == 400
-            assert "assign" in r.json()["detail"].lower()
+            assert r.status_code == 200
+            assert any(b["key"] == "isolate" for b in r.json()["benchmarks"])
         finally:
             client.delete(f"{API}/tactical/incidents/{inc_id}", timeout=15)
 

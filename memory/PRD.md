@@ -1644,3 +1644,8 @@ NOTE: auth changes require integration_expert playbook first.
 - Tapping Scene Turned Over on a Hazmat board opens a popup (TurnoverDialog.js) requiring the receiving agency; stored as `benchmarks[].agency`, logged "BENCHMARK — Scene Turned Over — to <agency>", shown on the chip and printed worksheet. POST /benchmarks/{key}/toggle accepts optional body {agency}.
 - Saved department benchmark orders that no longer match the benchmark key set (stale 9-key hazmat orders) fall back to the default order (backend ordered_bench/order_bench + frontend orderBench).
 - Tests: backend/tests/test_iter75_eight_step_turnover.py; older hazmat tests updated to the new labels.
+
+## 2026-06 — Benchmarks unlocked + Hazmat Termination mini-checklist (self-tested: backend 77 passed incl. test_iter75; UI verified)
+- All tactical benchmarks on every board (structure, hazmat, MVC, brush) are unlocked: `benchmark_blocker` returns None, frontend lock/blocker UI removed. Auto-stamps (RIT, product, zones, PPE, termination) still fire; RIT-vacant warning kept. MVC "verify before cutting" guard removed from benchmarks (hazard checklist itself remains in the MVC panel).
+- Hazmat Termination mini-checklist under the Termination chip: Turnover briefing / Debrief held / Documentation (TerminationChecklist.js). POST /hazmat/termination/{turnover|debrief|docs}/toggle; all three auto-stamp the Termination benchmark (once). Voice check kind `hazmat_term`; printed in worksheet benchmark box.
+- Stale tests updated (blocked→unlocked; tap-out test aligned with iteration-56 Tap Out semantics).

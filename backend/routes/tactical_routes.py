@@ -732,7 +732,6 @@ def ordered_bench(bench: list, order: Optional[list]) -> list:
         return list(bench)
     by = dict(bench)
     return [(k, by[k]) for k in order if k in by] + [(k, v) for k, v in bench if k not in order]
-MVC_CUTTING = ("disentangle", "extricated")  # verify the hazard checklist before cutting (or log an emergency override)
 BRUSH_CHECKLIST = [("iap", "IAP communicated"), ("staging", "Staging area established"), ("preplans", "Pre-plans / IRPG used"), ("weather", "Weather updates to all personnel"),
                    ("boundaries", "Division boundaries communicated"), ("lookouts", "Lookouts / patrol downwind"), ("complexity", "Incident complexity analysis done"),
                    ("origin", "Protect area of origin"), ("redflag", "Red-flag tactical pause (1330–1630)"), ("briefings", "Frequent briefings"), ("logistics", "Logistical support"),
@@ -743,9 +742,6 @@ BRIEFING_FIELDS = ("situation", "mission", "communication", "service", "risk", "
 
 def bench_labels(inc: dict) -> dict:
     return BRUSH_LABEL if is_brush(inc) else HAZMAT_LABEL if is_hazmat(inc) else MVC_LABEL if is_mvc(inc) else BENCH_LABEL
-# A benchmark can only be stamped once a company is working the matching task (group name keywords); [] = any assigned company.
-BENCH_REQUIRES = {"360": [], "rit": ["rit", "ric", "fast", "backup"], "supply": ["water supply", "supply"], "water": ["fire attack", "attack"], "primary": ["search"], "secondary": ["search"],
-                  "control": ["fire attack", "attack"], "utilities": ["utilit"], "loss": ["salvage", "loss", "overhaul"]}
 
 
 def rit_staffed(inc: dict) -> bool:
@@ -762,31 +758,8 @@ def stamp_rit_established(inc: dict, user: dict, label: str) -> Optional[dict]:
 
 
 def benchmark_blocker(inc: dict, key: str) -> Optional[str]:
-    groups = {g["id"]: g for g in inc.get("groups", [])}
-    working = [u for u in inc.get("units", []) if u.get("status") == "assigned" and u.get("group_id") in groups]
-    if not working:
-        return "Assign a company to the board first"
-    if key == "rit" and not rit_staffed(inc):
-        return "Assign a company to RIT first — it stamps RIT Established automatically"
-    if is_mvc(inc):
-        if key in MVC_CUTTING:
-            missing = mvc_hazards_missing(inc)
-            if missing:
-                return f"Verify before cutting: {', '.join(missing)} — or log an emergency extrication override in the hazard checklist"
-        return None
-    if is_brush(inc) or is_hazmat(inc):
-        return None  # brush / hazmat benchmarks only need a company working
-    keys = BENCH_REQUIRES.get(key, [])
-    if not keys:
-        return None
-    if any(any(k in (u.get("task") or "").lower() for k in keys) for u in working):
-        return None  # a company inside a division is tasked with it
-    matching_groups = [g for g in groups.values() if any(k in g["name"].lower() for k in keys)]
-    if not matching_groups:
-        return None  # board has no such group — any working company satisfies it
-    if any(u.get("group_id") in {g["id"] for g in matching_groups} for u in working):
-        return None
-    return f"Assign a company to {matching_groups[0]['name']} (or task one with it) before marking {BENCH_LABEL[key]}"
+    """Benchmarks are unlocked — the IC can stamp any of them at any time (auto-stamps still fire from the worksheet)."""
+    return None
 
 
 class BenchBody(BaseModel):
@@ -970,6 +943,7 @@ HAZMAT_FIELDS = {
     "tactics": ("decon_plan", "decon_warn", "decon_alert"),
 }
 HAZMAT_ZONES = {"hot": "Hot zone (exclusion)", "warm": "Warm zone (decon corridor)", "cold": "Cold zone (support)"}
+HAZMAT_TERMINATION = {"turnover": "Scene turnover briefing given", "debrief": "Crew debrief held", "docs": "Documentation complete"}
 HAZMAT_TACTICS = [("dike", "Diking / damming / diversion", "defensive"), ("vapor", "Vapor suppression (foam / fog)", "defensive"), ("remote", "Remote valve shut-off", "defensive"),
                   ("absorb", "Absorption / containment", "defensive"), ("plug", "Plugging / patching / overpacking", "offensive"), ("transfer", "Product transfer", "offensive"),
                   ("valve", "Direct valve / flange manipulation", "offensive"), ("neutral", "Neutralization", "offensive")]
@@ -1172,6 +1146,29 @@ async def hazmat_zone(incident_id: str, zone: str, user: dict = Depends(require_
         log = entry("benchmark", f"ZONE — {HAZMAT_ZONES[zone]} established", who(user))
         if all(z.get(k) for k in HAZMAT_ZONES):
             stamp = auto_stamp(inc, "isolate", user, "hot, warm and cold zones set")
+            if stamp:
+                inc.setdefault("timeline", []).append(log)
+                log = stamp
+    return await save(inc, user, log)
+
+
+@router.post("/incidents/{incident_id}/hazmat/termination/{key}/toggle")
+async def hazmat_termination(incident_id: str, key: str, user: dict = Depends(require_role(OFFICERS))):
+    """Termination mini-checklist (turnover / debrief / documentation); all three stamp the Termination benchmark."""
+    inc = await load_incident(incident_id, user)
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+    if key not in HAZMAT_TERMINATION:
+        raise HTTPException(status_code=404, detail="Unknown termination item")
+    t = hazmat_state(inc).setdefault("termination", {})
+    if t.get(key):
+        t[key] = None
+        log = entry("note", f"Termination item cleared: {HAZMAT_TERMINATION[key]}", who(user))
+    else:
+        t[key] = {"at": now_iso(), "by": who(user)}
+        log = entry("benchmark", f"TERMINATION — {HAZMAT_TERMINATION[key]}", who(user))
+        if all(t.get(k) for k in HAZMAT_TERMINATION):
+            stamp = auto_stamp(inc, "terminate", user, "turnover, debrief and documentation done")
             if stamp:
                 inc.setdefault("timeline", []).append(log)
                 log = stamp
@@ -2040,6 +2037,7 @@ CHECK_KINDS = {
     "hazmat_tactic": (lambda: HAZMAT_TACTIC_LABEL, lambda inc: (inc.get("hazmat") or {}).get("tactics", {}).get("checks", {}), lambda i, k, u: hazmat_tactic(i, k, u)),
     "hazmat_notify": (lambda: HAZMAT_NOTIFY, lambda inc: (inc.get("hazmat") or {}).get("comms", {}).get("notifications", {}), lambda i, k, u: hazmat_notify(i, k, u)),
     "hazmat_zone": (lambda: HAZMAT_ZONES, lambda inc: {k: v for k, v in ((inc.get("hazmat") or {}).get("zones") or {}).items() if v}, lambda i, k, u: hazmat_zone(i, k, u)),
+    "hazmat_term": (lambda: HAZMAT_TERMINATION, lambda inc: {k: v for k, v in ((inc.get("hazmat") or {}).get("termination") or {}).items() if v}, lambda i, k, u: hazmat_termination(i, k, u)),
     "mvc_hazard": (lambda: MVC_HAZARD_LABEL, lambda inc: {k: v for k, v in ((inc.get("mvc") or {}).get("hazards") or {}).items() if v}, lambda i, k, u: mvc_hazard(i, k, u)),
     "brush_check": (lambda: BRUSH_CHECK_LABEL, lambda inc: (inc.get("brush") or {}).get("checklist", {}), lambda i, k, u: brush_check(i, k, u)),
 }

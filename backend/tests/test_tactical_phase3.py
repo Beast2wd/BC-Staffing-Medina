@@ -227,7 +227,7 @@ class TestParWithCommand:
         assert cmd_entry is not None
         assert cmd_entry["group"] == "Command"
 
-    def test_tap_out_releases_command(self, h, incident):
+    def test_tap_out_keeps_board_live_terminate_releases_command(self, h, incident):
         inc_id = incident["id"]
         chief = _chief_unit(incident)
         requests.post(f"{API}/tactical/incidents/{inc_id}/command",
@@ -235,6 +235,8 @@ class TestParWithCommand:
         r = requests.post(f"{API}/tactical/incidents/{inc_id}/tap-out", json={}, headers=h)
         assert r.status_code == 200
         d = r.json()
+        assert d["tapped_out_at"] and d["status"] == "active" and d["command_unit"]  # tap out = fire stopped, board stays live
+        d = requests.post(f"{API}/tactical/incidents/{inc_id}/terminate", json={}, headers=h).json()
         assert d["command_unit"] is None
         cu = next(x for x in d["units"] if x["id"] == chief["id"])
         assert cu["status"] == "released"
@@ -253,13 +255,11 @@ class TestIncidentListSummary:
         assert this["units_on_scene"] >= 1
 
 
-# ---------- regression: benchmarks blocked ----------
-class TestBenchmarkBlocked:
-    def test_supply_benchmark_blocked_without_water_supply_company(self, h, incident):
+# ---------- benchmarks are unlocked: any benchmark can be stamped without a company assigned ----------
+class TestBenchmarkUnlocked:
+    def test_supply_benchmark_stamps_without_water_supply_company(self, h, incident):
         inc_id = incident["id"]
         r = requests.post(f"{API}/tactical/incidents/{inc_id}/benchmarks/supply/toggle",
                           json={}, headers=h)
-        # should be blocked (400) because no unit assigned to water supply
-        assert r.status_code == 400
-        # product returns either "Assign a company to the board first" or group-specific hint
-        assert "assign" in r.json()["detail"].lower()
+        assert r.status_code == 200
+        assert any(b["key"] == "supply" for b in r.json()["benchmarks"])

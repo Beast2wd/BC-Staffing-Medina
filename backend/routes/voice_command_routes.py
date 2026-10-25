@@ -23,7 +23,7 @@ from models import UserRole
 from tenant_utils import add_tenant_to_query, get_tenant_id
 from routes.fillin_routes import dept_now
 from routes.ics_forms_routes import ICS_FORMS
-from routes.tactical_routes import HAZMAT_TACTIC_LABEL, HAZMAT_NOTIFY, HAZMAT_ZONES, MVC_HAZARD_LABEL, BRUSH_CHECK_LABEL
+from routes.tactical_routes import HAZMAT_TACTIC_LABEL, HAZMAT_NOTIFY, HAZMAT_ZONES, HAZMAT_TERMINATION, MVC_HAZARD_LABEL, BRUSH_CHECK_LABEL
 
 router = APIRouter(prefix="/voice-command", tags=["Voice Command"])
 
@@ -359,15 +359,16 @@ MVC_BENCHMARKS_VOICE = [("sizeup", "Size-Up Complete"), ("stabilized", "Vehicle 
 HAZMAT_BENCHMARKS_VOICE = [("isolate", "Site Management & Control"), ("identify", "Identify the Problem"), ("assess", "Hazard & Risk Assessment"), ("rit", "RIT Established"), ("ppe", "Select PPE"),
                            ("notify", "Information & Resource Coordination"), ("control", "Implement Response Objectives"), ("decon", "Decontamination"), ("terminate", "Termination"), ("turnover", "Scene Turned Over")]
 # Worksheet checklist items Chief can tick off by voice, per board: kind -> {key: label}
-HAZMAT_CHECKS = {"hazmat_tactic": HAZMAT_TACTIC_LABEL, "hazmat_notify": HAZMAT_NOTIFY, "hazmat_zone": HAZMAT_ZONES}
+HAZMAT_CHECKS = {"hazmat_tactic": HAZMAT_TACTIC_LABEL, "hazmat_notify": HAZMAT_NOTIFY, "hazmat_zone": HAZMAT_ZONES, "hazmat_term": HAZMAT_TERMINATION}
 MVC_CHECKS = {"mvc_hazard": MVC_HAZARD_LABEL}
 BRUSH_CHECKS = {"brush_check": BRUSH_CHECK_LABEL}
 CHECK_STATE = {"hazmat_tactic": lambda t: (t.get("hazmat") or {}).get("tactics", {}).get("checks", {}), "hazmat_notify": lambda t: (t.get("hazmat") or {}).get("comms", {}).get("notifications", {}),
-               "hazmat_zone": lambda t: {k: v for k, v in ((t.get("hazmat") or {}).get("zones") or {}).items() if v}, "mvc_hazard": lambda t: {k: v for k, v in ((t.get("mvc") or {}).get("hazards") or {}).items() if v},
+               "hazmat_zone": lambda t: {k: v for k, v in ((t.get("hazmat") or {}).get("zones") or {}).items() if v}, "hazmat_term": lambda t: {k: v for k, v in ((t.get("hazmat") or {}).get("termination") or {}).items() if v}, "mvc_hazard": lambda t: {k: v for k, v in ((t.get("mvc") or {}).get("hazards") or {}).items() if v},
                "brush_check": lambda t: (t.get("brush") or {}).get("checklist", {})}
 CHECK_WORDS = ('Hazmat tactics: "dike / dam / divert it" => dike, "foam / vapor suppression" => vapor, "remote shutoff" => remote, "absorbent down / contained" => absorb, "plugged / patched / overpacked" => plug, "product transfer" => transfer, "valve closed / flange" => valve, "neutralized" => neutral. '
                'Hazmat notifications: "CHEMTREC notified / called" => chemtrec, "national response center" => nrc, "TCEQ / state environmental" => state, "EPA" => epa, "shipper / carrier / facility rep" => facility, "PD / law enforcement has the perimeter" => le, "hospital notified" => hospital, "poison control" => poison. '
                'Hazmat zones: "hot zone established" => hot, "warm zone / decon corridor set" => warm, "cold zone set" => cold. '
+               'Hazmat termination: "turnover briefing given / scene briefed to the agency" => turnover, "debrief held / crews debriefed" => debrief, "documentation complete / paperwork done" => docs. '
                'MVC hazard checklist: "blocking in place / traffic control" => blocking, "protection line charged" => line, "battery disconnected" => battery, "high voltage isolated / EV shut down" => hv, "vehicle cribbed / stabilized" => stab (checklist, NOT the benchmark unless they say benchmark), "airbags / SRS checked" => srs, "glass managed" => glass, "fuel leak controlled" => fuel, "tool staging set" => tools. '
                'Brush checklist: "IAP communicated" => iap, "staging established" => staging, "pre-plans / IRPG used" => preplans, "weather update given" => weather, "division boundaries" => boundaries, "lookouts posted" => lookouts, "complexity analysis done" => complexity, "area of origin protected" => origin, "red flag pause" => redflag, "briefings" => briefings, "logistics set" => logistics, "30-minute projection" => projection.')
 
