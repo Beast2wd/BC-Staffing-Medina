@@ -40,7 +40,7 @@ export const GroupColumn = ({ group, units, allUnits, allGroups, onMove, onComma
       className={`flex w-64 shrink-0 flex-col rounded-xl border transition-colors ${over ? 'border-red-500 bg-red-500/10 ring-2 ring-red-500/40' : isStaging ? 'border-amber-500/40 bg-amber-950/10' : 'border-zinc-800 bg-zinc-950/40'}`}>
       <div className="flex items-start justify-between gap-2 border-b border-zinc-800 px-3 py-2">
         <div className="min-w-0">
-          <h3 className="font-heading text-xl uppercase tracking-wide leading-none truncate">{group.name}</h3>
+          <h3 className="font-heading text-lg uppercase tracking-wide leading-tight break-words" data-testid={`group-name-${group.id}`}>{group.name}</h3>
           {!isStaging && <OfficerPicker group={group} units={units} allUnits={allUnits} onOfficer={onOfficer} disabled={disabled} />}
         </div>
         <div className="flex items-center gap-1">

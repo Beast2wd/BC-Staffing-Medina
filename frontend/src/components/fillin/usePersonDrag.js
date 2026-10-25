@@ -44,11 +44,31 @@ export const usePersonDrag = (containerRef, enabled, onDrop) => {
     if (!el || !enabled) return;
     const s = t.current;
     const reset = () => { clearTimeout(s.timer); clearInterval(s.scroller); s.timer = s.scroller = null; s.start = s.drag = s.over = s.last = null; if (s.tile) { s.tile.draggable = true; s.tile = null; } };
+    const scrollers = (x, y) => {
+      // nearest horizontally / vertically scrollable ancestors under the finger (board columns scroll sideways; the page scrolls down)
+      let node = document.elementFromPoint(x, y), hx = null, vy = null;
+      while (node && node !== document.body && (!hx || !vy)) {
+        const cs = getComputedStyle(node);
+        if (!hx && /(auto|scroll)/.test(cs.overflowX) && node.scrollWidth > node.clientWidth + 1) hx = node;
+        if (!vy && /(auto|scroll)/.test(cs.overflowY) && node.scrollHeight > node.clientHeight + 1) vy = node;
+        node = node.parentElement;
+      }
+      return { hx, vy };
+    };
     const autoScroll = () => {
       if (!s.drag || !s.last) return;
-      const edge = 90, h = window.innerHeight, y = s.last.y;
-      const dy = y < edge ? -Math.ceil((edge - y) / 6) : y > h - edge ? Math.ceil((y - (h - edge)) / 6) : 0;
-      if (dy) { window.scrollBy(0, dy); const o = targetAt(s.last.x, s.last.y); if (!sameTarget(o, s.over)) { s.over = o; setOver(o); } }
+      const edge = 90, { x, y } = s.last;
+      const { hx, vy } = scrollers(x, y);
+      let moved = false;
+      if (hx) {
+        const r = hx.getBoundingClientRect(), l = Math.max(r.left, 0), rt = Math.min(r.right, window.innerWidth);
+        const dx = x < l + edge ? -Math.ceil((l + edge - x) / 4) : x > rt - edge ? Math.ceil((x - (rt - edge)) / 4) : 0;
+        if (dx) { hx.scrollLeft += dx; moved = true; }
+      }
+      const h = window.innerHeight;
+      const dy = y < edge ? -Math.ceil((edge - y) / 5) : y > h - edge ? Math.ceil((y - (h - edge)) / 5) : 0;
+      if (dy) { if (vy && vy !== document.documentElement) vy.scrollTop += dy; else window.scrollBy(0, dy); moved = true; }
+      if (moved) { const o = targetAt(x, y); if (!sameTarget(o, s.over)) { s.over = o; setOver(o); } }
     };
     const onStart = (e) => {
       if (e.touches.length !== 1) return;
