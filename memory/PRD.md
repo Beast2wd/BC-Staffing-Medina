@@ -1615,3 +1615,10 @@ NOTE: auth changes require integration_expert playbook first.
 
 - 2026-06: Hazmat benchmark order now Product Identified → Site Isolated → PPE Level Selected → RIT / Backup Established → Assess → Notify → Control → Decon → Turnover (board, voice, print worksheet).
 - 2026-06: Hazmat `PATCH /hazmat/field` material.product (typed or ERG pick) auto-stamps the Product Identified benchmark (auto:true, once); timeline 'BENCHMARK — Product Identified — <product>'. Test in test_iter70_rit_benchmark.py.
+
+## 2026-06 — Hazmat auto-fill, auto-stamps, Chief product prompt, benchmark order editor (iteration 69, tested)
+- `PATCH /hazmat/field?tz=` product → `erg_autofill`: UN + guide + Table 1 isolation + protective ("NOW (DAY|NIGHT) …" by client clock); only for 'UN nnnn' text, ERG pick, or exact unique ERG name. Weather stamps (`/brush/weather[/auto]?tz=`) on hazmat refresh zones.wind ("SE 12 mph → downwind NW (hh:mmZ)") + day/night protective (`weather_to_zones`, WeatherAPI is_day).
+- Auto-stamps via `auto_stamp()`: identify (product), ppe (team on a level), isolate (hot+warm+cold set), rit (RIT group staffed).
+- `ProductIdPrompt.js`: Chief "Hazmat product not yet identified…" every 5 min on hazmat boards until product set (board runners only). Not audio-verified by agent.
+- Dept setting `benchmark_order {kind: [keys]}` (validated complete per kind), `GET /benchmark-keys?kind=`, applied in BenchmarksBar (`benchmarksFor(inc, settings)`) and all four print worksheets (`order_bench`). UI: `BenchmarkOrderEditor.js` in Board settings (drag or ▲▼; admin/BC).
+- Tests: test_iter71_hazmat_autofill_order.py, test_iter72_hazmat_review.py; report test_reports/iteration_69.json (all pass).

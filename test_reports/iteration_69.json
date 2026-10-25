@@ -1,0 +1,40 @@
+{
+  "summary": "Iter72 hazmat tactical board + department benchmark order. Backend: regression (iter71 + iter70 + hazmat_tactical) 53/53 pass; new tests/test_iter72_hazmat_review.py 5/5 pass (ERG fill via 'UN 1005' text & unique name 'Chlorine', no fill for 'acid'/'Propane', tz-aware NOW(DAY|NIGHT) protective text, weather stamp -> zones.wind 'SE 12 mph → downwind NW (hh:mmZ)', weather/auto returned 200 (dept weather location) with downwind refresh, PPE auto-stamp once, zones auto-stamp isolate once incl. off/on toggle, benchmark_order validation (partial/duplicate/unknown kind 400, firefighter 403, BC 200), hazmat+structure worksheet PDFs 200 with order applied, restore). Frontend (admin): Hazmat board start, ERG dropdown pick UN 1005 -> toast 'ERG Guide 125 … + Table 1 distances filled in for UN 1005', benchmark-identify green, hz-zones-isolation/protective filled; PPE team B blur -> benchmark-ppe done; hot/warm stay not-isolated, cold -> benchmark-isolate done; manual weather + 'Pull current weather' refresh hz-zones-wind; Board settings -> Benchmark order hazmat tab -> down on identify -> save toast -> bar shows isolate, identify, ppe; persisted after reload; structure tab reorder (360 down) applied on a structure board. Firefighter 1234 live view-only sees reordered bar + auto-stamps, no page errors. ProductIdPrompt 5-min audio NOT tested (needs 5 min elapsed) - code reviewed only. All test incidents terminated+deleted; settings restored (benchmark_order {}, par 30, RIT 15/on/callouts on).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PATCH /api/tactical/incidents/{id}/hazmat/field (material.product)", "issue": "When the product is changed to a name with no single ERG match (e.g. 'acid' after 'Anhydrous ammonia · UN 1005'), the previous UN, guide, erg dist and zone isolation/protective distances are kept — board shows ammonia distances next to a different product name. Consider clearing auto-filled values (or flagging stale) when the product changes and no new match."},
+      {"endpoint": "GET /api/tactical/benchmark-keys?kind=bogus", "issue": "Returns 404 (not 400) for unknown kind; PUT /settings with unknown kind correctly 400. Acceptable, just inconsistent."},
+      {"endpoint": "erg_autofill", "issue": "Fallback `uns = exact or {all hit UNs}` fills when a partial/fuzzy name's top-10 hits share one UN, slightly broader than 'typed name matches exactly one ERG material'."},
+      {"endpoint": "downwind()", "issue": "Regex requires a word boundary after direction, so wind typed like 'SE12' (no space) yields no downwind direction."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Hazmat Control Zones", "issues": ["hz-zones-isolation and hz-zones-protective are single-line inputs; the long auto-filled ERG text (NOW (NIGHT): small … · Large (Table 3…)…) is truncated — consider textarea/auto-grow so IC sees the full distance line."]},
+      {"screen": "Hazmat panel view-only", "issues": ["HazmatPanel is not passed viewOnly, so firefighters see editable inputs (hz-material-product etc.); edits are blocked by the 'View only' toast but typed text remains in the local input. Consider disabling inputs for viewers."]},
+      {"screen": "Hazmat worksheet PDF", "issues": ["Benchmarks header reads 'BENCHMARKS (Eight-Step)' but there are 9 hazmat benchmarks."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter72_hazmat_review.py", "/app/backend/tests/test_iter71_hazmat_autofill_order.py", "/app/test_reports/pytest/iter72.xml"],
+  "action_items": [
+    "Optional: clear/flag stale ERG auto-fill (UN/guide/zones distances) when product text changes without a new ERG match",
+    "Optional: make zone isolation/protective fields multi-line so auto-filled ERG text is fully visible",
+    "Optional: pass viewOnly to HazmatPanel to disable inputs for live viewers"
+  ],
+  "critical_code_review_comments": [
+    "ProductIdPrompt only fires when mins % 5 === 0 during a 10s tick window; a backgrounded/throttled tab could skip a prompt — acceptable but note.",
+    "BoardSettingsDialog always saves fullOrder for all 4 kinds — relies on frontend BENCH_BY_KIND matching backend exactly; if a benchmark key is added to only one side, 'Save department defaults' will 400 for every setting (PAR/RIT too). Consider sending only edited kinds.",
+    "tactical_routes.py is ~2000 lines — should be split into modules (hazmat/brush/mvc/settings)."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter72_hazmat_review.py"],
+  "success_rate": {"backend": "100%", "frontend": "100% (ProductIdPrompt audio not exercised)"},
+  "test_credentials": "admin 100001/admin123, BC 100002/bc123, firefighter 1234/firefighter123. No Captain account exists in DB — Captain 403 not tested; firefighter 403 verified instead.",
+  "seed_data_creation": "None persisted; TEST_iter72 incidents created and deleted.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Pre-existing active board '800 Madrid Street' (not created by tester) left untouched. Weather auto works via dept weather location (returns 200). Run: pytest tests/test_iter72_hazmat_review.py tests/test_iter71_hazmat_autofill_order.py tests/test_iter70_rit_benchmark.py tests/test_hazmat_tactical.py.",
+  "rca of the issue": ""
+}
