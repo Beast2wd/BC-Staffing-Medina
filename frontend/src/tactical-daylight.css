@@ -97,3 +97,6 @@ html.light .tactical-daylight [data-testid="mayday-banner"] [class~="text-white"
 html.light .tactical-daylight [data-testid="mayday-banner"] :is([class*="text-amber-200/"],[class*="text-amber-100/"]){color:#fde68a !important}
 html.light .tactical-daylight [data-testid="mayday-banner"] :is([class*="text-red-200/"],[class*="text-red-100/"]){color:#fecaca !important}
 html.light .tactical-daylight [data-testid="mayday-banner"] :is([class*="text-emerald-200/"],[class*="text-emerald-100/"]){color:#a7f3d0 !important}
+html.light .tactical-daylight [data-testid="mayday-banner"] [class~="text-red-400"]{color:#f87171 !important}
+html.light .tactical-daylight [data-testid="mayday-banner"] :is([class~="text-emerald-300"],[class~="text-emerald-400"]){color:#6ee7b7 !important}
+

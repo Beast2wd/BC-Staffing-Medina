@@ -1628,3 +1628,10 @@ NOTE: auth changes require integration_expert playbook first.
 - `GET /tactical/niosh?un=&q=` (entry, matches, jumps) and `GET /tactical/niosh/guide.pdf`. `erg_autofill` attaches `hazmat.niosh` on product identification (None when no match).
 - UI: `NioshStrip.js` in the Material (yellow) block — LEL / UEL / Flash point / IDLH + VP/RGasD/Sp.Gr/fire class line, and "NIOSH Pocket Guide · p.N" button opening `PocketGuidePhone` (IrpgPhone.js generalized; IRPG unchanged, testids irpg-*/niosh-*) on the chemical's page. Voice `tactical_niosh {target}` → window event `tactical-niosh`.
 - Tests: backend/tests/test_iter73_niosh.py (3 pass). UI smoke-verified (strip + guide at p.45 for ammonia).
+
+## 2026-06 — Meter readings, NIOSH on worksheet, Chief NIOSH readback, daylight mode (iteration 70, tested)
+- `POST/DELETE /hazmat/meter`: lel/ppm/o2/co/h2s + note; `meter_flags()` → 10% LEL, product IDLH (niosh_service.num), O2 19.5–23.5, CO 35, H2S 10; timeline type alert with ⚠. UI `MeterLog.js` in "Meter readings" block (hz-meter-*). Screen flag only (user choice).
+- Hazmat worksheet material box prints NIOSH LEL/UEL/IDLH/flash point. `hazmat_detail()` gives Chief NIOSH numbers + last meter reading ("Chief, what's the IDLH").
+- `niosh_service.find` no longer guesses when several chemicals share a UN (e.g. 1993) unless the name disambiguates.
+- Daylight mode: `frontend/src/tactical-daylight.css` (generated remap of dark-first color utilities, scoped `html.light .tactical-daylight`; Mayday banner stays deep red, action buttons stay dark chips). Wrapper class on TacticalWorksheetPage root. Regenerate/extend when new dark-only utilities are added to components/tactical.
+- Tests: test_iter73_niosh.py, test_iter74_meter_daylight.py; report test_reports/iteration_70.json (all pass; testing agent added 2 banner contrast overrides).
