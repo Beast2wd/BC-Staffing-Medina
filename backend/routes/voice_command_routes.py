@@ -325,6 +325,7 @@ TACTICAL WORKSHEET (ICS command board) orders — only when the officer is talki
 - {{"type":"tactical_tapout"}}  — "tap out", "fire is out", "fire's knocked down / extinguished" (fire stopped; crews stay on scene, clock keeps running)
 - {{"type":"tactical_terminate"}}  — "terminate command", "incident is over", "close the incident", "all units released" (stops the clock and closes the board)
 - {{"type":"tactical_note", "text"}}  — "note: second line stretched", "log that the roof is sagging"
+- {{"type":"tactical_niosh", "target"}}  — "open the NIOSH guide", "pull up the pocket guide", "NIOSH chlorine", "look up ammonia in NIOSH", "what's the LEL" (opens the NIOSH Pocket Guide on hazmat boards). target = a chemical name, a page number, or search words; empty if just "open the NIOSH guide" (it opens on the identified product).
 - {{"type":"tactical_irpg", "target"}}  — "open the IRPG", "open the IRPG to LCES", "pull up the 10 and 18", "IRPG fire behavior", "show me the medical incident report", "IRPG page 45", "look up escape routes in the IRPG". target = section name ("LCES", "10 & 18", "Fire Behavior", "Medical", "Briefing", "Risk Management"), a page number, or the search words; empty if just "open the IRPG". This is a read-only lookup on brush/grass fire boards.
 - {{"type":"tactical_ics", "code"}}  — "open ICS 214", "pull up the activity log", "open the general message form", "ICS two thirteen", "I need a 204". code is one of {json.dumps(ICS_CODES)} (match by number or by title: {ICS_TITLES}). Works WITH or WITHOUT an active board (never answer 'no active command board' for this one). Read-only lookup, no confirmation.
 - {{"type":"tactical_reminders", "kind", "enabled"}}  — kind "weather" | "par" | "all"; enabled false to cancel, true to turn back on. "cancel weather checks", "stop the weather reminders", "no more weather checks" => weather/false; "weather checks back on", "resume weather checks" => weather/true; "cancel PAR", "cancel the PARs", "stop PAR checks", "turn off the PAR timer", "cancel timer checks", "no more PAR prompts" => par/false; "PAR checks back on", "turn the PAR timer back on" => par/true; "cancel all checks / reminders / prompts" => all/false; "all checks back on" => all/true.
@@ -690,6 +691,9 @@ def validate_tactical(o: dict, ctx: dict) -> dict:
     if typ == "tactical_irpg":
         target = (o.get("target") or "").strip()
         return {**base, "type": "tactical_irpg", "target": target, "summary": f"Open the IRPG{' to ' + target if target else ''}"}
+    if typ == "tactical_niosh":
+        target = (o.get("target") or "").strip()
+        return {**base, "type": "tactical_niosh", "target": target, "summary": f"Open the NIOSH Pocket Guide{' to ' + target if target else ' on the identified product'}"}
     if typ in ("tactical_patient_add", "tactical_patient"):
         if t.get("mvc") is None:
             return {"type": "invalid", "problem": "Patient tracking is only on an MVC / extrication board."}

@@ -1622,3 +1622,9 @@ NOTE: auth changes require integration_expert playbook first.
 - `ProductIdPrompt.js`: Chief "Hazmat product not yet identified…" every 5 min on hazmat boards until product set (board runners only). Not audio-verified by agent.
 - Dept setting `benchmark_order {kind: [keys]}` (validated complete per kind), `GET /benchmark-keys?kind=`, applied in BenchmarksBar (`benchmarksFor(inc, settings)`) and all four print worksheets (`order_bench`). UI: `BenchmarkOrderEditor.js` in Board settings (drag or ▲▼; admin/BC).
 - Tests: test_iter71_hazmat_autofill_order.py, test_iter72_hazmat_review.py; report test_reports/iteration_69.json (all pass).
+
+## 2026-06 — NIOSH Pocket Guide (tested)
+- Parsed DHHS 2005-149 PDF (454 pp, 669 chemicals) into `backend/data/niosh_npg.json` (name, CAS, UN/ERG guide, IDLH, Fl.P, VP, Sp.Gr/RGasD, IP, LEL/UEL, BP, fire class, PDF page). `services/niosh_service.py` find/search. PDF cached at backend/cache/niosh_npg_2005-149.pdf (gitignored; re-fetched from web.archive.org since cdc.gov blocks datacenter IPs).
+- `GET /tactical/niosh?un=&q=` (entry, matches, jumps) and `GET /tactical/niosh/guide.pdf`. `erg_autofill` attaches `hazmat.niosh` on product identification (None when no match).
+- UI: `NioshStrip.js` in the Material (yellow) block — LEL / UEL / Flash point / IDLH + VP/RGasD/Sp.Gr/fire class line, and "NIOSH Pocket Guide · p.N" button opening `PocketGuidePhone` (IrpgPhone.js generalized; IRPG unchanged, testids irpg-*/niosh-*) on the chemical's page. Voice `tactical_niosh {target}` → window event `tactical-niosh`.
+- Tests: backend/tests/test_iter73_niosh.py (3 pass). UI smoke-verified (strip + guide at p.45 for ammonia).

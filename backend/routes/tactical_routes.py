@@ -15,7 +15,7 @@ from auth import require_role, get_current_user, get_shift_for_date, hash_passwo
 from models import UserRole
 from tenant_utils import add_tenant_to_query, get_tenant_id
 from websocket_manager import manager
-from services import erg_service
+from services import erg_service, niosh_service
 from services.hazmat_worksheet import build_hazmat_worksheet
 from services.brush_worksheet import build_brush_worksheet
 from services.structure_worksheet import build_structure_worksheet
@@ -1039,6 +1039,7 @@ async def erg_autofill(inc: dict, h: dict, user: dict, tz_min: int) -> Optional[
         exact = {x["un"] for x in hits if x["name"].strip().lower() == product.strip().lower()}
         uns = exact or {x["un"] for x in hits}
         un = uns.pop() if len(uns) == 1 else None
+    h["niosh"] = niosh_service.find(un, product)
     if not un:
         return None
     base = erg_service.lookup(un)
@@ -1923,6 +1924,29 @@ async def irpg_pdf(user: dict = Depends(require_role(OFFICERS))):
             raise HTTPException(status_code=502, detail=f"Could not fetch the IRPG from NWCG: {e}")
     return FileResponse(str(IRPG_PATH), media_type="application/pdf", filename="IRPG-PMS461.pdf", headers={"Cache-Control": "private, max-age=86400"})
 
+
+
+# ---------- NIOSH Pocket Guide (DHHS 2005-149) — public-domain, cached locally like the IRPG ----------
+@router.get("/niosh")
+async def niosh_lookup(un: Optional[str] = None, q: Optional[str] = None, user: dict = Depends(get_current_user)):
+    """Entry for a UN / product name plus matches for a typed search; jumps for the pocket-guide viewer."""
+    return {"entry": niosh_service.find(un, q) if (un or q) else None, "matches": niosh_service.search(q) if q else [], "jumps": niosh_service.JUMPS, "source": niosh_service.DATA["source"]}
+
+
+@router.get("/niosh/guide.pdf")
+async def niosh_pdf(user: dict = Depends(get_current_user)):
+    import httpx
+    path = niosh_service.PDF_PATH
+    if not path.exists() or path.stat().st_size < 1_000_000:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            async with httpx.AsyncClient(timeout=120, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0 BCStaffing360"}) as c:
+                r = await c.get(niosh_service.PDF_URL)
+                r.raise_for_status()
+            path.write_bytes(r.content)
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"Could not fetch the NIOSH Pocket Guide: {e}")
+    return FileResponse(str(path), media_type="application/pdf", filename="NIOSH-Pocket-Guide-2005-149.pdf", headers={"Cache-Control": "private, max-age=86400"})
 
 
 @router.get("/benchmark-keys")

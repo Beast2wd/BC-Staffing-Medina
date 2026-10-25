@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { fmtClock, chime } from './tacticalUtils';
 import { WeatherLog, Block } from './BrushPanel';
 import { ErgLookup, ErgCard } from './ErgLookup';
+import { NioshStrip } from './NioshStrip';
 import { PrintWorksheet } from './PrintWorksheet';
 
 
@@ -56,6 +57,7 @@ const Material = ({ h, act, closed }) => (
           className={`rounded-md border px-2.5 py-1 text-xs font-heading uppercase tracking-wide ${h.material?.level === k ? (k === 'III' ? 'border-red-500 bg-red-600 text-white' : k === 'II' ? 'border-amber-400 bg-amber-500 text-black' : 'border-emerald-500 bg-emerald-600 text-white') : 'border-zinc-700 text-muted-foreground hover:border-zinc-500'}`}>{label}</button>
       ))}
     </div>
+    <NioshStrip h={h} />
     <div className="grid gap-2 sm:grid-cols-2">
       <ErgLookup h={h} act={act} closed={closed} />
       <F h={h} section="material" field="guide" label="ERG guide" placeholder="Fills from the lookup — or type Guide #" act={act} closed={closed} />
