@@ -33,7 +33,7 @@ def voice(t):
 # Shared UN numbers: no guess, name disambiguates
 def test_shared_un_on_board(board):
     d = requests.patch(f"{S['base']}/hazmat/field?tz=-300", json={"section": "material", "field": "product", "text": "Diesel fuel · UN 1993"}, headers=S["H"]).json()
-    assert d["hazmat"].get("niosh") is None
+    assert d["hazmat"]["niosh"]["source"] == "Typical SDS values"  # shared UN → no NIOSH guess; diesel comes from the mixtures table
     d = requests.patch(f"{S['base']}/hazmat/field?tz=-300", json={"section": "material", "field": "product", "text": "Isophorone · UN 1993"}, headers=S["H"]).json()
     assert d["hazmat"]["niosh"]["name"] == "Isophorone"
 

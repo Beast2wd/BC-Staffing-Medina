@@ -460,8 +460,10 @@ def hazmat_detail(h: dict) -> str:
     m, z, c = h.get("material") or {}, h.get("zones") or {}, h.get("comms") or {}
     mat = ", ".join(f"{k}: {v}" for k, v in (("product", m.get("product")), ("UN", m.get("un")), ("ERG guide", m.get("guide")), ("placards", m.get("placards")), ("container", m.get("container")), ("physical state", m.get("state")), ("source / leak", m.get("source")), ("quantity", m.get("quantity")), ("incident level", m.get("level"))) if v) or "nothing identified yet"
     n = h.get("niosh")
+    if n and n.get("missing"):
+        n = None
     if n:
-        mat += (f". NIOSH Pocket Guide ({n.get('name')}, p.{n.get('page')}): LEL {n.get('lel') or '?'}, UEL {n.get('uel') or '?'}, IDLH {n.get('idlh') or '?'}, flash point {n.get('flp') or '?'}, "
+        mat += (f". {n.get('source') or 'NIOSH Pocket Guide'} ({n.get('name')}{', p.' + str(n['page']) if n.get('page') else ''}): LEL {n.get('lel') or '?'}, UEL {n.get('uel') or '?'}, IDLH {n.get('idlh') or '?'}, flash point {n.get('flp') or '?'}, "
                 f"vapor pressure {n.get('vp') or '?'}, vapor density {n.get('rgasd') or '?'}, specific gravity {n.get('sp_gr') or '?'}, IP {n.get('ip') or '?'}, boiling point {n.get('bp') or '?'}" + (f", {n['fire_class']}" if n.get("fire_class") else ""))
     elif m.get("product"):
         mat += ". No NIOSH Pocket Guide match for this product (LEL/IDLH unknown — check the SDS)"

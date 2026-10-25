@@ -44,7 +44,7 @@ def test_product_identification_attaches_niosh():
         n = d["hazmat"]["niosh"]
         assert n["name"] == "Gasoline" and n["lel"] == "1.4%" and n["uel"] == "7.6%" and n["page"]
         d2 = requests.patch(f"{base}/hazmat/field", json={"section": "material", "field": "product", "text": "mystery goo"}, headers=H).json()
-        assert d2["hazmat"]["niosh"] is None  # unknown product → no stale NIOSH numbers
+        assert d2["hazmat"]["niosh"]["missing"] is True  # unknown product → no stale NIOSH numbers
     finally:
         requests.post(f"{base}/terminate", headers=H)
         requests.delete(base, headers=H)
@@ -89,6 +89,24 @@ def test_meter_readings_flags_and_worksheet():
         # Chief knows the NIOSH numbers and the last reading
         p = requests.post(f"{API}/api/voice-command/parse", headers=H, data={"date": "2026-06-10", "transcript": "Chief, what's the IDLH for this product?", "page": "tactical", "incident_id": inc["id"]}).json()
         assert p["intent"] == "question" and "300" in (p.get("answer") or ""), p
+    finally:
+        requests.post(f"{base}/terminate", headers=H)
+        requests.delete(base, headers=H)
+
+
+def test_fallbacks_for_products_outside_the_npg():
+    inc = requests.post(f"{API}/api/tactical/incidents", json={"date": "2026-06-10", "address": "fallback test", "template": "standard", "incident_type": "Hazmat"}, headers=H).json()
+    base = f"{API}/api/tactical/incidents/{inc['id']}"
+    try:
+        d = requests.patch(f"{base}/hazmat/field?tz=-300", json={"section": "material", "field": "product", "text": "Diesel fuel · UN 1202"}, headers=H).json()
+        n = d["hazmat"]["niosh"]
+        assert n["source"] == "Typical SDS values" and n["lel"] == "0.6%" and n["page"] is None
+        d = requests.patch(f"{base}/hazmat/field?tz=-300", json={"section": "material", "field": "product", "text": "Sodium nitrite · UN 1500"}, headers=H).json()
+        n = d["hazmat"]["niosh"]
+        assert n["source"] == "PubChem" and n["name"] == "Sodium Nitrite" and (n.get("sp_gr") or n.get("bp"))
+        d = requests.patch(f"{base}/hazmat/field?tz=-300", json={"section": "material", "field": "product", "text": "Unobtainium slurry"}, headers=H).json()
+        assert d["hazmat"]["niosh"]["missing"] is True
+        assert requests.get(f"{base}/hazmat/worksheet.pdf", headers=H).status_code == 200
     finally:
         requests.post(f"{base}/terminate", headers=H)
         requests.delete(base, headers=H)

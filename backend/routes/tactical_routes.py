@@ -15,7 +15,7 @@ from auth import require_role, get_current_user, get_shift_for_date, hash_passwo
 from models import UserRole
 from tenant_utils import add_tenant_to_query, get_tenant_id
 from websocket_manager import manager
-from services import erg_service, niosh_service
+from services import erg_service, niosh_service, pubchem_service
 from services.hazmat_worksheet import build_hazmat_worksheet
 from services.brush_worksheet import build_brush_worksheet
 from services.structure_worksheet import build_structure_worksheet
@@ -122,8 +122,13 @@ async def load_incident(incident_id: str, user: dict) -> dict:
     inc = clean(doc)
     h = inc.get("hazmat") or {}
     if (h.get("material") or {}).get("product") and h.get("niosh") is None:  # boards identified before the matcher improved
-        h["niosh"] = niosh_service.find(h["material"].get("un"), h["material"]["product"])
+        h["niosh"] = await chem_lookup(h["material"].get("un"), h["material"]["product"])
     return inc
+
+
+async def chem_lookup(un: Optional[str], product: str) -> dict:
+    """NIOSH Pocket Guide entry, else PubChem numbers, else a 'missing' marker so we don't look it up on every load."""
+    return niosh_service.find(un, product) or await pubchem_service.props(db, product) or {"missing": True, "name": product}
 
 
 async def save(inc: dict, user: dict, log: Optional[dict] = None, allow_locked: bool = False) -> dict:
@@ -1043,7 +1048,7 @@ async def erg_autofill(inc: dict, h: dict, user: dict, tz_min: int) -> Optional[
         exact = {x["un"] for x in hits if x["name"].strip().lower() == product.strip().lower()}
         uns = exact or {x["un"] for x in hits}
         un = uns.pop() if len(uns) == 1 else None
-    h["niosh"] = niosh_service.find(un, product)
+    h["niosh"] = await chem_lookup(un, product)
     if not un:
         return None
     base = erg_service.lookup(un)
@@ -1091,7 +1096,7 @@ def meter_flags(r: dict, niosh: Optional[dict]) -> list:
     f = []
     if r.get("lel") is not None and r["lel"] >= 10:
         f.append(f"{r['lel']:g}% LEL — above the 10% action level")
-    idlh = niosh_service.num((niosh or {}).get("idlh")) if niosh else None
+    idlh = niosh_service.num((niosh or {}).get("idlh")) if niosh and not niosh.get("missing") else None
     if r.get("ppm") is not None and idlh and r["ppm"] >= idlh:
         f.append(f"{r['ppm']:g} ppm — at/above IDLH {niosh['idlh']} ({niosh['name']})")
     if r.get("o2") is not None and not 19.5 <= r["o2"] <= 23.5:

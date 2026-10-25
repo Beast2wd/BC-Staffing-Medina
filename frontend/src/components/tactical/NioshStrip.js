@@ -33,12 +33,14 @@ export const NioshStrip = ({ h }) => {
   const [fallback, setFallback] = useState(null);
   const product = h.material?.product || '';
   const un = h.material?.un || '';
-  const entry = h.niosh || fallback;
+  const raw = h.niosh || fallback;
+  const entry = raw && !raw.missing ? raw : null;
+  const inGuide = !!entry && !entry.source; // NIOSH page available (PubChem fallback has no page)
   useEffect(() => {
     if (h.niosh || (!un && !product)) { setFallback(null); return; }
     api.get('/tactical/niosh', { params: { un: un || undefined, q: product || undefined } }).then(r => setFallback(r.data.entry)).catch(() => setFallback(null));
   }, [api, h.niosh, un, product]);
-  const phone = <PocketGuidePhone open={open} onOpenChange={(o) => { setOpen(o); if (!o) setVoiceTarget(''); }} guide={NIOSH_GUIDE} resolve={resolveNiosh} target={voiceTarget || (entry ? entry.page : (product || un))} />;
+  const phone = <PocketGuidePhone open={open} onOpenChange={(o) => { setOpen(o); if (!o) setVoiceTarget(''); }} guide={NIOSH_GUIDE} resolve={resolveNiosh} target={voiceTarget || (inGuide ? entry.page : (product || un).replace(/\s*·.*$/, ''))} />;
   if (!product && !un) return open ? phone : null;
   const lel = entry && val(entry.lel), uel = entry && val(entry.uel);
   const flam = lel && lel !== 'NA';
@@ -46,16 +48,19 @@ export const NioshStrip = ({ h }) => {
   return (
     <div className="rounded-lg border border-yellow-500/50 bg-yellow-500/5 p-2 space-y-2" data-testid="hz-niosh-strip">
       <div className="flex items-center justify-between gap-2">
-        <p className="inline-flex items-center gap-1.5 text-xs font-heading uppercase tracking-wide text-yellow-300"><Flame className="h-3.5 w-3.5" /> NIOSH {entry ? `— ${entry.name}` : '— no match for this product'}</p>
-        <button type="button" onClick={() => setOpen(true)} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-yellow-500/60 bg-black/40 px-3 text-xs font-heading uppercase tracking-wide text-yellow-200 hover:bg-yellow-500/10" data-testid="hz-niosh-open"><BookOpen className="h-3.5 w-3.5" /> NIOSH Pocket Guide{entry ? ` · p.${entry.page}` : ''}</button>
+        <p className="inline-flex items-center gap-1.5 text-xs font-heading uppercase tracking-wide text-yellow-300"><Flame className="h-3.5 w-3.5" /> {inGuide ? `NIOSH — ${entry.name}` : entry ? `${entry.source} — ${entry.name} (not in the NIOSH guide)` : raw ? 'Not in the NIOSH guide' : 'Looking up…'}</p>
+        <button type="button" onClick={() => setOpen(true)} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-yellow-500/60 bg-black/40 px-3 text-xs font-heading uppercase tracking-wide text-yellow-200 hover:bg-yellow-500/10" data-testid="hz-niosh-open"><BookOpen className="h-3.5 w-3.5" /> NIOSH Pocket Guide{inGuide ? ` · p.${entry.page}` : ''}</button>
       </div>
+      {!entry && raw && (
+        <p className="text-[11px] text-yellow-100/80" data-testid="hz-niosh-missing">The NIOSH Pocket Guide covers 677 workplace chemicals and has no entry for this product, and PubChem has no fire data for it. Use the ERG guide and the shipper's SDS for flammable range and exposure limits. The guide button still opens the NIOSH book to search.</p>
+      )}
       {entry && (
         <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4" data-testid="hz-niosh-stats">
           <Stat label="LEL" value={lel === 'NA' ? 'NA (not flammable)' : lel} hot={flam} testid="hz-niosh-lel" />
           <Stat label="UEL" value={uel === 'NA' ? 'NA' : uel} hot={flam} testid="hz-niosh-uel" />
           <Stat label="Flash point" value={val(entry.flp)} testid="hz-niosh-flp" />
           <Stat label="IDLH" value={val(entry.idlh)} hot={!!val(entry.idlh) && entry.idlh !== 'N.D.'} testid="hz-niosh-idlh" />
-          <div className="col-span-2 sm:col-span-4 text-[11px] text-yellow-100/80" data-testid="hz-niosh-vapor">{vapor || 'No vapor data'}{entry.fire_class ? ` · ${entry.fire_class}` : ''}{entry.bp ? ` · BP ${entry.bp}` : ''}</div>
+          <div className="col-span-2 sm:col-span-4 text-[11px] text-yellow-100/80" data-testid="hz-niosh-vapor">{vapor || 'No vapor data'}{entry.fire_class ? ` · ${entry.fire_class}` : ''}{entry.bp ? ` · BP ${entry.bp}` : ''}{entry.autoignition ? ` · Autoignition ${entry.autoignition}` : ''}{entry.source ? ` · Source: ${entry.source} (verify with the SDS)` : ''}</div>
         </div>
       )}
       {phone}
