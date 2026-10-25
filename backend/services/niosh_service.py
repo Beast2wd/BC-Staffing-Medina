@@ -32,8 +32,6 @@ def find(un: str = None, name: str = None) -> dict | None:
         hit = next((e for e in by_un if n in _norm(e["name"]) or _norm(e["name"]) in n), None)
         if hit:
             return public(hit)
-    if by_un:
-        return public(by_un[0])
     if n and len(n) >= 4:
         starts = [e for e in ENTRIES if _norm(e["name"]).startswith(n)]
         if len(starts) == 1:
@@ -48,3 +46,9 @@ def search(q: str, limit: int = 12) -> list:
     hits = [e for e in ENTRIES if n in _norm(e["name"]) or (e.get("un") and n == e["un"]) or (e.get("cas") and n == _norm(e["cas"]))]
     hits.sort(key=lambda e: (not _norm(e["name"]).startswith(n), e["name"]))
     return [public(e) for e in hits[:limit]]
+
+
+def num(v) -> float | None:
+    """First number in a NIOSH value ('300 ppm', 'Ca [2000 ppm]', '1.4%'); None for NA / N.D. / ?"""
+    m = re.search(r"(\d+(?:\.\d+)?)", v or "")
+    return float(m.group(1)) if m else None

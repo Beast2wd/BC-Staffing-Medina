@@ -34,6 +34,7 @@ import { deleteWithUndo } from '../../utils/undoDelete';
 import { ParRunner } from '../../components/tactical/ParRunner';
 import { MaydayDialog, MaydayBanner } from '../../components/tactical/MaydayPanel';
 import { Plus, ArrowLeft, Flame, History, FileText, Lock, Eye } from 'lucide-react';
+import '../../tactical-daylight.css';
 
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -175,7 +176,7 @@ export default function TacticalWorksheetPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background overflow-x-hidden" data-testid="tactical-page">
+    <div className="min-h-screen bg-background overflow-x-hidden tactical-daylight" data-testid="tactical-page">
       <Navbar />
       <main className="mx-auto max-w-[1800px] px-3 py-4 md:px-6 space-y-4">
         <div className="flex items-center justify-between gap-3">

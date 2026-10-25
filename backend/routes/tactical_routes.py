@@ -1073,6 +1073,56 @@ def clock_hm(iso: str) -> str:
     return datetime.fromisoformat(iso).strftime("%H:%MZ")
 
 
+class MeterReading(BaseModel):
+    lel: Optional[float] = None    # % LEL
+    ppm: Optional[float] = None    # toxic reading for the identified product
+    o2: Optional[float] = None     # % oxygen
+    co: Optional[float] = None     # ppm
+    h2s: Optional[float] = None    # ppm
+    note: str = ""                 # location / meter
+
+
+def meter_flags(r: dict, niosh: Optional[dict]) -> list:
+    """Action levels: 10% LEL, product IDLH (NIOSH), O2 outside 19.5–23.5%, CO 35 ppm (NIOSH REL), H2S 10 ppm (NIOSH ceiling)."""
+    f = []
+    if r.get("lel") is not None and r["lel"] >= 10:
+        f.append(f"{r['lel']:g}% LEL — above the 10% action level")
+    idlh = niosh_service.num((niosh or {}).get("idlh")) if niosh else None
+    if r.get("ppm") is not None and idlh and r["ppm"] >= idlh:
+        f.append(f"{r['ppm']:g} ppm — at/above IDLH {niosh['idlh']} ({niosh['name']})")
+    if r.get("o2") is not None and not 19.5 <= r["o2"] <= 23.5:
+        f.append(f"O2 {r['o2']:g}% — {'deficient' if r['o2'] < 19.5 else 'enriched'} (19.5–23.5% safe)")
+    if r.get("co") is not None and r["co"] >= 35:
+        f.append(f"CO {r['co']:g} ppm — above 35 ppm REL")
+    if r.get("h2s") is not None and r["h2s"] >= 10:
+        f.append(f"H2S {r['h2s']:g} ppm — above 10 ppm ceiling")
+    return f
+
+
+@router.post("/incidents/{incident_id}/hazmat/meter")
+async def hazmat_meter(incident_id: str, data: MeterReading, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    h = hazmat_state(inc)
+    vals = {k: getattr(data, k) for k in ("lel", "ppm", "o2", "co", "h2s") if getattr(data, k) is not None}
+    if not vals:
+        raise HTTPException(status_code=400, detail="Enter at least one reading")
+    r = {"id": str(uuid.uuid4()), "at": now_iso(), "by": who(user), "note": data.note.strip()[:120], **vals}
+    r["flags"] = meter_flags(r, h.get("niosh"))
+    h.setdefault("meters", []).append(r)
+    parts = [f"{vals['lel']:g}% LEL" if "lel" in vals else None, f"{vals['ppm']:g} ppm" if "ppm" in vals else None, f"O2 {vals['o2']:g}%" if "o2" in vals else None,
+             f"CO {vals['co']:g}" if "co" in vals else None, f"H2S {vals['h2s']:g}" if "h2s" in vals else None]
+    text = "METER — " + " · ".join(p for p in parts if p) + (f" @ {r['note']}" if r["note"] else "") + (" — ⚠ " + "; ".join(r["flags"]) if r["flags"] else "")
+    return await save(inc, user, entry("alert" if r["flags"] else "note", text, who(user)))
+
+
+@router.delete("/incidents/{incident_id}/hazmat/meter/{reading_id}")
+async def hazmat_meter_delete(incident_id: str, reading_id: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    h = hazmat_state(inc)
+    h["meters"] = [m for m in h.get("meters", []) if m["id"] != reading_id]
+    return await save(inc, user)
+
+
 @router.patch("/incidents/{incident_id}/hazmat/field")
 async def hazmat_field(incident_id: str, data: HazmatField, tz: int = 0, user: dict = Depends(require_role(OFFICERS))):
     inc = await load_incident(incident_id, user)

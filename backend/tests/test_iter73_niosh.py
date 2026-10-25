@@ -48,3 +48,37 @@ def test_product_identification_attaches_niosh():
     finally:
         requests.post(f"{base}/terminate", headers=H)
         requests.delete(base, headers=H)
+
+
+def test_generic_un_has_no_guess():
+    assert niosh_service.find("1993", "Diesel fuel · UN 1993") is None  # several NIOSH chemicals share UN 1993
+    assert niosh_service.find("1993", "Isophorone · UN 1993")["name"] == "Isophorone"  # name disambiguates a shared UN
+    assert niosh_service.num("Ca [2000 ppm]") == 2000 and niosh_service.num("N.D.") is None
+
+
+def test_meter_readings_flags_and_worksheet():
+    inc = requests.post(f"{API}/api/tactical/incidents", json={"date": "2026-06-10", "address": "meter test", "template": "standard", "incident_type": "Hazmat"}, headers=H).json()
+    base = f"{API}/api/tactical/incidents/{inc['id']}"
+    try:
+        requests.patch(f"{base}/hazmat/field?tz=-300", json={"section": "material", "field": "product", "text": "Anhydrous ammonia · UN 1005"}, headers=H).raise_for_status()
+        assert requests.post(f"{base}/hazmat/meter", json={"note": "x"}, headers=H).status_code == 400
+        ok = requests.post(f"{base}/hazmat/meter", json={"lel": 2, "ppm": 25, "o2": 20.9, "note": "Alpha door"}, headers=H).json()
+        r = ok["hazmat"]["meters"][-1]
+        assert r["flags"] == [] and ok["timeline"][-1]["text"].startswith("METER — 2% LEL · 25 ppm · O2 20.9% @ Alpha door") and ok["timeline"][-1]["type"] == "note"
+        bad = requests.post(f"{base}/hazmat/meter", json={"lel": 12, "ppm": 350, "o2": 18.9, "co": 40, "h2s": 12}, headers=H).json()
+        r = bad["hazmat"]["meters"][-1]
+        assert len(r["flags"]) == 5 and "10% action level" in r["flags"][0] and "IDLH 300 ppm" in r["flags"][1] and "deficient" in r["flags"][2]
+        assert bad["timeline"][-1]["type"] == "alert" and "⚠" in bad["timeline"][-1]["text"]
+        pdf = requests.get(f"{base}/hazmat/worksheet.pdf", headers=H)
+        assert pdf.status_code == 200
+        import fitz
+        txt = fitz.open(stream=pdf.content, filetype="pdf")[0].get_text()
+        assert "NIOSH" in txt and "15%" in txt and "28%" in txt and "300 ppm" in txt
+        d = requests.delete(f"{base}/hazmat/meter/{r['id']}", headers=H).json()
+        assert len(d["hazmat"]["meters"]) == 1
+        # Chief knows the NIOSH numbers and the last reading
+        p = requests.post(f"{API}/api/voice-command/parse", headers=H, data={"date": "2026-06-10", "transcript": "Chief, what's the IDLH for this product?", "page": "tactical", "incident_id": inc["id"]}).json()
+        assert p["intent"] == "question" and "300" in (p.get("answer") or ""), p
+    finally:
+        requests.post(f"{base}/terminate", headers=H)
+        requests.delete(base, headers=H)

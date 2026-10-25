@@ -1,0 +1,99 @@
+/* Daylight remap for the dark-first tactical boards: applied only when the app theme is light. Generated from the color utilities used in components/tactical. */
+html.light .tactical-daylight [class~="bg-amber-900/70"]{background-color:#fef3c7 !important}
+html.light .tactical-daylight [class~="bg-amber-950/10"]{background-color:#fef3c7 !important}
+html.light .tactical-daylight [class~="bg-amber-950/20"]{background-color:#fef3c7 !important}
+html.light .tactical-daylight [class~="bg-amber-950/30"]{background-color:#fef3c7 !important}
+html.light .tactical-daylight [class~="bg-amber-950/40"]{background-color:#fef3c7 !important}
+html.light .tactical-daylight [class~="bg-amber-950/50"]{background-color:#fef3c7 !important}
+html.light .tactical-daylight [class~="bg-black"]{background-color:rgba(0,0,0,.06) !important}
+html.light .tactical-daylight [class~="bg-black/30"]{background-color:rgba(0,0,0,.06) !important}
+html.light .tactical-daylight [class~="bg-black/40"]{background-color:rgba(0,0,0,.06) !important}
+html.light .tactical-daylight [class~="bg-black/70"]{background-color:rgba(0,0,0,.06) !important}
+html.light .tactical-daylight [class~="bg-emerald-950/40"]{background-color:#d1fae5 !important}
+html.light .tactical-daylight [class~="bg-fuchsia-950/20"]{background-color:#fae8ff !important}
+html.light .tactical-daylight [class~="bg-fuchsia-950/30"]{background-color:#fae8ff !important}
+html.light .tactical-daylight [class~="bg-orange-950/20"]{background-color:#ffedd5 !important}
+html.light .tactical-daylight [class~="bg-red-900/50"]{background-color:#fee2e2 !important}
+html.light .tactical-daylight [class~="bg-red-900/70"]{background-color:#fee2e2 !important}
+html.light .tactical-daylight [class~="bg-red-950/30"]{background-color:#fee2e2 !important}
+html.light .tactical-daylight [class~="bg-red-950/40"]{background-color:#fee2e2 !important}
+html.light .tactical-daylight [class~="bg-red-950/50"]{background-color:#fee2e2 !important}
+html.light .tactical-daylight [class~="bg-red-950/60"]{background-color:#fee2e2 !important}
+html.light .tactical-daylight [class~="bg-sky-900/70"]{background-color:#e0f2fe !important}
+html.light .tactical-daylight [class~="bg-sky-950/30"]{background-color:#e0f2fe !important}
+html.light .tactical-daylight [class~="bg-sky-950/40"]{background-color:#e0f2fe !important}
+html.light .tactical-daylight [class~="bg-yellow-950/20"]{background-color:#fef9c3 !important}
+html.light .tactical-daylight [class~="bg-yellow-950/30"]{background-color:#fef9c3 !important}
+html.light .tactical-daylight [class~="bg-zinc-600"]{background-color:#d4d4d8 !important}
+html.light .tactical-daylight [class~="bg-zinc-700"]{background-color:#d4d4d8 !important}
+html.light .tactical-daylight [class~="bg-zinc-800"]{background-color:#e4e4e7 !important}
+html.light .tactical-daylight [class~="bg-zinc-900"]{background-color:#f4f4f5 !important}
+html.light .tactical-daylight [class~="bg-zinc-900/60"]{background-color:#f4f4f5 !important}
+html.light .tactical-daylight [class~="bg-zinc-900/80"]{background-color:#f4f4f5 !important}
+html.light .tactical-daylight [class~="bg-zinc-900/95"]{background-color:#f4f4f5 !important}
+html.light .tactical-daylight [class~="bg-zinc-950"]{background-color:#f4f4f5 !important}
+html.light .tactical-daylight [class~="bg-zinc-950/40"]{background-color:#f4f4f5 !important}
+html.light .tactical-daylight [class~="bg-zinc-950/60"]{background-color:#f4f4f5 !important}
+html.light .tactical-daylight [class~="border-red-300"]{border-color:#b91c1c !important}
+html.light .tactical-daylight [class~="border-yellow-300"]{border-color:#a16207 !important}
+html.light .tactical-daylight [class~="border-zinc-500"]{border-color:#a1a1aa !important}
+html.light .tactical-daylight [class~="border-zinc-600"]{border-color:#a1a1aa !important}
+html.light .tactical-daylight [class~="border-zinc-700"]{border-color:#d4d4d8 !important}
+html.light .tactical-daylight [class~="border-zinc-800"]{border-color:#d4d4d8 !important}
+html.light .tactical-daylight [class~="border-zinc-900"]{border-color:#d4d4d8 !important}
+html.light .tactical-daylight [class~="text-amber-100"]{color:#92400e !important}
+html.light .tactical-daylight [class~="text-amber-100/90"]{color:#92400e !important}
+html.light .tactical-daylight [class~="text-amber-200"]{color:#92400e !important}
+html.light .tactical-daylight [class~="text-amber-200/80"]{color:#92400e !important}
+html.light .tactical-daylight [class~="text-amber-300"]{color:#b45309 !important}
+html.light .tactical-daylight [class~="text-amber-400"]{color:#b45309 !important}
+html.light .tactical-daylight [class~="text-emerald-100"]{color:#065f46 !important}
+html.light .tactical-daylight [class~="text-emerald-200"]{color:#065f46 !important}
+html.light .tactical-daylight [class~="text-emerald-300"]{color:#047857 !important}
+html.light .tactical-daylight [class~="text-emerald-400"]{color:#047857 !important}
+html.light .tactical-daylight [class~="text-fuchsia-400"]{color:#a21caf !important}
+html.light .tactical-daylight [class~="text-orange-200"]{color:#9a3412 !important}
+html.light .tactical-daylight [class~="text-orange-300"]{color:#c2410c !important}
+html.light .tactical-daylight [class~="text-orange-400"]{color:#c2410c !important}
+html.light .tactical-daylight [class~="text-red-100"]{color:#991b1b !important}
+html.light .tactical-daylight [class~="text-red-100/90"]{color:#991b1b !important}
+html.light .tactical-daylight [class~="text-red-200"]{color:#991b1b !important}
+html.light .tactical-daylight [class~="text-red-300"]{color:#b91c1c !important}
+html.light .tactical-daylight [class~="text-red-400"]{color:#b91c1c !important}
+html.light .tactical-daylight [class~="text-sky-100"]{color:#075985 !important}
+html.light .tactical-daylight [class~="text-sky-200"]{color:#075985 !important}
+html.light .tactical-daylight [class~="text-sky-300"]{color:#0369a1 !important}
+html.light .tactical-daylight [class~="text-sky-400"]{color:#0369a1 !important}
+html.light .tactical-daylight [class~="text-violet-400"]{color:#6d28d9 !important}
+html.light .tactical-daylight [class~="text-yellow-100"]{color:#854d0e !important}
+html.light .tactical-daylight [class~="text-yellow-100/80"]{color:#854d0e !important}
+html.light .tactical-daylight [class~="text-yellow-200"]{color:#854d0e !important}
+html.light .tactical-daylight [class~="text-yellow-300"]{color:#a16207 !important}
+html.light .tactical-daylight [class~="text-yellow-300/80"]{color:#a16207 !important}
+html.light .tactical-daylight [class~="text-yellow-400"]{color:#a16207 !important}
+html.light .tactical-daylight [class~="text-yellow-50"]{color:#854d0e !important}
+html.light .tactical-daylight [class~="text-zinc-100"]{color:#27272a !important}
+html.light .tactical-daylight [class~="text-zinc-200"]{color:#27272a !important}
+html.light .tactical-daylight [class~="text-zinc-300"]{color:#27272a !important}
+html.light .tactical-daylight [class~="text-zinc-400"]{color:#52525b !important}
+html.light .tactical-daylight [class~="text-zinc-500"]{color:#52525b !important}
+html.light .tactical-daylight [class~="bg-white"]{background-color:#fff !important}
+html.light .tactical-daylight .animate-pulse{animation-duration:1.6s}
+html.light .tactical-daylight :is([class~="bg-amber-900/70"],[class~="bg-amber-950/10"],[class~="bg-amber-950/20"],[class~="bg-amber-950/30"],[class~="bg-amber-950/40"],[class~="bg-amber-950/50"],[class~="bg-black"],[class~="bg-black/30"],[class~="bg-black/40"],[class~="bg-black/70"],[class~="bg-emerald-950/40"],[class~="bg-fuchsia-950/20"],[class~="bg-fuchsia-950/30"],[class~="bg-orange-950/20"],[class~="bg-red-900/50"],[class~="bg-red-900/70"],[class~="bg-red-950/30"],[class~="bg-red-950/40"],[class~="bg-red-950/50"],[class~="bg-red-950/60"],[class~="bg-sky-900/70"],[class~="bg-sky-950/30"],[class~="bg-sky-950/40"],[class~="bg-white"],[class~="bg-yellow-950/20"],[class~="bg-yellow-950/30"],[class~="bg-zinc-600"],[class~="bg-zinc-700"],[class~="bg-zinc-800"],[class~="bg-zinc-900"],[class~="bg-zinc-900/60"],[class~="bg-zinc-900/80"],[class~="bg-zinc-900/95"],[class~="bg-zinc-950"],[class~="bg-zinc-950/40"],[class~="bg-zinc-950/60"]) [class~="text-white"]:not([class*="bg-"]){color:#18181b !important}
+html.light .tactical-daylight :is([class~="bg-amber-900/70"],[class~="bg-amber-950/10"],[class~="bg-amber-950/20"],[class~="bg-amber-950/30"],[class~="bg-amber-950/40"],[class~="bg-amber-950/50"],[class~="bg-black"],[class~="bg-black/30"],[class~="bg-black/40"],[class~="bg-black/70"],[class~="bg-emerald-950/40"],[class~="bg-fuchsia-950/20"],[class~="bg-fuchsia-950/30"],[class~="bg-orange-950/20"],[class~="bg-red-900/50"],[class~="bg-red-900/70"],[class~="bg-red-950/30"],[class~="bg-red-950/40"],[class~="bg-red-950/50"],[class~="bg-red-950/60"],[class~="bg-sky-900/70"],[class~="bg-sky-950/30"],[class~="bg-sky-950/40"],[class~="bg-white"],[class~="bg-yellow-950/20"],[class~="bg-yellow-950/30"],[class~="bg-zinc-600"],[class~="bg-zinc-700"],[class~="bg-zinc-800"],[class~="bg-zinc-900"],[class~="bg-zinc-900/60"],[class~="bg-zinc-900/80"],[class~="bg-zinc-900/95"],[class~="bg-zinc-950"],[class~="bg-zinc-950/40"],[class~="bg-zinc-950/60"])[class~="text-white"]{color:#18181b !important}
+/* Action buttons stay dark chips in daylight (their shadcn text is white) */
+html.light .tactical-daylight button[class~="bg-zinc-800"],html.light .tactical-daylight button[class~="bg-zinc-900"]{background-color:#27272a !important;color:#fafafa !important}
+html.light .tactical-daylight button[class~="bg-zinc-800"] *,html.light .tactical-daylight button[class~="bg-zinc-900"] *{color:#fafafa !important}
+/* Mayday banner keeps its deep red urgency in daylight — undo the light remap inside it */
+html.light .tactical-daylight [data-testid="mayday-banner"]{background-color:#7f1d1d !important;color:#fff}
+html.light .tactical-daylight [data-testid="mayday-banner"] [class~="text-red-100"],html.light .tactical-daylight [data-testid="mayday-banner"] [class~="text-red-200"]{color:#fee2e2 !important}
+html.light .tactical-daylight [data-testid="mayday-banner"] [class~="text-red-300"]{color:#fca5a5 !important}
+html.light .tactical-daylight [data-testid="mayday-banner"] [class~="text-amber-100"],html.light .tactical-daylight [data-testid="mayday-banner"] [class~="text-amber-200"]{color:#fde68a !important}
+html.light .tactical-daylight [data-testid="mayday-banner"] [class~="text-amber-300"]{color:#fcd34d !important}
+html.light .tactical-daylight [data-testid="mayday-banner"] [class~="text-emerald-200"]{color:#a7f3d0 !important}
+html.light .tactical-daylight [data-testid="mayday-banner"] [class~="bg-black/30"]{background-color:rgba(0,0,0,.35) !important}
+html.light .tactical-daylight [data-testid="mayday-banner"] [class~="bg-black/30"] [class~="text-white"]{color:#fff !important}
+html.light .tactical-daylight [data-testid="mayday-banner"] [class~="text-white"]{color:#fff !important}
+html.light .tactical-daylight [data-testid="mayday-banner"] :is([class*="text-amber-200/"],[class*="text-amber-100/"]){color:#fde68a !important}
+html.light .tactical-daylight [data-testid="mayday-banner"] :is([class*="text-red-200/"],[class*="text-red-100/"]){color:#fecaca !important}
+html.light .tactical-daylight [data-testid="mayday-banner"] :is([class*="text-emerald-200/"],[class*="text-emerald-100/"]){color:#a7f3d0 !important}

@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Input } from '../ui/input';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
-import { Biohazard, Radar, Shield, Wrench, Radio, DoorOpen, CloudSun, ListOrdered, CheckSquare, Square, Phone, LogOut, Trash2, HeartPulse, AlertTriangle, Wind, Droplets } from 'lucide-react';
+import { Biohazard, Radar, Shield, Wrench, Radio, DoorOpen, CloudSun, ListOrdered, CheckSquare, Square, Phone, LogOut, Trash2, HeartPulse, AlertTriangle, Wind, Droplets, Gauge } from 'lucide-react';
 import { toast } from 'sonner';
 import { fmtClock, chime } from './tacticalUtils';
 import { WeatherLog, Block } from './BrushPanel';
 import { ErgLookup, ErgCard } from './ErgLookup';
 import { NioshStrip } from './NioshStrip';
+import { MeterLog } from './MeterLog';
 import { PrintWorksheet } from './PrintWorksheet';
 
 
@@ -290,6 +291,7 @@ export const HazmatPanel = ({ incident, act }) => {
       <div className="grid gap-2 lg:grid-cols-2">
         <Block title="Material ID & risk" icon={Biohazard} tone="text-yellow-400" testid="hz-material-block"><Material h={h} act={act} closed={closed} /></Block>
         <Block title="Control zones & protective actions" icon={Radar} tone="text-yellow-400" testid="hz-zones-block"><Zones h={h} act={act} closed={closed} /></Block>
+        <Block title="Meter readings" icon={Gauge} tone="text-yellow-400" testid="hz-meter-block"><MeterLog h={h} act={act} closed={closed} /></Block>
         <Block title="Entry log & air clock" icon={DoorOpen} tone="text-yellow-400" testid="hz-entry-block"><EntryLog h={h} act={act} closed={closed} /></Block>
         <Block title="PPE selection" icon={Shield} tone="text-yellow-400" testid="hz-ppe-block"><Ppe h={h} act={act} closed={closed} /></Block>
         <Block title="Tactics & decon" icon={Wrench} tone="text-yellow-400" testid="hz-tactics-block"><Tactics h={h} act={act} closed={closed} /></Block>

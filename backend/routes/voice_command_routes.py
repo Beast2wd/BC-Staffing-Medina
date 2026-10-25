@@ -459,6 +459,17 @@ def hazmat_detail(h: dict) -> str:
     """Everything on the hazmat worksheet, for Chief to answer product / zone / entry / decon questions."""
     m, z, c = h.get("material") or {}, h.get("zones") or {}, h.get("comms") or {}
     mat = ", ".join(f"{k}: {v}" for k, v in (("product", m.get("product")), ("UN", m.get("un")), ("ERG guide", m.get("guide")), ("placards", m.get("placards")), ("container", m.get("container")), ("physical state", m.get("state")), ("source / leak", m.get("source")), ("quantity", m.get("quantity")), ("incident level", m.get("level"))) if v) or "nothing identified yet"
+    n = h.get("niosh")
+    if n:
+        mat += (f". NIOSH Pocket Guide ({n.get('name')}, p.{n.get('page')}): LEL {n.get('lel') or '?'}, UEL {n.get('uel') or '?'}, IDLH {n.get('idlh') or '?'}, flash point {n.get('flp') or '?'}, "
+                f"vapor pressure {n.get('vp') or '?'}, vapor density {n.get('rgasd') or '?'}, specific gravity {n.get('sp_gr') or '?'}, IP {n.get('ip') or '?'}, boiling point {n.get('bp') or '?'}" + (f", {n['fire_class']}" if n.get("fire_class") else ""))
+    elif m.get("product"):
+        mat += ". No NIOSH Pocket Guide match for this product (LEL/IDLH unknown — check the SDS)"
+    meters = h.get("meters") or []
+    if meters:
+        last = meters[-1]
+        vals = ", ".join(f"{k.upper() if k != 'ppm' else 'ppm'} {last[k]:g}{'%' if k in ('lel', 'o2') else ''}" for k in ("lel", "ppm", "o2", "co", "h2s") if last.get(k) is not None)
+        mat += f". Last meter reading {_hm(last['at'])}: {vals}" + (f" at {last['note']}" if last.get("note") else "") + (" — ALERT: " + "; ".join(last["flags"]) if last.get("flags") else " — all below action levels")
     zones = ", ".join(f"{HAZMAT_ZONES[k].split(' (')[0]} set {_hm(v.get('at'))}" for k, v in (z.items()) if k in HAZMAT_ZONES and v) or "no zones set"
     dist = ", ".join(f"{k}: {v}" for k, v in (("wind", z.get("wind")), ("isolation", z.get("isolation")), ("protective action", z.get("protective")), ("command post", z.get("cp")), ("staging", z.get("staging"))) if v)
     ppe = h.get("ppe") or {}
@@ -563,7 +574,7 @@ def tactical_block(ctx: dict) -> str:
             f"{'alarm level ' + str(t['alarm_level']) + ', ' if t.get('alarm_level') else ''}elapsed {str(elapsed) + ' min' if elapsed is not None else 'timer not started'}, strategy {t.get('strategy') or 'not set'}, current priority {t.get('priority_focus') or 'not set'}, "
             f"command post {t.get('command_post') or '-'}, tactical channel {t.get('tactical_channel') or '-'}.\nBENCHMARKS DONE: {marks_at}.\nBENCHMARKS OPEN: {open_marks}.{' A PAR IS IN PROGRESS.' if open_par else ''}{mayday_note(t)}{' TAPPED OUT at ' + _hm(t['tapped_out_at']) + ' (fire stopped, crews still on scene).' if t.get('tapped_out_at') else ''}\nGROUPS:\n{groups}\nUNITS:\n{units}\n{mvc}{checks}RECENT TIMELINE:\n{recent}\nAll clock times on this board are department local time — say them as-is, never add 'UTC'."
             "Questions about ANYTHING on this worksheet ('what product are we dealing with', 'what's the ERG guide', 'what are the isolation distances', 'who is in the hot zone', 'how much air does entry one have', 'is anyone waiting on decon', 'what PPE level', 'who is in fire attack', 'how many units on scene', 'what benchmarks are open', 'what's our priority', 'how long has patient one been trapped', 'is the battery disconnected', 'what happened last') => intent question, answered ONLY from this block (never guess; if it isn't on the worksheet say it isn't logged yet). "
-            "'Chief, status' / 'status report' / 'give me a status' / 'where are we' / 'sitrep' => intent question with a spoken STATUS READBACK (4-8 short sentences, radio style): incident type + elapsed time, strategy/priority, benchmarks OPEN (then the last one done), units by group, then board specifics — hazmat: product + ERG guide, teams IN the hot zone with air left, anyone WAITING ON DECON (minutes), PPE level; MVC: patients still entrapped with minutes trapped, open critical hazards; any PAR in progress or MAYDAY first. Finish with the open items, not a question.")
+            "'Chief, status' / 'status report' / 'give me a status' / 'where are we' / 'sitrep' => intent question with a spoken STATUS READBACK (4-8 short sentences, radio style): incident type + elapsed time, strategy/priority, benchmarks OPEN (then the last one done), units by group, then board specifics — hazmat: product + ERG guide (+ NIOSH LEL/IDLH and the last meter reading if alerting), teams IN the hot zone with air left, anyone WAITING ON DECON (minutes), PPE level; MVC: patients still entrapped with minutes trapped, open critical hazards; any PAR in progress or MAYDAY first. Finish with the open items, not a question.")
 
 
 def validate_tactical(o: dict, ctx: dict) -> dict:
