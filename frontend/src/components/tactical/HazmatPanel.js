@@ -11,6 +11,7 @@ import { NioshStrip } from './NioshStrip';
 import { MeterLog } from './MeterLog';
 import { PrintWorksheet } from './PrintWorksheet';
 import { VitalsDialog } from './VitalsDialog';
+import { RehabHolds } from './RehabHolds';
 
 
 const useMinuteTick = () => { const [, s] = useState(0); useEffect(() => { const t = setInterval(() => s(n => n + 1), 15000); return () => clearInterval(t); }, []); };
@@ -127,17 +128,24 @@ const Tactics = ({ h, act, closed }) => (
   </div>
 );
 
-const DeconPlan = ({ h, act, closed }) => {
-  const saved = h.tactics?.decon_plan || '';
+const TacticsText = ({ h, act, closed, field, label, placeholder, testid, rows = 2 }) => {
+  const saved = h.tactics?.[field] || '';
   const [v, setV] = useState(saved);
   useEffect(() => { setV(saved); }, [saved]);
+  return (
+    <label className="block space-y-0.5 text-xs">
+      <span className="font-heading uppercase tracking-wide text-muted-foreground">{label}</span>
+      <Textarea value={v} disabled={closed} rows={rows} placeholder={placeholder} onChange={e => setV(e.target.value)} onBlur={() => v !== saved && act('patch', '/hazmat/field', { section: 'tactics', field, text: v })} className="min-h-[56px] text-sm" data-testid={testid} />
+    </label>
+  );
+};
+
+const DeconPlan = ({ h, act, closed }) => {
   const lim = deconLimits(h);
   return (
     <div className="space-y-1.5">
-      <label className="block space-y-0.5 text-xs">
-        <span className="font-heading uppercase tracking-wide text-muted-foreground">Decon plan / setup</span>
-        <Textarea value={v} disabled={closed} rows={2} placeholder="Gross decon at warm-zone line, technical decon corridor, solution, runoff control, emergency decon…" onChange={e => setV(e.target.value)} onBlur={() => v !== saved && act('patch', '/hazmat/field', { section: 'tactics', field: 'decon_plan', text: v })} className="min-h-[56px] text-sm" data-testid="hz-decon-plan" />
-      </label>
+      <TacticsText h={h} act={act} closed={closed} field="objectives" label="Incident response objectives (IC)" placeholder="e.g. 1) Isolate & deny entry 2) Stop the leak at the dome valve 3) Protect the creek — dike at the culvert 4) Decon all entry personnel…" testid="hz-objectives" rows={3} />
+      <TacticsText h={h} act={act} closed={closed} field="decon_plan" label="Decon plan / setup" placeholder="Gross decon at warm-zone line, technical decon corridor, solution, runoff control, emergency decon…" testid="hz-decon-plan" />
       <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="hz-decon-limits">
         <Droplets className="h-3.5 w-3.5 text-amber-300" /><span className="font-heading uppercase tracking-wide text-muted-foreground">Decon timer</span>
         <label className="inline-flex items-center gap-1">warn at <Input type="number" min={1} max={120} disabled={closed} defaultValue={lim.warn} key={`w${lim.warn}`} onBlur={e => Number(e.target.value) !== lim.warn && act('patch', '/hazmat/field', { section: 'tactics', field: 'decon_warn', text: e.target.value })} className="h-7 w-16 text-sm" data-testid="hz-decon-warn-min" /> min</label>
@@ -187,6 +195,7 @@ const EntryLog = ({ h, act, closed }) => {
         </div>
       )}
       {!h.zones?.hot && !closed && <p className="text-[11px] text-amber-300" data-testid="hz-entry-needs-hot">Establish the hot zone above before an entry can be logged.</p>}
+      <RehabHolds h={h} act={act} closed={closed} />
       {entries.length === 0 ? <p className="text-xs text-muted-foreground">No entries yet. Buddy system + backup team on every entry; pre-entry vitals before, post-entry vitals after.</p> : (
         <ul className="space-y-1.5" data-testid="hz-entry-list">
           {entries.map(e => <EntryRow key={e.id} e={e} act={act} closed={closed} lim={deconLimits(h)} />)}

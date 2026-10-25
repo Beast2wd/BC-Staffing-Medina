@@ -492,8 +492,10 @@ def hazmat_detail(h: dict) -> str:
     wx = (h.get("weather_log") or [])[-1:]
     wx_s = (", ".join(f"{k}: {v}" for k, v in wx[0].items() if v and k not in ("id", "at", "by")) + f" (logged {_hm(wx[0].get('at'))})") if wx else "no readings logged"
     notes = ", ".join(f"{k}: {v}" for k, v in (("command ch", c.get("command")), ("tactical ch", c.get("tactical")), ("entry ch", c.get("entry")), ("evac signal", c.get("evac_signal")), ("hospital", c.get("hospital"))) if v)
-    return (f"\nHAZMAT WORKSHEET — MATERIAL: {mat}.\nZONES: {zones}{'; ' + dist if dist else ''}.\nPPE: {ppe_s}. Decon plan: {(h.get('tactics') or {}).get('decon_plan') or 'not written'}; decon timer warn {lim_w} / overdue {lim_a} min.\n"
-            f"ENTRY TEAMS:\n" + ("\n".join(ents) or "  (no entries yet)") + f"\nWEATHER: {wx_s}.{(' COMMS: ' + notes + '.') if notes else ''}\n")
+    holds = [r for r in h.get("rehab_holds") or [] if not r.get("released_at")]
+    holds_s = "; ".join(f"{r['name']} ({r.get('reason') or 'IC hold'}, since {_hm(r.get('at'))})" for r in holds) or "none"
+    return (f"\nHAZMAT WORKSHEET — MATERIAL: {mat}.\nZONES: {zones}{'; ' + dist if dist else ''}.\nRESPONSE OBJECTIVES: {(h.get('tactics') or {}).get('objectives') or 'not written'}.\nPPE: {ppe_s}. Decon plan: {(h.get('tactics') or {}).get('decon_plan') or 'not written'}; decon timer warn {lim_w} / overdue {lim_a} min.\n"
+            f"ENTRY TEAMS:\n" + ("\n".join(ents) or "  (no entries yet)") + f"\nREHAB HOLDS (held from entry): {holds_s}.\nWEATHER: {wx_s}.{(' COMMS: ' + notes + '.') if notes else ''}\n")
 
 
 def brush_detail(b: dict) -> str:

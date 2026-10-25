@@ -135,9 +135,15 @@ def build_hazmat_worksheet(inc: dict, tz_min: int = 0, erg: dict | None = None) 
     ppe_rows = [[Paragraph(f"<b>{k}</b> {lbl}", B), Paragraph((h.get("ppe") or {}).get(k, {}) and h["ppe"][k].get("team") or "", B)] for k, lbl in PPE]
     ppe_t = Table([[head("3 · PPE SELECTION &amp; ASSIGNED TEAMS", half - 2)]] + ppe_rows, colWidths=[half * 0.62 - 1, half * 0.38 - 1], style=TableStyle([("SPAN", (0, 0), (-1, 0)), ("GRID", (0, 1), (-1, -1), 0.4, colors.HexColor("#9ca3af")), ("LEFTPADDING", (0, 0), (-1, -1), 2), ("TOPPADDING", (0, 1), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 1), (-1, -1), 1.5)]))
     tac_rows = [[check(checks.get(TACTICS[i][0]), TACTICS[i][1]), check(checks.get(TACTICS[i + 4][0]), TACTICS[i + 4][1])] for i in range(4)]
-    tac_t = Table([[head("4 · TACTICS — DEFENSIVE | OFFENSIVE (technicians)", half - 2)]] + tac_rows + [[Paragraph(f"<b>Decon plan:</b> {(h.get('tactics') or {}).get('decon_plan') or '________________________________'}", B), ""]],
-                  colWidths=[half / 2 - 1, half / 2 - 1], style=TableStyle([("SPAN", (0, 0), (-1, 0)), ("SPAN", (0, -1), (-1, -1)), ("GRID", (0, 1), (-1, -1), 0.4, colors.HexColor("#9ca3af")), ("LEFTPADDING", (0, 0), (-1, -1), 2), ("TOPPADDING", (0, 1), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 1), (-1, -1), 1.5)]))
+    tac_t = Table([[head("4 · TACTICS — DEFENSIVE | OFFENSIVE (technicians)", half - 2)]] + tac_rows,
+                  colWidths=[half / 2 - 1, half / 2 - 1], style=TableStyle([("SPAN", (0, 0), (-1, 0)), ("GRID", (0, 1), (-1, -1), 0.4, colors.HexColor("#9ca3af")), ("LEFTPADDING", (0, 0), (-1, -1), 2), ("TOPPADDING", (0, 1), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 1), (-1, -1), 1.5)]))
     el.append(Table([[ppe_t, tac_t]], colWidths=[half, half], style=TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)])))
+    el.append(Spacer(1, 3))
+    # response objectives + decon plan
+    tac = h.get("tactics") or {}
+    el.append(head("4B · INCIDENT RESPONSE OBJECTIVES &amp; DECON PLAN / SETUP", W))
+    el.append(Table([[box("Response objectives (IC)", (tac.get("objectives") or "").replace("\n", "<br/>"), half), box("Decon plan / setup", (tac.get("decon_plan") or "").replace("\n", "<br/>") + f"<br/><font color='#6b7280'>Decon timer: warn {int(float(tac.get('decon_warn') or 0) or 10)} min · overdue {int(float(tac.get('decon_alert') or 0) or 15)} min out of hot zone</font>", half)]],
+                    colWidths=[half, half], style=pad0))
     el.append(Spacer(1, 3))
     # comms + notifications
     el.append(head("5 · COMMS &amp; NOTIFICATIONS", W))
@@ -162,6 +168,11 @@ def build_hazmat_worksheet(inc: dict, tz_min: int = 0, erg: dict | None = None) 
     vit = vitals_rows(h)
     if vit:
         el.append(Table([[Paragraph(x, S) for x in ("Team", "Phase", "Member", "BP", "Pulse", "Resp", "Temp", "SpO2", "Flags")]] + vit, colWidths=[1.3 * inch, 0.5 * inch, 1.4 * inch, 0.7 * inch, 0.5 * inch, 0.5 * inch, 0.5 * inch, 0.5 * inch, W - 5.9 * inch], style=GRID))
+    holds = h.get("rehab_holds") or []
+    if holds:
+        el.append(Table([[Paragraph("<b>REHAB HOLDS — held from entry:</b> " + " &nbsp;·&nbsp; ".join(
+            f"<font color='{'#6b7280' if r.get('released_at') else '#b91c1c'}'>{r['name']}</font> ({r.get('reason') or 'IC hold'}; held {clock(r.get('at'))} by {r.get('by', '')}" + (f"; released {clock(r['released_at'])}" if r.get("released_at") else "; STILL HELD") + ")" for r in holds), B)]],
+            colWidths=[W], style=GRID))
     el.append(Spacer(1, 3))
     # benchmarks + weather
     term = h.get("termination") or {}

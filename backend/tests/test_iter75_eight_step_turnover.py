@@ -129,3 +129,40 @@ def test_entry_vitals_per_member_with_flags():
     finally:
         requests.post(f"{base}/terminate", headers=H)
         requests.delete(base, headers=H)
+
+
+def test_rehab_hold_blocks_entry_and_prints():
+    inc, base = _inc()
+    try:
+        requests.post(f"{base}/hazmat/zones/hot/toggle", headers=H).raise_for_status()
+        d = requests.post(f"{base}/hazmat/entry", json={"team": "Entry 1 — Smith / Jones", "ppe": "B", "air_min": 30}, headers=H).json()
+        eid = d["hazmat"]["entries"][-1]["id"]
+        # flagged member held from vitals dialog
+        d = requests.post(f"{base}/hazmat/entry/{eid}/vitals/post", json={"members": [{"name": "Smith", "pulse": 80}, {"name": "Jones", "pulse": 118, "hold": True}]}, headers=H).json()
+        holds = d["hazmat"]["rehab_holds"]
+        assert len(holds) == 1 and holds[0]["name"] == "Jones" and holds[0]["reason"] == "pulse 118" and holds[0]["released_at"] is None
+        assert any(t["text"] == "REHAB HOLD — Jones held from entry: pulse 118" for t in d["timeline"])
+        # next entry naming Jones is refused; a team without Jones is fine
+        r = requests.post(f"{base}/hazmat/entry", json={"team": "Entry 2 — Jones / Lee", "ppe": "B", "air_min": 30}, headers=H)
+        assert r.status_code == 400 and "Jones is held from entry" in r.json()["detail"]
+        assert requests.post(f"{base}/hazmat/entry", json={"team": "Entry 2 — Smith / Lee", "ppe": "B", "air_min": 30}, headers=H).status_code == 200
+        # manual hold + duplicate guard
+        d = requests.post(f"{base}/hazmat/rehab-hold", json={"name": "Lee", "reason": "heat stress"}, headers=H).json()
+        assert len([r for r in d["hazmat"]["rehab_holds"] if not r["released_at"]]) == 2
+        assert requests.post(f"{base}/hazmat/rehab-hold", json={"name": "lee"}, headers=H).status_code == 400
+        # release Jones → entry allowed again
+        hid = holds[0]["id"]
+        d = requests.post(f"{base}/hazmat/rehab-hold/{hid}/release", headers=H).json()
+        assert next(r for r in d["hazmat"]["rehab_holds"] if r["id"] == hid)["released_at"]
+        assert requests.post(f"{base}/hazmat/rehab-hold/{hid}/release", headers=H).status_code == 400
+        assert requests.post(f"{base}/hazmat/entry", json={"team": "Entry 3 — Jones", "ppe": "B", "air_min": 30}, headers=H).status_code == 200
+        # objectives field + worksheet print carries objectives, decon plan and holds
+        requests.patch(f"{base}/hazmat/field", json={"section": "tactics", "field": "objectives", "text": "1) Isolate 2) Stop leak at dome valve"}, headers=H).raise_for_status()
+        requests.patch(f"{base}/hazmat/field", json={"section": "tactics", "field": "decon_plan", "text": "Technical decon corridor on Bravo side"}, headers=H).raise_for_status()
+        import fitz
+        pdf = requests.get(f"{base}/hazmat/worksheet.pdf", headers=H)
+        text = "".join(p.get_text() for p in fitz.open(stream=pdf.content, filetype="pdf"))
+        assert "Stop leak at dome valve" in text and "Technical decon corridor on Bravo side" in text and "REHAB HOLDS" in text and "heat stress" in text and "STILL HELD" in text
+    finally:
+        requests.post(f"{base}/terminate", headers=H)
+        requests.delete(base, headers=H)

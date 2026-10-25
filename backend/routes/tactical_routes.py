@@ -940,7 +940,7 @@ HAZMAT_FIELDS = {
     "material": ("product", "un", "placards", "container", "state", "source", "level", "quantity", "guide"),
     "zones": ("wind", "isolation", "protective", "cp", "staging"),
     "comms": ("command", "tactical", "entry", "evac_signal", "hospital"),
-    "tactics": ("decon_plan", "decon_warn", "decon_alert"),
+    "tactics": ("decon_plan", "decon_warn", "decon_alert", "objectives"),
 }
 HAZMAT_ZONES = {"hot": "Hot zone (exclusion)", "warm": "Warm zone (decon corridor)", "cold": "Cold zone (support)"}
 HAZMAT_TERMINATION = {"turnover": "Scene turnover briefing given", "debrief": "Crew debrief held", "docs": "Documentation complete"}
@@ -1242,6 +1242,9 @@ async def hazmat_entry_start(incident_id: str, data: HazmatEntry, user: dict = D
     h = hazmat_state(inc)
     if not h["zones"].get("hot"):
         raise HTTPException(status_code=400, detail="Establish the hot zone before making entry")
+    held = held_in_team(h, team)
+    if held:
+        raise HTTPException(status_code=400, detail=f"{held[0]['name']} is held from entry (rehab{': ' + held[0]['reason'] if held[0].get('reason') else ''}) — release the hold first")
     e = {"id": str(uuid.uuid4()), "team": team, "ppe": data.ppe, "air_min": data.air_min, "task": data.task.strip()[:200], "entered_at": now_iso(), "exited_at": None,
          "pre_vitals": None, "post_vitals": None, "by": who(user)}
     h["entries"].append(e)
@@ -1268,11 +1271,58 @@ class VitalsMember(BaseModel):
     resp: Optional[int] = None
     temp: Optional[float] = None
     spo2: Optional[int] = None
+    hold: bool = False  # IC holds this member from further entry (rehab)
 
 
 class VitalsBody(BaseModel):
     members: List[VitalsMember] = []
     clear: bool = False
+
+
+class RehabHold(BaseModel):
+    name: str
+    reason: str = ""
+
+
+def active_holds(h: dict) -> List[dict]:
+    return [r for r in h.get("rehab_holds") or [] if not r.get("released_at")]
+
+
+def add_hold(h: dict, name: str, reason: str, team: str, user: dict) -> Optional[dict]:
+    name = name.strip()[:80]
+    if not name or any(r["name"].lower() == name.lower() for r in active_holds(h)):
+        return None
+    r = {"id": str(uuid.uuid4()), "name": name, "reason": reason.strip()[:200], "team": team, "at": now_iso(), "by": who(user), "released_at": None, "released_by": None}
+    h.setdefault("rehab_holds", []).append(r)
+    return r
+
+
+def held_in_team(h: dict, team: str) -> List[dict]:
+    low = team.lower()
+    return [r for r in active_holds(h) if re.search(r"\b" + re.escape(r["name"].lower()) + r"\b", low)]
+
+
+@router.post("/incidents/{incident_id}/hazmat/rehab-hold")
+async def hazmat_rehab_hold(incident_id: str, data: RehabHold, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+    r = add_hold(hazmat_state(inc), data.name, data.reason, "", user)
+    if not r:
+        raise HTTPException(status_code=400, detail="Enter a name — or that member is already held")
+    return await save(inc, user, entry("alarm", f"REHAB HOLD — {r['name']} held from entry" + (f": {r['reason']}" if r["reason"] else ""), who(user)))
+
+
+@router.post("/incidents/{incident_id}/hazmat/rehab-hold/{hold_id}/release")
+async def hazmat_rehab_release(incident_id: str, hold_id: str, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    r = next((x for x in hazmat_state(inc).get("rehab_holds") or [] if x["id"] == hold_id), None)
+    if not r:
+        raise HTTPException(status_code=404, detail="Hold not found")
+    if r.get("released_at"):
+        raise HTTPException(status_code=400, detail="Already released")
+    r["released_at"], r["released_by"] = now_iso(), who(user)
+    return await save(inc, user, entry("note", f"REHAB RELEASE — {r['name']} cleared for entry", who(user)))
 
 
 def vitals_flags(m: dict) -> List[str]:
@@ -1317,6 +1367,9 @@ async def hazmat_entry_vitals(incident_id: str, entry_id: str, phase: str, body:
     e[key] = {"at": now_iso(), "by": who(user), "members": members}
     flagged = [f"{m['name'] or 'member'} ({', '.join(m['flags'])})" for m in members if m["flags"]]
     text = f"MEDICAL — {phase}-entry vitals: {e['team']}, {len(members)} member{'' if len(members) == 1 else 's'}" + (f" — FLAG: {'; '.join(flagged)}" if flagged else " — all within limits")
+    held = [add_hold(hazmat_state(inc), m["name"], ", ".join(m["flags"]) or f"{phase}-entry vitals", e["team"], user) for m in members if m.get("hold")]
+    for r in filter(None, held):
+        inc.setdefault("timeline", []).append(entry("alarm", f"REHAB HOLD — {r['name']} held from entry" + (f": {r['reason']}" if r["reason"] else ""), who(user)))
     return await save(inc, user, entry("alarm" if flagged else "note", text, who(user)))
 
 
