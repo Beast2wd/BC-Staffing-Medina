@@ -1,0 +1,34 @@
+{
+  "summary": "Iteration 68: tested multiple numbered RIT teams on a Mayday. Backend: deploy picks the next team when no number is given (RIT 1 → RIT 2 → RIT 3); errors for 'already inside', team > 20, air_min out of range, deploy with no Mayday; out with 2+ teams inside asks 'Which team?' (with no body and with {}); {team:n} marks only that team out; second out for the same team → 'not inside'; no team inside → 400; air_min 20 is kept per team; clear adds ' — RIT 2, RIT 3 out' and closes every team; mayday_history keeps rit_teams. Voice: 'backup RIT deployed' → tactical_rit_deploy team 2; 'RIT 1 is out' → team 1; 'RIT 2 deployed' while inside → 'already inside' clarification; 'RIT out' with 2 inside → asks which team; 'Chief, status' mentions the teams. Regression iter66/67/68 tests: 9/9 pass. Frontend (admin): every step of the requested flow passed: labels, summaries, clocks ticking on their own, rit-out-btn-1, timeline entries, UI clear → 'MAYDAY CLEARED — Member located — RIT 2, RIT 3 out'. /speak requests went out for RIT 1 deployed, RIT 2 deployed and RIT 1 out. Firefighter view-only: saw rit-clock-2, and rit-clock-3 appeared live over the websocket when the admin deployed through the API. Clicking out/deploy only showed the 'View only' toast; no state change, no page errors. Test incident terminated and deleted; settings restored to defaults.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/voice-command/parse (Chief, status)", "issue": "The LLM status readback is flaky. In 1 of about 4 runs, with RIT 2 and RIT 3 inside (and RIT 1 deployed/out twice), the answer only said 'RIT 1 deployed and out twice' and left out the teams still inside. The mayday_note context is correct. Consider adding a prompt rule to always say which RIT teams are inside first."},
+      {"endpoint": "voice validate_tactical tactical_rit_out", "issue": "The clarification text says '… are both inside' even when 3 or more teams are inside (e.g. 'RIT 1 and RIT 2 and RIT 3 are both inside'). Use ', ' joins and drop 'both' when there are more than 2."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Mayday banner (view-only)", "issues": ["Firefighters still see an enabled-looking Clear button, the resolution input, PAR and Deploy/Out buttons. They only get a toast. Consider disabling or hiding them for view-only roles (pre-existing pattern)."]},
+      {"screen": "Mayday banner", "issues": ["When some teams are out and others are inside, rit-out-summary only lists the teams that are out, not the 'N teams inside' count. Fine, but showing both would help."]}
+    ]
+  },
+  "critical_code_review_comments": [
+    "RitAlert.js: the 'spoken' Set is module-level and keyed by deployed_at. On a page reload or a device joining while the Mayday is active, the Chief re-announces 'RIT n out, after X minutes in' for every team that already exited, and 'deployed' if the team is still in its first minute. Consider skipping out call-outs whose out_at is older than ~10s.",
+    "Redeploying the same team number after it exits (POST deploy {team:1} after RIT 1 is out) adds a second n=1 entry. The backend handles it, but the summary shows 'RIT 1 out … · RIT 1 out …' twice, and the voice status said 'RIT 1 deployed and out twice'. This is acceptable, just noting it."
+  ],
+  "test_report_links": ["/app/backend/tests/test_iter69_rit_teams.py", "/app/backend/tests/test_iter68_rit_perms_voice.py", "/app/backend/tests/test_iter67_rit_pronounce.py", "/app/backend/tests/test_iter66_chief_status.py", "/app/test_reports/pytest/iter69.xml"],
+  "action_items": [
+    "Optional: harden the 'Chief, status' prompt so it always reads out the RIT teams inside, with air left",
+    "Optional: fix the 'are both inside' wording for 3+ teams",
+    "Optional: stop RitAlert replaying old 'RIT n out' call-outs on reload"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter69_rit_teams.py"],
+  "success_rate": {"backend": "100% (11/11 pytest; 1 LLM status flake seen in about 4 runs)", "frontend": "100%"},
+  "seed_data_creation": "None kept. The test incident (9e511104…) and pytest incidents were terminated and deleted; tactical settings were restored to defaults.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "test_iter69_rit_teams.py covers the multi-team RIT endpoints, clear, and voice parse (it makes LLM calls, so allow about 15s). Frontend flow verified with admin 100001 and firefighter 1234/firefighter123. The test incident was created via start-incident-btn on /command/tactical."
+}

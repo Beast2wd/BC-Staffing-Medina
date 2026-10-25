@@ -1599,3 +1599,8 @@ NOTE: auth changes require integration_expert playbook first.
 - Mayday banner RIT clock (`RitClock` in MaydayPanel.js): "RIT deployed" → `POST /mayday/rit/deploy` logs entry + starts air clock (dept default 15 min, 5–60, can be disabled); "RIT out" → `POST /mayday/rit/out`. Clearing a Mayday auto-logs RIT out. Voice: "Chief, RIT deployed" / "RIT out|clear" → `tactical_rit_deploy` / `tactical_rit_out` (needs active Mayday). Chief status readback includes RIT state.
 - Chief call-outs on every device (`RitAlert.js`): entry, every 5 min "RIT N minutes in, M minutes of air left", expiry red tone, exit. Dept settings in Board settings dialog: rit_clock_enabled, rit_clock_min, rit_callouts_enabled (`/api/tactical/settings`).
 - Tests: backend/tests/test_iter67_rit_pronounce.py, test_iter68_rit_perms_voice.py; report test_reports/iteration_67.json (all pass). Real iPad audio for the call-outs still awaits user confirmation.
+
+## 2026-06 — Multiple numbered RIT teams (iteration 68, tested)
+- `mayday.rit_teams = [{n, deployed_at, air_min, out_at, by}]` replaces `mayday.rit`. Deploy with no team → next number (unlimited, ≤20); `{team:n}` targets a team. Out with 2+ inside and no team → 400 "Which team?". Clear Mayday logs all inside teams out.
+- Banner: one `TeamClock` per team inside (`rit-clock-{n}`, `rit-out-btn-{n}`), "Deploy RIT n" button; voice `tactical_rit_deploy/out {team}` ("backup RIT deployed" = next team). Separate Chief call-outs per team, serialized; disabled via `rit_callouts_enabled`.
+- Tests: test_iter67, test_iter68, test_iter69_rit_teams.py; report test_reports/iteration_68.json (all pass).
