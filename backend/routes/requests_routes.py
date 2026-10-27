@@ -89,10 +89,22 @@ async def coworkers(current_user: dict = Depends(get_current_user)):
     return [{**r, "station_number": sts.get(r.get("station_id"))} for r in rows]
 
 
+def check_dates(*ds: str):
+    """ISO dates, none in the past (requests are for upcoming shifts)."""
+    for d in ds:
+        try:
+            parsed = date.fromisoformat(d)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail=f"Invalid date: {d!r} (use YYYY-MM-DD)")
+        if parsed < date.today():
+            raise HTTPException(status_code=400, detail=f"{d} is in the past — requests must be for upcoming shifts")
+
+
 @router.post("/leave")
 async def request_leave(data: LeaveRequestIn, current_user: dict = Depends(get_current_user)):
     if data.leave_type not in LEAVE_TYPES:
         raise HTTPException(status_code=400, detail="leave_type must be vacation, holiday or sick")
+    check_dates(data.start_date, data.end_date)
     if data.end_date < data.start_date:
         raise HTTPException(status_code=400, detail="End date is before start date")
     if data.hours <= 0:
@@ -110,6 +122,7 @@ async def request_leave(data: LeaveRequestIn, current_user: dict = Depends(get_c
 @router.post("/trade")
 async def request_trade(data: TradeRequestIn, current_user: dict = Depends(get_current_user)):
     me = await my_person(current_user)
+    check_dates(data.my_date, data.partner_date)
     if data.partner_personnel_id == me["id"]:
         raise HTTPException(status_code=400, detail="Pick a coworker other than yourself")
     partner = await db.personnel.find_one(add_tenant_to_query({"id": data.partner_personnel_id, "is_active": True}, current_user), {"_id": 0})

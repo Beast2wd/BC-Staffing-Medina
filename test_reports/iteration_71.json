@@ -1,0 +1,49 @@
+{
+  "summary": "Tested iter77 features end to end, both the backend API and the UI. Backend: the new test_iter78_requests_edge.py has 17 tests (14 pass, 3 fail). The 3 failures are all missing date validation. test_iter77, test_iter76 and the leave regressions (test_leave_hours, test_leave_balances, test_personnel_leave_hours) all pass. UI: every requested flow passed. Admin opens the avatar menu, goes to /profile and downloads the PDF (200, application/pdf). UIREQ1's leave request shows 'Awaiting officer', the balance does not change, and cancel works. UIREQ1 sends a trade to Mike Chen and it shows 'Awaiting coworker'. UIREQ2 accepts it from incoming-trade and UIREQ1's card changes to 'Awaiting officer'. Lt UIREQ3 approves the trade, and both members' Upcoming lists show 2 Shift trade entries. On the Vacation tab the Lt sees the restricted text and request-locked, and no approvers panel. Admin turns on approver-switch, the Lt logs in again and approves (used +1). Admin approves another vacation (used +1, appears in Upcoming), then Reverse from Recently decided restores the balance and removes it from Upcoming. Sick is the default tab and the tab counts are correct. The old /sick, /vacation and /holiday URLs redirect to the right tab. The BC menu has only 'Leave Management'. The Add Sick Leave dialog and the /command/tactical page still work.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/requests/trade", "issue": "No date validation. my_date='garbage', a past date, or my_date==partner_date all return 200. Dates should be parsed and validated as ISO dates (400/422), with past dates rejected."},
+      {"endpoint": "POST /api/requests/leave", "issue": "Leave requests for past dates are accepted (200). This is fine for sick time, but vacation and holiday should probably reject past dates. Dates are compared as strings and never parsed."},
+      {"endpoint": "POST /api/requests/{id}/approve (leave)", "issue": "No balance check before approving. UIREQ1's vacation hours_balance went to -24, -48 and -72 while 'remaining' shifts still showed a positive number. Consider warning or blocking when the hours balance would go negative."},
+      {"endpoint": "POST /api/leave-records (existing)", "issue": "Authorization gap: require_role still allows CAPTAIN and LIEUTENANT. A lieutenant with can_approve_leave=false sees 'Approval restricted' on member requests but can still add vacation, holiday or sick records directly with the 'Add Vacation' button on the same tab. This bypasses the new benefit-time approval rule."},
+      {"endpoint": "DELETE /api/personnel/{id}", "issue": "Deleting personnel does not clean up member_requests or shift_trades. Orphaned 'Trade Alpha'/'Req Member' rows (from the iter77 pytest run) still show in the Vacation tab under 'Recently decided' with a Reverse button."},
+      {"endpoint": "POST /api/requests/leave", "issue": "No duplicate check. The same member can submit several pending requests for the same dates and type."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "LeaveHubPage / ShiftTradeTab", "issue": "After a trade is approved or denied in the Shift Trade tab, the badge on that tab (leave-tab-count-trade) still shows the old count until you switch tabs. ShiftTradeTab never calls the hub's refresh, unlike LeaveRequestsPanel.onChanged.", "selector": "[data-testid='leave-tab-count-trade']", "priority": "LOW"},
+      {"component": "LeaveRequestsPanel", "issue": "Approve or Reverse bumps the hub's refresh key. This remounts the whole tab, which collapses the 'Recently decided' details panel and resets the records table's date and filter.", "selector": "[data-testid^='request-reverse-']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Profile > Request time off / Request shift trade dialogs", "issues": ["They use the native browser date picker (<input type='date'>), while the rest of the app (e.g. the Add Sick Leave dialog) uses the shadcn Calendar popover. Inconsistent."]},
+      {"screen": "Leave Management hub on mobile (390px)", "issues": ["Horizontal overflow (document scrollWidth 638px): the embedded records toolbar (Battalion select, Show Balances, date nav, shift badge) does not wrap."]},
+      {"screen": "Leave Management > Shift Trade", "issues": ["The tab has its own big left-aligned 'SHIFT TRADE' h1 directly under the centered 'LEAVE MANAGEMENT' h1. That makes two h1s on the page, and the headings are aligned differently.", "'Recently decided (N)' only ever shows up to 8 items (slice(0,8)), and the count label also says 8 even when there are more."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter78_requests_edge.py", "/app/backend/tests/test_iter77_requests.py", "/app/backend/tests/test_iter76_profile.py", "/app/test_reports/pytest/pytest_iter78.xml"],
+  "action_items": [
+    "Validate the trade and leave dates in LeaveRequestIn/TradeRequestIn: use a date type or date.fromisoformat, reject trades in the past, reject my_date == partner_date, and decide on a policy for past-dated vacation/holiday",
+    "Make POST/PUT/DELETE /api/leave-records follow can_approve_leave for lieutenants and captains (or hide Add/Edit/Delete for restricted officers) so the direct-entry bypass is closed",
+    "Have ShiftTradeTab call the hub's refresh after a decision so the Shift Trade tab badge updates",
+    "Optionally warn when approving leave would make hours_balance negative",
+    "Clean up or hide member_requests whose personnel was deleted",
+    "Fix the mobile overflow in the embedded leave records toolbar; switch the request dialogs to the shadcn Calendar"
+  ],
+  "critical_code_review_comments": [
+    "requests_routes: dates are plain str and compared lexically. Invalid strings get stored and later break fmtDate on the frontend ('Invalid Date').",
+    "requests_routes.approve_request: the 'approved' status is written after the leave record or trade is created, and nothing is atomic. Two officers approving at the same moment could create duplicate leave records, because the status check and the update are not one atomic step. Use update_one with a {status:'pending'} filter as the guard.",
+    "reverse for a leave request whose leave_record was already deleted from the table still returns 'balance restored' without checking anything. Harmless, but the message can be misleading.",
+    "Recently decided lists all statuses, including the requester's own 'cancelled', which adds noise for officers."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter78_requests_edge.py"],
+  "success_rate": {"backend": "82% (14/17 new edge tests; 100% of iter76/77 and leave regressions)", "frontend": "100% of requested flows (10/10); 2 low-priority UI bugs and 3 design issues"},
+  "test_credentials": "Used /app/memory/test_credentials.md: 100001/admin123, 1234/firefighter123, UIREQ1, UIREQ2 and UIREQ3 with testpass1",
+  "seed_data_creation": "Through the UI and API on UIREQ1: a Dec 5 vacation request (cancelled); Dec 15 and Dec 18 vacations (approved, then reversed); a Dec 9/12 trade with Mike Chen (approved, then reversed). The pytest run left a denied sick request and a declined trade for UIREQ1 (notes TEST_*), plus a past-dated leave request and two invalid or past-dated trade requests, all cancelled. The Lt approver switch was turned back off. UIREQ1's vacation is back to used=1 (only the main agent's 2026-07-20 approval remains).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Super admin 100001 lands on the portal page; go to /dashboard directly to get the tenant navbar (avatar = data-testid user-menu). Lt Pat Reyes user id: b10215b6-d35f-4bf1-a77c-d5856ad3803a. UIREQ1 already had 1 vacation shift used (hours_balance -24) before this iteration, from the main agent's July approval. test_iter78_requests_edge.py tests 12-14 (past date / bad date) are expected to fail until date validation is added.",
+  "rca of the issue": "Missing date validation: the Pydantic models declare my_date, partner_date, start_date and end_date as str, with no parsing or range checks. Bypass: the new can_approve_leave rule is only enforced in /api/requests/*; the pre-existing /api/leave-records CRUD still allows every officer. Stale tab count: LeaveHubPage only recomputes counts on tab change or when refresh is bumped by LeaveRequestsPanel; ShiftTradeTab gets no onChanged prop."
+}
