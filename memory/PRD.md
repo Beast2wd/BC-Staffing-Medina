@@ -1662,3 +1662,8 @@ NOTE: auth changes require integration_expert playbook first.
 ## 2026-06 — Board drag: full group names + edge auto-scroll (self-tested in browser with synthetic touch drag)
 - GroupColumn header no longer truncates: names wrap (text-lg, break-words) — e.g. "Protective Actions (Evac / Shelter)" fully visible.
 - usePersonDrag touch auto-scroll now scrolls the nearest horizontal scroller (board columns) when the finger is within 90 px of its left/right edge, and the nearest vertical scroller / window near top/bottom; drop target re-evaluated while scrolling. Shared with fill-in / day-of-staffing boards.
+
+## 2026-06 — My Profile page (self-tested: backend/tests/test_iter76_profile.py 2 passed; UI verified)
+- Account dropdown: name/rank block is now a link ("View my profile →") to /profile; mobile menu has "My Profile". Own profile only (no officer view of others, per user).
+- GET /api/profile/me?today=YYYY-MM-DD → user (name/rank/payroll/phone/email), assignment (station, battalion, shift, today's apparatus + seat from apparatus_assignments), service (hire date, years of service, certifications, type), balances (reuses get_leave_balances + hours balances), upcoming (approved/pending leave, assigned OT, fill-ins from today), overtime (hours/shifts this leave year, lifetime, recent 10). Safe when the login has no personnel record. PATCH /api/profile/me/contact {phone,email} updates users + personnel.
+- Frontend: pages/ProfilePage.js, components/profile/{ProfileHeader,BenefitTime,ProfileCards}.js. Shift trades do not exist in the system — "Upcoming" shows leave, OT and fill-ins.

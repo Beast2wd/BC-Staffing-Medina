@@ -49,6 +49,7 @@ import { VolunteerAvailabilityPage } from "./pages/VolunteerAvailabilityPage";
 import { PartTimeAvailabilityPage } from "./pages/PartTimeAvailabilityPage";
 import { OnDutyPage } from "./pages/OnDutyPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { ProfilePage } from "./pages/ProfilePage";
 import { ChangeLogPage } from "./pages/ChangeLogPage";
 import NotificationsPage from "./pages/NotificationsPage";
 import SuperAdminDashboard from "./pages/admin/SuperAdminDashboard";
@@ -303,6 +304,10 @@ const AppContent = () => {
             <ProtectedRoute><VolunteerAvailabilityPage /></ProtectedRoute>
           } />
           
+          <Route path="/profile" element={
+            <ProtectedRoute><ProfilePage /></ProtectedRoute>
+          } />
+
           {/* Settings Page - Available to all users */}
           <Route path="/settings" element={
             <ProtectedRoute><SettingsPage /></ProtectedRoute>

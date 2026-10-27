@@ -39,7 +39,7 @@ import {
   Shield,
   Palette,
   TrendingUp,
-  Mic, ArrowRightLeft, Building2, CalendarRange } from 'lucide-react';
+  Mic, ArrowRightLeft, Building2, CalendarRange, UserCircle } from 'lucide-react';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { NotificationBell } from './NotificationBell';
 
@@ -420,13 +420,18 @@ export const Navbar = () => {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
-              <div className="px-2 py-1.5">
-                <p className="text-sm font-medium">{user?.name}</p>
-                <p className="text-xs text-muted-foreground" data-testid="user-menu-rank">{user?.rank}</p>
-                {assignmentLabel && (
-                  <p className="text-xs text-muted-foreground" data-testid="user-menu-assignment">{assignmentLabel}</p>
-                )}
-              </div>
+              <DropdownMenuItem asChild>
+                <Link to="/profile" className="block w-full cursor-pointer px-2 py-1.5 focus:bg-accent" data-testid="user-menu-profile" title="Open my profile">
+                  <div className="w-full text-left">
+                  <span className="block text-sm font-medium">{user?.name}</span>
+                  <span className="block text-xs text-muted-foreground" data-testid="user-menu-rank">{user?.rank}</span>
+                  {assignmentLabel && (
+                    <span className="block text-xs text-muted-foreground" data-testid="user-menu-assignment">{assignmentLabel}</span>
+                  )}
+                  <span className="mt-1 block text-[11px] uppercase tracking-wide text-primary">View my profile →</span>
+                  </div>
+                </Link>
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               {isSuperAdmin && (
                 <>
@@ -641,6 +646,9 @@ export const Navbar = () => {
             
             {/* Settings */}
             <div className="px-4 py-2 text-xs font-bold uppercase text-muted-foreground mt-2 border-t pt-3">Account</div>
+            <Link to="/profile" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-profile" onClick={() => setMobileMenuOpen(false)}>
+              <UserCircle className="h-4 w-4 inline mr-2" /> My Profile
+            </Link>
             <Link to="/settings" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
               <Settings className="h-4 w-4 inline mr-2" /> Settings
             </Link>
