@@ -38,6 +38,7 @@ from routes.voice_command_routes import router as voice_command_router
 from routes.tactical_routes import router as tactical_router
 from routes.ics_forms_routes import router as ics_forms_router
 from routes.profile_routes import router as profile_router
+from routes.requests_routes import router as requests_router
 
 # Initialize FastAPI app
 app = FastAPI(
@@ -72,6 +73,7 @@ app.include_router(voice_command_router, prefix="/api")
 app.include_router(tactical_router, prefix="/api")
 app.include_router(ics_forms_router, prefix="/api")
 app.include_router(profile_router, prefix="/api")
+app.include_router(requests_router, prefix="/api")
 
 # CORS middleware
 app.add_middleware(

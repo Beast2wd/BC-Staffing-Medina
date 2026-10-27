@@ -50,3 +50,8 @@ The following roles have view-only access to Daily Worksheet (can see staffing g
 ## Default Volunteer Password
 - **Initial Password**: volunteer123
 - **Note**: Must change password on first login
+
+## Request-flow UI test members (iter77, may be deleted by cleanup)
+- UIREQ1 / testpass1 — Dana Ortiz, Firefighter (member, requester)
+- UIREQ2 / testpass1 — Mike Chen, Engineer (trade partner)
+- UIREQ3 / testpass1 — Lt Pat Reyes, Lieutenant (can approve trades; benefit-time approval only after BC flags them in Leave Management › Shift Trade › approvers)

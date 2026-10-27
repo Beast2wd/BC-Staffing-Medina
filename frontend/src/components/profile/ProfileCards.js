@@ -1,4 +1,4 @@
-import { Truck, MapPin, Building2, Award, CalendarClock, Clock } from 'lucide-react';
+import { Truck, MapPin, Building2, Award, CalendarClock, Clock, ArrowRightLeft } from 'lucide-react';
 
 const Row = ({ label, value, testid }) => (
   <div className="flex items-baseline justify-between gap-3 border-b border-border/60 py-1.5 text-sm last:border-0">
@@ -43,8 +43,9 @@ export const UpcomingCard = ({ upcoming }) => {
     ...upcoming.leave.map(l => ({ id: l.id, when: l.start_date, icon: CalendarClock, color: 'text-emerald-400', title: `${l.leave_type?.[0]?.toUpperCase()}${l.leave_type?.slice(1)} leave`, sub: `${fmt(l.start_date)}${l.end_date !== l.start_date ? ` → ${fmt(l.end_date)}` : ''} · ${l.hours} hrs${l.status === 'pending' ? ' · PENDING' : ''}` })),
     ...upcoming.overtime.map(o => ({ id: o.id, when: o.date, icon: Clock, color: 'text-amber-400', title: `Overtime · ${o.hours} hrs`, sub: `${fmt(o.date)}${o.station_number ? ` · Station ${o.station_number}` : ''}` })),
     ...upcoming.fill_ins.map(f => ({ id: f.id, when: f.start_date, icon: MapPin, color: 'text-sky-400', title: `Fill-in at Station ${f.to_station_number}`, sub: `${fmt(f.start_date)}${f.end_date !== f.start_date ? ` → ${fmt(f.end_date)}` : ''} · ${f.reason}` })),
+    ...(upcoming.trades || []).map(t => ({ id: t.id, when: t.date, icon: ArrowRightLeft, color: 'text-violet-400', title: t.i_work ? `Shift trade · you work for ${t.other}` : `Shift trade · ${t.other} works for you`, sub: `${fmt(t.date)}${t.approved_by ? ` · approved by ${t.approved_by}` : ''}` })),
   ].sort((a, b) => a.when.localeCompare(b.when));
-  if (!items.length) return <p className="text-sm text-muted-foreground" data-testid="profile-upcoming-none">Nothing scheduled — no approved leave, overtime or fill-ins coming up.</p>;
+  if (!items.length) return <p className="text-sm text-muted-foreground" data-testid="profile-upcoming-none">Nothing scheduled — no approved leave, overtime, fill-ins or shift trades coming up.</p>;
   return (
     <ul className="space-y-2" data-testid="profile-upcoming">
       {items.map(i => <li key={i.id} className="flex items-start gap-3 rounded-lg border border-border bg-background/60 p-2.5"><i.icon className={`mt-0.5 h-4 w-4 ${i.color}`} /><div><p className="text-sm font-medium">{i.title}</p><p className="text-xs text-muted-foreground">{i.sub}</p></div></li>)}

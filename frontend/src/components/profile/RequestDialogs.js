@@ -1,0 +1,72 @@
+import { useEffect, useState } from 'react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../ui/dialog';
+import { Input } from '../ui/input';
+import { Button } from '../ui/button';
+import { Label } from '../ui/label';
+import { Textarea } from '../ui/textarea';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
+import { toast } from 'sonner';
+
+// Member requests time off (vacation / holiday / sick); goes to Leave Management for a BC to approve.
+export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances }) => {
+  const [f, setF] = useState({ leave_type: 'vacation', start_date: '', end_date: '', hours: 24, notes: '' });
+  const [busy, setBusy] = useState(false);
+  const remaining = balances?.[f.leave_type]?.remaining;
+  const submit = async (e) => {
+    e.preventDefault(); setBusy(true);
+    try { await api.post('/requests/leave', { ...f, end_date: f.end_date || f.start_date, hours: Number(f.hours) }); toast.success('Request sent to your Battalion Chief'); onDone(); onClose(); }
+    catch (err) { toast.error(err.response?.data?.detail || 'Could not send request'); } finally { setBusy(false); }
+  };
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="sm:max-w-md" data-testid="leave-request-dialog">
+        <form onSubmit={submit} className="space-y-4">
+          <DialogHeader><DialogTitle className="font-heading uppercase tracking-wide">Request time off</DialogTitle><DialogDescription>Your balance is only deducted once a Battalion Chief approves. You'll get a notification either way.</DialogDescription></DialogHeader>
+          <div className="space-y-1.5"><Label>Type</Label>
+            <Select value={f.leave_type} onValueChange={(v) => setF({ ...f, leave_type: v })}><SelectTrigger data-testid="leave-request-type"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="vacation">Vacation</SelectItem><SelectItem value="holiday">Holiday</SelectItem><SelectItem value="sick">Sick</SelectItem></SelectContent></Select>
+            {remaining != null && <p className="text-xs text-muted-foreground" data-testid="leave-request-remaining">{remaining} {f.leave_type} shifts remaining this year</p>}
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5"><Label>First day</Label><Input type="date" required value={f.start_date} onChange={e => setF({ ...f, start_date: e.target.value })} data-testid="leave-request-start" /></div>
+            <div className="space-y-1.5"><Label>Last day</Label><Input type="date" value={f.end_date} min={f.start_date} onChange={e => setF({ ...f, end_date: e.target.value })} data-testid="leave-request-end" /></div>
+          </div>
+          <div className="space-y-1.5"><Label>Hours</Label><Input type="number" min="1" step="1" value={f.hours} onChange={e => setF({ ...f, hours: e.target.value })} data-testid="leave-request-hours" /></div>
+          <div className="space-y-1.5"><Label>Note to the Chief (optional)</Label><Textarea rows={2} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} data-testid="leave-request-notes" /></div>
+          <DialogFooter><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !f.start_date} data-testid="leave-request-submit">Send request</Button></DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+// Member asks a coworker to trade shifts; coworker accepts, then an officer approves.
+export const TradeRequestDialog = ({ open, onClose, api, onDone }) => {
+  const [cw, setCw] = useState([]);
+  const [f, setF] = useState({ partner_personnel_id: '', my_date: '', partner_date: '', notes: '' });
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open) api.get('/requests/coworkers').then(r => setCw(r.data)).catch(() => setCw([])); }, [open, api]);
+  const submit = async (e) => {
+    e.preventDefault(); setBusy(true);
+    try { await api.post('/requests/trade', f); toast.success('Trade request sent to your coworker'); onDone(); onClose(); }
+    catch (err) { toast.error(err.response?.data?.detail || 'Could not send request'); } finally { setBusy(false); }
+  };
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="sm:max-w-md" data-testid="trade-request-dialog">
+        <form onSubmit={submit} className="space-y-4">
+          <DialogHeader><DialogTitle className="font-heading uppercase tracking-wide">Request a shift trade</DialogTitle><DialogDescription>Your coworker accepts first, then a Lieutenant or above approves it in Leave Management › Shift Trade.</DialogDescription></DialogHeader>
+          <div className="space-y-1.5"><Label>Coworker</Label>
+            <Select value={f.partner_personnel_id} onValueChange={(v) => setF({ ...f, partner_personnel_id: v })}><SelectTrigger data-testid="trade-request-partner"><SelectValue placeholder="Pick a coworker" /></SelectTrigger>
+              <SelectContent className="max-h-72">{cw.map(c => <SelectItem key={c.id} value={c.id} data-testid={`trade-partner-${c.id}`}>{c.name} · {c.rank}{c.shift ? ` · ${c.shift} Shift` : ''}{c.station_number ? ` · Sta ${c.station_number}` : ''}</SelectItem>)}</SelectContent></Select></div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5"><Label>My shift they'll work</Label><Input type="date" required value={f.my_date} onChange={e => setF({ ...f, my_date: e.target.value })} data-testid="trade-request-my-date" /></div>
+            <div className="space-y-1.5"><Label>Their shift I'll work</Label><Input type="date" required value={f.partner_date} onChange={e => setF({ ...f, partner_date: e.target.value })} data-testid="trade-request-partner-date" /></div>
+          </div>
+          <div className="space-y-1.5"><Label>Note (optional)</Label><Textarea rows={2} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} data-testid="trade-request-notes" /></div>
+          <DialogFooter><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !f.partner_personnel_id || !f.my_date || !f.partner_date} data-testid="trade-request-submit">Send to coworker</Button></DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+};

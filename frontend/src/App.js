@@ -22,7 +22,7 @@ import { MedinaCountyLoginPage } from "./pages/MedinaCountyLoginPage";
 import { PlatformSettingsPage } from "./pages/PlatformSettingsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ApparatusPage } from "./pages/battalion-chief/ApparatusPage";
-import { LeaveManagementPage } from "./pages/battalion-chief/LeaveManagementPage";
+import { LeaveHubPage } from "./pages/battalion-chief/LeaveHubPage";
 import { OvertimePage } from "./pages/battalion-chief/OvertimePage";
 import { FillInsPage } from "./pages/battalion-chief/FillInsPage";
 import { VolunteerPage } from "./pages/battalion-chief/VolunteerPage";
@@ -178,15 +178,12 @@ const AppContent = () => {
             <ProtectedRoute><ApparatusPage /></ProtectedRoute>
           } />
           <Route path="/battalion-chief/fill-ins" element={<Navigate to="/deputy-chief/fill-ins" replace />} />
-          <Route path="/battalion-chief/sick" element={
-            <ProtectedRoute><LeaveManagementPage leaveType="sick" /></ProtectedRoute>
+          <Route path="/battalion-chief/leave" element={
+            <ProtectedRoute><LeaveHubPage /></ProtectedRoute>
           } />
-          <Route path="/battalion-chief/vacation" element={
-            <ProtectedRoute><LeaveManagementPage leaveType="vacation" /></ProtectedRoute>
-          } />
-          <Route path="/battalion-chief/holiday" element={
-            <ProtectedRoute><LeaveManagementPage leaveType="holiday" /></ProtectedRoute>
-          } />
+          <Route path="/battalion-chief/sick" element={<Navigate to="/battalion-chief/leave?tab=sick" replace />} />
+          <Route path="/battalion-chief/vacation" element={<Navigate to="/battalion-chief/leave?tab=vacation" replace />} />
+          <Route path="/battalion-chief/holiday" element={<Navigate to="/battalion-chief/leave?tab=holiday" replace />} />
           <Route path="/battalion-chief/deployment" element={
             <ProtectedRoute><DeploymentPage /></ProtectedRoute>
           } />

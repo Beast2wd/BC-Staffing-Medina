@@ -152,18 +152,8 @@ export const Navbar = () => {
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
-                  <Link to="/battalion-chief/sick" className="flex items-center gap-2" data-testid="nav-sick">
-                    <AlertCircle className="h-4 w-4" /> Sick
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link to="/battalion-chief/vacation" className="flex items-center gap-2" data-testid="nav-vacation">
-                    <Calendar className="h-4 w-4" /> Vacation
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link to="/battalion-chief/holiday" className="flex items-center gap-2" data-testid="nav-holiday">
-                    <Calendar className="h-4 w-4" /> Holiday
+                  <Link to="/battalion-chief/leave" className="flex items-center gap-2" data-testid="nav-leave-management">
+                    <Calendar className="h-4 w-4" /> Leave Management
                   </Link>
                 </DropdownMenuItem>
                 {/* Deployments Submenu - moved from Personnel */}
@@ -510,14 +500,8 @@ export const Navbar = () => {
                 <Link to="/battalion-chief/apparatus" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <Truck className="h-4 w-4 inline mr-2" /> Apparatus Assignments
                 </Link>
-                <Link to="/battalion-chief/sick" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
-                  <AlertCircle className="h-4 w-4 inline mr-2" /> Sick
-                </Link>
-                <Link to="/battalion-chief/vacation" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
-                  <Calendar className="h-4 w-4 inline mr-2" /> Vacation
-                </Link>
-                <Link to="/battalion-chief/holiday" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
-                  <Calendar className="h-4 w-4 inline mr-2" /> Holiday
+                <Link to="/battalion-chief/leave" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-leave-management" onClick={() => setMobileMenuOpen(false)}>
+                  <Calendar className="h-4 w-4 inline mr-2" /> Leave Management
                 </Link>
                 {/* Deployments sub-section under BC */}
                 <div className="pl-4 py-1 text-xs text-muted-foreground">Deployments</div>

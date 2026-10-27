@@ -26,7 +26,7 @@ def test_profile_without_personnel_record_is_safe():
     h = login("1234", "firefighter123")
     d = requests.get(f"{API}/api/profile/me", headers=h).json()
     assert d["user"]["payroll_number"] == "1234" and d["has_personnel_record"] is False and d["balances"] is None
-    assert d["upcoming"] == {"leave": [], "overtime": [], "fill_ins": []} and d["overtime"]["hours_this_year"] == 0.0
+    assert d["upcoming"] == {"leave": [], "overtime": [], "fill_ins": [], "trades": []} and d["overtime"]["hours_this_year"] == 0.0
 
 
 def test_profile_full_member():

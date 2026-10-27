@@ -1,0 +1,273 @@
+"""Member requests: time-off (vacation / holiday / sick) and shift trades, with coworker acceptance and officer approval."""
+import uuid
+from datetime import datetime, timezone, date
+from typing import Optional, List
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+from auth import get_current_user, require_role
+from database import db
+from models import UserRole, LeaveRecordCreate
+from routes.overtime_routes import create_leave_record, delete_leave_record
+from routes.user_notifications_routes import create_notification, create_notification_for_personnel
+from tenant_utils import add_tenant_to_query, add_tenant_to_doc, get_tenant_id
+
+router = APIRouter(prefix="/requests", tags=["Member Requests"])
+
+OFFICERS = [UserRole.ADMIN, UserRole.BATTALION_CHIEF, UserRole.CAPTAIN, UserRole.LIEUTENANT]
+LEAVE_TYPES = ("vacation", "holiday", "sick")
+LEAVE_LINK = "/battalion-chief/leave"
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def can_approve_trades(user: dict) -> bool:
+    return user.get("_is_super_admin") or user.get("role") in OFFICERS
+
+
+def can_approve_leave(user: dict) -> bool:
+    """Battalion Chiefs / admins — plus lieutenants & captains flagged as approved to ride up as BC."""
+    return bool(user.get("_is_super_admin") or user.get("role") in (UserRole.ADMIN, UserRole.BATTALION_CHIEF) or (user.get("role") in (UserRole.CAPTAIN, UserRole.LIEUTENANT) and user.get("can_approve_leave")))
+
+
+async def my_person(user: dict) -> dict:
+    p = await db.personnel.find_one(add_tenant_to_query({"payroll_number": user.get("payroll_number")}, user), {"_id": 0})
+    if not p:
+        raise HTTPException(status_code=400, detail="No personnel record is linked to your login — ask an admin to link it before requesting")
+    return p
+
+
+def public(r: dict) -> dict:
+    return {k: v for k, v in r.items() if k not in ("_id", "tenant_id")}
+
+
+async def notify_approvers(user: dict, roles: List[str], title: str, message: str, link_label: str, extra_flag: Optional[str] = None):
+    tid = get_tenant_id(user)
+    q = {"role": {"$in": roles}, "is_active": True}
+    if tid:
+        q["tenant_id"] = tid
+    users = await db.users.find(q, {"_id": 0, "id": 1, "role": 1, "can_approve_leave": 1}).to_list(200)
+    for u in users:
+        if extra_flag and u["role"] in (UserRole.CAPTAIN, UserRole.LIEUTENANT) and not u.get(extra_flag):
+            continue
+        await create_notification(u["id"], title, message, "request", LEAVE_LINK, link_label, None, tid)
+
+
+# ---------- models ----------
+class LeaveRequestIn(BaseModel):
+    leave_type: str
+    start_date: str
+    end_date: str
+    hours: float = 24
+    notes: str = ""
+
+
+class TradeRequestIn(BaseModel):
+    partner_personnel_id: str
+    my_date: str        # requester's duty day the partner will work
+    partner_date: str   # partner's duty day the requester will work in return
+    notes: str = ""
+
+
+class Decision(BaseModel):
+    note: str = ""
+
+
+class ApproverFlag(BaseModel):
+    can_approve_leave: bool
+
+
+# ---------- members ----------
+@router.get("/coworkers")
+async def coworkers(current_user: dict = Depends(get_current_user)):
+    me = await my_person(current_user)
+    rows = await db.personnel.find(add_tenant_to_query({"is_active": True, "id": {"$ne": me["id"]}}, current_user), {"_id": 0, "id": 1, "name": 1, "rank": 1, "shift": 1, "station_id": 1}).sort("name", 1).to_list(1000)
+    sts = {s["id"]: s.get("station_number") for s in await db.stations.find(add_tenant_to_query({}, current_user), {"_id": 0, "id": 1, "station_number": 1}).to_list(500)}
+    return [{**r, "station_number": sts.get(r.get("station_id"))} for r in rows]
+
+
+@router.post("/leave")
+async def request_leave(data: LeaveRequestIn, current_user: dict = Depends(get_current_user)):
+    if data.leave_type not in LEAVE_TYPES:
+        raise HTTPException(status_code=400, detail="leave_type must be vacation, holiday or sick")
+    if data.end_date < data.start_date:
+        raise HTTPException(status_code=400, detail="End date is before start date")
+    if data.hours <= 0:
+        raise HTTPException(status_code=400, detail="Hours must be greater than zero")
+    me = await my_person(current_user)
+    doc = add_tenant_to_doc({"id": str(uuid.uuid4()), "type": "leave", "status": "pending", "requester_personnel_id": me["id"], "requester_name": me["name"], "requester_user_id": current_user["id"],
+                             "leave_type": data.leave_type, "start_date": data.start_date, "end_date": data.end_date, "hours": data.hours, "notes": data.notes.strip()[:500],
+                             "created_at": now_iso(), "decided_by": None, "decided_at": None, "decision_note": "", "leave_record_id": None}, current_user)
+    await db.member_requests.insert_one(doc)
+    await notify_approvers(current_user, [UserRole.BATTALION_CHIEF, UserRole.ADMIN, UserRole.CAPTAIN, UserRole.LIEUTENANT], f"{data.leave_type.title()} request — {me['name']}",
+                           f"{me['name']} requests {data.hours:g} hrs {data.leave_type} {data.start_date}" + (f" → {data.end_date}" if data.end_date != data.start_date else ""), "Review in Leave Management", "can_approve_leave")
+    return public(doc)
+
+
+@router.post("/trade")
+async def request_trade(data: TradeRequestIn, current_user: dict = Depends(get_current_user)):
+    me = await my_person(current_user)
+    if data.partner_personnel_id == me["id"]:
+        raise HTTPException(status_code=400, detail="Pick a coworker other than yourself")
+    partner = await db.personnel.find_one(add_tenant_to_query({"id": data.partner_personnel_id, "is_active": True}, current_user), {"_id": 0})
+    if not partner:
+        raise HTTPException(status_code=404, detail="Coworker not found")
+    doc = add_tenant_to_doc({"id": str(uuid.uuid4()), "type": "trade", "status": "pending_coworker", "requester_personnel_id": me["id"], "requester_name": me["name"], "requester_user_id": current_user["id"],
+                             "partner_personnel_id": partner["id"], "partner_name": partner["name"], "my_date": data.my_date, "partner_date": data.partner_date, "notes": data.notes.strip()[:500],
+                             "partner_accepted_at": None, "created_at": now_iso(), "decided_by": None, "decided_at": None, "decision_note": "", "trade_id": None}, current_user)
+    await db.member_requests.insert_one(doc)
+    await create_notification_for_personnel(partner["id"], f"Shift trade request from {me['name']}", f"{me['name']} asks you to work {data.my_date} and will work your {data.partner_date}. Accept or decline on your profile.", "request", "/profile", "Open my profile", None, get_tenant_id(current_user))
+    return public(doc)
+
+
+@router.get("/mine")
+async def my_requests(current_user: dict = Depends(get_current_user)):
+    p = await db.personnel.find_one(add_tenant_to_query({"payroll_number": current_user.get("payroll_number")}, current_user), {"_id": 0, "id": 1})
+    if not p:
+        return {"requests": [], "incoming_trades": [], "trades": []}
+    pid = p["id"]
+    reqs = await db.member_requests.find(add_tenant_to_query({"requester_personnel_id": pid}, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(100)
+    incoming = await db.member_requests.find(add_tenant_to_query({"type": "trade", "partner_personnel_id": pid, "status": "pending_coworker"}, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(50)
+    trades = await db.shift_trades.find(add_tenant_to_query({"$or": [{"requester_personnel_id": pid}, {"partner_personnel_id": pid}], "status": "approved"}, current_user), {"_id": 0, "tenant_id": 0}).to_list(100)
+    return {"requests": reqs, "incoming_trades": incoming, "trades": trades}
+
+
+async def load_request(request_id: str, user: dict) -> dict:
+    r = await db.member_requests.find_one(add_tenant_to_query({"id": request_id}, user))
+    if not r:
+        raise HTTPException(status_code=404, detail="Request not found")
+    return r
+
+
+@router.post("/{request_id}/accept")
+async def accept_trade(request_id: str, current_user: dict = Depends(get_current_user)):
+    r = await load_request(request_id, current_user)
+    me = await my_person(current_user)
+    if r["type"] != "trade" or r["partner_personnel_id"] != me["id"] or r["status"] != "pending_coworker":
+        raise HTTPException(status_code=400, detail="This trade is not waiting on you")
+    await db.member_requests.update_one({"id": request_id}, {"$set": {"status": "pending", "partner_accepted_at": now_iso()}})
+    await create_notification_for_personnel(r["requester_personnel_id"], "Trade accepted", f"{me['name']} accepted your shift trade. It now goes to an officer for approval.", "request", "/profile", "Open my profile", None, get_tenant_id(current_user))
+    await notify_approvers(current_user, OFFICERS, f"Shift trade — {r['requester_name']} ⇄ {r['partner_name']}", f"{r['requester_name']} off {r['my_date']} ({r['partner_name']} works) · {r['partner_name']} off {r['partner_date']} ({r['requester_name']} works)", "Review in Leave Management › Shift Trade")
+    return public(await db.member_requests.find_one({"id": request_id}))
+
+
+@router.post("/{request_id}/decline")
+async def decline_trade(request_id: str, body: Decision, current_user: dict = Depends(get_current_user)):
+    r = await load_request(request_id, current_user)
+    me = await my_person(current_user)
+    if r["type"] != "trade" or r["partner_personnel_id"] != me["id"] or r["status"] != "pending_coworker":
+        raise HTTPException(status_code=400, detail="This trade is not waiting on you")
+    await db.member_requests.update_one({"id": request_id}, {"$set": {"status": "declined", "decided_by": me["name"], "decided_at": now_iso(), "decision_note": body.note.strip()[:300]}})
+    await create_notification_for_personnel(r["requester_personnel_id"], "Trade declined", f"{me['name']} declined your shift trade request." + (f" Note: {body.note}" if body.note else ""), "request", "/profile", "Open my profile", None, get_tenant_id(current_user))
+    return public(await db.member_requests.find_one({"id": request_id}))
+
+
+@router.post("/{request_id}/cancel")
+async def cancel_request(request_id: str, current_user: dict = Depends(get_current_user)):
+    r = await load_request(request_id, current_user)
+    if r["requester_user_id"] != current_user["id"] or r["status"] not in ("pending", "pending_coworker"):
+        raise HTTPException(status_code=400, detail="Only your own undecided request can be cancelled")
+    await db.member_requests.update_one({"id": request_id}, {"$set": {"status": "cancelled", "decided_at": now_iso()}})
+    return public(await db.member_requests.find_one({"id": request_id}))
+
+
+# ---------- officers ----------
+@router.get("")
+async def list_requests(type: Optional[str] = None, status: Optional[str] = None, current_user: dict = Depends(require_role(OFFICERS))):
+    q = {}
+    if type:
+        q["type"] = type
+    if status:
+        q["status"] = {"$in": status.split(",")}
+    rows = await db.member_requests.find(add_tenant_to_query(q, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(500)
+    return {"requests": rows, "can_approve_leave": can_approve_leave(current_user), "can_approve_trades": can_approve_trades(current_user)}
+
+
+@router.get("/trades")
+async def list_trades(current_user: dict = Depends(require_role(OFFICERS))):
+    return await db.shift_trades.find(add_tenant_to_query({}, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(500)
+
+
+def require_decider(r: dict, user: dict):
+    if r["type"] == "leave" and not can_approve_leave(user):
+        raise HTTPException(status_code=403, detail="Only a Battalion Chief (or an officer approved to ride up as BC) can approve benefit time")
+    if r["type"] == "trade" and not can_approve_trades(user):
+        raise HTTPException(status_code=403, detail="Lieutenant or above required")
+
+
+@router.post("/{request_id}/approve")
+async def approve_request(request_id: str, body: Decision, current_user: dict = Depends(require_role(OFFICERS))):
+    r = await load_request(request_id, current_user)
+    require_decider(r, current_user)
+    if r["status"] != "pending":
+        raise HTTPException(status_code=400, detail="Only a pending request can be approved" + (" — the coworker has not accepted yet" if r["status"] == "pending_coworker" else ""))
+    upd = {"status": "approved", "decided_by": current_user["name"], "decided_at": now_iso(), "decision_note": body.note.strip()[:300]}
+    tid = get_tenant_id(current_user)
+    if r["type"] == "leave":
+        rec = await create_leave_record(LeaveRecordCreate(personnel_id=r["requester_personnel_id"], leave_type=r["leave_type"], start_date=r["start_date"], end_date=r["end_date"], hours=r["hours"], status="approved", notes=(r.get("notes") or "") + f" (requested by member, approved by {current_user['name']})"), current_user)
+        upd["leave_record_id"] = rec.id
+        await create_notification_for_personnel(r["requester_personnel_id"], f"{r['leave_type'].title()} approved", f"Your {r['hours']:g} hr {r['leave_type']} request for {r['start_date']} was approved by {current_user['name']}." + (f" Note: {body.note}" if body.note else ""), "request", "/profile", "Open my profile", None, tid)
+    else:
+        trade = add_tenant_to_doc({"id": str(uuid.uuid4()), "request_id": r["id"], "status": "approved", "requester_personnel_id": r["requester_personnel_id"], "requester_name": r["requester_name"], "partner_personnel_id": r["partner_personnel_id"], "partner_name": r["partner_name"],
+                                   "my_date": r["my_date"], "partner_date": r["partner_date"], "notes": r.get("notes", ""), "approved_by": current_user["name"], "approved_at": now_iso(), "created_at": now_iso()}, current_user)
+        await db.shift_trades.insert_one(trade)
+        upd["trade_id"] = trade["id"]
+        for pid in (r["requester_personnel_id"], r["partner_personnel_id"]):
+            await create_notification_for_personnel(pid, "Shift trade approved", f"{r['requester_name']} ⇄ {r['partner_name']}: {r['partner_name']} works {r['my_date']}, {r['requester_name']} works {r['partner_date']}. Approved by {current_user['name']}.", "request", "/profile", "Open my profile", None, tid)
+    await db.member_requests.update_one({"id": request_id}, {"$set": upd})
+    return public(await db.member_requests.find_one({"id": request_id}))
+
+
+@router.post("/{request_id}/deny")
+async def deny_request(request_id: str, body: Decision, current_user: dict = Depends(require_role(OFFICERS))):
+    r = await load_request(request_id, current_user)
+    require_decider(r, current_user)
+    if r["status"] not in ("pending", "pending_coworker"):
+        raise HTTPException(status_code=400, detail="Request already decided")
+    await db.member_requests.update_one({"id": request_id}, {"$set": {"status": "denied", "decided_by": current_user["name"], "decided_at": now_iso(), "decision_note": body.note.strip()[:300]}})
+    what = f"{r['leave_type']} request for {r['start_date']}" if r["type"] == "leave" else f"shift trade with {r['partner_name']}"
+    await create_notification_for_personnel(r["requester_personnel_id"], "Request denied", f"Your {what} was denied by {current_user['name']}." + (f" Note: {body.note}" if body.note else ""), "request", "/profile", "Open my profile", None, get_tenant_id(current_user))
+    return public(await db.member_requests.find_one({"id": request_id}))
+
+
+@router.post("/{request_id}/reverse")
+async def reverse_request(request_id: str, body: Decision, current_user: dict = Depends(require_role(OFFICERS))):
+    """Undo an approval: the leave record is removed and the balance restored; a trade is voided."""
+    r = await load_request(request_id, current_user)
+    require_decider(r, current_user)
+    if r["status"] != "approved":
+        raise HTTPException(status_code=400, detail="Only an approved request can be reversed")
+    tid = get_tenant_id(current_user)
+    if r["type"] == "leave" and r.get("leave_record_id"):
+        if await db.leave_records.find_one(add_tenant_to_query({"id": r["leave_record_id"]}, current_user)):
+            await delete_leave_record(r["leave_record_id"], current_user)
+        msg = f"Your approved {r['leave_type']} for {r['start_date']} was reversed by {current_user['name']}; your balance has been restored."
+    elif r["type"] == "trade" and r.get("trade_id"):
+        await db.shift_trades.update_one({"id": r["trade_id"]}, {"$set": {"status": "reversed", "reversed_by": current_user["name"], "reversed_at": now_iso()}})
+        msg = f"The approved shift trade {r['requester_name']} ⇄ {r['partner_name']} was reversed by {current_user['name']}."
+        await create_notification_for_personnel(r["partner_personnel_id"], "Shift trade reversed", msg, "request", "/profile", "Open my profile", None, tid)
+    else:
+        msg = "Your approved request was reversed."
+    await db.member_requests.update_one({"id": request_id}, {"$set": {"status": "reversed", "reversed_by": current_user["name"], "reversed_at": now_iso(), "decision_note": body.note.strip()[:300]}})
+    await create_notification_for_personnel(r["requester_personnel_id"], "Request reversed", msg + (f" Note: {body.note}" if body.note else ""), "request", "/profile", "Open my profile", None, tid)
+    return public(await db.member_requests.find_one({"id": request_id}))
+
+
+# ---------- approvers (who may approve benefit time) ----------
+@router.get("/approvers")
+async def list_approvers(current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.BATTALION_CHIEF]))):
+    q = add_tenant_to_query({"role": {"$in": [UserRole.CAPTAIN, UserRole.LIEUTENANT]}, "is_active": True}, current_user)
+    rows = await db.users.find(q, {"_id": 0, "id": 1, "name": 1, "rank": 1, "role": 1, "can_approve_leave": 1}).sort("name", 1).to_list(500)
+    return [{**u, "can_approve_leave": bool(u.get("can_approve_leave"))} for u in rows]
+
+
+@router.put("/approvers/{user_id}")
+async def set_approver(user_id: str, body: ApproverFlag, current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.BATTALION_CHIEF]))):
+    q = add_tenant_to_query({"id": user_id, "role": {"$in": [UserRole.CAPTAIN, UserRole.LIEUTENANT]}}, current_user)
+    res = await db.users.update_one(q, {"$set": {"can_approve_leave": body.can_approve_leave, "updated_at": now_iso()}})
+    if not res.matched_count:
+        raise HTTPException(status_code=404, detail="Officer not found")
+    return {"id": user_id, "can_approve_leave": body.can_approve_leave}

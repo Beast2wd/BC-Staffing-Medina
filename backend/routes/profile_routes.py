@@ -51,7 +51,8 @@ async def get_my_profile(today: Optional[str] = None, current_user: dict = Depen
         "has_personnel_record": bool(person),
         "assignment": {"station": station, "battalion": battalion, "shift": (person or {}).get("shift") or current_user.get("shift"), "today": None},
         "service": {"hire_date": (person or {}).get("hire_date"), "years_of_service": years_of_service((person or {}).get("hire_date")), "certifications": (person or {}).get("certifications") or [], "personnel_type": (person or {}).get("personnel_type"), "is_active": (person or {}).get("is_active", True)},
-        "balances": None, "upcoming": {"leave": [], "overtime": [], "fill_ins": []}, "overtime": {"hours_this_year": 0.0, "shifts_this_year": 0, "lifetime_hours": 0.0, "recent": []},
+        "balances": None, "upcoming": {"leave": [], "overtime": [], "fill_ins": [], "trades": []}, "overtime": {"hours_this_year": 0.0, "shifts_this_year": 0, "lifetime_hours": 0.0, "recent": []},
+        "requests": [], "incoming_trades": [],
     }
     if not person:
         return out
@@ -84,7 +85,29 @@ async def get_my_profile(today: Optional[str] = None, current_user: dict = Depen
     this_year = [o for o in worked if ys <= o["date"] <= ye]
     out["overtime"] = {"hours_this_year": round(sum(float(o.get("hours") or 0) for o in this_year), 1), "shifts_this_year": len(this_year),
                        "lifetime_hours": round(float(person.get("overtime_hours_worked") or 0) or sum(float(o.get("hours") or 0) for o in worked), 1), "recent": [fmt_ot(o) for o in worked[:10]], "year_start": ys, "year_end": ye}
+    trades = await db.shift_trades.find(add_tenant_to_query({"$or": [{"requester_personnel_id": pid}, {"partner_personnel_id": pid}], "status": "approved"}, current_user), {"_id": 0, "tenant_id": 0}).to_list(100)
+    up = []
+    for t in trades:
+        mine = t["requester_personnel_id"] == pid
+        other = t["partner_name"] if mine else t["requester_name"]
+        # my_date: requester is off, partner works · partner_date: requester works, partner is off
+        for d, i_work in ((t["my_date"], not mine), (t["partner_date"], mine)):
+            if d >= today:
+                up.append({"id": f"{t['id']}:{d}", "date": d, "i_work": i_work, "other": other, "approved_by": t.get("approved_by")})
+    out["upcoming"]["trades"] = sorted(up, key=lambda x: x["date"])
+    out["requests"] = await db.member_requests.find(add_tenant_to_query({"requester_personnel_id": pid, "status": {"$in": ["pending", "pending_coworker"]}}, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(50)
+    out["incoming_trades"] = await db.member_requests.find(add_tenant_to_query({"type": "trade", "partner_personnel_id": pid, "status": "pending_coworker"}, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(50)
     return out
+
+
+@router.get("/me/summary.pdf")
+async def my_profile_pdf(today: Optional[str] = None, current_user: dict = Depends(get_current_user)):
+    from fastapi.responses import Response
+    from services.profile_pdf import build_profile_pdf
+    data = await get_my_profile(today, current_user)
+    pdf = build_profile_pdf(data)
+    name = (data["user"]["name"] or "member").replace(" ", "_")
+    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="profile_{name}.pdf"'})
 
 
 @router.patch("/me/contact")

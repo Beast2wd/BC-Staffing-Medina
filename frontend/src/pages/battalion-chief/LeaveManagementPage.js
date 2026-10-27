@@ -20,7 +20,7 @@ import { Progress } from '../../components/ui/progress';
 import { format, addDays, subDays } from 'date-fns';
 import { formatDisplayDate } from '../../utils/dateUtils';
 
-export const LeaveManagementPage = ({ leaveType }) => {
+export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = null }) => {
   const { api, canEdit } = useAuth();
   const { personnel, fetchAllData, selectedBattalion, getShiftForDate, fetchLeaveRecords: refreshGlobalLeaveRecords } = useStaffing();
   const [leaveRecords, setLeaveRecords] = useState([]);
@@ -358,10 +358,11 @@ export const LeaveManagementPage = ({ leaveType }) => {
   };
 
   return (
-    <div className="min-h-screen bg-background" data-testid={`${leaveType}-page`}>
-      <Navbar />
+    <div className={embedded ? '' : 'min-h-screen bg-background'} data-testid={`${leaveType}-page`}>
+      {!embedded && <Navbar />}
       
-      <main className="container mx-auto px-4 py-6">
+      <main className={embedded ? '' : 'container mx-auto px-4 py-6'}>
+        {topPanel}
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-6">
           <div>
             <h1 className="font-heading text-3xl uppercase tracking-wider font-bold">
