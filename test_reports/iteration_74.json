@@ -1,0 +1,23 @@
+{
+  "summary": "Frontend retest of the iteration_73 fixes for traded-off (OFF) members on 2026-11-15 A shift, Station 10, using seed_iter80_ui_trade.py. All 3 fixes verified. Day of Staffing: Station 10 badge shows '4 assigned' in red (min 5) and Total Assigned is 4, so Alpha is excluded. Alpha tile has traded-off-tag, opacity-60 and no grab cursor, and neither right-click nor tap opens a context menu (control: Bravo's right-click opens the menu). Bravo shows 'Trade for Firefighter TEST_UIAlpha'. Apparatus: Station 10 header is '4 / 5' with a red dot, and Station 10 is listed under the Below min filter. Alpha's checkbox is disabled with label '— off, trade (Engineer TEST_UIBravo covering)' in both the Edit and New dialogs, and Bravo's is enabled. On Duty: Alpha shows 'Off · trade (Engineer TEST_UIBravo covering)' and Bravo shows 'Trade for Firefighter TEST_UIAlpha'. Cleanup ran (2x 200). GET /api/requests/trades/day?date=2026-11-15 returns [].",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [{"screen": "Day of Staffing - All A Shift Personnel", "issues": ["Traded-off tile still shows the drag-grip icon even though it can't be dragged. Consider hiding the grip when isTradedOff."]}]
+  },
+  "test_report_links": ["/app/backend/tests/seed_iter80_ui_trade.py"],
+  "action_items": [
+    "Optional: hide the GripVertical icon on traded-off tiles in DayOfStaffingPage.js."
+  ],
+  "critical_code_review_comments": [
+    "The cleanup script reverses the trade BEFORE soft-deleting the personnel, so the [] from trades/day may come from the reversal rather than the new is_active filter. The code at requests_routes.py line ~257 filters is_active != False, which looks correct, but the test did not isolate it. To isolate it, soft-delete without reversing.",
+    "The New Apparatus Assignment dialog checkboxes had no data-testid. I added new-checkbox-<id>."
+  ],
+  "updated_files": ["/app/frontend/src/pages/battalion-chief/ApparatusPage.js (added data-testid new-checkbox-<id> to new-assignment dialog checkbox)"],
+  "success_rate": {"backend": "N/A (1 curl check passed)", "frontend": "100%"},
+  "seed_data_creation": "Seeded via seed_iter80_ui_trade.py seed and cleaned via clean (personnel soft-deleted, trade reversed, pending trade denied).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Traded-off exclusion verified on Day of Staffing, Apparatus (header/below-min/both dialogs) and On Duty. Apparatus new-dialog checkboxes use data-testid new-checkbox-<id>; edit dialog uses checkbox-<id>. The date is set via sessionStorage staffing_selected_date after login."
+}

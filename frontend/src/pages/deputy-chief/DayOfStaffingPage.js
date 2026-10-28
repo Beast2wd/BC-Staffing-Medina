@@ -441,7 +441,7 @@ export const DayOfStaffingPage = () => {
                             }`}
                             data-testid={`dos-person-${station.id}-${person.id}`}
                           >
-                            {canEdit && <GripVertical className="h-3 w-3 text-muted-foreground" />}
+                            {canEdit && !person.isTradedOff && <GripVertical className="h-3 w-3 text-muted-foreground" />}
                             {person.rank} {person.name}
                             {person.isFillIn && <span className="text-[10px] flex items-center gap-0.5"><ArrowRightLeft className="h-3 w-3" />from Sta {person.fromStationNumber}</span>}{person.isTrade && <span className="text-[10px] flex items-center gap-0.5 text-sky-300"><ArrowRightLeft className="h-3 w-3" />Trade for {person.tradeFor}</span>}{person.isTradedOff && <span className="text-[10px] flex items-center gap-0.5 text-muted-foreground" data-testid={`traded-off-tag-${person.id}`}>· off, trade ({person.coveredBy} covering)</span>}
                           </span>

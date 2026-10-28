@@ -561,6 +561,7 @@ export const ApparatusPage = () => {
                               disabled={person.isTradedOff}
                               title={person.isTradedOff ? 'Off today — shift trade' : ''}
                               className="rounded"
+                              data-testid={`new-checkbox-${person.id}`}
                             />
                             <span className={`text-sm flex-1 ${
                               person.isVolunteer ? 'text-green-600 dark:text-green-400' : 
