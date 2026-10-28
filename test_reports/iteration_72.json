@@ -1,0 +1,36 @@
+{
+  "summary": "Tested the iter80 features (request calendar pending chips and off badges, leave staffing annotation, max-off and payback settings, approved trades on the worksheet, apparatus, on-duty and day-of-staffing pages, payback tally) through the API and the UI. All requested flows work. Backend: 12/12 pass (9 new tests plus the existing iter79 file). Frontend: every requested check passed. One semantic inconsistency found: the calendar's off badge and the approval panel count different shifts for the same date.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/requests (annotate_leave_staffing)", "issue": "Only counts approved leave_records whose start_date == the request date. Multi-day leave that started earlier and covers the date is not counted toward off_count."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Leave calendar off badge vs approval panel staffing line", "issue": "For 2026-11-20 (a C-shift day) the calendar badge shows '0/1 off +1?' (grey) and the day dialog says '0 of the on-duty shift approved off'. The Holiday approval panel says 'A Shift on Fri, Nov 20: 1 already off · max 1 — AT / OVER MAX' (red). Cause: LeaveCalendarPage.offCountFor counts the on-duty shift (getShiftForDate), while the backend annotate_leave_staffing counts the requester's home shift. A BC clicking the 'calendar' link sees numbers that contradict the warning. Pick one meaning, or show the requester-shift count in the calendar too.", "affected_selectors": ["calendar-off-2026-11-20", "day-dialog-off-count", "request-staffing-*"]}
+    ],
+    "design_issues": [
+      {"screen": "Apparatus Add Assignment dialog", "issues": ["The riding-position SelectTrigger (w-20) is too narrow, so the placeholder is cut off as 'Positior'.", "A trade member seated on an apparatus shows only the position + name chip in the Apparatus grid, with no trade indicator; On Duty and Day of Staffing do show 'Trade for ...'."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter80_seeded_trades_payback.py", "/app/backend/tests/test_iter79_calendar_trades_payback.py", "/app/test_reports/pytest/pytest_iter80.xml"],
+  "action_items": [
+    "Make the calendar off badge and the approval-panel staffing line use the same shift basis (requester shift vs on-duty shift) so they do not contradict each other",
+    "Count multi-day approved leave that covers the date in annotate_leave_staffing (start_date <= d <= end_date), not only start_date == d",
+    "Widen the riding-position select in the apparatus dialogs (w-20 cuts off 'Position')",
+    "Optional: show a trade indicator on the Apparatus grid chip for trade members"
+  ],
+  "critical_code_review_comments": [
+    "requests_routes.annotate_leave_staffing: same-shift check via the home personnel.shift ignores trades (a member working a trade day is not counted, and an off-by-trade member is not counted as off)",
+    "payback_tally: when filtering for non-officers, it matches by payroll_number. Users without a payroll_number (volunteer emails) get an empty list.",
+    "trades/day uses the off member's station_id/shift, which is correct for the 'covering' semantics"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter80_seeded_trades_payback.py"],
+  "success_rate": {"backend": "100%", "frontend": "100% of requested checks (1 semantic inconsistency reported)"},
+  "seed_data_creation": "Created apparatus assignment 2026-11-24 Station 10 Ladder 10 with Mike Chen at position A (id 733a5acf-8412-4e18-af5f-21159859e0a6). Tenant settings re-saved (max_off_per_shift=1, trade_payback_tracking=true); the payback toggle was flipped off and restored in a test.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The Dashboard has no URL date param. The date is in StaffingContext, so set it via the Apparatus page date-picker, then navigate within the SPA (history.pushState + popstate) to /dashboard, /on-duty and /deputy-chief/day-of-staffing. Payback shows 2/2 for Dana and Mike because an earlier Jul 24/27 trade also exists between them; the balance is still Even. Nov 20 is a C-shift day and Nov 24 is a B-shift day, while both test members are on A shift."
+}

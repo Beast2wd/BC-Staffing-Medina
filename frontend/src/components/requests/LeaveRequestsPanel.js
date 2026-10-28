@@ -26,7 +26,7 @@ export const LeaveRequestsPanel = ({ leaveType, onChanged }) => {
             <div><p className="font-medium">{r.requester_name} <span className="text-xs text-muted-foreground">· asked {fmtDate(r.created_at?.slice(0, 10))}</span></p><p className="text-sm text-muted-foreground">{describe(r)}{r.notes ? ` — “${r.notes}”` : ''}</p>
               <p className={`mt-1 inline-flex items-center gap-1 text-xs ${r.over_max ? 'font-semibold text-red-400' : 'text-muted-foreground'}`} data-testid={`request-staffing-${r.id}`} data-over-max={r.over_max ? 'true' : 'false'}>
                 {r.over_max && <AlertTriangle className="h-3.5 w-3.5" />}{r.shift ? `${r.shift} Shift` : 'Shift'} on {fmtDate(r.start_date)}: {r.off_count} already off{r.pending_count ? ` · ${r.pending_count} more pending` : ''}{r.max_off ? ` · max ${r.max_off}` : ''}{r.over_max ? ' — AT / OVER MAX' : ''}
-                <Link to={`/battalion-chief/leave-calendar?month=${r.start_date.slice(0, 7)}`} className="ml-1 underline" data-testid={`request-calendar-link-${r.id}`}>calendar</Link>
+                <Link to={`/battalion-chief/leave-calendar?month=${r.start_date.slice(0, 7)}${r.shift ? `&shift=${r.shift}` : ''}`} className="ml-1 underline" data-testid={`request-calendar-link-${r.id}`}>calendar</Link>
               </p>
             </div>
             <DecisionButtons r={r} api={api} canDecide={data.can_approve_leave} onDone={() => { load(); onChanged?.(); }} />

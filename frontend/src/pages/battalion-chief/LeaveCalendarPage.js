@@ -35,7 +35,7 @@ export const LeaveCalendarPage = () => {
   }, [api]);
   const [loading, setLoading] = useState(false);
   const [selectedLeaveType, setSelectedLeaveType] = useState('all');
-  const [selectedShift, setSelectedShift] = useState('all');
+  const [selectedShift, setSelectedShift] = useState(() => (SHIFTS.includes(params.get('shift')) ? params.get('shift') : 'all'));
   const [selectedStation, setSelectedStation] = useState('all');
   const [selectedDay, setSelectedDay] = useState(null);
   const [showDayDialog, setShowDayDialog] = useState(false);
@@ -186,9 +186,9 @@ export const LeaveCalendarPage = () => {
     return byDate;
   }, [pendingRequests, personnelMap, selectedLeaveType, selectedShift, selectedStation]);
 
-  // How many of the ON-DUTY shift are approved off that day (unfiltered) — the staffing-hole number
+  // How many of the shift are approved off that day — the on-duty shift by default, or the filtered shift when one is selected
   const offCountFor = (dateKey) => {
-    const shift = getShiftForDate(dateKey);
+    const shift = selectedShift !== 'all' ? selectedShift : getShiftForDate(dateKey);
     return leaveRecords.filter(l => l.status === 'approved' && l.start_date === dateKey && personnelMap[l.personnel_id]?.shift === shift).length;
   };
 
