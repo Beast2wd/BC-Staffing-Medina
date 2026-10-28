@@ -67,9 +67,13 @@ class LeaveRequestIn(BaseModel):
 
 class TradeRequestIn(BaseModel):
     partner_personnel_id: str
-    my_date: str        # requester's duty day the partner will work
-    partner_date: str   # partner's duty day the requester will work in return
+    my_date: str                        # requester's duty day the partner will work
+    partner_date: Optional[str] = None  # partner's duty day the requester will work in return; None = TBD
     notes: str = ""
+
+
+class PaybackDateIn(BaseModel):
+    date: str
 
 
 class Decision(BaseModel):
@@ -107,9 +111,11 @@ def label(r: dict, who: str) -> str:
     return f"{r.get(f'{who}_rank') or ''} {r.get(f'{who}_name') or ''}".strip()
 
 
-def check_dates(*ds: str):
-    """ISO dates, none in the past (requests are for upcoming shifts)."""
+def check_dates(*ds: Optional[str]):
+    """ISO dates, none in the past (requests are for upcoming shifts). None (TBD) is skipped."""
     for d in ds:
+        if d is None:
+            continue
         try:
             parsed = date.fromisoformat(d)
         except (TypeError, ValueError):
@@ -150,9 +156,7 @@ async def check_works_that_day(person: dict, date_str: str, user: dict):
         raise HTTPException(status_code=400, detail=f"{person.get('rank') or ''} {person['name']} is {person['shift']} Shift but {date_str} is a {on} Shift day — pick a day they're scheduled to work")
 
 
-@router.post("/trade")
-async def request_trade(data: TradeRequestIn, current_user: dict = Depends(get_current_user)):
-    me = await my_person(current_user)
+async def validated_trade(data: TradeRequestIn, me: dict, current_user: dict) -> dict:
     check_dates(data.my_date, data.partner_date)
     if data.partner_personnel_id == me["id"]:
         raise HTTPException(status_code=400, detail="Pick a coworker other than yourself")
@@ -160,14 +164,101 @@ async def request_trade(data: TradeRequestIn, current_user: dict = Depends(get_c
     if not partner:
         raise HTTPException(status_code=404, detail="Coworker not found")
     await check_works_that_day(me, data.my_date, current_user)
-    await check_works_that_day(partner, data.partner_date, current_user)
+    if data.partner_date:
+        await check_works_that_day(partner, data.partner_date, current_user)
+    return partner
+
+
+def fmt_payback(d: Optional[str]) -> str:
+    return d or "a day to be determined (TBD)"
+
+
+@router.post("/trade")
+async def request_trade(data: TradeRequestIn, current_user: dict = Depends(get_current_user)):
+    me = await my_person(current_user)
+    partner = await validated_trade(data, me, current_user)
     doc = add_tenant_to_doc({"id": str(uuid.uuid4()), "type": "trade", "status": "pending_coworker", "requester_personnel_id": me["id"], "requester_name": me["name"], "requester_rank": me.get("rank") or "", "requester_user_id": current_user["id"],
                              "partner_personnel_id": partner["id"], "partner_name": partner["name"], "partner_rank": partner.get("rank") or "", "my_date": data.my_date, "partner_date": data.partner_date, "notes": data.notes.strip()[:500],
-                             "partner_accepted_at": None, "created_at": now_iso(), "decided_by": None, "decided_at": None, "decision_note": "", "trade_id": None}, current_user)
+                             "partner_accepted_at": None, "created_at": now_iso(), "decided_by": None, "decided_at": None, "decision_note": "", "trade_id": None, "payback_proposal": None}, current_user)
     await db.member_requests.insert_one(doc)
     me_l = label(doc, "requester")
-    await create_notification_for_personnel(partner["id"], f"Shift trade request from {me_l}", f"{me_l} asks you to work {data.my_date} and will work your {data.partner_date}. Accept or decline under Personnel › Shift Trade.", "request", "/personnel/shift-trade", "Open Shift Trade", None, get_tenant_id(current_user))
+    await create_notification_for_personnel(partner["id"], f"Shift trade request from {me_l}", f"{me_l} asks you to work {data.my_date} and will work your {fmt_payback(data.partner_date)}. Accept or decline under Personnel › Shift Trade.", "request", "/personnel/shift-trade", "Open Shift Trade", None, get_tenant_id(current_user))
     return public(doc)
+
+
+@router.put("/{request_id}")
+async def edit_trade(request_id: str, data: TradeRequestIn, current_user: dict = Depends(get_current_user)):
+    """Requester reopens a trade to change it. It goes back to the coworker; an approved trade is pulled off the roster until re-approved."""
+    r = await load_request(request_id, current_user)
+    me = await my_person(current_user)
+    if r["type"] != "trade" or r["requester_personnel_id"] != me["id"]:
+        raise HTTPException(status_code=403, detail="Only the member who made this trade request can reopen it")
+    if r["status"] not in ("pending_coworker", "pending", "denied", "approved"):
+        raise HTTPException(status_code=400, detail="This request can no longer be reopened")
+    partner = await validated_trade(data, me, current_user)
+    tid = get_tenant_id(current_user)
+    was_approved = r["status"] == "approved"
+    if was_approved and r.get("trade_id"):
+        await db.shift_trades.update_one({"id": r["trade_id"]}, {"$set": {"status": "reopened", "reversed_by": me["name"], "reversed_at": now_iso()}})
+    upd = {"status": "pending_coworker", "partner_personnel_id": partner["id"], "partner_name": partner["name"], "partner_rank": partner.get("rank") or "", "my_date": data.my_date, "partner_date": data.partner_date,
+           "notes": data.notes.strip()[:500], "partner_accepted_at": None, "decided_by": None, "decided_at": None, "decision_note": "", "trade_id": None, "payback_proposal": None,
+           "reopened_at": now_iso(), "reopened_from": r["status"]}
+    await db.member_requests.update_one({"id": request_id}, {"$set": upd})
+    me_l = f"{me.get('rank') or ''} {me['name']}".strip()
+    await create_notification_for_personnel(partner["id"], f"Shift trade {'changed' if was_approved else 'updated'} by {me_l}", f"{me_l} {'reopened the approved trade' if was_approved else 'changed their trade request'}: you work {data.my_date}, they work your {fmt_payback(data.partner_date)}. Please accept or decline again.", "request", "/personnel/shift-trade", "Open Shift Trade", None, tid)
+    if r["partner_personnel_id"] != partner["id"]:
+        await create_notification_for_personnel(r["partner_personnel_id"], "Shift trade withdrawn", f"{me_l} changed their trade request to another coworker; the one with you ({r['my_date']}) no longer applies.", "request", "/personnel/shift-trade", "Open Shift Trade", None, tid)
+    if was_approved:
+        await notify_approvers(current_user, OFFICERS, f"Approved trade reopened — {me_l} ⇄ {partner['name']}", f"{me_l} reopened the approved trade for {r['my_date']}. It is off the roster until accepted and approved again.", "Review in Leave Management › Shift Trade")
+    return public(await db.member_requests.find_one({"id": request_id}))
+
+
+def _party(r: dict, me: dict) -> Optional[str]:
+    return "requester" if r["requester_personnel_id"] == me["id"] else "partner" if r["partner_personnel_id"] == me["id"] else None
+
+
+@router.post("/{request_id}/payback-date")
+async def propose_payback_date(request_id: str, body: PaybackDateIn, current_user: dict = Depends(get_current_user)):
+    """Either member proposes the TBD payback day; the other confirms."""
+    r = await load_request(request_id, current_user)
+    me = await my_person(current_user)
+    side = _party(r, me)
+    if r["type"] != "trade" or not side or r["status"] != "approved" or r.get("partner_date"):
+        raise HTTPException(status_code=400, detail="Only an approved trade with a TBD payback day can be scheduled")
+    check_dates(body.date)
+    partner = await db.personnel.find_one(add_tenant_to_query({"id": r["partner_personnel_id"]}, current_user), {"_id": 0})
+    await check_works_that_day(partner, body.date, current_user)
+    prop = {"date": body.date, "by_personnel_id": me["id"], "by_name": f"{me.get('rank') or ''} {me['name']}".strip(), "at": now_iso()}
+    await db.member_requests.update_one({"id": request_id}, {"$set": {"payback_proposal": prop}})
+    other = r["partner_personnel_id"] if side == "requester" else r["requester_personnel_id"]
+    await create_notification_for_personnel(other, f"Payback day proposed: {body.date}", f"{prop['by_name']} proposes {body.date} as the payback day for your trade ({label(r, 'requester')} ⇄ {label(r, 'partner')}). Confirm or decline under Personnel › Shift Trade.", "request", "/personnel/shift-trade", "Open Shift Trade", None, get_tenant_id(current_user))
+    return public(await db.member_requests.find_one({"id": request_id}))
+
+
+@router.post("/{request_id}/payback-date/{decision}")
+async def confirm_payback_date(request_id: str, decision: str, current_user: dict = Depends(get_current_user)):
+    r = await load_request(request_id, current_user)
+    me = await my_person(current_user)
+    prop = r.get("payback_proposal")
+    if r["type"] != "trade" or not _party(r, me) or not prop:
+        raise HTTPException(status_code=400, detail="No payback day is waiting on you")
+    if prop["by_personnel_id"] == me["id"]:
+        raise HTTPException(status_code=400, detail="The other member has to confirm the day you proposed")
+    if decision not in ("confirm", "decline"):
+        raise HTTPException(status_code=400, detail="decision must be confirm or decline")
+    tid = get_tenant_id(current_user)
+    me_l = f"{me.get('rank') or ''} {me['name']}".strip()
+    if decision == "decline":
+        await db.member_requests.update_one({"id": request_id}, {"$set": {"payback_proposal": None}})
+        await create_notification_for_personnel(prop["by_personnel_id"], "Payback day declined", f"{me_l} declined {prop['date']} as the payback day. Propose another day under Personnel › Shift Trade.", "request", "/personnel/shift-trade", "Open Shift Trade", None, tid)
+    else:
+        check_dates(prop["date"])
+        await db.member_requests.update_one({"id": request_id}, {"$set": {"partner_date": prop["date"], "payback_proposal": None}})
+        if r.get("trade_id"):
+            await db.shift_trades.update_one({"id": r["trade_id"]}, {"$set": {"partner_date": prop["date"]}})
+        await create_notification_for_personnel(prop["by_personnel_id"], f"Payback day confirmed: {prop['date']}", f"{me_l} confirmed {prop['date']}. {label(r, 'requester')} works for {label(r, 'partner')} that day.", "request", "/personnel/shift-trade", "Open Shift Trade", None, tid)
+        await notify_approvers(current_user, OFFICERS, f"Trade payback day set — {label(r, 'requester')} ⇄ {label(r, 'partner')}", f"{label(r, 'requester')} will work {prop['date']} for {label(r, 'partner')} (payback for {r['my_date']}).", "Open Leave Management › Shift Trade")
+    return public(await db.member_requests.find_one({"id": request_id}))
 
 
 @router.get("/mine")
@@ -210,7 +301,7 @@ async def accept_trade(request_id: str, body: AcceptBody = AcceptBody(), current
     await attach_ranks([r], current_user)
     rq, pt = label(r, "requester"), label(r, "partner")
     await create_notification_for_personnel(r["requester_personnel_id"], "Trade accepted", f"{pt} accepted your shift trade. It now goes to an officer for approval.", "request", "/personnel/shift-trade", "Open Shift Trade", None, get_tenant_id(current_user))
-    await notify_approvers(current_user, OFFICERS, f"Shift trade — {rq} ⇄ {pt}", f"{rq} off {r['my_date']} ({pt} works) · {pt} off {r['partner_date']} ({rq} works)", "Review in Leave Management › Shift Trade")
+    await notify_approvers(current_user, OFFICERS, f"Shift trade — {rq} ⇄ {pt}", f"{rq} off {r['my_date']} ({pt} works) · {pt} off {fmt_payback(r['partner_date'])} ({rq} works)", "Review in Leave Management › Shift Trade")
     return public(await db.member_requests.find_one({"id": request_id}))
 
 
@@ -310,8 +401,9 @@ async def payback_tally(current_user: dict = Depends(get_current_user)):
         rq, pt = label(t, "requester"), label(t, "partner")
         bump(t["requester_personnel_id"], rq, "covered_for_me", pt, t["my_date"])
         bump(t["partner_personnel_id"], pt, "i_covered", rq, t["my_date"])
-        bump(t["requester_personnel_id"], rq, "i_covered", pt, t["partner_date"])
-        bump(t["partner_personnel_id"], pt, "covered_for_me", rq, t["partner_date"])
+        if t.get("partner_date"):  # TBD payback day → still owed, no repaid leg yet
+            bump(t["requester_personnel_id"], rq, "i_covered", pt, t["partner_date"])
+            bump(t["partner_personnel_id"], pt, "covered_for_me", rq, t["partner_date"])
     members = []
     for m in tally.values():
         m["balance"] = m["i_covered"] - m["covered_for_me"]  # negative = owes shifts, positive = is owed
@@ -366,7 +458,7 @@ async def _approve(r: dict, note: str, current_user: dict):
         await attach_ranks([r], current_user)
         rq, pt = label(r, "requester"), label(r, "partner")
         for pid in (r["requester_personnel_id"], r["partner_personnel_id"]):
-            await create_notification_for_personnel(pid, "Shift trade approved", f"{rq} ⇄ {pt}: {pt} works {r['my_date']}, {rq} works {r['partner_date']}. Approved by {current_user['name']}.", "request", "/personnel/shift-trade", "Open Shift Trade", None, tid)
+            await create_notification_for_personnel(pid, "Shift trade approved", f"{rq} ⇄ {pt}: {pt} works {r['my_date']}, {rq} works {fmt_payback(r['partner_date'])}. Approved by {current_user['name']}.", "request", "/personnel/shift-trade", "Open Shift Trade", None, tid)
     await db.member_requests.update_one({"id": request_id}, {"$set": upd})
     return public(await db.member_requests.find_one({"id": request_id}))
 

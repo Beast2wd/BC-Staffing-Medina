@@ -1,5 +1,5 @@
 """My Profile — the signed-in member's own benefit time, assignment, service and upcoming items."""
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends
@@ -94,12 +94,21 @@ async def get_my_profile(today: Optional[str] = None, current_user: dict = Depen
         other = label(t, "partner" if mine else "requester")
         # my_date: requester is off, partner works · partner_date: requester works, partner is off
         for d, i_work in ((t["my_date"], not mine), (t["partner_date"], mine)):
-            if d >= today:
-                up.append({"id": f"{t['id']}:{d}", "date": d, "i_work": i_work, "other": other, "approved_by": t.get("approved_by")})
-    out["upcoming"]["trades"] = sorted(up, key=lambda x: x["date"])
-    out["requests"] = await db.member_requests.find(add_tenant_to_query({"requester_personnel_id": pid, "status": {"$in": ["pending", "pending_coworker"]}}, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(50)
+            if d is None or d >= today:  # None = payback day still TBD
+                up.append({"id": f"{t['id']}:{d or 'tbd'}", "date": d, "i_work": i_work, "other": other, "approved_by": t.get("approved_by"), "request_id": t.get("request_id"), "i_requested": mine,
+                           "edit": {"id": t.get("request_id"), "partner_personnel_id": t["partner_personnel_id"], "my_date": t["my_date"], "partner_date": t["partner_date"], "notes": t.get("notes", ""), "status": "approved"} if mine and not i_work else None})
+    out["upcoming"]["trades"] = sorted(up, key=lambda x: x["date"] or "9999")
+    # approved trades whose payback day is still TBD (either side can propose, the other confirms)
+    tbd = await db.member_requests.find(add_tenant_to_query({"type": "trade", "status": "approved", "partner_date": None, "$or": [{"requester_personnel_id": pid}, {"partner_personnel_id": pid}]}, current_user), {"_id": 0, "tenant_id": 0}).sort("my_date", 1).to_list(50)
+    pshifts = {p["id"]: p.get("shift") for p in await db.personnel.find(add_tenant_to_query({"id": {"$in": [t["partner_personnel_id"] for t in tbd]}}, current_user), {"_id": 0, "id": 1, "shift": 1}).to_list(100)} if tbd else {}
+    for t in tbd:
+        t["partner_shift"] = pshifts.get(t["partner_personnel_id"])
+        t["i_requested"] = t["requester_personnel_id"] == pid
+    out["tbd_trades"] = tbd
+    recent = (date.fromisoformat(today) - timedelta(days=60)).isoformat()
+    out["requests"] = await db.member_requests.find(add_tenant_to_query({"requester_personnel_id": pid, "$or": [{"status": {"$in": ["pending", "pending_coworker"]}}, {"status": "denied", "decided_at": {"$gte": recent}}]}, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(50)
     out["incoming_trades"] = await db.member_requests.find(add_tenant_to_query({"type": "trade", "partner_personnel_id": pid, "status": "pending_coworker"}, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(50)
-    await attach_ranks(out["requests"] + out["incoming_trades"], current_user)
+    await attach_ranks(out["requests"] + out["incoming_trades"] + out["tbd_trades"], current_user)
     from routes.requests_routes import can_self_approve
     out["can_self_approve_trades"] = can_self_approve(current_user)
     pb = await payback_tally(current_user)

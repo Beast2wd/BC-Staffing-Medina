@@ -21,6 +21,8 @@ export const ProfilePage = () => {
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState(null);
   const [dialog, setDialog] = useState(null);
+  const [editTrade, setEditTrade] = useState(null);
+  const openEdit = (r) => { setEditTrade(r); setDialog('trade'); };
   const today = new Date().toLocaleDateString('en-CA');
   const load = () => api.get('/profile/me', { params: { today } }).then(r => setProfile(r.data)).catch(e => setError(e.response?.data?.detail || 'Could not load your profile'));
   useEffect(() => { load(); }, [api]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -48,19 +50,19 @@ export const ProfilePage = () => {
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" onClick={downloadPdf} data-testid="profile-download-pdf"><FileDown className="mr-2 h-4 w-4" /> Download PDF summary</Button>
               {linked && <Button onClick={() => setDialog('leave')} data-testid="profile-request-leave"><CalendarPlus className="mr-2 h-4 w-4" /> Request time off</Button>}
-              {linked && <Button variant="secondary" onClick={() => setDialog('trade')} data-testid="profile-request-trade"><ArrowRightLeft className="mr-2 h-4 w-4" /> Request shift trade</Button>}
+              {linked && <Button variant="secondary" onClick={() => { setEditTrade(null); setDialog('trade'); }} data-testid="profile-request-trade"><ArrowRightLeft className="mr-2 h-4 w-4" /> Request shift trade</Button>}
             </div>
-            <MyRequests profile={profile} api={api} reload={load} />
+            <MyRequests profile={profile} api={api} reload={load} onEdit={openEdit} />
             <Section icon={Palmtree} title="Benefit time" testid="profile-section-benefit" action={linked && <Button size="sm" variant="outline" onClick={() => setDialog('leave')} data-testid="benefit-request-leave"><CalendarPlus className="mr-1 h-4 w-4" /> Request time off</Button>}><BenefitTime balances={profile.balances} /></Section>
             <div className="grid gap-5 lg:grid-cols-2">
               <Section icon={Truck} title="Assignment" testid="profile-section-assignment"><AssignmentCard assignment={profile.assignment} /></Section>
               <Section icon={Award} title="Service" testid="profile-section-service"><ServiceCard service={profile.service} /></Section>
-              <Section icon={CalendarClock} title="Upcoming" testid="profile-section-upcoming" action={linked && <Button size="sm" variant="outline" onClick={() => setDialog('trade')} data-testid="upcoming-request-trade"><ArrowRightLeft className="mr-1 h-4 w-4" /> Trade a shift</Button>}><UpcomingCard upcoming={profile.upcoming} /></Section>
+              <Section icon={CalendarClock} title="Upcoming" testid="profile-section-upcoming" action={linked && <Button size="sm" variant="outline" onClick={() => { setEditTrade(null); setDialog('trade'); }} data-testid="upcoming-request-trade"><ArrowRightLeft className="mr-1 h-4 w-4" /> Trade a shift</Button>}><UpcomingCard upcoming={profile.upcoming} onReopenTrade={openEdit} /></Section>
               <Section icon={Clock} title="Overtime" testid="profile-section-overtime"><OvertimeCard overtime={profile.overtime} /></Section>
               {profile.payback && <Section icon={Scale} title="Trade payback" testid="profile-section-payback"><PaybackCard payback={profile.payback} /></Section>}
             </div>
             <LeaveRequestDialog open={dialog === 'leave'} onClose={() => setDialog(null)} api={api} onDone={load} balances={profile.balances} />
-            <TradeRequestDialog open={dialog === 'trade'} onClose={() => setDialog(null)} api={api} onDone={load} myShift={profile.assignment?.shift} />
+            <TradeRequestDialog open={dialog === 'trade'} onClose={() => { setDialog(null); setEditTrade(null); }} api={api} onDone={load} myShift={profile.assignment?.shift} initial={editTrade} />
           </>
         )}
       </main>

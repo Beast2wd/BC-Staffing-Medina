@@ -61,8 +61,8 @@ def build_profile_pdf(d: dict) -> bytes:
     items = [(l["start_date"], f"{l['leave_type'].title()} leave", f"{l['start_date']}" + (f" → {l['end_date']}" if l["end_date"] != l["start_date"] else "") + f" · {l.get('hours')} hrs" + (" · PENDING" if l.get("status") == "pending" else "")) for l in up.get("leave", [])]
     items += [(o["date"], "Overtime", f"{o.get('hours')} hrs" + (f" · Station {o['station_number']}" if o.get("station_number") else "")) for o in up.get("overtime", [])]
     items += [(f["start_date"], f"Fill-in · Station {f.get('to_station_number')}", f"{f['start_date']}" + (f" → {f['end_date']}" if f["end_date"] != f["start_date"] else "") + (f" · {f['reason']}" if f.get("reason") else "")) for f in up.get("fill_ins", [])]
-    items += [(t["date"], "Shift trade", (f"You work for {t['other']}" if t["i_work"] else f"{t['other']} works for you") + (f" · approved by {t['approved_by']}" if t.get("approved_by") else "")) for t in up.get("trades", [])]
-    for dt, item, det in sorted(items, key=lambda x: x[0]) or [("—", "Nothing scheduled", "")]:
+    items += [(t["date"] or "TBD", "Shift trade", (f"You work for {t['other']}" if t["i_work"] else f"{t['other']} works for you") + (f" · approved by {t['approved_by']}" if t.get("approved_by") else "")) for t in up.get("trades", [])]
+    for dt, item, det in sorted(items, key=lambda x: (x[0] == "TBD", x[0])) or [("—", "Nothing scheduled", "")]:
         rows.append([Paragraph(dt, B), Paragraph(item, B), Paragraph(det, B)])
     el.append(Table(rows, colWidths=[1.1 * inch, 1.9 * inch, W - 3.0 * inch], style=GRID))
     el.append(Spacer(1, 6))

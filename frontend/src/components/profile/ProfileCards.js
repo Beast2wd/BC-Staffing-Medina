@@ -38,17 +38,18 @@ export const ServiceCard = ({ service }) => (
 
 const fmt = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : '';
 
-export const UpcomingCard = ({ upcoming }) => {
+export const UpcomingCard = ({ upcoming, onReopenTrade }) => {
   const items = [
     ...upcoming.leave.map(l => ({ id: l.id, when: l.start_date, icon: CalendarClock, color: 'text-emerald-400', title: `${l.leave_type?.[0]?.toUpperCase()}${l.leave_type?.slice(1)} leave`, sub: `${fmt(l.start_date)}${l.end_date !== l.start_date ? ` → ${fmt(l.end_date)}` : ''} · ${l.hours} hrs${l.status === 'pending' ? ' · PENDING' : ''}` })),
     ...upcoming.overtime.map(o => ({ id: o.id, when: o.date, icon: Clock, color: 'text-amber-400', title: `Overtime · ${o.hours} hrs`, sub: `${fmt(o.date)}${o.station_number ? ` · Station ${o.station_number}` : ''}` })),
     ...upcoming.fill_ins.map(f => ({ id: f.id, when: f.start_date, icon: MapPin, color: 'text-sky-400', title: `Fill-in at Station ${f.to_station_number}`, sub: `${fmt(f.start_date)}${f.end_date !== f.start_date ? ` → ${fmt(f.end_date)}` : ''} · ${f.reason}` })),
-    ...(upcoming.trades || []).map(t => ({ id: t.id, when: t.date, icon: ArrowRightLeft, color: 'text-violet-400', title: t.i_work ? `Shift trade · you work for ${t.other}` : `Shift trade · ${t.other} works for you`, sub: `${fmt(t.date)}${t.approved_by ? ` · approved by ${t.approved_by}` : ''}` })),
+    ...(upcoming.trades || []).map(t => ({ id: t.id, when: t.date || '9999', icon: ArrowRightLeft, color: 'text-violet-400', title: t.i_work ? `Shift trade · you work for ${t.other}` : `Shift trade · ${t.other} works for you`, sub: `${t.date ? fmt(t.date) : 'Payback day TBD'}${t.approved_by ? ` · approved by ${t.approved_by}` : ''}`, edit: t.edit })),
   ].sort((a, b) => a.when.localeCompare(b.when));
   if (!items.length) return <p className="text-sm text-muted-foreground" data-testid="profile-upcoming-none">Nothing scheduled — no approved leave, overtime, fill-ins or shift trades coming up.</p>;
   return (
     <ul className="space-y-2" data-testid="profile-upcoming">
-      {items.map(i => <li key={i.id} className="flex items-start gap-3 rounded-lg border border-border bg-background/60 p-2.5"><i.icon className={`mt-0.5 h-4 w-4 ${i.color}`} /><div><p className="text-sm font-medium">{i.title}</p><p className="text-xs text-muted-foreground">{i.sub}</p></div></li>)}
+      {items.map(i => <li key={i.id} className="flex items-start gap-3 rounded-lg border border-border bg-background/60 p-2.5"><i.icon className={`mt-0.5 h-4 w-4 ${i.color}`} /><div className="flex-1"><p className="text-sm font-medium">{i.title}</p><p className="text-xs text-muted-foreground">{i.sub}</p></div>
+        {i.edit && onReopenTrade && <button type="button" className="text-xs text-primary underline-offset-2 hover:underline" onClick={() => onReopenTrade(i.edit)} data-testid={`reopen-trade-${i.edit.id}`}>Reopen</button>}</li>)}
     </ul>
   );
 };

@@ -61,7 +61,7 @@ async def send_trade_reminders(force_slot: Optional[str] = None, force_date: Opt
             sta = stations.get(off.get("station_id"), {}).get("station_number")
             where = f" at Station {sta}" if sta else ""
             await create_notification_for_personnel(work_id, f"Trade reminder — you work tomorrow ({tomorrow})", f"You are covering {lbl(off)}'s shift tomorrow{where}.", "request", "/personnel/shift-trade", "Open Shift Trade", {"trade_id": tr["id"]}, t["id"])
-            await create_notification_for_personnel(off_id, f"Trade reminder — {lbl(work)} works for you tomorrow ({tomorrow})", f"{lbl(work)} is covering your shift tomorrow{where}. Remember you owe them {tr['partner_date'] if tr['my_date'] == tomorrow else tr['my_date']}.", "request", "/personnel/shift-trade", "Open Shift Trade", {"trade_id": tr["id"]}, t["id"])
+            await create_notification_for_personnel(off_id, f"Trade reminder — {lbl(work)} works for you tomorrow ({tomorrow})", f"{lbl(work)} is covering your shift tomorrow{where}. Remember you owe them {(tr.get('partner_date') or 'a day still to be determined') if tr['my_date'] == tomorrow else tr['my_date']}.", "request", "/personnel/shift-trade", "Open Shift Trade", {"trade_id": tr["id"]}, t["id"])
             await db.trade_reminders_sent.insert_one({"key": key, "trade_id": tr["id"], "date": tomorrow, "slot": slot, "sent_at": datetime.now(timezone.utc).isoformat()})
             sent += 1
     return {"sent": sent}
