@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Switch } from '../ui/switch';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
-import { DecisionButtons, StatusBadge, describe, fmtDate } from './RequestBits';
+import { DecisionButtons, StatusBadge, describe, fmtDate, who } from './RequestBits';
 import { PaybackTable } from './Payback';
 
 // Shift Trade tab: every trade request (awaiting coworker / officer, approved, denied) with decisions for Lieutenants and above.
@@ -19,7 +19,7 @@ export const ShiftTradeTab = () => {
     <div className="space-y-6" data-testid="shift-trade-tab">
       <div>
         <h1 className="font-heading text-3xl uppercase tracking-wider font-bold">Shift Trade</h1>
-        <p className="text-muted-foreground mt-1">Members request a trade from their profile; the coworker accepts, then a Lieutenant or above approves here.</p>
+        <p className="text-muted-foreground mt-1">Members request a trade under Personnel › Shift Trade (or from their profile); the coworker accepts, then a Lieutenant or above approves here.</p>
       </div>
       <Card>
         <CardHeader className="pb-2"><CardTitle className="flex flex-wrap items-center justify-between gap-2 font-heading text-base uppercase tracking-wide md:text-lg"><span className="flex items-center gap-2"><ArrowRightLeft className="h-5 w-5 text-sky-400" /> Trade requests</span>
@@ -29,7 +29,7 @@ export const ShiftTradeTab = () => {
           {rows.map(r => (
             <div key={r.id} className="flex flex-col gap-2 rounded-lg border border-border bg-background/60 p-3 sm:flex-row sm:items-center sm:justify-between" data-testid={`request-row-${r.id}`}>
               <div>
-                <p className="font-medium">{r.requester_name} ⇄ {r.partner_name} <StatusBadge status={r.status} /></p>
+                <p className="font-medium">{who(r.requester_rank, r.requester_name)} ⇄ {who(r.partner_rank, r.partner_name)} <StatusBadge status={r.status} /></p>
                 <p className="text-sm text-muted-foreground">{describe(r)}{r.notes ? ` — “${r.notes}”` : ''}</p>
                 <p className="text-xs text-muted-foreground">Requested {fmtDate(r.created_at?.slice(0, 10))}{r.partner_accepted_at ? ` · accepted by ${r.partner_name} ${fmtDate(r.partner_accepted_at.slice(0, 10))}` : ''}{r.decided_by ? ` · ${r.status} by ${r.decided_by}` : ''}{r.decision_note ? ` — “${r.decision_note}”` : ''}</p>
               </div>

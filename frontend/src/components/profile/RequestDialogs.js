@@ -58,7 +58,7 @@ export const TradeRequestDialog = ({ open, onClose, api, onDone }) => {
           <DialogHeader><DialogTitle className="font-heading uppercase tracking-wide">Request a shift trade</DialogTitle><DialogDescription>Your coworker accepts first, then a Lieutenant or above approves it in Leave Management › Shift Trade.</DialogDescription></DialogHeader>
           <div className="space-y-1.5"><Label>Coworker</Label>
             <Select value={f.partner_personnel_id} onValueChange={(v) => setF({ ...f, partner_personnel_id: v })}><SelectTrigger data-testid="trade-request-partner"><SelectValue placeholder="Pick a coworker" /></SelectTrigger>
-              <SelectContent className="max-h-72">{cw.map(c => <SelectItem key={c.id} value={c.id} data-testid={`trade-partner-${c.id}`}>{c.name} · {c.rank}{c.shift ? ` · ${c.shift} Shift` : ''}{c.station_number ? ` · Sta ${c.station_number}` : ''}</SelectItem>)}</SelectContent></Select></div>
+              <SelectContent className="max-h-72">{cw.map(c => <SelectItem key={c.id} value={c.id} data-testid={`trade-partner-${c.id}`}>{c.rank ? `${c.rank} ` : ''}{c.name}{c.shift ? ` · ${c.shift} Shift` : ''}{c.station_number ? ` · Sta ${c.station_number}` : ''}</SelectItem>)}</SelectContent></Select></div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5"><Label>My shift they'll work</Label><Input type="date" required value={f.my_date} onChange={e => setF({ ...f, my_date: e.target.value })} data-testid="trade-request-my-date" /></div>
             <div className="space-y-1.5"><Label>Their shift I'll work</Label><Input type="date" required value={f.partner_date} onChange={e => setF({ ...f, partner_date: e.target.value })} data-testid="trade-request-partner-date" /></div>

@@ -34,6 +34,7 @@ import IcsFormsPage from "./pages/command/IcsFormsPage";
 import SketchWindowPage from "./pages/command/SketchWindowPage";
 import PersonalIcsFormsPage from "./pages/personnel/PersonalIcsFormsPage";
 import SharedIcsFormsPage from "./pages/personnel/SharedIcsFormsPage";
+import ShiftTradePage from "./pages/personnel/ShiftTradePage";
 import { CalendarViewPage } from "./pages/deputy-chief/CalendarViewPage";
 import { DepartmentBoardPage } from "./pages/deputy-chief/DepartmentBoardPage";
 import { TourProjectionsPage } from "./pages/deputy-chief/TourProjectionsPage";
@@ -206,6 +207,9 @@ const AppContent = () => {
           {/* Deputy Chief Routes */}
           <Route path="/deputy-chief/day-of-staffing" element={
             <ProtectedRoute><DayOfStaffingPage /></ProtectedRoute>
+          } />
+          <Route path="/personnel/shift-trade" element={
+            <ProtectedRoute><ShiftTradePage /></ProtectedRoute>
           } />
           <Route path="/personnel/ics-forms" element={
             <ProtectedRoute><PersonalIcsFormsPage mode="all" /></ProtectedRoute>

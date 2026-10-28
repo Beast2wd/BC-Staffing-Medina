@@ -15,7 +15,7 @@ import { Plus, Edit2, Trash2, Save, X, ChevronLeft, ChevronRight, ChevronDown, U
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../../components/ui/dialog';
 import { Label } from '../../components/ui/label';
 import { formatDisplayDate, formatDisplayDateWithDay } from '../../utils/dateUtils';
-import { useDayTrades } from '../../hooks/useDayTrades';
+import { useDayTrades, offLabel, markTradedOff } from '../../hooks/useDayTrades';
 
 export const ApparatusPage = () => {
   const { api, canEdit } = useAuth();
@@ -354,14 +354,13 @@ export const ApparatusPage = () => {
     
     // Fill-ins: moved-out people leave their home list, moved-in people join the receiving station
     const movedOut = new Set(fillIns.filter(f => f.from_station_id === stationId).map(f => f.personnel_id));
-    // Approved shift trades: the member who is off drops out; the one covering is rostered here like OT / volunteers
-    const tradedOff = new Set(dayTrades.filter(t => t.station_id === stationId).map(t => t.off_personnel_id));
-    const regularPersonnelHere = regularPersonnel.filter(p => !movedOut.has(p.id) && !tradedOff.has(p.id));
+    // Approved shift trades: the member who is off stays rostered (tagged); the one covering is added like OT / volunteers
+    const regularPersonnelHere = markTradedOff(regularPersonnel.filter(p => !movedOut.has(p.id)), dayTrades, stationId);
     const tradePersonnel = dayTrades
       .filter(t => t.station_id === stationId && !regularPersonnelHere.some(p => p.id === t.working_personnel_id))
       .map(t => {
         const p = personnel.find(x => x.id === t.working_personnel_id) || overtimePersonnelMap[t.working_personnel_id];
-        return { id: t.working_personnel_id, name: p?.name || t.working_name, rank: p?.rank || t.working_rank || '', isTrade: true, tradeFor: t.off_name, homeShift: p?.shift || t.working_home_shift, phone: p?.phone || '' };
+        return { id: t.working_personnel_id, name: p?.name || t.working_name, rank: p?.rank || t.working_rank || '', isTrade: true, tradeFor: offLabel(t), homeShift: p?.shift || t.working_home_shift, phone: p?.phone || '' };
       });
     const fillInPersonnel = fillIns
       .filter(f => f.to_station_id === stationId)
@@ -568,7 +567,7 @@ export const ApparatusPage = () => {
                             }`}>
                               {person.isVolunteer ? `Vol. ${person.name}` : 
                                person.isPartTime ? `PT ${person.name}` : 
-                               person.isOvertime ? `OT ${person.rank} ${person.name}` : person.isTrade ? `Trade ${person.rank} ${person.name} (for ${person.tradeFor})` : `${person.rank} ${person.name}`}
+                               person.isOvertime ? `OT ${person.rank} ${person.name}` : person.isTrade ? `Trade ${person.rank} ${person.name} (for ${person.tradeFor})` : person.isTradedOff ? `${person.rank} ${person.name} — off, trade (${person.coveredBy} covering)` : `${person.rank} ${person.name}`}
                             </span>
                             {assignedPersonnel.includes(person.id) && (
                               <Select 
@@ -785,7 +784,7 @@ export const ApparatusPage = () => {
                       }`}>
                         {person.isVolunteer ? `Vol. ${person.name}` : 
                          person.isPartTime ? `PT ${person.name}` : 
-                         person.isOvertime ? `OT ${person.rank} ${person.name}` : person.isTrade ? `Trade ${person.rank} ${person.name} (for ${person.tradeFor})` : `${person.rank} ${person.name}`}
+                         person.isOvertime ? `OT ${person.rank} ${person.name}` : person.isTrade ? `Trade ${person.rank} ${person.name} (for ${person.tradeFor})` : person.isTradedOff ? `${person.rank} ${person.name} — off, trade (${person.coveredBy} covering)` : `${person.rank} ${person.name}`}
                       </span>
                       {assignedPersonnel.includes(person.id) && (
                         <Select 

@@ -91,7 +91,7 @@ def test_trade_needs_coworker_then_lieutenant_and_leave_needs_bc_flag():
         assert ap["status"] == "approved" and ap["trade_id"]
         pa = requests.get(f"{API}/api/profile/me", headers=a).json()
         tr = {t["date"]: t for t in pa["upcoming"]["trades"]}
-        assert tr[D1]["i_work"] is False and tr[D1]["other"] == "Trade Bravo" and tr[D2]["i_work"] is True
+        assert tr[D1]["i_work"] is False and tr[D1]["other"] == "Firefighter Trade Bravo" and tr[D2]["i_work"] is True
         pb = requests.get(f"{API}/api/profile/me", headers=b).json()
         trb = {t["date"]: t for t in pb["upcoming"]["trades"]}
         assert trb[D1]["i_work"] is True and trb[D2]["i_work"] is False

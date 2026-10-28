@@ -301,6 +301,11 @@ export const Navbar = () => {
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
+                <Link to="/personnel/shift-trade" className="flex items-center gap-2" data-testid="nav-shift-trade">
+                  <ArrowRightLeft className="h-4 w-4" /> Shift Trade
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
                 <Link to="/personnel/ics-forms" className="flex items-center gap-2" data-testid="nav-ics-forms">
                   <FileText className="h-4 w-4" /> ICS Forms
                 </Link>
@@ -577,6 +582,9 @@ export const Navbar = () => {
               <Hand className="h-4 w-4 inline mr-2" /> Volunteer
             </Link>
 
+            <Link to="/personnel/shift-trade" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-shift-trade" onClick={() => setMobileMenuOpen(false)}>
+              <ArrowRightLeft className="h-4 w-4 inline mr-2" /> Shift Trade
+            </Link>
             <Link to="/personnel/ics-forms" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-ics-forms" onClick={() => setMobileMenuOpen(false)}>
               <FileText className="h-4 w-4 inline mr-2" /> ICS Forms
             </Link>

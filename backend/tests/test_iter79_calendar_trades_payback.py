@@ -80,7 +80,7 @@ def test_trades_day_and_payback():
         allp = requests.get(f"{API}/api/requests/payback", headers=ADMIN).json()["members"]
         assert {m["personnel_id"] for m in allp} >= {a_id, b_id}
         prof = requests.get(f"{API}/api/profile/me", headers=b).json()
-        assert prof["payback"]["i_covered"] == 1 and prof["payback"]["history"][0]["other"] == "Trader Ann"
+        assert prof["payback"]["i_covered"] == 1 and prof["payback"]["history"][0]["other"] == "Firefighter Trader Ann"
         # reversed trade drops out of rosters and tally
         requests.post(f"{API}/api/requests/{r['id']}/reverse", json={}, headers=ADMIN).raise_for_status()
         assert not any(x["off_personnel_id"] == a_id for x in requests.get(f"{API}/api/requests/trades/day", params={"date": D1}, headers=a).json())

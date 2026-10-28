@@ -89,6 +89,24 @@ async def coworkers(current_user: dict = Depends(get_current_user)):
     return [{**r, "station_number": sts.get(r.get("station_id"))} for r in rows]
 
 
+async def attach_ranks(rows: list, user: dict):
+    """Add requester_rank / partner_rank (current personnel rank) so the UI can show 'Rank Name'."""
+    ids = {r.get("requester_personnel_id") for r in rows} | {r.get("partner_personnel_id") for r in rows}
+    ids.discard(None)
+    if not ids:
+        return rows
+    ranks = {p["id"]: p.get("rank") or "" for p in await db.personnel.find(add_tenant_to_query({"id": {"$in": list(ids)}}, user), {"_id": 0, "id": 1, "rank": 1}).to_list(5000)}
+    for r in rows:
+        r["requester_rank"] = ranks.get(r.get("requester_personnel_id"), r.get("requester_rank") or "")
+        if r.get("partner_personnel_id"):
+            r["partner_rank"] = ranks.get(r["partner_personnel_id"], r.get("partner_rank") or "")
+    return rows
+
+
+def label(r: dict, who: str) -> str:
+    return f"{r.get(f'{who}_rank') or ''} {r.get(f'{who}_name') or ''}".strip()
+
+
 def check_dates(*ds: str):
     """ISO dates, none in the past (requests are for upcoming shifts)."""
     for d in ds:
@@ -128,11 +146,12 @@ async def request_trade(data: TradeRequestIn, current_user: dict = Depends(get_c
     partner = await db.personnel.find_one(add_tenant_to_query({"id": data.partner_personnel_id, "is_active": True}, current_user), {"_id": 0})
     if not partner:
         raise HTTPException(status_code=404, detail="Coworker not found")
-    doc = add_tenant_to_doc({"id": str(uuid.uuid4()), "type": "trade", "status": "pending_coworker", "requester_personnel_id": me["id"], "requester_name": me["name"], "requester_user_id": current_user["id"],
-                             "partner_personnel_id": partner["id"], "partner_name": partner["name"], "my_date": data.my_date, "partner_date": data.partner_date, "notes": data.notes.strip()[:500],
+    doc = add_tenant_to_doc({"id": str(uuid.uuid4()), "type": "trade", "status": "pending_coworker", "requester_personnel_id": me["id"], "requester_name": me["name"], "requester_rank": me.get("rank") or "", "requester_user_id": current_user["id"],
+                             "partner_personnel_id": partner["id"], "partner_name": partner["name"], "partner_rank": partner.get("rank") or "", "my_date": data.my_date, "partner_date": data.partner_date, "notes": data.notes.strip()[:500],
                              "partner_accepted_at": None, "created_at": now_iso(), "decided_by": None, "decided_at": None, "decision_note": "", "trade_id": None}, current_user)
     await db.member_requests.insert_one(doc)
-    await create_notification_for_personnel(partner["id"], f"Shift trade request from {me['name']}", f"{me['name']} asks you to work {data.my_date} and will work your {data.partner_date}. Accept or decline on your profile.", "request", "/profile", "Open my profile", None, get_tenant_id(current_user))
+    me_l = label(doc, "requester")
+    await create_notification_for_personnel(partner["id"], f"Shift trade request from {me_l}", f"{me_l} asks you to work {data.my_date} and will work your {data.partner_date}. Accept or decline under Personnel › Shift Trade.", "request", "/personnel/shift-trade", "Open Shift Trade", None, get_tenant_id(current_user))
     return public(doc)
 
 
@@ -145,6 +164,7 @@ async def my_requests(current_user: dict = Depends(get_current_user)):
     reqs = await db.member_requests.find(add_tenant_to_query({"requester_personnel_id": pid}, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(100)
     incoming = await db.member_requests.find(add_tenant_to_query({"type": "trade", "partner_personnel_id": pid, "status": "pending_coworker"}, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(50)
     trades = await db.shift_trades.find(add_tenant_to_query({"$or": [{"requester_personnel_id": pid}, {"partner_personnel_id": pid}], "status": "approved"}, current_user), {"_id": 0, "tenant_id": 0}).to_list(100)
+    await attach_ranks(reqs + incoming + trades, current_user)
     return {"requests": reqs, "incoming_trades": incoming, "trades": trades}
 
 
@@ -162,8 +182,10 @@ async def accept_trade(request_id: str, current_user: dict = Depends(get_current
     if r["type"] != "trade" or r["partner_personnel_id"] != me["id"] or r["status"] != "pending_coworker":
         raise HTTPException(status_code=400, detail="This trade is not waiting on you")
     await db.member_requests.update_one({"id": request_id}, {"$set": {"status": "pending", "partner_accepted_at": now_iso()}})
-    await create_notification_for_personnel(r["requester_personnel_id"], "Trade accepted", f"{me['name']} accepted your shift trade. It now goes to an officer for approval.", "request", "/profile", "Open my profile", None, get_tenant_id(current_user))
-    await notify_approvers(current_user, OFFICERS, f"Shift trade — {r['requester_name']} ⇄ {r['partner_name']}", f"{r['requester_name']} off {r['my_date']} ({r['partner_name']} works) · {r['partner_name']} off {r['partner_date']} ({r['requester_name']} works)", "Review in Leave Management › Shift Trade")
+    await attach_ranks([r], current_user)
+    rq, pt = label(r, "requester"), label(r, "partner")
+    await create_notification_for_personnel(r["requester_personnel_id"], "Trade accepted", f"{pt} accepted your shift trade. It now goes to an officer for approval.", "request", "/personnel/shift-trade", "Open Shift Trade", None, get_tenant_id(current_user))
+    await notify_approvers(current_user, OFFICERS, f"Shift trade — {rq} ⇄ {pt}", f"{rq} off {r['my_date']} ({pt} works) · {pt} off {r['partner_date']} ({rq} works)", "Review in Leave Management › Shift Trade")
     return public(await db.member_requests.find_one({"id": request_id}))
 
 
@@ -223,6 +245,7 @@ async def list_requests(type: Optional[str] = None, status: Optional[str] = None
         q["status"] = {"$in": status.split(",")}
     rows = await db.member_requests.find(add_tenant_to_query(q, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(500)
     await annotate_leave_staffing(rows, current_user)
+    await attach_ranks(rows, current_user)
     return {"requests": rows, "can_approve_leave": can_approve_leave(current_user), "can_approve_trades": can_approve_trades(current_user)}
 
 
@@ -250,16 +273,18 @@ async def payback_tally(current_user: dict = Depends(get_current_user)):
     if not settings.get("trade_payback_tracking"):
         return {"enabled": False, "members": []}
     trades = await db.shift_trades.find(add_tenant_to_query({"status": "approved"}, current_user), {"_id": 0, "tenant_id": 0}).to_list(5000)
+    await attach_ranks(trades, current_user)
     tally: dict = {}
     def bump(pid, name, key, other, d):
         m = tally.setdefault(pid, {"personnel_id": pid, "name": name, "covered_for_me": 0, "i_covered": 0, "history": []})
         m[key] += 1
         m["history"].append({"date": d, "kind": key, "other": other})
     for t in trades:
-        bump(t["requester_personnel_id"], t["requester_name"], "covered_for_me", t["partner_name"], t["my_date"])
-        bump(t["partner_personnel_id"], t["partner_name"], "i_covered", t["requester_name"], t["my_date"])
-        bump(t["requester_personnel_id"], t["requester_name"], "i_covered", t["partner_name"], t["partner_date"])
-        bump(t["partner_personnel_id"], t["partner_name"], "covered_for_me", t["requester_name"], t["partner_date"])
+        rq, pt = label(t, "requester"), label(t, "partner")
+        bump(t["requester_personnel_id"], rq, "covered_for_me", pt, t["my_date"])
+        bump(t["partner_personnel_id"], pt, "i_covered", rq, t["my_date"])
+        bump(t["requester_personnel_id"], rq, "i_covered", pt, t["partner_date"])
+        bump(t["partner_personnel_id"], pt, "covered_for_me", rq, t["partner_date"])
     members = []
     for m in tally.values():
         m["balance"] = m["i_covered"] - m["covered_for_me"]  # negative = owes shifts, positive = is owed
@@ -301,8 +326,10 @@ async def approve_request(request_id: str, body: Decision, current_user: dict = 
                                    "my_date": r["my_date"], "partner_date": r["partner_date"], "notes": r.get("notes", ""), "approved_by": current_user["name"], "approved_at": now_iso(), "created_at": now_iso()}, current_user)
         await db.shift_trades.insert_one(trade)
         upd["trade_id"] = trade["id"]
+        await attach_ranks([r], current_user)
+        rq, pt = label(r, "requester"), label(r, "partner")
         for pid in (r["requester_personnel_id"], r["partner_personnel_id"]):
-            await create_notification_for_personnel(pid, "Shift trade approved", f"{r['requester_name']} ⇄ {r['partner_name']}: {r['partner_name']} works {r['my_date']}, {r['requester_name']} works {r['partner_date']}. Approved by {current_user['name']}.", "request", "/profile", "Open my profile", None, tid)
+            await create_notification_for_personnel(pid, "Shift trade approved", f"{rq} ⇄ {pt}: {pt} works {r['my_date']}, {rq} works {r['partner_date']}. Approved by {current_user['name']}.", "request", "/personnel/shift-trade", "Open Shift Trade", None, tid)
     await db.member_requests.update_one({"id": request_id}, {"$set": upd})
     return public(await db.member_requests.find_one({"id": request_id}))
 

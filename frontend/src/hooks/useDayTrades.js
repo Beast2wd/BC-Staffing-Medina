@@ -12,4 +12,14 @@ export const useDayTrades = (api, date) => {
   return trades;
 };
 
-export const tradeTag = (p) => p?.isTrade ? `Trade for ${p.tradeFor}` : null;
+export const tradeTag = (p) => p?.isTrade ? `Trade for ${p.tradeFor}` : p?.isTradedOff ? `Off · trade (${p.coveredBy} covering)` : null;
+
+// "Rank Name" of the member who is off / who is covering
+export const offLabel = (t) => [t.off_rank, t.off_name].filter(Boolean).join(' ');
+export const workingLabel = (t) => [t.working_rank, t.working_name].filter(Boolean).join(' ');
+
+// Mark the member who is off for a trade — they stay rostered at their home station/shift
+export const markTradedOff = (people, dayTrades, stationId) => people.map(p => {
+  const t = dayTrades.find(x => x.off_personnel_id === p.id && x.station_id === stationId);
+  return t ? { ...p, isTradedOff: true, coveredBy: workingLabel(t) } : p;
+});

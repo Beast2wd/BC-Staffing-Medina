@@ -8,10 +8,11 @@ import { toast } from 'sonner';
 export const STATUS_STYLE = { pending: 'bg-amber-500 text-black', pending_coworker: 'bg-sky-600', approved: 'bg-emerald-600', denied: 'bg-red-600', declined: 'bg-red-600', cancelled: 'bg-zinc-600', reversed: 'bg-zinc-600' };
 export const STATUS_LABEL = { pending: 'Awaiting officer', pending_coworker: 'Awaiting coworker', approved: 'Approved', denied: 'Denied', declined: 'Declined by coworker', cancelled: 'Cancelled', reversed: 'Reversed' };
 export const fmtDate = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : '';
+export const who = (rank, name) => [rank, name].filter(Boolean).join(' ');
 
 export const describe = (r) => r.type === 'leave'
   ? `${r.hours} hrs ${r.leave_type} · ${fmtDate(r.start_date)}${r.end_date !== r.start_date ? ` → ${fmtDate(r.end_date)}` : ''}`
-  : `${r.partner_name} works ${fmtDate(r.my_date)} · ${r.requester_name} works ${fmtDate(r.partner_date)}`;
+  : `${who(r.partner_rank, r.partner_name)} works ${fmtDate(r.my_date)} · ${who(r.requester_rank, r.requester_name)} works ${fmtDate(r.partner_date)}`;
 
 // Approve / Deny / Reverse controls used in Leave Management tabs (officers).
 export const DecisionButtons = ({ r, api, onDone, canDecide }) => {

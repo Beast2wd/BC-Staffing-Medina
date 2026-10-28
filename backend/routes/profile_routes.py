@@ -86,10 +86,12 @@ async def get_my_profile(today: Optional[str] = None, current_user: dict = Depen
     out["overtime"] = {"hours_this_year": round(sum(float(o.get("hours") or 0) for o in this_year), 1), "shifts_this_year": len(this_year),
                        "lifetime_hours": round(float(person.get("overtime_hours_worked") or 0) or sum(float(o.get("hours") or 0) for o in worked), 1), "recent": [fmt_ot(o) for o in worked[:10]], "year_start": ys, "year_end": ye}
     trades = await db.shift_trades.find(add_tenant_to_query({"$or": [{"requester_personnel_id": pid}, {"partner_personnel_id": pid}], "status": "approved"}, current_user), {"_id": 0, "tenant_id": 0}).to_list(100)
+    from routes.requests_routes import payback_tally, attach_ranks, label
+    await attach_ranks(trades, current_user)
     up = []
     for t in trades:
         mine = t["requester_personnel_id"] == pid
-        other = t["partner_name"] if mine else t["requester_name"]
+        other = label(t, "partner" if mine else "requester")
         # my_date: requester is off, partner works · partner_date: requester works, partner is off
         for d, i_work in ((t["my_date"], not mine), (t["partner_date"], mine)):
             if d >= today:
@@ -97,7 +99,7 @@ async def get_my_profile(today: Optional[str] = None, current_user: dict = Depen
     out["upcoming"]["trades"] = sorted(up, key=lambda x: x["date"])
     out["requests"] = await db.member_requests.find(add_tenant_to_query({"requester_personnel_id": pid, "status": {"$in": ["pending", "pending_coworker"]}}, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(50)
     out["incoming_trades"] = await db.member_requests.find(add_tenant_to_query({"type": "trade", "partner_personnel_id": pid, "status": "pending_coworker"}, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(50)
-    from routes.requests_routes import payback_tally
+    await attach_ranks(out["requests"] + out["incoming_trades"], current_user)
     pb = await payback_tally(current_user)
     out["payback"] = next((m for m in pb["members"] if m["personnel_id"] == pid), {"personnel_id": pid, "covered_for_me": 0, "i_covered": 0, "balance": 0, "history": []}) if pb["enabled"] else None
     return out
