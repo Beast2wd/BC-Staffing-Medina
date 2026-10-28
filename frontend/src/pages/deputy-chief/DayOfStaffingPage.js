@@ -9,6 +9,7 @@ import { Badge } from '../../components/ui/badge';
 import { ShiftCalendar } from '../../components/dashboard/ShiftCalendar';
 import { formatDisplayDate } from '../../utils/dateUtils';
 import { useDayTrades, offLabel, markTradedOff } from '../../hooks/useDayTrades';
+import { sortByRank } from '../../utils/rankSort';
 import { usePersonDrag } from '../../components/fillin/usePersonDrag';
 import { FillInDropDialog } from '../../components/fillin/FillInDropDialog';
 import { FillInMoveDialog } from '../../components/fillin/FillInMoveDialog';
@@ -142,11 +143,11 @@ export const DayOfStaffingPage = () => {
         return { id: t.working_personnel_id, name: p?.name || t.working_name, rank: p?.rank || t.working_rank || '', shift: currentShift, station_id: station.id, isTrade: true, tradeFor: offLabel(t) };
       });
       const home = markTradedOff(personnel.filter(p => p.station_id === station.id && p.shift === currentShift && !movedOut.has(p.id)), dayTrades, station.id);
-      const stationPersonnel = [
+      const stationPersonnel = sortByRank([
         ...home,
         ...incoming,
         ...trading.filter(t => !home.some(p => p.id === t.id)),
-      ];
+      ]);
       
       const stationVolunteers = getStationVolunteers(station.id);
       

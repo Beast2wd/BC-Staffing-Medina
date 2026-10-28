@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Label } from '../../components/ui/label';
 import { formatDisplayDate, formatDisplayDateWithDay } from '../../utils/dateUtils';
 import { useDayTrades, offLabel, markTradedOff } from '../../hooks/useDayTrades';
+import { sortByRank } from '../../utils/rankSort';
 
 export const ApparatusPage = () => {
   const { api, canEdit } = useAuth();
@@ -397,7 +398,7 @@ export const ApparatusPage = () => {
     }));
     
     // Combine all lists
-    return [...regularPersonnelHere, ...fillInPersonnel, ...tradePersonnel, ...overtimePersonnel, ...volunteers, ...partTimeEmployees];
+    return sortByRank([...regularPersonnelHere, ...fillInPersonnel, ...tradePersonnel, ...overtimePersonnel, ...volunteers, ...partTimeEmployees]);
   };
 
   const handlePersonnelToggle = (personId, isChecked) => {

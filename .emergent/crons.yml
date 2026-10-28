@@ -1,0 +1,8 @@
+crons:
+  - name: trade-reminders
+    description: "Hourly: sends day-before shift-trade reminders to both members at 8 AM / 6 PM department time"
+    cron: "0 * * * *"
+    endpoint: "{{BASE_URL}}/api/cron/trade-reminders"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true

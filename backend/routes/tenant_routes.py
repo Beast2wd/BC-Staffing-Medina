@@ -298,6 +298,8 @@ class TenantSettingsUpdate(BaseModel):
     shift_reference_shift: Optional[str] = None
     max_off_per_shift: Optional[int] = None       # leave requests: max personnel off per shift day (0 = no limit)
     trade_payback_tracking: Optional[bool] = None  # shift trades: track shifts owed / repaid per member
+    trade_reminder_morning: Optional[bool] = None  # day-before trade reminder at 8:00 AM dept time
+    trade_reminder_evening: Optional[bool] = None  # day-before trade reminder at 6:00 PM dept time
 
 
 @router.get("/me")
@@ -367,6 +369,10 @@ async def update_tenant_settings(
 
     if settings_update.trade_payback_tracking is not None:
         update_fields["settings.trade_payback_tracking"] = settings_update.trade_payback_tracking
+    if settings_update.trade_reminder_morning is not None:
+        update_fields["settings.trade_reminder_morning"] = settings_update.trade_reminder_morning
+    if settings_update.trade_reminder_evening is not None:
+        update_fields["settings.trade_reminder_evening"] = settings_update.trade_reminder_evening
     
     await db.tenants.update_one(
         {"id": tenant_id},

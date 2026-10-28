@@ -8,6 +8,7 @@ import { ShiftCalendar } from '../components/dashboard/ShiftCalendar';
 import { Users, MapPin, Truck, Hand, Clock, ArrowRightLeft } from 'lucide-react';
 import { formatDisplayDate } from '../utils/dateUtils';
 import { useDayTrades, tradeTag, offLabel, markTradedOff } from '../hooks/useDayTrades';
+import { sortByRank } from '../utils/rankSort';
 import { Badge } from '../components/ui/badge';
 
 export const OnDutyPage = () => {
@@ -115,7 +116,7 @@ export const OnDutyPage = () => {
       const p = personnel.find(x => x.id === t.working_personnel_id);
       return { id: t.working_personnel_id, name: p?.name || t.working_name, rank: p?.rank || t.working_rank || '', is_active: true, isTrade: true, tradeFor: offLabel(t) };
     });
-    return [...home, ...getStationFillIns(stationId), ...trades];
+    return sortByRank([...home, ...getStationFillIns(stationId), ...trades]);
   };
 
   // Get apparatus assignments for a station with personnel grouped and sorted by position
