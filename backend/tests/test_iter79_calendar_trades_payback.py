@@ -7,8 +7,17 @@ import requests
 
 API = (os.environ.get("REACT_APP_BACKEND_URL") or open("/app/frontend/.env").read().split("REACT_APP_BACKEND_URL=")[1].splitlines()[0].strip()).rstrip("/")
 ADMIN = {}
-D1 = (date.today() + timedelta(days=20)).isoformat()
-D2 = (date.today() + timedelta(days=23)).isoformat()
+
+def next_shift_day(shift, after_days=10):
+    """First date at least `after_days` out on which `shift` (A/B/C) is working — trades must land on a scheduled day."""
+    from auth import get_shift_for_date
+    d = date.today() + timedelta(days=after_days)
+    while get_shift_for_date(d.isoformat()) != shift:
+        d += timedelta(days=1)
+    return d.isoformat()
+
+D1 = next_shift_day("A", 20)
+D2 = next_shift_day("B", 26)
 
 
 def login(payroll, pw):

@@ -60,7 +60,7 @@ export const ProfilePage = () => {
               {profile.payback && <Section icon={Scale} title="Trade payback" testid="profile-section-payback"><PaybackCard payback={profile.payback} /></Section>}
             </div>
             <LeaveRequestDialog open={dialog === 'leave'} onClose={() => setDialog(null)} api={api} onDone={load} balances={profile.balances} />
-            <TradeRequestDialog open={dialog === 'trade'} onClose={() => setDialog(null)} api={api} onDone={load} />
+            <TradeRequestDialog open={dialog === 'trade'} onClose={() => setDialog(null)} api={api} onDone={load} myShift={profile.assignment?.shift} />
           </>
         )}
       </main>

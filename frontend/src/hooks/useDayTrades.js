@@ -18,8 +18,10 @@ export const tradeTag = (p) => p?.isTrade ? `Trade for ${p.tradeFor}` : p?.isTra
 export const offLabel = (t) => [t.off_rank, t.off_name].filter(Boolean).join(' ');
 export const workingLabel = (t) => [t.working_rank, t.working_name].filter(Boolean).join(' ');
 
-// Mark the member who is off for a trade — they stay rostered at their home station/shift
+// Tag home crew touched by a trade: the member who is off stays rostered (isTradedOff); a same-crew partner covering is tagged isTrade
 export const markTradedOff = (people, dayTrades, stationId) => people.map(p => {
-  const t = dayTrades.find(x => x.off_personnel_id === p.id && x.station_id === stationId);
-  return t ? { ...p, isTradedOff: true, coveredBy: workingLabel(t) } : p;
+  const off = dayTrades.find(x => x.off_personnel_id === p.id && x.station_id === stationId);
+  if (off) return { ...p, isTradedOff: true, coveredBy: workingLabel(off) };
+  const work = dayTrades.find(x => x.working_personnel_id === p.id && x.station_id === stationId);
+  return work ? { ...p, isTrade: true, tradeFor: offLabel(work) } : p;
 });

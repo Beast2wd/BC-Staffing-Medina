@@ -137,6 +137,19 @@ async def request_leave(data: LeaveRequestIn, current_user: dict = Depends(get_c
     return public(doc)
 
 
+async def shift_on(date_str: str, user: dict) -> str:
+    """Which shift (A/B/C) works a date, honoring the tenant's rotation reference (2 on / 4 off)."""
+    s = await tenant_settings(user)
+    ref = datetime.strptime(s.get("shift_reference_date") or "2026-03-24", "%Y-%m-%d")
+    order = {"C": "CCAABB", "A": "AABBCC", "B": "BBCCAA"}[(s.get("shift_reference_shift") or "C").upper()[:1]]
+    return order[(datetime.strptime(date_str, "%Y-%m-%d") - ref).days % 6]
+
+
+async def check_works_that_day(person: dict, date_str: str, user: dict):
+    if person.get("shift") and (on := await shift_on(date_str, user)) != person["shift"]:
+        raise HTTPException(status_code=400, detail=f"{person.get('rank') or ''} {person['name']} is {person['shift']} Shift but {date_str} is a {on} Shift day — pick a day they're scheduled to work")
+
+
 @router.post("/trade")
 async def request_trade(data: TradeRequestIn, current_user: dict = Depends(get_current_user)):
     me = await my_person(current_user)
@@ -146,6 +159,8 @@ async def request_trade(data: TradeRequestIn, current_user: dict = Depends(get_c
     partner = await db.personnel.find_one(add_tenant_to_query({"id": data.partner_personnel_id, "is_active": True}, current_user), {"_id": 0})
     if not partner:
         raise HTTPException(status_code=404, detail="Coworker not found")
+    await check_works_that_day(me, data.my_date, current_user)
+    await check_works_that_day(partner, data.partner_date, current_user)
     doc = add_tenant_to_doc({"id": str(uuid.uuid4()), "type": "trade", "status": "pending_coworker", "requester_personnel_id": me["id"], "requester_name": me["name"], "requester_rank": me.get("rank") or "", "requester_user_id": current_user["id"],
                              "partner_personnel_id": partner["id"], "partner_name": partner["name"], "partner_rank": partner.get("rank") or "", "my_date": data.my_date, "partner_date": data.partner_date, "notes": data.notes.strip()[:500],
                              "partner_accepted_at": None, "created_at": now_iso(), "decided_by": None, "decided_at": None, "decision_note": "", "trade_id": None}, current_user)

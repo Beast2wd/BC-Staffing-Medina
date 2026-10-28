@@ -6,6 +6,7 @@ import { Label } from '../ui/label';
 import { Textarea } from '../ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { toast } from 'sonner';
+import { useTimezone } from '../../context/TimezoneContext';
 
 // Member requests time off (vacation / holiday / sick); goes to Leave Management for a BC to approve.
 export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances }) => {
@@ -41,11 +42,21 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances }) => 
 };
 
 // Member asks a coworker to trade shifts; coworker accepts, then an officer approves.
-export const TradeRequestDialog = ({ open, onClose, api, onDone }) => {
+export const TradeRequestDialog = ({ open, onClose, api, onDone, myShift }) => {
+  const { getShiftForDate } = useTimezone();
   const [cw, setCw] = useState([]);
   const [f, setF] = useState({ partner_personnel_id: '', my_date: '', partner_date: '', notes: '' });
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (open) api.get('/requests/coworkers').then(r => setCw(r.data)).catch(() => setCw([])); }, [open, api]);
+  const partner = cw.find(c => c.id === f.partner_personnel_id);
+  // Live check: each date must fall on a day that member's shift actually works
+  const dayHint = (d, shift, who) => {
+    if (!d || !shift) return null;
+    const on = getShiftForDate(d);
+    const ok = on === shift;
+    return <p className={`text-xs ${ok ? 'text-emerald-500' : 'text-red-400'}`} data-testid={`trade-day-hint-${who}`}>{on} Shift day{ok ? '' : ` — ${who === 'me' ? 'you are' : `${partner?.name || 'they are'} is`} ${shift} Shift`}</p>;
+  };
+  const badDay = (d, shift) => !!(d && shift && getShiftForDate(d) !== shift);
   const submit = async (e) => {
     e.preventDefault(); setBusy(true);
     try { await api.post('/requests/trade', f); toast.success('Trade request sent to your coworker'); onDone(); onClose(); }
@@ -60,11 +71,11 @@ export const TradeRequestDialog = ({ open, onClose, api, onDone }) => {
             <Select value={f.partner_personnel_id} onValueChange={(v) => setF({ ...f, partner_personnel_id: v })}><SelectTrigger data-testid="trade-request-partner"><SelectValue placeholder="Pick a coworker" /></SelectTrigger>
               <SelectContent className="max-h-72">{cw.map(c => <SelectItem key={c.id} value={c.id} data-testid={`trade-partner-${c.id}`}>{c.rank ? `${c.rank} ` : ''}{c.name}{c.shift ? ` · ${c.shift} Shift` : ''}{c.station_number ? ` · Sta ${c.station_number}` : ''}</SelectItem>)}</SelectContent></Select></div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5"><Label>My shift they'll work</Label><Input type="date" required value={f.my_date} onChange={e => setF({ ...f, my_date: e.target.value })} data-testid="trade-request-my-date" /></div>
-            <div className="space-y-1.5"><Label>Their shift I'll work</Label><Input type="date" required value={f.partner_date} onChange={e => setF({ ...f, partner_date: e.target.value })} data-testid="trade-request-partner-date" /></div>
+            <div className="space-y-1.5"><Label>My shift they'll work</Label><Input type="date" required value={f.my_date} onChange={e => setF({ ...f, my_date: e.target.value })} data-testid="trade-request-my-date" />{dayHint(f.my_date, myShift, 'me')}</div>
+            <div className="space-y-1.5"><Label>Their shift I'll work</Label><Input type="date" required value={f.partner_date} onChange={e => setF({ ...f, partner_date: e.target.value })} data-testid="trade-request-partner-date" />{dayHint(f.partner_date, partner?.shift, 'partner')}</div>
           </div>
           <div className="space-y-1.5"><Label>Note (optional)</Label><Textarea rows={2} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} data-testid="trade-request-notes" /></div>
-          <DialogFooter><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !f.partner_personnel_id || !f.my_date || !f.partner_date} data-testid="trade-request-submit">Send to coworker</Button></DialogFooter>
+          <DialogFooter><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !f.partner_personnel_id || !f.my_date || !f.partner_date || badDay(f.my_date, myShift) || badDay(f.partner_date, partner?.shift)} data-testid="trade-request-submit">Send to coworker</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

@@ -44,7 +44,7 @@ export default function ShiftTradePage() {
           </CardContent>
         </Card>
         {profile?.payback && <Card data-testid="shift-trade-payback"><CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 font-heading text-base uppercase tracking-wide md:text-lg"><Scale className="h-5 w-5 text-primary" /> Trade payback</CardTitle></CardHeader><CardContent><PaybackCard payback={profile.payback} /></CardContent></Card>}
-        <TradeRequestDialog open={open} onClose={() => setOpen(false)} api={api} onDone={load} />
+        <TradeRequestDialog open={open} onClose={() => setOpen(false)} api={api} onDone={load} myShift={profile?.assignment?.shift} />
       </main>
     </div>
   );
