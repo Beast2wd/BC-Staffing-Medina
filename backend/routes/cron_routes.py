@@ -1,5 +1,6 @@
 """Platform cron webhooks (.emergent/crons.yml). Day-before shift-trade reminders."""
 import asyncio
+import logging
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -76,14 +77,21 @@ async def trade_reminders(request: Request, background: BackgroundTasks, authori
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid JSON body")
     run_id = x_webhook_id or (body or {}).get("run_id")
+    if slot and slot not in SLOT_HOUR:
+        raise HTTPException(status_code=400, detail="slot must be morning or evening")
     if run_id:
         if await db.cron_runs.find_one({"run_id": run_id}):
             return {"status": "duplicate", "run_id": run_id}
         await db.cron_runs.insert_one({"run_id": run_id, "job": "trade-reminders", "at": datetime.now(timezone.utc).isoformat()})
-    if slot and slot not in SLOT_HOUR:
-        raise HTTPException(status_code=400, detail="slot must be morning or evening")
-    background.add_task(send_trade_reminders, slot, date)
+    background.add_task(_safe_send, slot, date)
     return {"status": "accepted", "run_id": run_id}
+
+
+async def _safe_send(slot, date):
+    try:
+        await send_trade_reminders(slot, date)
+    except Exception as e:  # background task — never let it die silently
+        logging.getLogger("cron").exception("trade-reminders failed: %s", e)
 
 
 @router.post("/trade-reminders/run-now")

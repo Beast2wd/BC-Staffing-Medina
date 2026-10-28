@@ -8,7 +8,8 @@ const RANK_WEIGHT = {
   'Lieutenant': 6,
   'Engineer': 7, 'Driver Operator': 7,
   'Firefighter': 8,
-  'Part-Time': 9, 'Volunteer': 10,
+  'Part-Time': 9, 'Part-Time Firefighter': 9,
+  'Volunteer': 10, 'Volunteer Firefighter': 10,
 };
 
 export const rankWeight = (rank) => RANK_WEIGHT[rank] ?? 50;

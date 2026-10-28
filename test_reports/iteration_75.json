@@ -1,0 +1,36 @@
+{
+  "summary": "Tested iter81 features: cron trade-reminders (auth/dedupe/run-now idempotency/notifications/slot toggles), the shift-day validation regression, the ShiftDayPicker in the Trade dialog, admin reminder switches, rank ordering on Day of Staffing, On Duty and the Apparatus dialogs, and regression page loads. Backend passed 10/10 in pytest. Frontend: everything works except one spec deviation. Before a coworker is chosen, the partner date picker leaves all future days enabled instead of disabling them all.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/cron/trade-reminders", "issue": "run_id is saved to cron_runs before the slot is validated. A call with ?slot=bad returns 400 but still uses up that run_id, so a corrected retry with the same run_id comes back as 'duplicate'. Validate the slot before inserting the run_id. Exceptions in the background task are not logged either."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ShiftDayPicker (partner date, before a coworker is picked)", "issue": "The footer correctly says 'Pick a coworker first to see their shift days', but all future days stay enabled (Oct 29-31 were clickable). The spec says all days should be disabled. Cause: disabled = past || (shift ? mismatch : false); with no shift the second part returns false. Return true when no shift is set (e.g. add a requireShift prop for the partner picker). The submit button still stays disabled until a coworker is chosen, so there is no data impact.", "selector": "[data-testid='trade-request-partner-date-popover'] button[name='day']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Admin settings", "issues": ["The 'Leave Requests & Shift Trades' card (leave-request-settings) is rendered on /tools/branding (BrandingSettingsPage), not on /settings, which only has personal notification and Chief settings. The review request said 'Settings page'. Make sure the docs and nav labels match, or also link it from /settings."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter81_trade_reminders.py", "/app/test_reports/pytest/pytest_iter81.xml"],
+  "action_items": [
+    "ShiftDayPicker: disable every day when shift is undefined on the partner picker (spec: 'all days disabled' until a coworker is picked).",
+    "cron_routes.trade_reminders: validate slot before saving run_id to cron_runs; wrap the background send_trade_reminders call in try/except with logging.",
+    "rankSort.js: add aliases 'Part-Time Firefighter' (9) and 'Volunteer Firefighter' (10). These rank strings are used elsewhere in the app (e.g. the volunteer filter checks rank === 'Volunteer Firefighter') and currently fall to weight 50, tied with unknown ranks.",
+    "Optional: ShiftDayPicker computes 'today' from the browser's local date, not the department timezone. When myShift is missing, the my-date footer wrongly says 'Pick a coworker first'."
+  ],
+  "critical_code_review_comments": [
+    "ShiftDayPicker disabled(): no-shift case enables all future days (see ui_bugs).",
+    "cron_routes: the run_id dedupe insert happens before slot validation; send_trade_reminders runs in the background with no error logging, and the hourly-match logic depends on the cron firing within the 8:00 / 18:00 local hour (OK for '0 * * * *').",
+    "Data note: Dana Ortiz's Shift Trade page lists approved trades on Tue Nov 24 and Fri Nov 27. Nov 24 is not an A-shift day, so this is probably data left over from before the shift-day validation. Harmless, but it shows up in the UI."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter81_trade_reminders.py"],
+  "success_rate": {"backend": "100% (10/10)", "frontend": "~92% (1 spec deviation in partner picker)"},
+  "seed_data_creation": "The test creates TEST_Alpha81/TEST_Bravo81 (A shift, Sta 10) and an approved trade on dates about 150 and 157 days out, then cleans up: the trade is reversed and the personnel deleted (soft delete, is_active=false). Tenant reminder settings were restored to morning=true, evening=true.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The reminder switches live on /tools/branding, not /settings. RDP v8 calendar: day buttons are button[name=day], nav is button[name=next-month]/previous-month. A-shift days confirmed: Nov 2026 3,4,9,10,15,16,21,22,27,28; Dec 2026 the same numbers. For 2026-12-03, rank order Lt Pat Reyes > Mike Chen > Dana Ortiz (dimmed) was verified on Day of Staffing, On Duty and both Apparatus dialogs. Other stations have no A-shift personnel, so the mixed-rank check was done with a node unit run of sortByRank (correct order). /battalion-chief/leave-calendar and /battalion-chief/leave?tab=trade load with no console errors."
+}
