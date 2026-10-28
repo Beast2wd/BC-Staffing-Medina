@@ -55,3 +55,4 @@ The following roles have view-only access to Daily Worksheet (can see staffing g
 - UIREQ1 / testpass1 — Dana Ortiz, Firefighter (member, requester)
 - UIREQ2 / testpass1 — Mike Chen, Engineer (trade partner)
 - UIREQ3 / testpass1 — Lt Pat Reyes, Lieutenant (can approve trades; benefit-time approval only after BC flags them in Leave Management › Shift Trade › approvers)
+- UIBC1 / changeme123 — Chief Sam Hill, Battalion Chief, A shift Sta 10 (linked personnel; can accept & approve / self-approve trades). Has an approved demo trade with Dana Ortiz: BC works 12/15, Dana works 12/21.

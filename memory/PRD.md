@@ -1694,3 +1694,8 @@ NOTE: auth changes require integration_expert playbook first.
 - Rank ordering: utils/rankSort.js sortByRank (Fire Chief … Firefighter, Part-Time, Volunteer + aliases) applied to Day of Staffing station lists, On Duty station lists, Apparatus Assignments pool/dialogs.
 - ShiftDayPicker days are color-coded by shift (A red / B green / C blue, matching the rest of the app) with a legend; non-selectable days dimmed. User's iPad screenshot showed the native iOS date input = stale bundle; a page reload shows the new picker.
 - Trade calendar reworked: inline large calendar inside the dialog (ShiftDayButton + ShiftDayCalendar) instead of a Radix Popover (popover-in-dialog didn't take taps on iPad and clipped on short screens). Dialog sm:max-w-lg, scrollable. Days color-coded A/B/C, 48px tap targets, selecting a day closes the panel.
+
+## 2026-06 — Battalion Chiefs may accept/approve their own trades (backend tests/test_iter82_self_approve.py 3/3 pass; UI verified)
+- can_self_approve(user): role battalion_chief or admin. Profile /me returns can_self_approve_trades.
+- POST /requests/{id}/accept body {approve: true} → accept + approve in one step (403 for non-BC, checked before accepting). Approval logic refactored to _approve(r, note, user).
+- MyRequests: BC sees "Accept & approve" on incoming trades (trade-accept-approve-<id>) and "Approve" on their own pending trade (request-self-approve-<id>).

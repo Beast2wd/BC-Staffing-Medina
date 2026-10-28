@@ -190,13 +190,23 @@ async def load_request(request_id: str, user: dict) -> dict:
     return r
 
 
+class AcceptBody(BaseModel):
+    note: str = ""
+    approve: bool = False  # Battalion Chief partner: accept and approve in one step
+
+
 @router.post("/{request_id}/accept")
-async def accept_trade(request_id: str, current_user: dict = Depends(get_current_user)):
+async def accept_trade(request_id: str, body: AcceptBody = AcceptBody(), current_user: dict = Depends(get_current_user)):
     r = await load_request(request_id, current_user)
     me = await my_person(current_user)
     if r["type"] != "trade" or r["partner_personnel_id"] != me["id"] or r["status"] != "pending_coworker":
         raise HTTPException(status_code=400, detail="This trade is not waiting on you")
+    if body.approve and not can_self_approve(current_user):
+        raise HTTPException(status_code=403, detail="Only a Battalion Chief can accept and approve in one step")
     await db.member_requests.update_one({"id": request_id}, {"$set": {"status": "pending", "partner_accepted_at": now_iso()}})
+    if body.approve:
+        r["status"] = "pending"
+        return await _approve(r, body.note, current_user)
     await attach_ranks([r], current_user)
     rq, pt = label(r, "requester"), label(r, "partner")
     await create_notification_for_personnel(r["requester_personnel_id"], "Trade accepted", f"{pt} accepted your shift trade. It now goes to an officer for approval.", "request", "/personnel/shift-trade", "Open Shift Trade", None, get_tenant_id(current_user))
@@ -332,12 +342,22 @@ async def approve_request(request_id: str, body: Decision, current_user: dict = 
     require_decider(r, current_user)
     if r["status"] != "pending":
         raise HTTPException(status_code=400, detail="Only a pending request can be approved" + (" — the coworker has not accepted yet" if r["status"] == "pending_coworker" else ""))
-    upd = {"status": "approved", "decided_by": current_user["name"], "decided_at": now_iso(), "decision_note": body.note.strip()[:300]}
+    return await _approve(r, body.note, current_user)
+
+
+def can_self_approve(user: dict) -> bool:
+    """Battalion Chiefs (and admins) may accept/approve trades they are part of."""
+    return bool(user.get("_is_super_admin")) or user.get("role") in (UserRole.BATTALION_CHIEF, UserRole.ADMIN)
+
+
+async def _approve(r: dict, note: str, current_user: dict):
+    request_id = r["id"]
+    upd = {"status": "approved", "decided_by": current_user["name"], "decided_at": now_iso(), "decision_note": note.strip()[:300]}
     tid = get_tenant_id(current_user)
     if r["type"] == "leave":
         rec = await create_leave_record(LeaveRecordCreate(personnel_id=r["requester_personnel_id"], leave_type=r["leave_type"], start_date=r["start_date"], end_date=r["end_date"], hours=r["hours"], status="approved", notes=(r.get("notes") or "") + f" (requested by member, approved by {current_user['name']})"), current_user)
         upd["leave_record_id"] = rec.id
-        await create_notification_for_personnel(r["requester_personnel_id"], f"{r['leave_type'].title()} approved", f"Your {r['hours']:g} hr {r['leave_type']} request for {r['start_date']} was approved by {current_user['name']}." + (f" Note: {body.note}" if body.note else ""), "request", "/profile", "Open my profile", None, tid)
+        await create_notification_for_personnel(r["requester_personnel_id"], f"{r['leave_type'].title()} approved", f"Your {r['hours']:g} hr {r['leave_type']} request for {r['start_date']} was approved by {current_user['name']}." + (f" Note: {note}" if note else ""), "request", "/profile", "Open my profile", None, tid)
     else:
         trade = add_tenant_to_doc({"id": str(uuid.uuid4()), "request_id": r["id"], "status": "approved", "requester_personnel_id": r["requester_personnel_id"], "requester_name": r["requester_name"], "partner_personnel_id": r["partner_personnel_id"], "partner_name": r["partner_name"],
                                    "my_date": r["my_date"], "partner_date": r["partner_date"], "notes": r.get("notes", ""), "approved_by": current_user["name"], "approved_at": now_iso(), "created_at": now_iso()}, current_user)

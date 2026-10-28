@@ -100,6 +100,8 @@ async def get_my_profile(today: Optional[str] = None, current_user: dict = Depen
     out["requests"] = await db.member_requests.find(add_tenant_to_query({"requester_personnel_id": pid, "status": {"$in": ["pending", "pending_coworker"]}}, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(50)
     out["incoming_trades"] = await db.member_requests.find(add_tenant_to_query({"type": "trade", "partner_personnel_id": pid, "status": "pending_coworker"}, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(50)
     await attach_ranks(out["requests"] + out["incoming_trades"], current_user)
+    from routes.requests_routes import can_self_approve
+    out["can_self_approve_trades"] = can_self_approve(current_user)
     pb = await payback_tally(current_user)
     out["payback"] = next((m for m in pb["members"] if m["personnel_id"] == pid), {"personnel_id": pid, "covered_for_me": 0, "i_covered": 0, "balance": 0, "history": []}) if pb["enabled"] else None
     return out
