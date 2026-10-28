@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Switch } from '../ui/switch';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
-import { DecisionButtons, StatusBadge, describe, fmtDate, who } from './RequestBits';
+import { DecisionButtons, StatusBadge, ShiftGroups, describe, fmtDate, who } from './RequestBits';
 import { PaybackTable } from './Payback';
 
 // Shift Trade tab: every trade request (awaiting coworker / officer, approved, denied) with decisions for Lieutenants and above.
@@ -25,17 +25,17 @@ export const ShiftTradeTab = () => {
         <CardHeader className="pb-2"><CardTitle className="flex flex-wrap items-center justify-between gap-2 font-heading text-base uppercase tracking-wide md:text-lg"><span className="flex items-center gap-2"><ArrowRightLeft className="h-5 w-5 text-sky-400" /> Trade requests</span>
           <span className="flex gap-1 text-xs">{[['open', 'Open'], ['approved', 'Approved'], ['denied', 'Denied'], ['all', 'All']].map(([k, l]) => <button key={k} type="button" onClick={() => setFilter(k)} className={`rounded-full px-2.5 py-0.5 uppercase tracking-wide ${filter === k ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`} data-testid={`trade-filter-${k}`}>{l}</button>)}</span></CardTitle></CardHeader>
         <CardContent className="space-y-2">
-          {rows.length === 0 && <p className="text-sm text-muted-foreground" data-testid="trade-empty">No {filter === 'all' ? '' : filter} trade requests.</p>}
-          {rows.map(r => (
-            <div key={r.id} className="flex flex-col gap-2 rounded-lg border border-border bg-background/60 p-3 sm:flex-row sm:items-center sm:justify-between" data-testid={`request-row-${r.id}`}>
+          <p className="text-xs text-muted-foreground">Grouped by the shift of the member who is off (the work day being covered).</p>
+          <ShiftGroups rows={rows} shiftOf={(r) => r.requester_shift} testid={`trade-shifts-${filter}`} emptyText={`No ${filter === 'all' ? '' : filter} trade requests`} render={r => (
+            <div key={r.id} className="flex flex-col gap-2 rounded-lg border border-border bg-background/60 p-3" data-testid={`request-row-${r.id}`}>
               <div>
-                <div className="font-medium">{who(r.requester_rank, r.requester_name)} ⇄ {who(r.partner_rank, r.partner_name)} <StatusBadge status={r.status} /></div>
+                <div className="font-medium">{who(r.requester_rank, r.requester_name)} ⇄ {who(r.partner_rank, r.partner_name)}{r.partner_shift && r.partner_shift !== r.requester_shift ? <span className="ml-1 text-xs text-muted-foreground">({r.partner_shift} Shift)</span> : null} <StatusBadge status={r.status} /></div>
                 <p className="text-sm text-muted-foreground">{describe(r)}{r.notes ? ` — “${r.notes}”` : ''}</p>
                 <p className="text-xs text-muted-foreground">Requested {fmtDate(r.created_at?.slice(0, 10))}{r.partner_accepted_at ? ` · accepted by ${r.partner_name} ${fmtDate(r.partner_accepted_at.slice(0, 10))}` : ''}{r.decided_by ? ` · ${r.status} by ${r.decided_by}` : ''}{r.decision_note ? ` — “${r.decision_note}”` : ''}</p>
               </div>
               <DecisionButtons r={r} api={api} canDecide={data.can_approve_trades} onDone={load} />
             </div>
-          ))}
+          )} />
         </CardContent>
       </Card>
       <PaybackTable />

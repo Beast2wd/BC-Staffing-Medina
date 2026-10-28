@@ -1705,3 +1705,7 @@ NOTE: auth changes require integration_expert playbook first.
 - PUT /requests/{id} (edit_trade): requester only; statuses pending_coworker/pending/denied/approved → resets to pending_coworker, clears acceptance/decision; approved → shift_trades status "reopened" (off roster), officers notified. UI: Edit / "Reopen & resubmit" on my-request cards (request-edit-<id>), "Reopen" on approved trades (reopen-trade-<id>) on ShiftTradePage + Profile UpcomingCard; dialog edit mode with amber warning for approved.
 - TBD payback: POST /requests/{id}/payback-date {date} (either member proposes; must be partner's shift day, ≠ my_date, future) → POST /requests/{id}/payback-date/confirm|decline by the other member → partner_date set on member_requests + shift_trades, officers notified. Profile returns tbd_trades (with partner_shift, i_requested, payback_proposal). UI: TbdPayback card in MyRequests (payback-propose/confirm/decline-<id>, inline ShiftDayCalendar with excludeDate).
 - Profile requests now include denied (last 60 days) so they can be reopened.
+
+## 2026-06 — Leave Management request panels broken out per shift (self-tested via screenshots)
+- RequestBits: SHIFT_STYLE + ShiftGroups component (A · B · C columns, colored headers, counts, "No shift assigned" column only if needed). attach_ranks now also returns requester_shift / partner_shift.
+- LeaveRequestsPanel (sick/vacation/holiday pending requests) and ShiftTradeTab (grouped by the shift of the member who is off) use ShiftGroups; recently-decided rows carry a shift dot.

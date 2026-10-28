@@ -99,11 +99,15 @@ async def attach_ranks(rows: list, user: dict):
     ids.discard(None)
     if not ids:
         return rows
-    ranks = {p["id"]: p.get("rank") or "" for p in await db.personnel.find(add_tenant_to_query({"id": {"$in": list(ids)}}, user), {"_id": 0, "id": 1, "rank": 1}).to_list(5000)}
+    people = await db.personnel.find(add_tenant_to_query({"id": {"$in": list(ids)}}, user), {"_id": 0, "id": 1, "rank": 1, "shift": 1}).to_list(5000)
+    ranks = {p["id"]: p.get("rank") or "" for p in people}
+    shifts = {p["id"]: p.get("shift") for p in people}
     for r in rows:
         r["requester_rank"] = ranks.get(r.get("requester_personnel_id"), r.get("requester_rank") or "")
+        r["requester_shift"] = shifts.get(r.get("requester_personnel_id"))
         if r.get("partner_personnel_id"):
             r["partner_rank"] = ranks.get(r["partner_personnel_id"], r.get("partner_rank") or "")
+            r["partner_shift"] = shifts.get(r["partner_personnel_id"])
     return rows
 
 

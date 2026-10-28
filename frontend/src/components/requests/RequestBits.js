@@ -11,6 +11,37 @@ export const fmtDate = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString(u
 export const fmtOrTbd = (d) => d ? fmtDate(d) : 'TBD';
 export const who = (rank, name) => [rank, name].filter(Boolean).join(' ');
 
+// Same shift colors used across the app (A red · B green · C blue)
+export const SHIFT_STYLE = {
+  A: { head: 'bg-red-500/15 text-red-300 border-red-500/40', dot: 'bg-red-500' },
+  B: { head: 'bg-green-500/15 text-green-300 border-green-500/40', dot: 'bg-green-500' },
+  C: { head: 'bg-blue-500/15 text-blue-300 border-blue-500/40', dot: 'bg-blue-500' },
+  '?': { head: 'bg-muted text-muted-foreground border-border', dot: 'bg-muted-foreground' },
+};
+
+// Requests broken out per shift (A · B · C side by side) so officers see who on which shift is off / trading.
+export const ShiftGroups = ({ rows, shiftOf = (r) => r.shift || r.requester_shift, render, emptyText = 'None', testid = 'shift-groups' }) => {
+  const groups = { A: [], B: [], C: [] };
+  rows.forEach(r => { const s = shiftOf(r); (groups[s] || (groups['?'] = groups['?'] || [])).push(r); });
+  const keys = Object.keys(groups);
+  return (
+    <div className={`grid gap-3 ${keys.length > 3 ? 'md:grid-cols-2 xl:grid-cols-4' : 'md:grid-cols-3'}`} data-testid={testid}>
+      {keys.map(s => (
+        <section key={s} className="rounded-lg border border-border/70 bg-background/40" data-testid={`${testid}-${s === '?' ? 'unassigned' : s}`}>
+          <header className={`flex items-center justify-between rounded-t-lg border-b px-3 py-1.5 font-heading text-sm uppercase tracking-wide ${SHIFT_STYLE[s].head}`}>
+            <span className="flex items-center gap-2"><span className={`h-2.5 w-2.5 rounded-full ${SHIFT_STYLE[s].dot}`} />{s === '?' ? 'No shift assigned' : `${s} Shift`}</span>
+            <span className="rounded-full bg-background/60 px-2 text-xs" data-testid={`${testid}-count-${s === '?' ? 'unassigned' : s}`}>{groups[s].length}</span>
+          </header>
+          <div className="space-y-2 p-2">
+            {groups[s].length === 0 && <p className="px-1 py-2 text-xs text-muted-foreground">{emptyText}</p>}
+            {groups[s].map(render)}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+};
+
 export const describe = (r) => r.type === 'leave'
   ? `${r.hours} hrs ${r.leave_type} · ${fmtDate(r.start_date)}${r.end_date !== r.start_date ? ` → ${fmtDate(r.end_date)}` : ''}`
   : `${who(r.partner_rank, r.partner_name)} works ${fmtDate(r.my_date)} · ${who(r.requester_rank, r.requester_name)} works ${fmtOrTbd(r.partner_date)}`;
