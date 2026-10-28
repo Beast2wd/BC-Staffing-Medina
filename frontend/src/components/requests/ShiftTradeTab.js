@@ -5,6 +5,7 @@ import { Switch } from '../ui/switch';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
 import { DecisionButtons, StatusBadge, describe, fmtDate } from './RequestBits';
+import { PaybackTable } from './Payback';
 
 // Shift Trade tab: every trade request (awaiting coworker / officer, approved, denied) with decisions for Lieutenants and above.
 export const ShiftTradeTab = () => {
@@ -37,6 +38,7 @@ export const ShiftTradeTab = () => {
           ))}
         </CardContent>
       </Card>
+      <PaybackTable />
       {['admin', 'battalion_chief'].includes(user?.role) && <ApproversPanel />}
     </div>
   );

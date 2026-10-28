@@ -10,6 +10,7 @@ import { ChevronLeft, ChevronRight, Calendar, Filter, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../../components/ui/dialog';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isSameDay, addMonths, subMonths, getDay, startOfWeek, endOfWeek, parseISO } from 'date-fns';
 import { formatDisplayDate } from '../../utils/dateUtils';
+import { useSearchParams } from 'react-router-dom';
 
 const LEAVE_TYPES = [
   { id: 'all', label: 'All Leave Types', color: '' },
@@ -23,8 +24,15 @@ const SHIFTS = ['all', 'A', 'B', 'C'];
 export const LeaveCalendarPage = () => {
   const { api } = useAuth();
   const { personnel, stations, fetchPersonnel, getShiftForDate } = useStaffing();
-  const [currentMonth, setCurrentMonth] = useState(new Date());
+  const [params] = useSearchParams();
+  const [currentMonth, setCurrentMonth] = useState(() => (params.get('month') ? parseISO(`${params.get('month')}-01`) : new Date()));
   const [leaveRecords, setLeaveRecords] = useState([]);
+  const [pendingRequests, setPendingRequests] = useState([]);
+  const [maxOff, setMaxOff] = useState(0);
+  useEffect(() => {
+    api.get('/requests', { params: { type: 'leave', status: 'pending' } }).then(r => setPendingRequests(r.data.requests)).catch(() => setPendingRequests([]));
+    api.get('/tenants/me').then(r => setMaxOff(Number(r.data.settings?.max_off_per_shift) || 0)).catch(() => {});
+  }, [api]);
   const [loading, setLoading] = useState(false);
   const [selectedLeaveType, setSelectedLeaveType] = useState('all');
   const [selectedShift, setSelectedShift] = useState('all');
@@ -165,12 +173,32 @@ export const LeaveCalendarPage = () => {
     }
   };
 
+  // Pending member requests (not yet approved) by start date, honouring the same filters
+  const pendingByDate = useMemo(() => {
+    const byDate = {};
+    pendingRequests.forEach(r => {
+      const person = personnelMap[r.requester_personnel_id];
+      if (selectedLeaveType !== 'all' && r.leave_type !== selectedLeaveType) return;
+      if (selectedShift !== 'all' && person?.shift !== selectedShift) return;
+      if (selectedStation !== 'all' && person?.station_id !== selectedStation) return;
+      (byDate[r.start_date] ||= []).push({ ...r, person: person || { name: r.requester_name } });
+    });
+    return byDate;
+  }, [pendingRequests, personnelMap, selectedLeaveType, selectedShift, selectedStation]);
+
+  // How many of the ON-DUTY shift are approved off that day (unfiltered) — the staffing-hole number
+  const offCountFor = (dateKey) => {
+    const shift = getShiftForDate(dateKey);
+    return leaveRecords.filter(l => l.status === 'approved' && l.start_date === dateKey && personnelMap[l.personnel_id]?.shift === shift).length;
+  };
+
   // Handle day click
   const handleDayClick = (day) => {
     const dateKey = format(day, 'yyyy-MM-dd');
     const dayLeaves = leaveByDate[dateKey] || [];
-    if (dayLeaves.length > 0) {
-      setSelectedDay({ date: day, leaves: dayLeaves });
+    const dayPending = pendingByDate[dateKey] || [];
+    if (dayLeaves.length > 0 || dayPending.length > 0) {
+      setSelectedDay({ date: day, leaves: dayLeaves, pending: dayPending, offCount: offCountFor(dateKey) });
       setShowDayDialog(true);
     }
   };
@@ -334,9 +362,12 @@ export const LeaveCalendarPage = () => {
               {calendarDays.map((day, idx) => {
                 const dateKey = format(day, 'yyyy-MM-dd');
                 const dayLeaves = leaveByDate[dateKey] || [];
+                const dayPending = pendingByDate[dateKey] || [];
                 const isCurrentMonth = isSameMonth(day, currentMonth);
                 const isToday = isSameDay(day, new Date());
                 const shift = getShiftForDate(dateKey);
+                const offCount = offCountFor(dateKey);
+                const overMax = maxOff > 0 && offCount >= maxOff;
 
                 return (
                   <div
@@ -345,18 +376,28 @@ export const LeaveCalendarPage = () => {
                       min-h-[100px] p-1 border rounded-md cursor-pointer transition-colors
                       ${isCurrentMonth ? 'bg-card' : 'bg-muted/30 opacity-50'}
                       ${isToday ? 'ring-2 ring-primary' : ''}
-                      ${dayLeaves.length > 0 ? 'hover:bg-accent' : ''}
+                      ${dayLeaves.length > 0 || dayPending.length > 0 ? 'hover:bg-accent' : ''}
+                      ${overMax ? 'border-red-500/70 bg-red-500/5' : ''}
                     `}
                     onClick={() => handleDayClick(day)}
                     data-testid={`calendar-day-${dateKey}`}
+                    data-off-count={offCount}
+                    data-over-max={overMax ? 'true' : 'false'}
                   >
                     {/* Day Header */}
                     <div className="flex items-center justify-between mb-1">
                       <span className={`text-sm font-medium ${isToday ? 'text-primary' : ''}`}>
                         {format(day, 'd')}
                       </span>
-                      <span className={`text-[10px] px-1.5 py-0.5 rounded ${getShiftColor(day)}`}>
-                        {shift}
+                      <span className="flex items-center gap-1">
+                        {(offCount > 0 || dayPending.length > 0) && (
+                          <span className={`text-[10px] px-1 py-0.5 rounded font-semibold tabular-nums ${overMax ? 'bg-red-600 text-white' : 'bg-muted text-muted-foreground'}`} title={`${offCount} of ${shift} shift approved off${maxOff ? ` · max ${maxOff}` : ''}${dayPending.length ? ` · ${dayPending.length} pending` : ''}`} data-testid={`calendar-off-${dateKey}`}>
+                            {offCount}{maxOff ? `/${maxOff}` : ''} off{dayPending.length ? ` +${dayPending.length}?` : ''}
+                          </span>
+                        )}
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded ${getShiftColor(day)}`}>
+                          {shift}
+                        </span>
                       </span>
                     </div>
 
@@ -376,6 +417,12 @@ export const LeaveCalendarPage = () => {
                           +{dayLeaves.length - 3} more
                         </div>
                       )}
+                      {dayPending.slice(0, 2).map(r => (
+                        <div key={r.id} className="text-[10px] px-1 py-0.5 rounded truncate border border-dashed border-amber-400 text-amber-300" title={`PENDING ${r.requester_name} - ${r.leave_type}`} data-testid={`calendar-pending-${r.id}`}>
+                          ? {r.person?.name?.split(' ').slice(-1)[0] || r.requester_name}
+                        </div>
+                      ))}
+                      {dayPending.length > 2 && <div className="text-[10px] text-amber-300 text-center">+{dayPending.length - 2} pending</div>}
                     </div>
                   </div>
                 );
@@ -384,6 +431,11 @@ export const LeaveCalendarPage = () => {
 
             {/* Legend */}
             <div className="flex items-center justify-center gap-6 mt-4 pt-4 border-t">
+              <div className="flex items-center gap-2">
+                <div className="w-3 h-3 rounded border border-dashed border-amber-400" />
+                <span className="text-sm">Pending request</span>
+              </div>
+              {maxOff > 0 && <div className="flex items-center gap-2"><div className="w-3 h-3 rounded bg-red-600" /><span className="text-sm">At / over max off ({maxOff})</span></div>}
               <div className="flex items-center gap-2">
                 <div className="w-3 h-3 rounded-full bg-blue-500" />
                 <span className="text-sm">Vacation</span>
@@ -430,6 +482,19 @@ export const LeaveCalendarPage = () => {
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3 py-4 max-h-[400px] overflow-y-auto">
+              {selectedDay && (selectedDay.offCount > 0 || maxOff > 0) && (
+                <p className={`text-xs font-medium ${maxOff > 0 && selectedDay.offCount >= maxOff ? 'text-red-400' : 'text-muted-foreground'}`} data-testid="day-dialog-off-count">
+                  {selectedDay.offCount} of the on-duty shift approved off{maxOff ? ` · department max ${maxOff}` : ''}{maxOff > 0 && selectedDay.offCount >= maxOff ? ' — AT / OVER MAX' : ''}
+                </p>
+              )}
+              {selectedDay?.pending?.map(r => (
+                <div key={r.id} className="p-3 rounded-lg border border-dashed border-amber-400 bg-amber-500/5" data-testid={`day-dialog-pending-${r.id}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div><p className="font-medium">{r.person?.rank ? `${r.person.rank} ` : ''}{r.person?.name || r.requester_name}</p><p className="text-xs text-muted-foreground">{r.leave_type} · {r.hours} hrs{r.notes ? ` — “${r.notes}”` : ''}</p></div>
+                    <Badge className="bg-amber-500 text-black text-[10px] uppercase">Pending</Badge>
+                  </div>
+                </div>
+              ))}
               {selectedDay?.leaves.map((leave, idx) => (
                 <div
                   key={`${leave.id}-${idx}`}

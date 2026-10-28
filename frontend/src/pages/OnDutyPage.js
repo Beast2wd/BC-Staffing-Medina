@@ -7,6 +7,7 @@ import { BattalionSelector } from '../components/dashboard/BattalionSelector';
 import { ShiftCalendar } from '../components/dashboard/ShiftCalendar';
 import { Users, MapPin, Truck, Hand, Clock, ArrowRightLeft } from 'lucide-react';
 import { formatDisplayDate } from '../utils/dateUtils';
+import { useDayTrades, tradeTag } from '../hooks/useDayTrades';
 import { Badge } from '../components/ui/badge';
 
 export const OnDutyPage = () => {
@@ -46,7 +47,9 @@ export const OnDutyPage = () => {
   };
 
   const stationNumber = (id) => (allStations.find(s => s.id === id) || stations.find(s => s.id === id))?.station_number || '?';
-  const fillInTag = (p) => p.isFillIn ? `Fill-In from Sta ${p.fromStationNumber}` : null;
+  const dayTrades = useDayTrades(api, selectedDate);
+  const tradeOf = (pid) => dayTrades.find(t => t.working_personnel_id === pid);
+  const fillInTag = (p) => p.isFillIn ? `Fill-In from Sta ${p.fromStationNumber}` : tradeTag(p);
 
   const fetchApparatusAssignments = async () => {
     try {
@@ -102,13 +105,18 @@ export const OnDutyPage = () => {
   // Get personnel on duty for the selected shift: home crew minus anyone detailed out, plus fill-ins detailed in
   const getOnDutyPersonnel = (stationId) => {
     const movedOut = new Set(fillIns.filter(f => f.from_station_id === stationId).map(f => f.personnel_id));
+    const tradedOff = new Set(dayTrades.filter(t => t.station_id === stationId).map(t => t.off_personnel_id));
     const home = personnel.filter(p => 
       p.station_id === stationId && 
       p.shift === currentShift &&
       p.is_active &&
-      !movedOut.has(p.id)
+      !movedOut.has(p.id) && !tradedOff.has(p.id)
     );
-    return [...home, ...getStationFillIns(stationId)];
+    const trades = dayTrades.filter(t => t.station_id === stationId).map(t => {
+      const p = personnel.find(x => x.id === t.working_personnel_id);
+      return { id: t.working_personnel_id, name: p?.name || t.working_name, rank: p?.rank || t.working_rank || '', is_active: true, isTrade: true, tradeFor: t.off_name };
+    });
+    return [...home, ...getStationFillIns(stationId), ...trades];
   };
 
   // Get apparatus assignments for a station with personnel grouped and sorted by position
@@ -135,7 +143,7 @@ export const OnDutyPage = () => {
           if (person) {
             const position = assignment.position_assignments?.[pid] || 'Z';
             assignedPersonnelIds.add(pid);
-            return { ...person, position, isVolunteer: false, isFillIn: !!fillIn, fromStationNumber: fillIn ? stationNumber(fillIn.from_station_id) : undefined };
+            return { ...person, position, isVolunteer: false, isFillIn: !!fillIn, fromStationNumber: fillIn ? stationNumber(fillIn.from_station_id) : undefined, isTrade: !!tradeOf(pid), tradeFor: tradeOf(pid)?.off_name };
           }
           
           // Check volunteers

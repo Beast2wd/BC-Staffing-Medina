@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Inbox } from 'lucide-react';
+import { Inbox, AlertTriangle, CalendarDays } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { useAuth } from '../../context/AuthContext';
 import { DecisionButtons, StatusBadge, describe, fmtDate } from './RequestBits';
@@ -15,13 +16,19 @@ export const LeaveRequestsPanel = ({ leaveType, onChanged }) => {
   const recent = rows.filter(r => r.status !== 'pending').slice(0, 8);
   return (
     <Card className="mb-6 border-amber-500/40" data-testid={`leave-requests-${leaveType}`}>
-      <CardHeader className="pb-2"><CardTitle className="flex items-center gap-2 font-heading text-base uppercase tracking-wide md:text-lg"><Inbox className="h-5 w-5 text-amber-400" /> {leaveType} requests from members <span className="ml-1 rounded-full bg-amber-500 px-2 text-xs text-black" data-testid={`leave-requests-count-${leaveType}`}>{pending.length}</span></CardTitle></CardHeader>
+      <CardHeader className="pb-2"><CardTitle className="flex flex-wrap items-center justify-between gap-2 font-heading text-base uppercase tracking-wide md:text-lg"><span className="flex items-center gap-2"><Inbox className="h-5 w-5 text-amber-400" /> {leaveType} requests from members <span className="ml-1 rounded-full bg-amber-500 px-2 text-xs text-black" data-testid={`leave-requests-count-${leaveType}`}>{pending.length}</span></span>
+        <Link to="/battalion-chief/leave-calendar" className="inline-flex items-center gap-1 text-xs normal-case tracking-normal text-primary underline" data-testid="open-request-calendar"><CalendarDays className="h-3.5 w-3.5" /> Request calendar</Link></CardTitle></CardHeader>
       <CardContent className="space-y-2">
         {!data.can_approve_leave && <p className="text-xs text-muted-foreground" data-testid="leave-requests-restricted">Benefit-time approval is limited to Battalion Chiefs and officers approved to ride up as BC. You can view requests here.</p>}
         {pending.length === 0 && <p className="text-sm text-muted-foreground" data-testid={`leave-requests-empty-${leaveType}`}>No pending {leaveType} requests.</p>}
         {pending.map(r => (
           <div key={r.id} className="flex flex-col gap-2 rounded-lg border border-border bg-background/60 p-3 sm:flex-row sm:items-center sm:justify-between" data-testid={`request-row-${r.id}`}>
-            <div><p className="font-medium">{r.requester_name} <span className="text-xs text-muted-foreground">· asked {fmtDate(r.created_at?.slice(0, 10))}</span></p><p className="text-sm text-muted-foreground">{describe(r)}{r.notes ? ` — “${r.notes}”` : ''}</p></div>
+            <div><p className="font-medium">{r.requester_name} <span className="text-xs text-muted-foreground">· asked {fmtDate(r.created_at?.slice(0, 10))}</span></p><p className="text-sm text-muted-foreground">{describe(r)}{r.notes ? ` — “${r.notes}”` : ''}</p>
+              <p className={`mt-1 inline-flex items-center gap-1 text-xs ${r.over_max ? 'font-semibold text-red-400' : 'text-muted-foreground'}`} data-testid={`request-staffing-${r.id}`} data-over-max={r.over_max ? 'true' : 'false'}>
+                {r.over_max && <AlertTriangle className="h-3.5 w-3.5" />}{r.shift ? `${r.shift} Shift` : 'Shift'} on {fmtDate(r.start_date)}: {r.off_count} already off{r.pending_count ? ` · ${r.pending_count} more pending` : ''}{r.max_off ? ` · max ${r.max_off}` : ''}{r.over_max ? ' — AT / OVER MAX' : ''}
+                <Link to={`/battalion-chief/leave-calendar?month=${r.start_date.slice(0, 7)}`} className="ml-1 underline" data-testid={`request-calendar-link-${r.id}`}>calendar</Link>
+              </p>
+            </div>
             <DecisionButtons r={r} api={api} canDecide={data.can_approve_leave} onDone={() => { load(); onChanged?.(); }} />
           </div>
         ))}

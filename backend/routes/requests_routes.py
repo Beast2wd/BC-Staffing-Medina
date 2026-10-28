@@ -188,6 +188,32 @@ async def cancel_request(request_id: str, current_user: dict = Depends(get_curre
 
 
 # ---------- officers ----------
+async def tenant_settings(user: dict) -> dict:
+    tid = get_tenant_id(user)
+    t = await db.tenants.find_one({"id": tid}, {"_id": 0, "settings": 1}) if tid else None
+    return (t or {}).get("settings") or {}
+
+
+async def annotate_leave_staffing(rows: List[dict], user: dict):
+    """For each leave request: how many of the requester's shift are already approved off / pending on that date, vs the department max."""
+    leave_rows = [r for r in rows if r["type"] == "leave"]
+    if not leave_rows:
+        return
+    max_off = int((await tenant_settings(user)).get("max_off_per_shift") or 0)
+    people = {p["id"]: p for p in await db.personnel.find(add_tenant_to_query({}, user), {"_id": 0, "id": 1, "shift": 1}).to_list(5000)}
+    dates = sorted({r["start_date"] for r in leave_rows})
+    approved = await db.leave_records.find(add_tenant_to_query({"status": "approved", "start_date": {"$in": dates}}, user), {"_id": 0, "personnel_id": 1, "start_date": 1}).to_list(5000)
+    pending = await db.member_requests.find(add_tenant_to_query({"type": "leave", "status": "pending", "start_date": {"$in": dates}}, user), {"_id": 0, "id": 1, "requester_personnel_id": 1, "start_date": 1}).to_list(5000)
+    for r in leave_rows:
+        shift = (people.get(r["requester_personnel_id"]) or {}).get("shift")
+        same = lambda pid: (people.get(pid) or {}).get("shift") == shift  # noqa: E731
+        r["shift"] = shift
+        r["off_count"] = sum(1 for a in approved if a["start_date"] == r["start_date"] and same(a["personnel_id"]))
+        r["pending_count"] = sum(1 for p in pending if p["start_date"] == r["start_date"] and p["id"] != r["id"] and same(p["requester_personnel_id"]))
+        r["max_off"] = max_off
+        r["over_max"] = bool(max_off) and r["off_count"] >= max_off
+
+
 @router.get("")
 async def list_requests(type: Optional[str] = None, status: Optional[str] = None, current_user: dict = Depends(require_role(OFFICERS))):
     q = {}
@@ -196,7 +222,54 @@ async def list_requests(type: Optional[str] = None, status: Optional[str] = None
     if status:
         q["status"] = {"$in": status.split(",")}
     rows = await db.member_requests.find(add_tenant_to_query(q, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(500)
+    await annotate_leave_staffing(rows, current_user)
     return {"requests": rows, "can_approve_leave": can_approve_leave(current_user), "can_approve_trades": can_approve_trades(current_user)}
+
+
+@router.get("/trades/day")
+async def trades_for_day(date: str, current_user: dict = Depends(get_current_user)):
+    """Approved trades touching one date: who is working for whom (used by worksheet remarks, apparatus assignments, on-duty views)."""
+    trades = await db.shift_trades.find(add_tenant_to_query({"status": "approved", "$or": [{"my_date": date}, {"partner_date": date}]}, current_user), {"_id": 0, "tenant_id": 0}).to_list(200)
+    ids = {t["requester_personnel_id"] for t in trades} | {t["partner_personnel_id"] for t in trades}
+    people = {p["id"]: p for p in await db.personnel.find(add_tenant_to_query({"id": {"$in": list(ids)}}, current_user), {"_id": 0, "id": 1, "name": 1, "rank": 1, "shift": 1, "station_id": 1}).to_list(500)}
+    out = []
+    for t in trades:
+        # my_date: requester is off, partner works in their place · partner_date: the reverse
+        off_id, work_id = (t["requester_personnel_id"], t["partner_personnel_id"]) if t["my_date"] == date else (t["partner_personnel_id"], t["requester_personnel_id"])
+        off, work = people.get(off_id) or {}, people.get(work_id) or {}
+        out.append({"trade_id": t["id"], "date": date, "off_personnel_id": off_id, "off_name": off.get("name") or (t["requester_name"] if off_id == t["requester_personnel_id"] else t["partner_name"]), "off_rank": off.get("rank", ""),
+                    "working_personnel_id": work_id, "working_name": work.get("name") or (t["partner_name"] if work_id == t["partner_personnel_id"] else t["requester_name"]), "working_rank": work.get("rank", ""), "working_home_shift": work.get("shift"),
+                    "station_id": off.get("station_id"), "shift": off.get("shift"), "approved_by": t.get("approved_by")})
+    return out
+
+
+@router.get("/payback")
+async def payback_tally(current_user: dict = Depends(get_current_user)):
+    """Shift-trade ledger: per member, shifts others covered for them vs shifts they covered (approved trades, incl. future). Officers see everyone; members see themselves."""
+    settings = await tenant_settings(current_user)
+    if not settings.get("trade_payback_tracking"):
+        return {"enabled": False, "members": []}
+    trades = await db.shift_trades.find(add_tenant_to_query({"status": "approved"}, current_user), {"_id": 0, "tenant_id": 0}).to_list(5000)
+    tally: dict = {}
+    def bump(pid, name, key, other, d):
+        m = tally.setdefault(pid, {"personnel_id": pid, "name": name, "covered_for_me": 0, "i_covered": 0, "history": []})
+        m[key] += 1
+        m["history"].append({"date": d, "kind": key, "other": other})
+    for t in trades:
+        bump(t["requester_personnel_id"], t["requester_name"], "covered_for_me", t["partner_name"], t["my_date"])
+        bump(t["partner_personnel_id"], t["partner_name"], "i_covered", t["requester_name"], t["my_date"])
+        bump(t["requester_personnel_id"], t["requester_name"], "i_covered", t["partner_name"], t["partner_date"])
+        bump(t["partner_personnel_id"], t["partner_name"], "covered_for_me", t["requester_name"], t["partner_date"])
+    members = []
+    for m in tally.values():
+        m["balance"] = m["i_covered"] - m["covered_for_me"]  # negative = owes shifts, positive = is owed
+        m["history"].sort(key=lambda h: h["date"], reverse=True)
+        members.append(m)
+    if not can_approve_trades(current_user):
+        p = await db.personnel.find_one(add_tenant_to_query({"payroll_number": current_user.get("payroll_number")}, current_user), {"_id": 0, "id": 1})
+        members = [m for m in members if p and m["personnel_id"] == p["id"]]
+    members.sort(key=lambda m: m["balance"])
+    return {"enabled": True, "members": members}
 
 
 @router.get("/trades")

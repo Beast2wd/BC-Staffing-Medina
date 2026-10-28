@@ -15,10 +15,12 @@ import { Plus, Edit2, Trash2, Save, X, ChevronLeft, ChevronRight, ChevronDown, U
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../../components/ui/dialog';
 import { Label } from '../../components/ui/label';
 import { formatDisplayDate, formatDisplayDateWithDay } from '../../utils/dateUtils';
+import { useDayTrades } from '../../hooks/useDayTrades';
 
 export const ApparatusPage = () => {
   const { api, canEdit } = useAuth();
   const { stations, personnel, fetchAllData, selectedDate, setSelectedDate, selectedBattalion, currentShift, currentShiftDay, goToToday, isToday } = useStaffing();
+  const dayTrades = useDayTrades(api, selectedDate);
   const shiftBadgeClass = { A: 'bg-red-500 text-white border-red-500', B: 'bg-green-500 text-white border-green-500', C: 'bg-blue-500 text-white border-blue-500' }[currentShift] || '';
   const [assignments, setAssignments] = useState([]);
   const [volunteerAssignments, setVolunteerAssignments] = useState([]);
@@ -352,7 +354,15 @@ export const ApparatusPage = () => {
     
     // Fill-ins: moved-out people leave their home list, moved-in people join the receiving station
     const movedOut = new Set(fillIns.filter(f => f.from_station_id === stationId).map(f => f.personnel_id));
-    const regularPersonnelHere = regularPersonnel.filter(p => !movedOut.has(p.id));
+    // Approved shift trades: the member who is off drops out; the one covering is rostered here like OT / volunteers
+    const tradedOff = new Set(dayTrades.filter(t => t.station_id === stationId).map(t => t.off_personnel_id));
+    const regularPersonnelHere = regularPersonnel.filter(p => !movedOut.has(p.id) && !tradedOff.has(p.id));
+    const tradePersonnel = dayTrades
+      .filter(t => t.station_id === stationId && !regularPersonnelHere.some(p => p.id === t.working_personnel_id))
+      .map(t => {
+        const p = personnel.find(x => x.id === t.working_personnel_id) || overtimePersonnelMap[t.working_personnel_id];
+        return { id: t.working_personnel_id, name: p?.name || t.working_name, rank: p?.rank || t.working_rank || '', isTrade: true, tradeFor: t.off_name, homeShift: p?.shift || t.working_home_shift, phone: p?.phone || '' };
+      });
     const fillInPersonnel = fillIns
       .filter(f => f.to_station_id === stationId)
       .map(f => {
@@ -388,7 +398,7 @@ export const ApparatusPage = () => {
     }));
     
     // Combine all lists
-    return [...regularPersonnelHere, ...fillInPersonnel, ...overtimePersonnel, ...volunteers, ...partTimeEmployees];
+    return [...regularPersonnelHere, ...fillInPersonnel, ...tradePersonnel, ...overtimePersonnel, ...volunteers, ...partTimeEmployees];
   };
 
   const handlePersonnelToggle = (personId, isChecked) => {
@@ -542,7 +552,7 @@ export const ApparatusPage = () => {
                             className={`flex items-center gap-2 p-1 hover:bg-muted rounded ${
                               person.isVolunteer ? 'bg-green-500/10 border-l-2 border-green-500' : 
                               person.isPartTime ? 'bg-purple-500/10 border-l-2 border-purple-500' : 
-                              person.isOvertime ? 'bg-yellow-500/10 border-l-2 border-yellow-500' : ''
+                              person.isOvertime ? 'bg-yellow-500/10 border-l-2 border-yellow-500' : person.isTrade ? 'bg-sky-500/10 border-l-2 border-sky-500' : ''
                             }`}
                           >
                             <input
@@ -554,11 +564,11 @@ export const ApparatusPage = () => {
                             <span className={`text-sm flex-1 ${
                               person.isVolunteer ? 'text-green-600 dark:text-green-400' : 
                               person.isPartTime ? 'text-purple-600 dark:text-purple-400' : 
-                              person.isOvertime ? 'text-yellow-600 dark:text-yellow-400' : ''
+                              person.isOvertime ? 'text-yellow-600 dark:text-yellow-400' : person.isTrade ? 'text-sky-600 dark:text-sky-300' : ''
                             }`}>
                               {person.isVolunteer ? `Vol. ${person.name}` : 
                                person.isPartTime ? `PT ${person.name}` : 
-                               person.isOvertime ? `OT ${person.rank} ${person.name}` : `${person.rank} ${person.name}`}
+                               person.isOvertime ? `OT ${person.rank} ${person.name}` : person.isTrade ? `Trade ${person.rank} ${person.name} (for ${person.tradeFor})` : `${person.rank} ${person.name}`}
                             </span>
                             {assignedPersonnel.includes(person.id) && (
                               <Select 
@@ -758,7 +768,7 @@ export const ApparatusPage = () => {
                       className={`flex items-center gap-2 p-2 hover:bg-muted rounded ${
                         person.isVolunteer ? 'bg-green-500/10 border-l-2 border-green-500' : 
                         person.isPartTime ? 'bg-purple-500/10 border-l-2 border-purple-500' : 
-                        person.isOvertime ? 'bg-yellow-500/10 border-l-2 border-yellow-500' : ''
+                        person.isOvertime ? 'bg-yellow-500/10 border-l-2 border-yellow-500' : person.isTrade ? 'bg-sky-500/10 border-l-2 border-sky-500' : ''
                       }`}
                     >
                       <input
@@ -771,11 +781,11 @@ export const ApparatusPage = () => {
                       <span className={`text-sm flex-1 ${
                         person.isVolunteer ? 'text-green-600 dark:text-green-400' : 
                         person.isPartTime ? 'text-purple-600 dark:text-purple-400' : 
-                        person.isOvertime ? 'text-yellow-600 dark:text-yellow-400' : ''
+                        person.isOvertime ? 'text-yellow-600 dark:text-yellow-400' : person.isTrade ? 'text-sky-600 dark:text-sky-300' : ''
                       }`}>
                         {person.isVolunteer ? `Vol. ${person.name}` : 
                          person.isPartTime ? `PT ${person.name}` : 
-                         person.isOvertime ? `OT ${person.rank} ${person.name}` : `${person.rank} ${person.name}`}
+                         person.isOvertime ? `OT ${person.rank} ${person.name}` : person.isTrade ? `Trade ${person.rank} ${person.name} (for ${person.tradeFor})` : `${person.rank} ${person.name}`}
                       </span>
                       {assignedPersonnel.includes(person.id) && (
                         <Select 

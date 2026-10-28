@@ -296,6 +296,8 @@ class TenantSettingsUpdate(BaseModel):
     use_browser_timezone: Optional[bool] = None
     shift_reference_date: Optional[str] = None
     shift_reference_shift: Optional[str] = None
+    max_off_per_shift: Optional[int] = None       # leave requests: max personnel off per shift day (0 = no limit)
+    trade_payback_tracking: Optional[bool] = None  # shift trades: track shifts owed / repaid per member
 
 
 @router.get("/me")
@@ -357,6 +359,14 @@ async def update_tenant_settings(
     
     if settings_update.shift_reference_shift is not None:
         update_fields["settings.shift_reference_shift"] = settings_update.shift_reference_shift
+
+    if settings_update.max_off_per_shift is not None:
+        if settings_update.max_off_per_shift < 0:
+            raise HTTPException(status_code=400, detail="Max off per shift cannot be negative")
+        update_fields["settings.max_off_per_shift"] = settings_update.max_off_per_shift
+
+    if settings_update.trade_payback_tracking is not None:
+        update_fields["settings.trade_payback_tracking"] = settings_update.trade_payback_tracking
     
     await db.tenants.update_one(
         {"id": tenant_id},

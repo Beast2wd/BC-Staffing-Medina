@@ -4,7 +4,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Button } from '../components/ui/button';
 import { useAuth } from '../context/AuthContext';
 import { toast } from 'sonner';
-import { Palmtree, Truck, Award, CalendarClock, Clock, FileDown, CalendarPlus, ArrowRightLeft } from 'lucide-react';
+import { Palmtree, Truck, Award, CalendarClock, Clock, FileDown, CalendarPlus, ArrowRightLeft, Scale } from 'lucide-react';
+import { PaybackCard } from '../components/requests/Payback';
 import { ProfileHeader } from '../components/profile/ProfileHeader';
 import { BenefitTime } from '../components/profile/BenefitTime';
 import { AssignmentCard, ServiceCard, UpcomingCard, OvertimeCard } from '../components/profile/ProfileCards';
@@ -56,6 +57,7 @@ export const ProfilePage = () => {
               <Section icon={Award} title="Service" testid="profile-section-service"><ServiceCard service={profile.service} /></Section>
               <Section icon={CalendarClock} title="Upcoming" testid="profile-section-upcoming" action={linked && <Button size="sm" variant="outline" onClick={() => setDialog('trade')} data-testid="upcoming-request-trade"><ArrowRightLeft className="mr-1 h-4 w-4" /> Trade a shift</Button>}><UpcomingCard upcoming={profile.upcoming} /></Section>
               <Section icon={Clock} title="Overtime" testid="profile-section-overtime"><OvertimeCard overtime={profile.overtime} /></Section>
+              {profile.payback && <Section icon={Scale} title="Trade payback" testid="profile-section-payback"><PaybackCard payback={profile.payback} /></Section>}
             </div>
             <LeaveRequestDialog open={dialog === 'leave'} onClose={() => setDialog(null)} api={api} onDone={load} balances={profile.balances} />
             <TradeRequestDialog open={dialog === 'trade'} onClose={() => setDialog(null)} api={api} onDone={load} />

@@ -8,6 +8,7 @@ import { BattalionSelector } from '../../components/dashboard/BattalionSelector'
 import { Badge } from '../../components/ui/badge';
 import { ShiftCalendar } from '../../components/dashboard/ShiftCalendar';
 import { formatDisplayDate } from '../../utils/dateUtils';
+import { useDayTrades } from '../../hooks/useDayTrades';
 import { usePersonDrag } from '../../components/fillin/usePersonDrag';
 import { FillInDropDialog } from '../../components/fillin/FillInDropDialog';
 import { FillInMoveDialog } from '../../components/fillin/FillInMoveDialog';
@@ -29,6 +30,7 @@ export const DayOfStaffingPage = () => {
   const [volunteerAssignments, setVolunteerAssignments] = useState([]);
   const [partTimeAssignments, setPartTimeAssignments] = useState([]);
   const [fillIns, setFillIns] = useState([]);
+  const dayTrades = useDayTrades(api, selectedDate);
   const [allStations, setAllStations] = useState([]);
   const [dropDialog, setDropDialog] = useState({ open: false, drop: null });
   const [moveDialog, setMoveDialog] = useState({ open: false, move: null });
@@ -131,13 +133,19 @@ export const DayOfStaffingPage = () => {
   const stationData = useMemo(() => {
     return stations.map(station => {
       const movedOut = new Set(fillIns.filter(f => f.from_station_id === station.id).map(f => f.personnel_id));
+      const tradedOff = new Set(dayTrades.filter(t => t.station_id === station.id).map(t => t.off_personnel_id));
       const incoming = fillIns.filter(f => f.to_station_id === station.id).map(f => {
         const p = personnel.find(x => x.id === f.personnel_id);
         return { id: f.personnel_id, name: p?.name || f.personnel_name, rank: p?.rank || '', shift: currentShift, station_id: station.id, isFillIn: true, fillIn: f, fromStationNumber: stationNumber(f.from_station_id) };
       });
+      const trading = dayTrades.filter(t => t.station_id === station.id).map(t => {
+        const p = personnel.find(x => x.id === t.working_personnel_id);
+        return { id: t.working_personnel_id, name: p?.name || t.working_name, rank: p?.rank || t.working_rank || '', shift: currentShift, station_id: station.id, isTrade: true, tradeFor: t.off_name };
+      });
       const stationPersonnel = [
-        ...personnel.filter(p => p.station_id === station.id && p.shift === currentShift && !movedOut.has(p.id)),
+        ...personnel.filter(p => p.station_id === station.id && p.shift === currentShift && !movedOut.has(p.id) && !tradedOff.has(p.id)),
         ...incoming,
+        ...trading,
       ];
       
       const stationVolunteers = getStationVolunteers(station.id);
@@ -158,6 +166,7 @@ export const DayOfStaffingPage = () => {
               ...person, 
               isVolunteer: false,
               isFillIn: !!fillIn, fillIn: fillIn || null, fromStationNumber: fillIn ? stationNumber(fillIn.from_station_id) : undefined,
+              isTrade: dayTrades.some(t => t.working_personnel_id === pid), tradeFor: dayTrades.find(t => t.working_personnel_id === pid)?.off_name,
               position: assignment.position_assignments?.[pid] || '-'
             };
           }
@@ -207,7 +216,7 @@ export const DayOfStaffingPage = () => {
         minimumStaffing: station.minimum_staffing || 3
       };
     });
-  }, [stations, personnel, apparatusAssignments, currentShift, volunteerAssignments, partTimeAssignments, fillIns, allStations]);
+  }, [stations, personnel, apparatusAssignments, currentShift, volunteerAssignments, partTimeAssignments, fillIns, allStations, dayTrades]);
 
   const totalPersonnel = stationData.reduce((sum, s) => sum + s.totalAssigned, 0);
   const totalMinimum = stationData.reduce((sum, s) => sum + s.minimumStaffing, 0);
@@ -371,7 +380,7 @@ export const DayOfStaffingPage = () => {
                                           </span>
                                         )}
                                         {person.isVolunteer ? `Vol. ${person.name}` : `${person.rank} ${person.name}`}
-                                        {person.isFillIn && <span className="text-[10px] text-teal-600 dark:text-teal-400 flex items-center gap-0.5"><ArrowRightLeft className="h-3 w-3" />from Sta {person.fromStationNumber}</span>}
+                                        {person.isFillIn && <span className="text-[10px] text-teal-600 dark:text-teal-400 flex items-center gap-0.5"><ArrowRightLeft className="h-3 w-3" />from Sta {person.fromStationNumber}</span>}{person.isTrade && <span className="text-[10px] text-sky-600 dark:text-sky-300 flex items-center gap-0.5" data-testid={`trade-tag-${person.id}`}><ArrowRightLeft className="h-3 w-3" />Trade for {person.tradeFor}</span>}
                                       </span>
                                       </PersonContextMenu>
                                     );
@@ -434,7 +443,7 @@ export const DayOfStaffingPage = () => {
                           >
                             {canEdit && <GripVertical className="h-3 w-3 text-muted-foreground" />}
                             {person.rank} {person.name}
-                            {person.isFillIn && <span className="text-[10px] flex items-center gap-0.5"><ArrowRightLeft className="h-3 w-3" />from Sta {person.fromStationNumber}</span>}
+                            {person.isFillIn && <span className="text-[10px] flex items-center gap-0.5"><ArrowRightLeft className="h-3 w-3" />from Sta {person.fromStationNumber}</span>}{person.isTrade && <span className="text-[10px] flex items-center gap-0.5 text-sky-300"><ArrowRightLeft className="h-3 w-3" />Trade for {person.tradeFor}</span>}
                           </span>
                           </PersonContextMenu>
                           );

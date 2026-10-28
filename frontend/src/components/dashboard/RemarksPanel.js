@@ -8,6 +8,7 @@ import { useStaffing } from '../../context/StaffingContext';
 import { toast } from 'sonner';
 import { Edit2, Save, X, ArrowRightLeft } from 'lucide-react';
 import { formatDisplayDate } from '../../utils/dateUtils';
+import { useDayTrades } from '../../hooks/useDayTrades';
 
 const REMARK_TABS = [
   { id: 'remarks', label: 'Remarks/Notes' },
@@ -20,7 +21,8 @@ const REMARK_TABS = [
 
 export const RemarksPanel = () => {
   const { api, canEdit } = useAuth();
-  const { selectedDate, selectedBattalion, leaveRecords, personnel, staffingRecords } = useStaffing();
+  const { selectedDate, selectedBattalion, leaveRecords, personnel, staffingRecords, stations } = useStaffing();
+  const dayTrades = useDayTrades(api, selectedDate);
   const [activeTab, setActiveTab] = useState('remarks');
   const [remarks, setRemarks] = useState({});
   const [editMode, setEditMode] = useState(false);
@@ -200,6 +202,23 @@ export const RemarksPanel = () => {
                   className="min-h-[200px] p-3 bg-muted/50 rounded-md text-sm"
                   data-testid="remark-content"
                 >
+                  {/* Approved shift trades for this date (from Leave Management › Shift Trade) */}
+                  {tab.id === 'remarks' && dayTrades.length > 0 && (
+                    <div className="mb-4 space-y-2" data-testid="remarks-trades">
+                      <div className="font-semibold text-muted-foreground uppercase text-xs tracking-wide border-b pb-1 mb-2">Shift Trades</div>
+                      {dayTrades.map(t => (
+                        <div key={t.trade_id} className="flex flex-wrap items-center gap-2 p-2 bg-background/50 rounded border-l-2 border-sky-500" data-testid={`remarks-trade-${t.trade_id}`}>
+                          <ArrowRightLeft className="h-3.5 w-3.5 text-sky-400" />
+                          <span className="font-medium">{t.working_rank} {t.working_name}</span>
+                          <span className="text-muted-foreground">works for</span>
+                          <span className="font-medium">{t.off_rank} {t.off_name}</span>
+                          {t.shift && <span className="px-1.5 py-0.5 rounded text-[10px] bg-muted">{t.shift} Shift</span>}
+                          {stations.find(s => s.id === t.station_id) && <span className="text-xs text-muted-foreground">• Station {stations.find(s => s.id === t.station_id).station_number}</span>}
+                          {t.approved_by && <span className="text-xs text-muted-foreground">• approved by {t.approved_by}</span>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {/* Show leave notes from leave records for vacation/sick/holiday tabs */}
                   {['vacation', 'sick', 'holiday'].includes(tab.id) && leaveNotes[tab.id]?.length > 0 && (
                     <div className="mb-4 space-y-3">

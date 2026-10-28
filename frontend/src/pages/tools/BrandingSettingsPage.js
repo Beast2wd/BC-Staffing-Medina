@@ -20,6 +20,7 @@ import { Badge } from '../../components/ui/badge';
 import { TimezoneSettings } from '../../components/settings/TimezoneSettings';
 import { LeaveYearSettings } from '../../components/settings/LeaveYearSettings';
 import { PaidTimeOffSettings } from '../../components/settings/PaidTimeOffSettings';
+import { LeaveRequestSettings } from '../../components/settings/LeaveRequestSettings';
 import { AccrualProcessingPanel } from '../../components/settings/AccrualProcessingPanel';
 
 export const BrandingSettingsPage = () => {
@@ -615,6 +616,11 @@ export const BrandingSettingsPage = () => {
         {/* Paid Time Off Settings Section */}
         <div className="mt-8">
           <PaidTimeOffSettings />
+        </div>
+
+        {/* Leave Requests & Shift Trades */}
+        <div className="mt-8">
+          <LeaveRequestSettings />
         </div>
 
         {/* Accrual Processing Section */}
