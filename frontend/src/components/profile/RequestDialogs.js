@@ -76,7 +76,7 @@ export const TradeRequestDialog = ({ open, onClose, api, onDone, myShift, initia
       onDone(); onClose();
     } catch (err) { toast.error(err.response?.data?.detail || 'Could not send request'); } finally { setBusy(false); }
   };
-  const ready = f.partner_personnel_id && f.my_date && (tbd || f.partner_date) && !badDay(f.my_date, myShift) && !badDay(f.partner_date, partner?.shift);
+  const ready = f.partner_personnel_id && f.my_date && (tbd || (f.partner_date && f.partner_date !== f.my_date)) && !badDay(f.my_date, myShift) && !badDay(f.partner_date, partner?.shift);
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="sm:max-w-lg max-h-[92vh] overflow-y-auto" data-testid="trade-request-dialog">
@@ -96,7 +96,7 @@ export const TradeRequestDialog = ({ open, onClose, api, onDone, myShift, initia
             </div>
           </div>
           {picking === 'my' && <ShiftDayCalendar value={f.my_date} shift={myShift} testId="trade-request-my-date-calendar" onChange={(d) => { setF({ ...f, my_date: d }); setPicking(null); }} />}
-          {picking === 'partner' && !tbd && <ShiftDayCalendar value={f.partner_date} shift={partner?.shift} needsPartner testId="trade-request-partner-date-calendar" onChange={(d) => { setF({ ...f, partner_date: d }); setPicking(null); }} />}
+          {picking === 'partner' && !tbd && <ShiftDayCalendar value={f.partner_date} shift={partner?.shift} needsPartner excludeDate={f.my_date} testId="trade-request-partner-date-calendar" onChange={(d) => { setF({ ...f, partner_date: d }); setPicking(null); }} />}
           <div className="space-y-1.5"><Label>Note (optional)</Label><Textarea rows={2} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} data-testid="trade-request-notes" /></div>
           <DialogFooter><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !ready} data-testid="trade-request-submit">{editing ? 'Save & resend to coworker' : 'Send to coworker'}</Button></DialogFooter>
         </form>

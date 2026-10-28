@@ -23,11 +23,11 @@ export const ShiftDayButton = ({ value, placeholder, active, onClick, testId }) 
 };
 
 // Large inline calendar, color-coded by shift; only future days where `shift` works are selectable.
-export const ShiftDayCalendar = ({ value, onChange, shift, needsPartner = false, testId }) => {
+export const ShiftDayCalendar = ({ value, onChange, shift, needsPartner = false, excludeDate = null, testId }) => {
   const { getShiftForDate, getTodayDate } = useTimezone();
   const today = getTodayDate ? getTodayDate() : toStr(new Date());
   const shiftOf = (d) => getShiftForDate(toStr(d));
-  const disabled = (d) => toStr(d) <= today || (shift ? shiftOf(d) !== shift : needsPartner);
+  const disabled = (d) => toStr(d) <= today || toStr(d) === excludeDate || (shift ? shiftOf(d) !== shift : needsPartner);
   const selected = value ? new Date(value + 'T00:00:00') : undefined;
   return (
     <div className="rounded-lg border bg-card/60 p-2" data-testid={testId}>

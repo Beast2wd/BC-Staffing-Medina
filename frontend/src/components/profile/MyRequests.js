@@ -28,7 +28,7 @@ export const MyRequests = ({ profile, api, reload, onEdit }) => {
       ))}
       {mine.map(r => (
         <div key={r.id} className="flex flex-col gap-2 rounded-xl border border-amber-500/40 bg-amber-500/5 p-3 sm:flex-row sm:items-center sm:justify-between" data-testid={`my-request-${r.id}`}>
-          <div className="flex items-start gap-2"><Hourglass className="mt-0.5 h-4 w-4 text-amber-400" /><div><p className="text-sm font-medium">{r.type === 'leave' ? `${r.leave_type[0].toUpperCase()}${r.leave_type.slice(1)} request` : `Shift trade with ${who(r.partner_rank, r.partner_name)}`} <StatusBadge status={r.status} /></p><p className="text-xs text-muted-foreground">{describe(r)}{r.type === 'trade' && r.status === 'pending_coworker' ? ` · waiting on ${who(r.partner_rank, r.partner_name)}` : ''}{r.status === 'denied' && r.decision_note ? ` · “${r.decision_note}”` : ''}</p></div></div>
+          <div className="flex items-start gap-2"><Hourglass className="mt-0.5 h-4 w-4 text-amber-400" /><div><div className="text-sm font-medium">{r.type === 'leave' ? `${r.leave_type[0].toUpperCase()}${r.leave_type.slice(1)} request` : `Shift trade with ${who(r.partner_rank, r.partner_name)}`} <StatusBadge status={r.status} /></div><p className="text-xs text-muted-foreground">{describe(r)}{r.type === 'trade' && r.status === 'pending_coworker' ? ` · waiting on ${who(r.partner_rank, r.partner_name)}` : ''}{r.notes ? ` · note: “${r.notes}”` : ''}{r.status === 'denied' && r.decision_note ? ` · denied: “${r.decision_note}”` : ''}</p></div></div>
           <div className="flex flex-wrap gap-1.5">
             {bc && r.type === 'trade' && r.status === 'pending' && <Button size="sm" className="h-8 bg-emerald-600 hover:bg-emerald-500" onClick={() => act(r.id, 'approve', 'Trade approved')} data-testid={`request-self-approve-${r.id}`}><ShieldCheck className="mr-1 h-3.5 w-3.5" /> Approve</Button>}
             {r.type === 'trade' && onEdit && <Button size="sm" variant="outline" className="h-8" onClick={() => onEdit(r)} data-testid={`request-edit-${r.id}`}><Pencil className="mr-1 h-3.5 w-3.5" /> {r.status === 'denied' ? 'Reopen & resubmit' : 'Edit'}</Button>}
@@ -64,7 +64,7 @@ const TbdPayback = ({ t, api, reload }) => {
           {!prop && <Button size="sm" variant="outline" className="h-8" onClick={() => setOpen(o => !o)} data-testid={`payback-propose-${t.id}`}><CalendarClock className="mr-1 h-3.5 w-3.5" /> {open ? 'Close' : 'Propose a day'}</Button>}
         </div>
       </div>
-      {open && !prop && <ShiftDayCalendar value="" shift={t.partner_shift} testId={`payback-calendar-${t.id}`} onChange={(d) => post('payback-date', `Proposed ${fmtDate(d)} — waiting on ${other}`, { date: d })} />}
+      {open && !prop && <ShiftDayCalendar value="" shift={t.partner_shift} excludeDate={t.my_date} testId={`payback-calendar-${t.id}`} onChange={(d) => post('payback-date', `Proposed ${fmtDate(d)} — waiting on ${other}`, { date: d })} />}
     </div>
   );
 };

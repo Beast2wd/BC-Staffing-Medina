@@ -29,7 +29,7 @@ export const ShiftTradeTab = () => {
           {rows.map(r => (
             <div key={r.id} className="flex flex-col gap-2 rounded-lg border border-border bg-background/60 p-3 sm:flex-row sm:items-center sm:justify-between" data-testid={`request-row-${r.id}`}>
               <div>
-                <p className="font-medium">{who(r.requester_rank, r.requester_name)} ⇄ {who(r.partner_rank, r.partner_name)} <StatusBadge status={r.status} /></p>
+                <div className="font-medium">{who(r.requester_rank, r.requester_name)} ⇄ {who(r.partner_rank, r.partner_name)} <StatusBadge status={r.status} /></div>
                 <p className="text-sm text-muted-foreground">{describe(r)}{r.notes ? ` — “${r.notes}”` : ''}</p>
                 <p className="text-xs text-muted-foreground">Requested {fmtDate(r.created_at?.slice(0, 10))}{r.partner_accepted_at ? ` · accepted by ${r.partner_name} ${fmtDate(r.partner_accepted_at.slice(0, 10))}` : ''}{r.decided_by ? ` · ${r.status} by ${r.decided_by}` : ''}{r.decision_note ? ` — “${r.decision_note}”` : ''}</p>
               </div>

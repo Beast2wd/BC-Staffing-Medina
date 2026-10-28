@@ -1,0 +1,40 @@
+{
+  "summary": "Frontend E2E (Playwright, desktop 1920x1080) of iter83 features: TBD trade request (Dana->Mike, Dec 27/28 + TBD), Mike accept, Lt Pat approve on Leave Mgmt > Shift Trade, TBD payback propose (Mike, inline calendar, A days only) / confirm (Dana) -> Jan 2 leg appears in Approved list, Deputy Chief Day of Staffing 2027-01-02 shows Mike 'off, trade (Firefighter Dana Ortiz covering)' and Dana 'Trade for Engineer Mike Chen'; Edit pending trade (prefill, 'Reopen trade request' title, 'Save & resend to coworker'); Reopen approved trade from ShiftTradePage (amber trade-reopen-warning, change partner date Jan2->Jan3, leg leaves Approved list, card shows AWAITING COWORKER) and the Reopen link on /profile UpcomingCard opens the same dialog with warning; Denied flow (Lt denies with note -> Dana card DENIED + note + 'Reopen & resubmit', no Cancel -> resubmit returns to AWAITING COWORKER). All created data cleaned up (cancelled / admin reversed). All requested flows work. One real logic bug: the payback day can be the same day as the trade's my_date. A few minor UI/console issues are listed below.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/requests/{id}/payback-date (and POST /requests/trade, PUT /requests/{id})", "issue": "No check that payback/partner_date != my_date. Reproduced twice in the UI: Mike proposed Dec 27 (the same day he already works for Dana), Dana confirmed, and the trade was approved with both legs on Dec 27. Both members then 'work for each other' on the same day, which is meaningless. There is also no check for a clash with the members' other approved trades on that day."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "TbdPayback calendar (MyRequests.js) / ShiftDayCalendar", "issue": "Outside-month days are enabled and clickable (Dec 27/28 show in the January view). The trade's own my_date can be picked as the payback day. The calendar should disable value===t.my_date (and the partner calendar should disable f.my_date).", "selector": "[data-testid=payback-calendar-<id>] button[name=day]", "priority": "MEDIUM"},
+      {"component": "ShiftTradePage approved list", "issue": "React duplicate-key warning when both legs share a date. The upcoming id is `${trade_id}:${date}` (profile_routes.py line 98), so it is not unique when my_date == partner_date. This is a side effect of the bug above.", "selector": "[data-testid^=shift-trade-item-]", "priority": "LOW"},
+      {"component": "MyRequests my-request card", "issue": "The requester's own trade note is never shown, because describe() omits notes. After editing the note the card text is unchanged, so the user can't see the edit took effect. The coworker card and the Lt row do show the note.", "selector": "[data-testid^=my-request-]", "priority": "LOW"},
+      {"component": "StatusBadge inside <p> (MyRequests.js line 31, ShiftTradeTab.js)", "issue": "Console error 'In HTML, <div> cannot be a descendant of <p>' (hydration warning) on /personnel/shift-trade, /profile and /battalion-chief/leave?tab=trade. Badge renders a div. Change the wrapping <p> to a <div> or render Badge as a span.", "selector": "[data-testid^=request-status-]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Personnel > Shift Trade", "issues": ["Denied requests (including old denied sick requests) stay in 'My requests' indefinitely with an hourglass icon and no dismiss action, which clutters the list", "Names render as 'Battalion Chief Chief Sam Hill' (rank + name that already contains 'Chief'). This is test data, but who() could dedupe"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter83_tbd_reopen.py"],
+  "action_items": [
+    "Reject a payback/partner date equal to my_date in propose_payback_date and validated_trade (consider rejecting clashes with existing approved trades for either member too); disable that day in the TbdPayback and partner ShiftDayCalendar",
+    "Show the requester's own note on my-request cards (e.g. append “notes” in MyRequests description)",
+    "Fix the p>div nesting for StatusBadge in MyRequests and ShiftTradeTab",
+    "Optional: let users dismiss old denied requests or auto-hide them"
+  ],
+  "critical_code_review_comments": [
+    "requests_routes.py propose_payback_date: only checks the shift letter. There is no same-day check against my_date and no double-booking check",
+    "profile_routes.py upcoming trades id `${id}:${date}` collides when the dates are equal",
+    "TradeRequestDialog: when TBD is unticked during edit, the partner date stays empty until picked (fine). The ready check handles it"
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "skipped (frontend only)", "frontend": "~92% (all 6 requested flows pass; 1 validation bug + 3 minor UI/console issues)"},
+  "seed_data_creation": "None persisted. Temporary trades 926370fe, f3d41cc7 were reversed via admin; bb8385c4, f0fdb864, 2a893cd9 were cancelled. Dana's state is back to the original 6 approved legs (11/24, 11/27, 12/03, 12/09, 12/15, 12/21).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login helper: POST /api/auth/login via page.request and set localStorage 'token' (urllib is blocked with a 403). Calendar day selection: use filter(has_text=re.compile(r'^2$')), because outside-month days (27, 28) match has_text='2'. From Oct 2026, the January 2027 view is 3x button[name=next-month]. Lt trade tab is /battalion-chief/leave?tab=trade with request-row-/request-note-/request-deny-/request-approve-<id>, and trade-filter-all shows decided rows. Day of Staffing tags: traded-off-tag-<personnelId>. Mike personnel id eedb2f48-004a-4c22-b366-dbc0be7d2c36.",
+  "rca of the issue": "Same-day payback: the TbdPayback ShiftDayCalendar only restricts by the shift letter, and the backend propose_payback_date only calls check_dates + check_works_that_day. Repro: create a TBD trade with my_date D, accept, approve, propose D as the payback, confirm. The trade ends up with my_date == partner_date. Fix: in the backend, raise 400 when body.date == r['my_date'] (and in validated_trade when partner_date == my_date). In the frontend, pass a disabled date to ShiftDayCalendar."
+}

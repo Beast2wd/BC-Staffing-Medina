@@ -165,6 +165,8 @@ async def validated_trade(data: TradeRequestIn, me: dict, current_user: dict) ->
         raise HTTPException(status_code=404, detail="Coworker not found")
     await check_works_that_day(me, data.my_date, current_user)
     if data.partner_date:
+        if data.partner_date == data.my_date:
+            raise HTTPException(status_code=400, detail="The payback day must be a different day than the shift being covered")
         await check_works_that_day(partner, data.partner_date, current_user)
     return partner
 
@@ -226,6 +228,8 @@ async def propose_payback_date(request_id: str, body: PaybackDateIn, current_use
     if r["type"] != "trade" or not side or r["status"] != "approved" or r.get("partner_date"):
         raise HTTPException(status_code=400, detail="Only an approved trade with a TBD payback day can be scheduled")
     check_dates(body.date)
+    if body.date == r["my_date"]:
+        raise HTTPException(status_code=400, detail="The payback day must be a different day than the shift being covered")
     partner = await db.personnel.find_one(add_tenant_to_query({"id": r["partner_personnel_id"]}, current_user), {"_id": 0})
     await check_works_that_day(partner, body.date, current_user)
     prop = {"date": body.date, "by_personnel_id": me["id"], "by_name": f"{me.get('rank') or ''} {me['name']}".strip(), "at": now_iso()}

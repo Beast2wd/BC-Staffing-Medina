@@ -1699,3 +1699,9 @@ NOTE: auth changes require integration_expert playbook first.
 - can_self_approve(user): role battalion_chief or admin. Profile /me returns can_self_approve_trades.
 - POST /requests/{id}/accept body {approve: true} → accept + approve in one step (403 for non-BC, checked before accepting). Approval logic refactored to _approve(r, note, user).
 - MyRequests: BC sees "Accept & approve" on incoming trades (trade-accept-approve-<id>) and "Approve" on their own pending trade (request-self-approve-<id>).
+
+## 2026-06 — Reopen/edit trade requests + TBD payback day (testing agent iteration_76 pass + follow-up fixes; backend tests/test_iter83_tbd_reopen.py pass)
+- TradeRequestIn.partner_date optional (None = TBD). "I don't know the payback day yet (TBD)" checkbox in dialog (trade-request-tbd). TBD shown everywhere ("works TBD"); payback tally counts only the covered leg until a day is set; profile upcoming shows "Payback day TBD"; PDF sorts TBD last.
+- PUT /requests/{id} (edit_trade): requester only; statuses pending_coworker/pending/denied/approved → resets to pending_coworker, clears acceptance/decision; approved → shift_trades status "reopened" (off roster), officers notified. UI: Edit / "Reopen & resubmit" on my-request cards (request-edit-<id>), "Reopen" on approved trades (reopen-trade-<id>) on ShiftTradePage + Profile UpcomingCard; dialog edit mode with amber warning for approved.
+- TBD payback: POST /requests/{id}/payback-date {date} (either member proposes; must be partner's shift day, ≠ my_date, future) → POST /requests/{id}/payback-date/confirm|decline by the other member → partner_date set on member_requests + shift_trades, officers notified. Profile returns tbd_trades (with partner_shift, i_requested, payback_proposal). UI: TbdPayback card in MyRequests (payback-propose/confirm/decline-<id>, inline ShiftDayCalendar with excludeDate).
+- Profile requests now include denied (last 60 days) so they can be reopened.
