@@ -254,12 +254,14 @@ async def trades_for_day(date: str, current_user: dict = Depends(get_current_use
     """Approved trades touching one date: who is working for whom (used by worksheet remarks, apparatus assignments, on-duty views)."""
     trades = await db.shift_trades.find(add_tenant_to_query({"status": "approved", "$or": [{"my_date": date}, {"partner_date": date}]}, current_user), {"_id": 0, "tenant_id": 0}).to_list(200)
     ids = {t["requester_personnel_id"] for t in trades} | {t["partner_personnel_id"] for t in trades}
-    people = {p["id"]: p for p in await db.personnel.find(add_tenant_to_query({"id": {"$in": list(ids)}}, current_user), {"_id": 0, "id": 1, "name": 1, "rank": 1, "shift": 1, "station_id": 1}).to_list(500)}
+    people = {p["id"]: p for p in await db.personnel.find(add_tenant_to_query({"id": {"$in": list(ids)}, "is_active": {"$ne": False}}, current_user), {"_id": 0, "id": 1, "name": 1, "rank": 1, "shift": 1, "station_id": 1}).to_list(500)}
     out = []
     for t in trades:
         # my_date: requester is off, partner works in their place · partner_date: the reverse
         off_id, work_id = (t["requester_personnel_id"], t["partner_personnel_id"]) if t["my_date"] == date else (t["partner_personnel_id"], t["requester_personnel_id"])
-        off, work = people.get(off_id) or {}, people.get(work_id) or {}
+        if off_id not in people or work_id not in people:
+            continue  # a member was removed — trade no longer staffs anyone
+        off, work = people[off_id], people[work_id]
         out.append({"trade_id": t["id"], "date": date, "off_personnel_id": off_id, "off_name": off.get("name") or (t["requester_name"] if off_id == t["requester_personnel_id"] else t["partner_name"]), "off_rank": off.get("rank", ""),
                     "working_personnel_id": work_id, "working_name": work.get("name") or (t["partner_name"] if work_id == t["partner_personnel_id"] else t["requester_name"]), "working_rank": work.get("rank", ""), "working_home_shift": work.get("shift"),
                     "station_id": off.get("station_id"), "shift": off.get("shift"), "approved_by": t.get("approved_by")})

@@ -558,6 +558,8 @@ export const ApparatusPage = () => {
                               type="checkbox"
                               checked={assignedPersonnel.includes(person.id)}
                               onChange={(e) => handlePersonnelToggle(person.id, e.target.checked)}
+                              disabled={person.isTradedOff}
+                              title={person.isTradedOff ? 'Off today — shift trade' : ''}
                               className="rounded"
                             />
                             <span className={`text-sm flex-1 ${
@@ -633,7 +635,7 @@ export const ApparatusPage = () => {
               </TableHeader>
               <TableBody>
                 {stations.filter(station => {
-                  const crew = getStationPersonnel(station.id);
+                  const crew = getStationPersonnel(station.id).filter(p => !p.isTradedOff);
                   const below = station.minimum_staffing && crew.length < station.minimum_staffing;
                   const q = tableQuery.trim().toLowerCase();
                   const hit = !q || String(station.station_number).includes(q) || (station.name || '').toLowerCase().includes(q) || crew.some(p => `${p.rank} ${p.name}`.toLowerCase().includes(q));
@@ -641,7 +643,7 @@ export const ApparatusPage = () => {
                 }).map(station => {
                   const stationAssignments = assignments.filter(a => a.station_id === station.id);
                   const stationApparatus = station.apparatus || [];
-                  const crew = getStationPersonnel(station.id);
+                  const crew = getStationPersonnel(station.id).filter(p => !p.isTradedOff);
                   const below = station.minimum_staffing && crew.length < station.minimum_staffing;
                   const assignedCount = new Set(stationAssignments.flatMap(a => a.personnel_ids || [])).size;
                   const collapsed = tableCollapsed.has(station.id) && !tableQuery.trim();
@@ -774,6 +776,8 @@ export const ApparatusPage = () => {
                         type="checkbox"
                         checked={assignedPersonnel.includes(person.id)}
                         onChange={(e) => handlePersonnelToggle(person.id, e.target.checked)}
+                        disabled={person.isTradedOff}
+                        title={person.isTradedOff ? 'Off today — shift trade' : ''}
                         className="rounded"
                         data-testid={`checkbox-${person.id}`}
                       />

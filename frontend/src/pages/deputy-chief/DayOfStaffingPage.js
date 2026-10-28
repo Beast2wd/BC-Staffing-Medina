@@ -212,7 +212,7 @@ export const DayOfStaffingPage = () => {
         volunteers: stationVolunteers,
         partTime: stationPartTime,
         apparatus: apparatusData,
-        totalAssigned: stationPersonnel.length + stationVolunteers.length + stationPartTime.length,
+        totalAssigned: stationPersonnel.filter(p => !p.isTradedOff).length + stationVolunteers.length + stationPartTime.length,
         minimumStaffing: station.minimum_staffing || 3
       };
     });
@@ -429,10 +429,10 @@ export const DayOfStaffingPage = () => {
                         stationPersonnel.map(person => {
                           const drag = { personnelId: person.id, fromStationId: station.id, label: `${person.rank} ${person.name}`.trim(), fillIn: person.fillIn || null };
                           return (
-                          <PersonContextMenu key={person.id} enabled={canEdit} drag={drag} stationId={station.id} stations={stations} stationNumber={stationNumber} onMove={(target) => handleDrop(drag, target)}>
+                          <PersonContextMenu key={person.id} enabled={canEdit && !person.isTradedOff} drag={drag} stationId={station.id} stations={stations} stationNumber={stationNumber} onMove={(target) => handleDrop(drag, target)}>
                           <span 
-                            {...tileProps(drag)}
-                            className={`text-xs px-2 py-1 rounded border inline-flex items-center gap-1 ${canEdit ? 'cursor-grab active:cursor-grabbing' : ''} ${dragging?.personnelId === person.id ? 'opacity-40' : ''} ${
+                            {...(!person.isTradedOff ? tileProps(drag) : {})}
+                            className={`text-xs px-2 py-1 rounded border inline-flex items-center gap-1 ${canEdit && !person.isTradedOff ? 'cursor-grab active:cursor-grabbing' : ''} ${person.isTradedOff ? 'opacity-60' : ''} ${dragging?.personnelId === person.id ? 'opacity-40' : ''} ${
                               person.isFillIn ? 'bg-teal-500/15 border-teal-500/50 text-teal-700 dark:text-teal-300' :
                               person.rank === 'Captain' ? 'bg-yellow-500/10 border-yellow-500/50 text-yellow-500' :
                               person.rank === 'Lieutenant' ? 'bg-yellow-500/10 border-yellow-500/50 text-yellow-500' :

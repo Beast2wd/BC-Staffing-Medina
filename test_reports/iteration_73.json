@@ -1,0 +1,40 @@
+{
+  "summary": "Tested the Personnel > Shift Trade page, rank labels everywhere trades are shown, and the new behaviour where the off member stays on the roster. Backend: the new test_iter80_trade_ranks.py passes 6/6. Regression tests test_iter77 and test_iter79 pass 4/4. UI (Playwright, desktop): the nav item shows for firefighter 1234, admin and linked members. The unlinked account sees the warning and no request button. The partner dropdown puts rank first. Pending, incoming and approved trades show ranks. Leave Management > Shift Trade rows and descriptions show ranks. On 2026-11-15, the Remarks tab, Apparatus dialog, Day of Staffing and On Duty all keep the off member A on the roster with the trade tag, and show covering member B with 'Trade for Firefighter A'. All requested behaviour works. One staffing-count side effect was found: the off member is now counted as on duty.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/requests/trades/day", "issue": "Does not filter out deactivated personnel. Approved trades of deleted (soft-deleted) members still come back, e.g. leftover 'Trade Alpha/Trade Bravo' on 2026-11-09 and 'Trader Ann/Trader Bob' on 2026-11-17 from earlier test runs. The inactive covering member can then appear as a 'Trade for' ghost on Day of Staffing, On Duty and Apparatus, and in Remarks. Personnel delete does not void or reverse that member's open or approved trades."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "DayOfStaffingPage stationData totalAssigned", "issue": "The off member (isTradedOff) still counts toward totalAssigned. Station 10 on 2026-11-15 showed '5 assigned' (green, min 5) and Total Assigned 5, while the Daily Worksheet showed 4 personnel for the same station. A is off and B covers, so the off member is double-counted and a short station can look fully staffed.", "selector": "Station card badge '{n} assigned'", "priority": "HIGH"},
+      {"component": "ApparatusPage station table crew count / below-min", "issue": "crew = getStationPersonnel() includes the traded-off member. The Station 10 header showed '5 / 5' (same inflation as above), and the 'Below min' filter misses short stations.", "selector": "assignment-station-<id>", "priority": "HIGH"},
+      {"component": "ApparatusPage add/edit dialog", "issue": "The traded-off member still has an enabled checkbox (checkbox-<A id>), so an officer can seat someone who is off on an apparatus. It should be disabled or show a warning. The same applies to Day of Staffing drag-and-drop and the On Duty 'Not Assigned' pool.", "selector": "checkbox-<personnel id>", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Leave Management > Shift Trade row", "issues": ["The 'accepted by <partner_name>' line is the only trade text without a rank (e.g. 'accepted by TEST_UIBravo'); everything else uses Rank Name."]},
+      {"screen": "TradeRequestDialog", "issues": ["Date fields use the browser's native <input type=date> instead of the shadcn Calendar/Popover date picker."]},
+      {"screen": "On Duty", "issues": ["The traded-off member shows in the 'Not Assigned to Apparatus' pool and looks the same as available crew. Only the small teal tag tells them apart; consider muting or striking through the card."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter80_trade_ranks.py", "/app/backend/tests/seed_iter80_ui_trade.py", "/app/test_reports/pytest/pytest_iter80.xml"],
+  "action_items": [
+    "Leave traded-off members (isTradedOff) out of staffing counts: DayOfStaffingPage totalAssigned (line ~215) and ApparatusPage crew.length / below-min (lines ~636-645). Check any other count built from markTradedOff output.",
+    "Stop traded-off members from being seated on an apparatus (disable the checkbox in the Apparatus dialogs, block it on Day of Staffing drag-and-drop), or at least show a warning.",
+    "In trades_for_day (and the roster pages), skip trades whose off or working personnel are inactive. Optionally void open/approved trades when a member is deleted.",
+    "Optional: show the rank in the 'accepted by' line in ShiftTradeTab."
+  ],
+  "critical_code_review_comments": [
+    "approve_request: the shift_trades doc does not store requester_rank/partner_rank. attach_ranks adds the current rank when it is read, which works but has no fallback if the personnel record is gone.",
+    "useDayTrades swallows errors silently (setTrades([])); there is no error or loading state.",
+    "Personnel DELETE is a soft delete (is_active=False). Test helpers that 'clean up' leave approved trades for inactive members, which then pollute future dates."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter80_trade_ranks.py", "/app/backend/tests/seed_iter80_ui_trade.py"],
+  "success_rate": {"backend": "100% (10/10 incl. regression)", "frontend": "100% of requested flows; 2 count-related side-effect bugs found"},
+  "seed_data_creation": "seed_iter80_ui_trade.py created TEST_UIAlpha (Firefighter, A shift, Sta 10) and TEST_UIBravo (Engineer, B shift, Sta 10), an approved trade on 2026-11-15/17 and a pending trade on 11-21/23. All were cleaned up: trade reversed, pending trade denied, personnel deleted (soft). test_iter80 creates and cleans its own TEST_Alpha80/TEST_Bravo80 and restores trade_payback_tracking.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Shift rotation reference: 2026-03-24 is C shift day 1, pattern CCAABB (2026-11-15 = A shift, 11-17 = B shift). The worksheet date can be forced with sessionStorage 'staffing_selected_date'. Admin 100001 is a super admin and lands on the portal after login, so go to /dashboard directly. Use 'python seed_iter80_ui_trade.py seed|clean' to rebuild the UI scenario; linked test users get password trade123 with must_change_password=False."
+}
