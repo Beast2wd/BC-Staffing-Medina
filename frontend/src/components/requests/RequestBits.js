@@ -3,10 +3,11 @@ import { Check, X, Undo2 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Badge } from '../ui/badge';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { toast } from 'sonner';
 
 export const STATUS_STYLE = { pending: 'bg-amber-500 text-black', pending_coworker: 'bg-sky-600', approved: 'bg-emerald-600', denied: 'bg-red-600', declined: 'bg-red-600', cancelled: 'bg-zinc-600', reversed: 'bg-zinc-600' };
-export const STATUS_LABEL = { pending: 'Awaiting officer', pending_coworker: 'Awaiting coworker', approved: 'Approved', denied: 'Denied', declined: 'Declined by coworker', cancelled: 'Cancelled', reversed: 'Reversed' };
+export const STATUS_LABEL = { pending: 'Awaiting approval', pending_coworker: 'Awaiting coworker', approved: 'Approved', denied: 'Denied', declined: 'Declined by coworker', cancelled: 'Cancelled', reversed: 'Reversed' };
 export const fmtDate = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : '';
 export const fmtOrTbd = (d) => d ? fmtDate(d) : 'TBD';
 export const who = (rank, name) => [rank, name].filter(Boolean).join(' ');
@@ -79,3 +80,25 @@ export const DecisionButtons = ({ r, api, onDone, canDecide, days = null }) => {
 };
 
 export const StatusBadge = ({ status }) => <Badge className={`${STATUS_STYLE[status] || 'bg-zinc-600'} text-[10px] uppercase`} data-testid={`request-status-${status}`}>{STATUS_LABEL[status] || status}</Badge>;
+
+// Switch a benefit-time request between vacation / holiday / sick in place (member while pending, BC also after approval).
+export const LeaveTypeSwitch = ({ r, api, onDone, canSwitch }) => {
+  const [busy, setBusy] = useState(false);
+  if (r.type !== 'leave' || !canSwitch || !['pending', 'approved'].includes(r.status)) return null;
+  const change = async (v) => {
+    if (v === r.leave_type) return;
+    setBusy(true);
+    try {
+      const res = await api.post(`/requests/${r.id}/type`, { leave_type: v });
+      toast.success(`Switched to ${v}`);
+      if (res.data?.balance_warning) toast.warning(res.data.balance_warning);
+      onDone?.();
+    } catch (e) { toast.error(e.response?.data?.detail || 'Could not switch type'); } finally { setBusy(false); }
+  };
+  return (
+    <Select value={r.leave_type} onValueChange={change} disabled={busy}>
+      <SelectTrigger className="h-7 w-[7.5rem] text-xs capitalize" data-testid={`request-type-switch-${r.id}`} aria-label="Change leave type"><SelectValue /></SelectTrigger>
+      <SelectContent>{['vacation', 'holiday', 'sick'].map(t => <SelectItem key={t} value={t} className="capitalize" data-testid={`request-type-option-${r.id}-${t}`}>{t}</SelectItem>)}</SelectContent>
+    </Select>
+  );
+};

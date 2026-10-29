@@ -499,6 +499,66 @@ def require_decider(r: dict, user: dict):
         raise HTTPException(status_code=403, detail="Lieutenant or above required")
 
 
+class LeaveTypeIn(BaseModel):
+    leave_type: str
+
+
+@router.post("/{request_id}/type")
+async def switch_leave_type(request_id: str, body: LeaveTypeIn, current_user: dict = Depends(get_current_user)):
+    """Switch a leave request between vacation / holiday / sick without a new request.
+    Member: while pending. Officer (can approve leave): while pending or approved (records are re-booked, balances adjust).
+    P-021: vacation & holiday may go negative; sick cannot — a switch to sick is blocked when the sick balance is short."""
+    r = await load_request(request_id, current_user)
+    if r["type"] != "leave":
+        raise HTTPException(status_code=400, detail="Only benefit-time requests have a leave type")
+    new = body.leave_type
+    if new not in LEAVE_TYPES:
+        raise HTTPException(status_code=400, detail="leave_type must be vacation, holiday or sick")
+    if new == r["leave_type"]:
+        return public(r)
+    officer = can_approve_leave(current_user)
+    me = await db.personnel.find_one(add_tenant_to_query({"payroll_number": current_user.get("payroll_number")}, current_user), {"_id": 0, "id": 1})
+    mine = bool(me) and me["id"] == r["requester_personnel_id"]
+    if not officer and not mine:
+        raise HTTPException(status_code=403, detail="Only the member or a Battalion Chief can change the leave type")
+    if r["status"] == "approved" and not officer:
+        raise HTTPException(status_code=403, detail="Once approved, only a Battalion Chief can switch the type")
+    if r["status"] not in ("pending", "approved"):
+        raise HTTPException(status_code=400, detail="Only a pending or approved request can be switched")
+    person = await db.personnel.find_one(add_tenant_to_query({"id": r["requester_personnel_id"]}, current_user), {"_id": 0})
+    hours = r.get("hours") or 0
+    balance = float((person or {}).get(f"{new}_current_balance", 0) or 0)
+    tenant = await db.tenants.find_one({"id": get_tenant_id(current_user)}, {"_id": 0, "settings": 1}) if get_tenant_id(current_user) else None
+    pto = ((tenant or {}).get("settings") or {}).get("pto_settings") or {}
+    allow_negative = False if new == "sick" else bool(pto.get(f"{new}_allow_negative", True))
+    if not allow_negative and balance - hours < 0:
+        raise HTTPException(status_code=400, detail=f"Not enough {new} time: {balance:g} hrs available, {hours:g} hrs needed. Per policy P-021 {new} time cannot go negative.")
+    warn = balance - hours < 0
+    old = r["leave_type"]
+    upd = {"leave_type": new, "type_changed_by": current_user["name"], "type_changed_at": now_iso(), "type_changed_from": old}
+    if r["status"] == "approved":
+        ids = r.get("leave_record_ids") or ([r["leave_record_id"]] if r.get("leave_record_id") else [])
+        for rid in ids:
+            if await db.leave_records.find_one(add_tenant_to_query({"id": rid}, current_user)):
+                await delete_leave_record(rid, current_user)
+        per_day = r.get("hours_per_day") or (hours / max(1, len(r.get("approved_days") or request_days(r))))
+        new_ids = []
+        for d in (r.get("approved_days") or request_days(r)):
+            rec = await create_leave_record(LeaveRecordCreate(personnel_id=r["requester_personnel_id"], leave_type=new, start_date=d, end_date=d, hours=per_day, status="approved", notes=(r.get("notes") or "") + f" (requested by member, approved by {r.get('decided_by') or current_user['name']}; switched from {old} by {current_user['name']})"), current_user)
+            new_ids.append(rec.id)
+        upd.update({"leave_record_ids": new_ids, "leave_record_id": new_ids[0] if new_ids else None})
+    await db.member_requests.update_one({"id": request_id}, {"$set": upd})
+    tid = get_tenant_id(current_user)
+    when = ", ".join(request_days(r)[:4])
+    if mine and not officer:
+        await notify_approvers(current_user, [UserRole.BATTALION_CHIEF, UserRole.ADMIN, UserRole.CAPTAIN, UserRole.LIEUTENANT], f"Request changed to {new} — {r['requester_name']}", f"{r['requester_name']} switched the {old} request for {when} to {new}.", "Review in Leave Management", "can_approve_leave")
+    else:
+        await create_notification_for_personnel(r["requester_personnel_id"], f"Benefit time switched to {new}", f"{current_user['name']} changed your {old} request for {when} to {new}{' (your balance is still adjusted)' if r['status'] == 'approved' else ''}.", "request", "/personnel/leave-request", "Open Leave Request", None, tid)
+    out = public(await db.member_requests.find_one({"id": request_id}))
+    out["balance_warning"] = f"{new.title()} balance will go negative ({balance - hours:g} hrs) — allowed by P-021, must be reimbursed." if warn else None
+    return out
+
+
 @router.post("/{request_id}/approve")
 async def approve_request(request_id: str, body: Decision, current_user: dict = Depends(require_role(OFFICERS))):
     r = await load_request(request_id, current_user)

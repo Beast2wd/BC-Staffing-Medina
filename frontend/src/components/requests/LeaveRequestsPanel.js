@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Button } from '../ui/button';
 import { useAuth } from '../../context/AuthContext';
-import { DecisionButtons, StatusBadge, ShiftGroups, describe, fmtDate, leaveDays, who } from './RequestBits';
+import { DecisionButtons, StatusBadge, ShiftGroups, LeaveTypeSwitch, describe, fmtDate, leaveDays, who } from './RequestBits';
 
 const FILTERS = [['pending', 'Pending'], ['approved', 'Approved'], ['denied', 'Denied'], ['all', 'All']];
 const shortDay = (d) => new Date(d + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -40,7 +40,11 @@ const RequestRow = ({ r, api, canDecide, onDone }) => {
         </div>
         {pending && days.length > 1 && canDecide && <p className="mt-1 text-[11px] text-muted-foreground">Untick a day to approve only part of the request — unticked days are denied.</p>}
       </div>
-      <DecisionButtons r={r} api={api} canDecide={canDecide} days={pending && days.length > 1 ? picked : null} onDone={onDone} />
+      <div className="flex flex-wrap items-center gap-2">
+        <DecisionButtons r={r} api={api} canDecide={canDecide} days={pending && days.length > 1 ? picked : null} onDone={onDone} />
+        {canDecide && ['pending', 'approved'].includes(r.status) && <span className="flex items-center gap-1 text-xs text-muted-foreground">Type <LeaveTypeSwitch r={r} api={api} canSwitch onDone={onDone} /></span>}
+        {r.type_changed_from && <span className="text-[11px] text-muted-foreground" data-testid={`request-type-changed-${r.id}`}>switched from {r.type_changed_from} by {r.type_changed_by}</span>}
+      </div>
     </div>
   );
 };

@@ -1720,3 +1720,8 @@ NOTE: auth changes require integration_expert playbook first.
 - annotate_leave_staffing → per-day day_staffing {date: {off, pending, over}}; off_count/pending_count/over_max are the worst day.
 - Decision.days → _approve(only_days): one leave_record per approved day, approved_days/denied_days/day_status, hours = approved total; reverse deletes all leave_record_ids. Notification "partly approved … Not approved: …".
 - UI: LeaveRequestDialog multi-select ShiftDayCalendar (multiple prop) with day chips; LeaveRequestsPanel: Pending · Approved · Denied · All tabs (leave-filter-<type>-<k>), RequestRow with DayChip checkboxes (request-day-check-<id>-<date>), DecisionButtons days prop ("Approve all N days" / "Approve n of N" / "Deny all"); reversed chips neutral. Request Calendar shows pending multi-day requests on every day.
+
+## 2026-06 — "Awaiting approval" label + in-place leave type switch (backend tests/test_iter86_switch_type.py pass; UI verified)
+- STATUS_LABEL pending → "Awaiting approval".
+- POST /requests/{id}/type {leave_type}: member while pending; officers (can_approve_leave) while pending or approved (approved → old leave_records deleted, re-created under new type → balances move). P-021 rule: vacation/holiday may go negative (balance_warning returned), sick cannot (400 when short). Records type_changed_from/by/at; notifications to the other party.
+- UI: LeaveTypeSwitch (request-type-switch-<id>) on member cards (pending) and officer rows (pending/approved); officer row shows "switched from X by Y".
