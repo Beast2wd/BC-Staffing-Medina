@@ -12,8 +12,8 @@ const shortDay = (d) => new Date(d + 'T00:00:00').toLocaleDateString(undefined, 
 // One day of a leave request: checkbox (pending, officer may untick to approve only some days) + staffing count for that shift day
 const DayChip = ({ r, d, checked, onToggle, editable }) => {
   const st = r.day_staffing?.[d];
-  const status = r.day_status?.[d];
-  const tone = status === 'approved' ? 'border-emerald-500/60 bg-emerald-500/10' : status === 'denied' ? 'border-red-500/60 bg-red-500/10 line-through opacity-70' : st?.over ? 'border-red-500/60 bg-red-500/10' : 'border-border bg-background/60';
+  const status = r.status === 'reversed' && r.day_status?.[d] === 'approved' ? 'reversed' : r.day_status?.[d];
+  const tone = status === 'approved' ? 'border-emerald-500/60 bg-emerald-500/10' : status === 'denied' ? 'border-red-500/60 bg-red-500/10 line-through opacity-70' : status === 'reversed' ? 'border-zinc-500/60 bg-zinc-500/10 opacity-70' : st?.over ? 'border-red-500/60 bg-red-500/10' : 'border-border bg-background/60';
   return (
     <label className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${tone} ${editable ? 'cursor-pointer' : ''}`} data-testid={`request-day-${r.id}-${d}`} data-day-status={status || (checked ? 'selected' : 'unselected')}>
       {editable && <input type="checkbox" className="h-3.5 w-3.5 rounded" checked={checked} onChange={onToggle} data-testid={`request-day-check-${r.id}-${d}`} />}

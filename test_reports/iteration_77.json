@@ -1,0 +1,30 @@
+{
+  "summary": "Frontend-only E2E of multi-day leave requests (iter85 features). All requested flows pass: member multi-select calendar dialog (chips, deselect, remove, 72 hrs total, 'Send request (3 days)', toast, my-request card text), officer partial approval (status filter tabs w/ counts, A Shift column, day chips w/ checkboxes + staffing, 'Approve all 3 days' -> 'Approve 2 of 3', 'Deny all', row moves to Approved, chips approved/denied with strike-through), member result (upcoming lists Jan 2 & Jan 8 only, bell 'Vacation partly approved ... Not approved: 2027-01-03'), Request Calendar pending entries on Dec 27 & Dec 28, Holiday 'Approve all 2 days', Denied/All tabs (sick tab: Denied 2 rows only denied; All 5), Reverse from Approved tab -> moves to All as REVERSED, Profile 'Request time off' opens same multi-day dialog, Shift Trade tab unaffected. Test data cleaned up (both requests reversed).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "LeaveRequestsPanel DayChip (reversed request)", "issue": "After a request is reversed, its day chips in the All tab still show 'APPROVED' (green) for the previously approved days because day_status is not cleared/overridden on reverse — confusing next to the REVERSED badge.", "selector": "[data-testid^='request-day-'][data-day-status='approved']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Leave request dialog calendar", "issues": ["Selected A-shift days are only distinguished by a red ring on an already-red tile; shift modifier classes override day_selected bg-primary, so selection is subtle. Consider a stronger selected fill/check mark."]},
+      {"screen": "Leave Request page balance (observation)", "issues": ["After approving 2 Jan-2027 vacation days, Dana's 2026 Vacation card still read '2 of 15 shifts used / 13 left' but 'Hours balance' dropped from -48.0 to -96.0. Days are in leave year 2027 so shift count may be correct, but hours balance seems to be deducted irrespective of leave year — verify intended."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter85_multiday_leave.py"],
+  "action_items": [
+    "(Low) On reverse, show reversed day chips as neutral/'reversed' instead of the old 'approved' day_status",
+    "(Low) Make selected days in multi-select ShiftDayCalendar more visually distinct",
+    "(Verify) Hours balance vs leave-year for next-year leave days"
+  ],
+  "critical_code_review_comments": [
+    "LeaveRequestsPanel non-pending tabs slice to 60 rows while counts show full total — All badge could exceed visible rows for large tenants",
+    "RequestRow uses key `${id}-${status}` so picked state resets on status change — good; but picked days are not reset if r.days changes while pending (edge)"
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "skipped (frontend only)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "Created and then reversed: vacation c38baf4c-2c1b-4be5-abe5-dbc950ea78ee (Dana, 2027-01-02/03/08, partially approved then reversed) and holiday 6850cd26-d125-4129-ab3f-cd3e3889b820 (Dana, 2026-12-27/28, approved then reversed by admin).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Browser date = 2026-10-29. rdp calendar: navigate via button[name=next-month], days via button[name=day] text. Holiday tab had another unrelated pending request (badge 1). Trade tab param is ?tab=trade (leave-tab-trade)."
+}

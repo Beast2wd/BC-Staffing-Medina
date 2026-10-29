@@ -70,7 +70,7 @@ export const ShiftDayCalendar = ({ value, onChange, shift, needsPartner = false,
           caption_label: 'text-base font-semibold', head_cell: 'text-muted-foreground flex-1 font-normal text-xs uppercase',
           cell: 'relative flex-1 p-0.5 text-center text-base',
           day: 'h-12 w-full p-0 font-medium rounded-md inline-flex items-center justify-center touch-manipulation hover:bg-accent aria-selected:opacity-100',
-          day_selected: 'ring-2 ring-primary bg-primary text-primary-foreground',
+          day_selected: 'ring-2 ring-offset-2 ring-offset-background ring-primary !bg-primary !text-primary-foreground shadow-md scale-105',
           day_disabled: 'text-muted-foreground opacity-35 cursor-not-allowed',
         }}
         onSelect={(d) => { if (multiple) onChange((d || []).map(toStr).sort()); else if (d) onChange(toStr(d)); }} />
