@@ -181,7 +181,7 @@ export const LeaveCalendarPage = () => {
       if (selectedLeaveType !== 'all' && r.leave_type !== selectedLeaveType) return;
       if (selectedShift !== 'all' && person?.shift !== selectedShift) return;
       if (selectedStation !== 'all' && person?.station_id !== selectedStation) return;
-      (byDate[r.start_date] ||= []).push({ ...r, person: person || { name: r.requester_name } });
+      (r.days?.length ? r.days : [r.start_date]).forEach(d => (byDate[d] ||= []).push({ ...r, person: person || { name: r.requester_name } }));
     });
     return byDate;
   }, [pendingRequests, personnelMap, selectedLeaveType, selectedShift, selectedStation]);

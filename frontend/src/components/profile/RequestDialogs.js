@@ -9,49 +9,51 @@ import { toast } from 'sonner';
 import { useTimezone } from '../../context/TimezoneContext';
 import { ShiftDayButton, ShiftDayCalendar } from '../requests/ShiftDayPicker';
 import { Checkbox } from '../ui/checkbox';
+import { fmtDate } from '../requests/RequestBits';
 
 // Member requests time off (vacation / holiday / sick); goes to Leave Management for a BC to approve.
 export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShift, initialType = 'vacation' }) => {
-  const blank = { leave_type: initialType, start_date: '', end_date: '', hours: 24, notes: '' };
+  const blank = { leave_type: initialType, days: [], hours: 24, notes: '' };
   const [f, setF] = useState(blank);
   const [busy, setBusy] = useState(false);
-  const [picking, setPicking] = useState(null);
   const [extraDays, setExtraDays] = useState([]);
   const remaining = balances?.[f.leave_type]?.remaining;
   // Non-shift days the member is scheduled to work (OT, fill-in, trade coverage) are selectable too
   useEffect(() => {
     if (!open) return;
-    setF({ ...blank, leave_type: initialType }); setPicking(null);
+    setF({ ...blank, leave_type: initialType });
     const from = new Date(); const to = new Date(); to.setFullYear(to.getFullYear() + 1);
     api.get('/requests/work-days', { params: { start: from.toISOString().slice(0, 10), end: to.toISOString().slice(0, 10) } }).then(r => setExtraDays(r.data.days || [])).catch(() => setExtraDays([]));
   }, [open, api, initialType]); // eslint-disable-line react-hooks/exhaustive-deps
-  const multi = Number(f.hours) > 24;
+  const total = Number(f.hours) * f.days.length;
   const submit = async (e) => {
     e.preventDefault(); setBusy(true);
-    try { await api.post('/requests/leave', { ...f, end_date: (multi && f.end_date) || f.start_date, hours: Number(f.hours) }); toast.success('Request sent to your Battalion Chief'); onDone(); onClose(); }
+    try { await api.post('/requests/leave', { leave_type: f.leave_type, days: f.days, hours: Number(f.hours), notes: f.notes }); toast.success(`Request for ${f.days.length} day${f.days.length > 1 ? 's' : ''} sent to your Battalion Chief`); onDone(); onClose(); }
     catch (err) { toast.error(err.response?.data?.detail || 'Could not send request'); } finally { setBusy(false); }
   };
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="sm:max-w-lg max-h-[92vh] overflow-y-auto" data-testid="leave-request-dialog">
         <form onSubmit={submit} className="space-y-4">
-          <DialogHeader><DialogTitle className="font-heading uppercase tracking-wide">Request time off</DialogTitle><DialogDescription>Your balance is only deducted once a Battalion Chief approves. You'll get a notification either way.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle className="font-heading uppercase tracking-wide">Request time off</DialogTitle><DialogDescription>Tap every shift day you want off — one request can cover several days. Your balance is only deducted once a Battalion Chief approves.</DialogDescription></DialogHeader>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5"><Label>Type</Label>
               <Select value={f.leave_type} onValueChange={(v) => setF({ ...f, leave_type: v })}><SelectTrigger data-testid="leave-request-type"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="vacation">Vacation</SelectItem><SelectItem value="holiday">Holiday</SelectItem><SelectItem value="sick">Sick</SelectItem></SelectContent></Select>
               {remaining != null && <p className="text-xs text-muted-foreground" data-testid="leave-request-remaining">{remaining} {f.leave_type} shifts remaining this year</p>}
             </div>
-            <div className="space-y-1.5"><Label>Hours</Label><Input type="number" min="1" step="1" value={f.hours} onChange={e => setF({ ...f, hours: e.target.value, end_date: Number(e.target.value) > 24 ? f.end_date : '' })} data-testid="leave-request-hours" /><p className="text-xs text-muted-foreground">More than 24 hrs lets you pick a last day.</p></div>
+            <div className="space-y-1.5"><Label>Hours per day</Label><Input type="number" min="1" step="1" value={f.hours} onChange={e => setF({ ...f, hours: e.target.value })} data-testid="leave-request-hours" /><p className="text-xs text-muted-foreground">24 = a full shift.</p></div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5"><Label>{multi ? 'First day' : 'Day off'}</Label><ShiftDayButton value={f.start_date} placeholder={myShift ? `${myShift} Shift day` : 'Pick a day'} active={picking === 'start'} onClick={() => setPicking(picking === 'start' ? null : 'start')} testId="leave-request-start" /></div>
-            {multi && <div className="space-y-1.5"><Label>Last day</Label><ShiftDayButton value={f.end_date} placeholder="Last day" disabled={!f.start_date} active={picking === 'end'} onClick={() => setPicking(picking === 'end' ? null : 'end')} testId="leave-request-end" /></div>}
+          <div className="space-y-1.5">
+            <Label>Days off {f.days.length > 0 && <span className="text-muted-foreground font-normal">· {f.days.length} day{f.days.length > 1 ? 's' : ''} · {total} hrs total</span>}</Label>
+            <div className="flex flex-wrap gap-1.5 min-h-[1.75rem]" data-testid="leave-request-days">
+              {f.days.length === 0 && <span className="text-xs text-muted-foreground">No days picked yet</span>}
+              {f.days.map(d => <span key={d} className="inline-flex items-center gap-1 rounded-full border border-primary/50 bg-primary/10 px-2 py-0.5 text-xs" data-testid={`leave-day-chip-${d}`}>{fmtDate(d)}<button type="button" aria-label={`Remove ${d}`} className="text-muted-foreground hover:text-foreground" onClick={() => setF({ ...f, days: f.days.filter(x => x !== d) })} data-testid={`leave-day-remove-${d}`}>×</button></span>)}
+            </div>
+            <ShiftDayCalendar multiple value={f.days} shift={myShift} extraDays={extraDays} testId="leave-request-calendar" note={myShift ? `Only your ${myShift} Shift days${extraDays.length ? ' and scheduled extra days' : ''} can be picked` : null} onChange={(days) => setF({ ...f, days })} />
           </div>
-          {picking === 'start' && <ShiftDayCalendar value={f.start_date} shift={myShift} extraDays={extraDays} testId="leave-request-start-calendar" note={myShift ? `Only your ${myShift} Shift days${extraDays.length ? ' and scheduled extra days' : ''} can be picked` : null} onChange={(d) => { setF({ ...f, start_date: d, end_date: f.end_date && f.end_date < d ? '' : f.end_date }); setPicking(null); }} />}
-          {picking === 'end' && <ShiftDayCalendar value={f.end_date} shift={myShift} extraDays={extraDays} minDate={f.start_date} testId="leave-request-end-calendar" onChange={(d) => { setF({ ...f, end_date: d }); setPicking(null); }} />}
           <div className="space-y-1.5"><Label>Note to the Chief (optional)</Label><Textarea rows={2} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} data-testid="leave-request-notes" /></div>
-          <DialogFooter><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !f.start_date} data-testid="leave-request-submit">Send request</Button></DialogFooter>
+          <DialogFooter><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !f.days.length} data-testid="leave-request-submit">Send request{f.days.length > 1 ? ` (${f.days.length} days)` : ''}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

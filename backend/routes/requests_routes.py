@@ -59,9 +59,10 @@ async def notify_approvers(user: dict, roles: List[str], title: str, message: st
 # ---------- models ----------
 class LeaveRequestIn(BaseModel):
     leave_type: str
-    start_date: str
-    end_date: str
-    hours: float = 24
+    days: Optional[List[str]] = None   # specific shift days (non-contiguous ok); preferred
+    start_date: Optional[str] = None   # legacy contiguous range
+    end_date: Optional[str] = None
+    hours: float = 24                  # hours per day
     notes: str = ""
 
 
@@ -78,6 +79,7 @@ class PaybackDateIn(BaseModel):
 
 class Decision(BaseModel):
     note: str = ""
+    days: Optional[List[str]] = None  # leave: approve only these days (the rest are denied)
 
 
 class ApproverFlag(BaseModel):
@@ -152,37 +154,52 @@ async def my_work_days(start: str, end: str, current_user: dict = Depends(get_cu
     return {"shift": me.get("shift"), "days": sorted(await scheduled_work_days(me["id"], current_user, start, end))}
 
 
-async def check_leave_days(me: dict, start: str, end: str, user: dict):
+async def check_leave_days(me: dict, days: List[str], user: dict):
     """Every requested day must be a scheduled work day: own shift day or an extra day (OT, fill-in, trade)."""
-    if not me.get("shift"):
+    if not me.get("shift") or not days:
         return
-    extra = await scheduled_work_days(me["id"], user, start, end)
-    d = datetime.strptime(start, "%Y-%m-%d").date()
-    last = datetime.strptime(end, "%Y-%m-%d").date()
-    while d <= last:
-        ds = d.isoformat()
+    extra = await scheduled_work_days(me["id"], user, min(days), max(days))
+    for ds in days:
         if ds not in extra and await shift_on(ds, user) != me["shift"]:
             raise HTTPException(status_code=400, detail=f"{ds} is not one of your scheduled work days ({me['shift']} Shift) — pick a day you're on duty")
+
+
+def request_days(r: dict) -> List[str]:
+    """Days covered by a leave request (older requests only have a start/end range)."""
+    if r.get("days"):
+        return r["days"]
+    d, last, out = datetime.strptime(r["start_date"], "%Y-%m-%d").date(), datetime.strptime(r["end_date"], "%Y-%m-%d").date(), []
+    while d <= last:
+        out.append(d.isoformat())
         d += timedelta(days=1)
+    return out
 
 
 @router.post("/leave")
 async def request_leave(data: LeaveRequestIn, current_user: dict = Depends(get_current_user)):
     if data.leave_type not in LEAVE_TYPES:
         raise HTTPException(status_code=400, detail="leave_type must be vacation, holiday or sick")
-    check_dates(data.start_date, data.end_date)
-    if data.end_date < data.start_date:
-        raise HTTPException(status_code=400, detail="End date is before start date")
     if data.hours <= 0:
         raise HTTPException(status_code=400, detail="Hours must be greater than zero")
+    if data.days:
+        days = sorted(set(data.days))
+    elif data.start_date and data.end_date:
+        if data.end_date < data.start_date:
+            raise HTTPException(status_code=400, detail="End date is before start date")
+        days = request_days({"start_date": data.start_date, "end_date": data.end_date})
+    else:
+        raise HTTPException(status_code=400, detail="Pick at least one day")
+    check_dates(*days)
     me = await my_person(current_user)
-    await check_leave_days(me, data.start_date, data.end_date, current_user)
+    await check_leave_days(me, days, current_user)
+    total = data.hours * len(days)
     doc = add_tenant_to_doc({"id": str(uuid.uuid4()), "type": "leave", "status": "pending", "requester_personnel_id": me["id"], "requester_name": me["name"], "requester_user_id": current_user["id"],
-                             "leave_type": data.leave_type, "start_date": data.start_date, "end_date": data.end_date, "hours": data.hours, "notes": data.notes.strip()[:500],
-                             "created_at": now_iso(), "decided_by": None, "decided_at": None, "decision_note": "", "leave_record_id": None}, current_user)
+                             "leave_type": data.leave_type, "days": days, "hours_per_day": data.hours, "start_date": days[0], "end_date": days[-1], "hours": total, "notes": data.notes.strip()[:500],
+                             "created_at": now_iso(), "decided_by": None, "decided_at": None, "decision_note": "", "leave_record_id": None, "leave_record_ids": [], "day_status": {}}, current_user)
     await db.member_requests.insert_one(doc)
+    when = ", ".join(days) if len(days) <= 4 else f"{len(days)} days ({days[0]} → {days[-1]})"
     await notify_approvers(current_user, [UserRole.BATTALION_CHIEF, UserRole.ADMIN, UserRole.CAPTAIN, UserRole.LIEUTENANT], f"{data.leave_type.title()} request — {me['name']}",
-                           f"{me['name']} requests {data.hours:g} hrs {data.leave_type} {data.start_date}" + (f" → {data.end_date}" if data.end_date != data.start_date else ""), "Review in Leave Management", "can_approve_leave")
+                           f"{me['name']} requests {data.leave_type} · {when} · {data.hours:g} hrs/day", "Review in Leave Management", "can_approve_leave")
     return public(doc)
 
 
@@ -386,17 +403,24 @@ async def annotate_leave_staffing(rows: List[dict], user: dict):
         return
     max_off = int((await tenant_settings(user)).get("max_off_per_shift") or 0)
     people = {p["id"]: p for p in await db.personnel.find(add_tenant_to_query({}, user), {"_id": 0, "id": 1, "shift": 1}).to_list(5000)}
-    dates = sorted({r["start_date"] for r in leave_rows})
+    dates = sorted({d for r in leave_rows for d in request_days(r)})
     approved = await db.leave_records.find(add_tenant_to_query({"status": "approved", "start_date": {"$in": dates}}, user), {"_id": 0, "personnel_id": 1, "start_date": 1}).to_list(5000)
-    pending = await db.member_requests.find(add_tenant_to_query({"type": "leave", "status": "pending", "start_date": {"$in": dates}}, user), {"_id": 0, "id": 1, "requester_personnel_id": 1, "start_date": 1}).to_list(5000)
+    pending = await db.member_requests.find(add_tenant_to_query({"type": "leave", "status": "pending", "start_date": {"$lte": dates[-1]}, "end_date": {"$gte": dates[0]}}, user), {"_id": 0, "id": 1, "requester_personnel_id": 1, "start_date": 1, "end_date": 1, "days": 1}).to_list(5000)
     for r in leave_rows:
         shift = (people.get(r["requester_personnel_id"]) or {}).get("shift")
         same = lambda pid: (people.get(pid) or {}).get("shift") == shift  # noqa: E731
         r["shift"] = shift
-        r["off_count"] = sum(1 for a in approved if a["start_date"] == r["start_date"] and same(a["personnel_id"]))
-        r["pending_count"] = sum(1 for p in pending if p["start_date"] == r["start_date"] and p["id"] != r["id"] and same(p["requester_personnel_id"]))
+        r["days"] = request_days(r)
         r["max_off"] = max_off
-        r["over_max"] = bool(max_off) and r["off_count"] >= max_off
+        per = {}
+        for d in r["days"]:
+            off = sum(1 for a in approved if a["start_date"] == d and same(a["personnel_id"]))
+            pend = sum(1 for p in pending if p["id"] != r["id"] and d in request_days(p) and same(p["requester_personnel_id"]))
+            per[d] = {"off": off, "pending": pend, "over": bool(max_off) and off >= max_off}
+        r["day_staffing"] = per
+        r["off_count"] = max((v["off"] for v in per.values()), default=0)
+        r["pending_count"] = max((v["pending"] for v in per.values()), default=0)
+        r["over_max"] = any(v["over"] for v in per.values())
 
 
 @router.get("")
@@ -481,7 +505,7 @@ async def approve_request(request_id: str, body: Decision, current_user: dict = 
     require_decider(r, current_user)
     if r["status"] != "pending":
         raise HTTPException(status_code=400, detail="Only a pending request can be approved" + (" — the coworker has not accepted yet" if r["status"] == "pending_coworker" else ""))
-    return await _approve(r, body.note, current_user)
+    return await _approve(r, body.note, current_user, body.days)
 
 
 def can_self_approve(user: dict) -> bool:
@@ -489,14 +513,26 @@ def can_self_approve(user: dict) -> bool:
     return bool(user.get("_is_super_admin")) or user.get("role") in (UserRole.BATTALION_CHIEF, UserRole.ADMIN)
 
 
-async def _approve(r: dict, note: str, current_user: dict):
+async def _approve(r: dict, note: str, current_user: dict, only_days: Optional[List[str]] = None):
     request_id = r["id"]
     upd = {"status": "approved", "decided_by": current_user["name"], "decided_at": now_iso(), "decision_note": note.strip()[:300]}
     tid = get_tenant_id(current_user)
     if r["type"] == "leave":
-        rec = await create_leave_record(LeaveRecordCreate(personnel_id=r["requester_personnel_id"], leave_type=r["leave_type"], start_date=r["start_date"], end_date=r["end_date"], hours=r["hours"], status="approved", notes=(r.get("notes") or "") + f" (requested by member, approved by {current_user['name']})"), current_user)
-        upd["leave_record_id"] = rec.id
-        await create_notification_for_personnel(r["requester_personnel_id"], f"{r['leave_type'].title()} approved", f"Your {r['hours']:g} hr {r['leave_type']} request for {r['start_date']} was approved by {current_user['name']}." + (f" Note: {note}" if note else ""), "request", "/profile", "Open my profile", None, tid)
+        days = request_days(r)
+        chosen = [d for d in days if d in set(only_days)] if only_days is not None else days
+        if not chosen:
+            raise HTTPException(status_code=400, detail="Pick at least one day to approve, or deny the request")
+        per_day = r.get("hours_per_day") or (r["hours"] / len(days))
+        ids = []
+        for d in chosen:
+            rec = await create_leave_record(LeaveRecordCreate(personnel_id=r["requester_personnel_id"], leave_type=r["leave_type"], start_date=d, end_date=d, hours=per_day, status="approved", notes=(r.get("notes") or "") + f" (requested by member, approved by {current_user['name']})"), current_user)
+            ids.append(rec.id)
+        denied = [d for d in days if d not in chosen]
+        upd.update({"leave_record_id": ids[0], "leave_record_ids": ids, "day_status": {d: ("approved" if d in chosen else "denied") for d in days}, "approved_days": chosen, "denied_days": denied, "hours": per_day * len(chosen)})
+        msg = f"Your {r['leave_type']} request was approved by {current_user['name']} for " + (", ".join(chosen) if len(chosen) <= 5 else f"{len(chosen)} days")
+        if denied:
+            msg += f". Not approved: {', '.join(denied)}"
+        await create_notification_for_personnel(r["requester_personnel_id"], f"{r['leave_type'].title()} {'partly ' if denied else ''}approved", msg + "." + (f" Note: {note}" if note else ""), "request", "/personnel/leave-request", "Open Leave Request", None, tid)
     else:
         trade = add_tenant_to_doc({"id": str(uuid.uuid4()), "request_id": r["id"], "status": "approved", "requester_personnel_id": r["requester_personnel_id"], "requester_name": r["requester_name"], "partner_personnel_id": r["partner_personnel_id"], "partner_name": r["partner_name"],
                                    "my_date": r["my_date"], "partner_date": r["partner_date"], "notes": r.get("notes", ""), "approved_by": current_user["name"], "approved_at": now_iso(), "created_at": now_iso()}, current_user)
@@ -517,7 +553,7 @@ async def deny_request(request_id: str, body: Decision, current_user: dict = Dep
     if r["status"] not in ("pending", "pending_coworker"):
         raise HTTPException(status_code=400, detail="Request already decided")
     await db.member_requests.update_one({"id": request_id}, {"$set": {"status": "denied", "decided_by": current_user["name"], "decided_at": now_iso(), "decision_note": body.note.strip()[:300]}})
-    what = f"{r['leave_type']} request for {r['start_date']}" if r["type"] == "leave" else f"shift trade with {r['partner_name']}"
+    what = f"{r['leave_type']} request for {', '.join(request_days(r)) if r.get('days') else r['start_date']}" if r["type"] == "leave" else f"shift trade with {r['partner_name']}"
     await create_notification_for_personnel(r["requester_personnel_id"], "Request denied", f"Your {what} was denied by {current_user['name']}." + (f" Note: {body.note}" if body.note else ""), "request", "/profile", "Open my profile", None, get_tenant_id(current_user))
     return public(await db.member_requests.find_one({"id": request_id}))
 
@@ -530,10 +566,11 @@ async def reverse_request(request_id: str, body: Decision, current_user: dict = 
     if r["status"] != "approved":
         raise HTTPException(status_code=400, detail="Only an approved request can be reversed")
     tid = get_tenant_id(current_user)
-    if r["type"] == "leave" and r.get("leave_record_id"):
-        if await db.leave_records.find_one(add_tenant_to_query({"id": r["leave_record_id"]}, current_user)):
-            await delete_leave_record(r["leave_record_id"], current_user)
-        msg = f"Your approved {r['leave_type']} for {r['start_date']} was reversed by {current_user['name']}; your balance has been restored."
+    if r["type"] == "leave" and (r.get("leave_record_ids") or r.get("leave_record_id")):
+        for rid in (r.get("leave_record_ids") or [r["leave_record_id"]]):
+            if await db.leave_records.find_one(add_tenant_to_query({"id": rid}, current_user)):
+                await delete_leave_record(rid, current_user)
+        msg = f"Your approved {r['leave_type']} for {', '.join(r.get('approved_days') or [r['start_date']])} was reversed by {current_user['name']}; your balance has been restored."
     elif r["type"] == "trade" and r.get("trade_id"):
         await db.shift_trades.update_one({"id": r["trade_id"]}, {"$set": {"status": "reversed", "reversed_by": current_user["name"], "reversed_at": now_iso()}})
         msg = f"The approved shift trade {r['requester_name']} ⇄ {r['partner_name']} was reversed by {current_user['name']}."

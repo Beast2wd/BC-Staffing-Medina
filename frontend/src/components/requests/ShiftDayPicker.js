@@ -45,7 +45,8 @@ export const ShiftDayButton = ({ value, placeholder, active, onClick, testId, di
 };
 
 // Large inline calendar, color-coded by shift; only future days where `shift` works (or listed extraDays) are selectable.
-export const ShiftDayCalendar = ({ value, onChange, shift, needsPartner = false, excludeDate = null, extraDays = [], minDate = null, testId, note }) => {
+// `multiple`: value is an array of ISO dates and onChange receives the full (sorted) array.
+export const ShiftDayCalendar = ({ value, onChange, shift, needsPartner = false, excludeDate = null, extraDays = [], minDate = null, multiple = false, testId, note }) => {
   const { getTodayDate } = useTimezone();
   const { shiftOf, modifiers, modifiersClassNames } = useShiftModifiers(extraDays);
   const today = getTodayDate ? getTodayDate() : toStr(new Date());
@@ -56,10 +57,12 @@ export const ShiftDayCalendar = ({ value, onChange, shift, needsPartner = false,
     if (extra.has(s)) return false;
     return shift ? shiftOf(d) !== shift : needsPartner;
   };
-  const selected = value ? new Date(value + 'T00:00:00') : undefined;
+  const toDate = (s) => new Date(s + 'T00:00:00');
+  const selected = multiple ? (value || []).map(toDate) : value ? toDate(value) : undefined;
+  const first = multiple ? (value || [])[0] : value;
   return (
     <div className="rounded-lg border bg-card/60 p-2" data-testid={testId}>
-      <Calendar mode="single" selected={selected} disabled={disabled} defaultMonth={selected}
+      <Calendar mode={multiple ? 'multiple' : 'single'} selected={selected} disabled={disabled} defaultMonth={first ? toDate(first) : undefined}
         modifiers={modifiers} modifiersClassNames={modifiersClassNames}
         className="p-2 w-full"
         classNames={{
@@ -70,7 +73,7 @@ export const ShiftDayCalendar = ({ value, onChange, shift, needsPartner = false,
           day_selected: 'ring-2 ring-primary bg-primary text-primary-foreground',
           day_disabled: 'text-muted-foreground opacity-35 cursor-not-allowed',
         }}
-        onSelect={(d) => { if (d) onChange(toStr(d)); }} />
+        onSelect={(d) => { if (multiple) onChange((d || []).map(toStr).sort()); else if (d) onChange(toStr(d)); }} />
       <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-1 text-xs">
         <ShiftLegend extraLabel={extraDays.length ? 'Scheduled extra day' : null} testId={`${testId}-legend`} />
         <span className="text-muted-foreground">{note || (shift ? `Only ${shift} Shift days can be picked` : needsPartner ? 'Pick a coworker first to see their shift days' : 'Any future day')}</span>
