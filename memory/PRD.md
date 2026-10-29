@@ -1709,3 +1709,8 @@ NOTE: auth changes require integration_expert playbook first.
 ## 2026-06 — Leave Management request panels broken out per shift (self-tested via screenshots)
 - RequestBits: SHIFT_STYLE + ShiftGroups component (A · B · C columns, colored headers, counts, "No shift assigned" column only if needed). attach_ranks now also returns requester_shift / partner_shift.
 - LeaveRequestsPanel (sick/vacation/holiday pending requests) and ShiftTradeTab (grouped by the shift of the member who is off) use ShiftGroups; recently-decided rows carry a shift dot.
+
+## 2026-06 — Shift-colored leave date picker + work-day enforcement (backend tests/test_iter84_leave_days.py pass; UI smoke-tested)
+- GET /requests/work-days?start&end → member's shift + extra scheduled days (assigned overtime_records, fill_ins ranges, approved trade coverage legs). POST /requests/leave now rejects any requested day that is neither the member's shift day nor an extra work day (check_leave_days).
+- ShiftDayPicker.js: useShiftModifiers(extraDays) + ShiftLegend shared; ShiftDayCalendar supports extraDays (amber ring), minDate, note. LeaveRequestDialog uses inline picker (Day off / First+Last day when hours > 24), myShift + initialType props.
+- New Personnel › Leave Request page (/personnel/leave-request, nav-leave-request): balances, Request sick/vacation/holiday buttons, MyRequests, upcoming time off. Profile › Benefit time "Request time off" uses the same dialog. Officer Leave Management add/edit/view calendars are shift-colored with a legend (officers may record leave on any date; personnel list is already filtered to the on-duty shift).

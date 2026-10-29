@@ -16,6 +16,7 @@ import { Textarea } from '../../components/ui/textarea';
 import { Badge } from '../../components/ui/badge';
 import { Calendar } from '../../components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover';
+import { useShiftModifiers, ShiftLegend } from '../../components/requests/ShiftDayPicker';
 import { Progress } from '../../components/ui/progress';
 import { format, addDays, subDays } from 'date-fns';
 import { formatDisplayDate } from '../../utils/dateUtils';
@@ -23,6 +24,7 @@ import { formatDisplayDate } from '../../utils/dateUtils';
 export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = null }) => {
   const { api, canEdit } = useAuth();
   const { personnel, fetchAllData, selectedBattalion, getShiftForDate, fetchLeaveRecords: refreshGlobalLeaveRecords } = useStaffing();
+  const shiftMods = useShiftModifiers();
   const [leaveRecords, setLeaveRecords] = useState([]);
   const [leaveBalances, setLeaveBalances] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -429,7 +431,10 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
                               setStartDateOpen(false);
                             }}
                             initialFocus
+                            modifiers={shiftMods.modifiers}
+                            modifiersClassNames={shiftMods.modifiersClassNames}
                           />
+                          <div className="px-3 pb-2"><ShiftLegend testId="leave-add-legend" /></div>
                         </PopoverContent>
                       </Popover>
                     </div>
@@ -518,6 +523,8 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
                               }}
                               disabled={(date) => formData.start_date && date < parseDate(formData.start_date)}
                               initialFocus
+                              modifiers={shiftMods.modifiers}
+                              modifiersClassNames={shiftMods.modifiersClassNames}
                             />
                           </PopoverContent>
                         </Popover>
@@ -655,6 +662,8 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
                             setEditStartDateOpen(false);
                           }}
                           initialFocus
+                          modifiers={shiftMods.modifiers}
+                          modifiersClassNames={shiftMods.modifiersClassNames}
                         />
                       </PopoverContent>
                     </Popover>
@@ -742,6 +751,8 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
                             }}
                             disabled={(date) => editFormData.start_date && date < parseDate(editFormData.start_date)}
                             initialFocus
+                            modifiers={shiftMods.modifiers}
+                            modifiersClassNames={shiftMods.modifiersClassNames}
                           />
                         </PopoverContent>
                       </Popover>
@@ -923,6 +934,8 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
                         }
                       }}
                       initialFocus
+                      modifiers={shiftMods.modifiers}
+                      modifiersClassNames={shiftMods.modifiersClassNames}
                     />
                   </PopoverContent>
                 </Popover>

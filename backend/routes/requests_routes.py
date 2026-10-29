@@ -1,6 +1,6 @@
 """Member requests: time-off (vacation / holiday / sick) and shift trades, with coworker acceptance and officer approval."""
 import uuid
-from datetime import datetime, timezone, date
+from datetime import datetime, timedelta, timezone, date
 from typing import Optional, List
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -128,6 +128,44 @@ def check_dates(*ds: Optional[str]):
             raise HTTPException(status_code=400, detail=f"{d} is in the past — requests must be for upcoming shifts")
 
 
+async def scheduled_work_days(pid: str, user: dict, start: str, end: str) -> set:
+    """Non-shift days a member is scheduled to work: assigned overtime, fill-ins and trade coverage."""
+    days: set = set()
+    for o in await db.overtime_records.find(add_tenant_to_query({"personnel_id": pid, "status": "assigned", "date": {"$gte": start, "$lte": end}}, user), {"_id": 0, "date": 1}).to_list(500):
+        days.add(o["date"])
+    for f in await db.fill_ins.find(add_tenant_to_query({"personnel_id": pid, "start_date": {"$lte": end}, "end_date": {"$gte": start}}, user), {"_id": 0, "start_date": 1, "end_date": 1}).to_list(200):
+        d = datetime.strptime(f["start_date"], "%Y-%m-%d").date()
+        last = datetime.strptime(f["end_date"], "%Y-%m-%d").date()
+        while d <= last:
+            days.add(d.isoformat())
+            d += timedelta(days=1)
+    for t in await db.shift_trades.find(add_tenant_to_query({"status": "approved", "$or": [{"partner_personnel_id": pid, "my_date": {"$gte": start, "$lte": end}}, {"requester_personnel_id": pid, "partner_date": {"$gte": start, "$lte": end}}]}, user), {"_id": 0}).to_list(200):
+        days.add(t["my_date"] if t["partner_personnel_id"] == pid else t["partner_date"])
+    days.discard(None)
+    return days
+
+
+@router.get("/work-days")
+async def my_work_days(start: str, end: str, current_user: dict = Depends(get_current_user)):
+    """Days the member works outside their regular shift rotation (selectable for leave)."""
+    me = await my_person(current_user)
+    return {"shift": me.get("shift"), "days": sorted(await scheduled_work_days(me["id"], current_user, start, end))}
+
+
+async def check_leave_days(me: dict, start: str, end: str, user: dict):
+    """Every requested day must be a scheduled work day: own shift day or an extra day (OT, fill-in, trade)."""
+    if not me.get("shift"):
+        return
+    extra = await scheduled_work_days(me["id"], user, start, end)
+    d = datetime.strptime(start, "%Y-%m-%d").date()
+    last = datetime.strptime(end, "%Y-%m-%d").date()
+    while d <= last:
+        ds = d.isoformat()
+        if ds not in extra and await shift_on(ds, user) != me["shift"]:
+            raise HTTPException(status_code=400, detail=f"{ds} is not one of your scheduled work days ({me['shift']} Shift) — pick a day you're on duty")
+        d += timedelta(days=1)
+
+
 @router.post("/leave")
 async def request_leave(data: LeaveRequestIn, current_user: dict = Depends(get_current_user)):
     if data.leave_type not in LEAVE_TYPES:
@@ -138,6 +176,7 @@ async def request_leave(data: LeaveRequestIn, current_user: dict = Depends(get_c
     if data.hours <= 0:
         raise HTTPException(status_code=400, detail="Hours must be greater than zero")
     me = await my_person(current_user)
+    await check_leave_days(me, data.start_date, data.end_date, current_user)
     doc = add_tenant_to_doc({"id": str(uuid.uuid4()), "type": "leave", "status": "pending", "requester_personnel_id": me["id"], "requester_name": me["name"], "requester_user_id": current_user["id"],
                              "leave_type": data.leave_type, "start_date": data.start_date, "end_date": data.end_date, "hours": data.hours, "notes": data.notes.strip()[:500],
                              "created_at": now_iso(), "decided_by": None, "decided_at": None, "decision_note": "", "leave_record_id": None}, current_user)

@@ -6,34 +6,61 @@ import { useTimezone } from '../../context/TimezoneContext';
 
 const toStr = (d) => format(d, 'yyyy-MM-dd');
 
-const SHIFT_CLS = {
+export const SHIFT_CLS = {
   shiftA: 'bg-red-500/20 text-red-700 dark:text-red-300 hover:bg-red-500/30 aria-disabled:opacity-35',
   shiftB: 'bg-green-500/20 text-green-700 dark:text-green-300 hover:bg-green-500/30 aria-disabled:opacity-35',
   shiftC: 'bg-blue-500/20 text-blue-700 dark:text-blue-300 hover:bg-blue-500/30 aria-disabled:opacity-35',
+  extraDay: 'ring-2 ring-inset ring-amber-400/80',
 };
 
+// Shift-color modifiers for any react-day-picker Calendar (A red · B green · C blue)
+export const useShiftModifiers = (extraDays = []) => {
+  const { getShiftForDate } = useTimezone();
+  const shiftOf = (d) => getShiftForDate(toStr(d));
+  const extra = new Set(extraDays);
+  return {
+    shiftOf,
+    modifiers: { shiftA: (d) => shiftOf(d) === 'A', shiftB: (d) => shiftOf(d) === 'B', shiftC: (d) => shiftOf(d) === 'C', extraDay: (d) => extra.has(toStr(d)) },
+    modifiersClassNames: SHIFT_CLS,
+  };
+};
+
+export const ShiftLegend = ({ extraLabel, testId }) => (
+  <div className="flex flex-wrap items-center gap-3 text-xs" data-testid={testId}>
+    <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-red-500/70" />A Shift</span>
+    <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-green-500/70" />B Shift</span>
+    <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-blue-500/70" />C Shift</span>
+    {extraLabel && <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm ring-2 ring-inset ring-amber-400/80" />{extraLabel}</span>}
+  </div>
+);
+
 // Field button that shows the chosen day and opens the calendar panel below the fields
-export const ShiftDayButton = ({ value, placeholder, active, onClick, testId }) => {
+export const ShiftDayButton = ({ value, placeholder, active, onClick, testId, disabled = false }) => {
   const selected = value ? new Date(value + 'T00:00:00') : null;
   return (
-    <Button type="button" variant="outline" onClick={onClick} className={`w-full justify-start font-normal ${active ? 'ring-2 ring-primary' : ''} ${value ? '' : 'text-muted-foreground'}`} data-testid={testId}>
+    <Button type="button" variant="outline" disabled={disabled} onClick={onClick} className={`w-full justify-start font-normal ${active ? 'ring-2 ring-primary' : ''} ${value ? '' : 'text-muted-foreground'}`} data-testid={testId}>
       <CalendarDays className="mr-2 h-4 w-4" />{selected ? format(selected, 'EEE, MMM d, yyyy') : placeholder}
     </Button>
   );
 };
 
-// Large inline calendar, color-coded by shift; only future days where `shift` works are selectable.
-export const ShiftDayCalendar = ({ value, onChange, shift, needsPartner = false, excludeDate = null, testId }) => {
-  const { getShiftForDate, getTodayDate } = useTimezone();
+// Large inline calendar, color-coded by shift; only future days where `shift` works (or listed extraDays) are selectable.
+export const ShiftDayCalendar = ({ value, onChange, shift, needsPartner = false, excludeDate = null, extraDays = [], minDate = null, testId, note }) => {
+  const { getTodayDate } = useTimezone();
+  const { shiftOf, modifiers, modifiersClassNames } = useShiftModifiers(extraDays);
   const today = getTodayDate ? getTodayDate() : toStr(new Date());
-  const shiftOf = (d) => getShiftForDate(toStr(d));
-  const disabled = (d) => toStr(d) <= today || toStr(d) === excludeDate || (shift ? shiftOf(d) !== shift : needsPartner);
+  const extra = new Set(extraDays);
+  const disabled = (d) => {
+    const s = toStr(d);
+    if (s <= today || s === excludeDate || (minDate && s < minDate)) return true;
+    if (extra.has(s)) return false;
+    return shift ? shiftOf(d) !== shift : needsPartner;
+  };
   const selected = value ? new Date(value + 'T00:00:00') : undefined;
   return (
     <div className="rounded-lg border bg-card/60 p-2" data-testid={testId}>
       <Calendar mode="single" selected={selected} disabled={disabled} defaultMonth={selected}
-        modifiers={{ shiftA: (d) => shiftOf(d) === 'A', shiftB: (d) => shiftOf(d) === 'B', shiftC: (d) => shiftOf(d) === 'C' }}
-        modifiersClassNames={SHIFT_CLS}
+        modifiers={modifiers} modifiersClassNames={modifiersClassNames}
         className="p-2 w-full"
         classNames={{
           months: 'flex flex-col', month: 'space-y-3 w-full', table: 'w-full border-collapse', head_row: 'flex w-full', row: 'flex w-full mt-1.5',
@@ -45,12 +72,8 @@ export const ShiftDayCalendar = ({ value, onChange, shift, needsPartner = false,
         }}
         onSelect={(d) => { if (d) onChange(toStr(d)); }} />
       <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-1 text-xs">
-        <div className="flex items-center gap-3" data-testid={`${testId}-legend`}>
-          <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-red-500/70" />A Shift</span>
-          <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-green-500/70" />B Shift</span>
-          <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-blue-500/70" />C Shift</span>
-        </div>
-        <span className="text-muted-foreground">{shift ? `Only ${shift} Shift days can be picked` : needsPartner ? 'Pick a coworker first to see their shift days' : 'Any future day'}</span>
+        <ShiftLegend extraLabel={extraDays.length ? 'Scheduled extra day' : null} testId={`${testId}-legend`} />
+        <span className="text-muted-foreground">{note || (shift ? `Only ${shift} Shift days can be picked` : needsPartner ? 'Pick a coworker first to see their shift days' : 'Any future day')}</span>
       </div>
     </div>
   );

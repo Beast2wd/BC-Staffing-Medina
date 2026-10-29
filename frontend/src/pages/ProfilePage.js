@@ -61,7 +61,7 @@ export const ProfilePage = () => {
               <Section icon={Clock} title="Overtime" testid="profile-section-overtime"><OvertimeCard overtime={profile.overtime} /></Section>
               {profile.payback && <Section icon={Scale} title="Trade payback" testid="profile-section-payback"><PaybackCard payback={profile.payback} /></Section>}
             </div>
-            <LeaveRequestDialog open={dialog === 'leave'} onClose={() => setDialog(null)} api={api} onDone={load} balances={profile.balances} />
+            <LeaveRequestDialog open={dialog === 'leave'} onClose={() => setDialog(null)} api={api} onDone={load} balances={profile.balances} myShift={profile.assignment?.shift} />
             <TradeRequestDialog open={dialog === 'trade'} onClose={() => { setDialog(null); setEditTrade(null); }} api={api} onDone={load} myShift={profile.assignment?.shift} initial={editTrade} />
           </>
         )}
