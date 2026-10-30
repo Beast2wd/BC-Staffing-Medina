@@ -1733,3 +1733,8 @@ NOTE: auth changes require integration_expert playbook first.
 ## 2026-06 — Projection settings + edit pending leave days (backend tests/test_iter88_edit_leave_projection_settings.py pass; UI verified)
 - Tenant settings leave_projection_hour (0-23, default 7), leave_projection_captains, leave_projection_lieutenants (Captains/Lieutenants on the working shift added to recipients). Admin UI: Settings › Leave Requests & Shift Trades (projection-hour-select, projection-captains-switch, projection-lieutenants-switch).
 - PUT /requests/{id}/leave {days, hours?, notes?}: requester only, pending only, same shift-day validation; recomputes start/end/hours; approvers notified "added …/removed …". UI: "Edit days" (leave-edit-<id>) on member cards → LeaveRequestDialog edit mode (type locked, chips prefilled, "Save changes (n days)").
+
+## 2026-06 — Swipe-to-delete notifications under the bell (UI verified via browser automation)
+- New `frontend/src/components/layout/SwipeableNotification.js`: pointer-based swipe left reveals a red Delete button (tap confirms); desktop also gets a hover trash icon per row. Reuses existing `DELETE /api/user-notifications/{id}`.
+- Bell header "Clear all" now shows an inline confirm bar (Cancel / Delete all) before calling `DELETE /api/user-notifications/clear-all`; confirm resets when dropdown closes.
+- Unread badge decrements when an unread notification is deleted. Shipped; not yet user-confirmed on iPad touch.

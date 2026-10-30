@@ -6,6 +6,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useWebSocket } from '../../contexts/WebSocketContext';
 import { cn } from '../../lib/utils';
 import { playTones } from '../../utils/audioContext';
+import { SwipeableNotification } from './SwipeableNotification';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
 
@@ -14,6 +15,7 @@ export const NotificationBell = () => {
   const [unreadCount, setUnreadCount] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const dropdownRef = useRef(null);
   const navigate = useNavigate();
   const { isFirefighter } = useAuth();
@@ -83,6 +85,25 @@ export const NotificationBell = () => {
     }
   };
 
+  // Delete single notification
+  const deleteNotification = async (notificationId) => {
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(`${API_URL}/api/user-notifications/${notificationId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!response.ok) return;
+      setNotifications(prev => {
+        const target = prev.find(n => n.id === notificationId);
+        if (target && !target.is_read) setUnreadCount(c => Math.max(0, c - 1));
+        return prev.filter(n => n.id !== notificationId);
+      });
+    } catch (error) {
+      console.error('Error deleting notification:', error);
+    }
+  };
+
   // Clear all notifications
   const clearAll = async () => {
     try {
@@ -93,6 +114,7 @@ export const NotificationBell = () => {
       });
       setNotifications([]);
       setUnreadCount(0);
+      setConfirmClear(false);
     } catch (error) {
       console.error('Error clearing notifications:', error);
     }
@@ -187,6 +209,8 @@ export const NotificationBell = () => {
   useEffect(() => {
     if (isOpen) {
       fetchNotifications();
+    } else {
+      setConfirmClear(false);
     }
   }, [isOpen]);
 
@@ -243,13 +267,29 @@ export const NotificationBell = () => {
                   variant="ghost"
                   size="sm"
                   className="h-7 text-xs text-muted-foreground hover:text-destructive"
-                  onClick={clearAll}
+                  onClick={() => setConfirmClear(true)}
+                  data-testid="notification-clear-all"
                 >
-                  <Trash2 className="h-3 w-3" />
+                  <Trash2 className="h-3 w-3 mr-1" />
+                  Clear all
                 </Button>
               )}
             </div>
           </div>
+
+          {confirmClear && (
+            <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-border bg-red-500/10" data-testid="notification-clear-all-confirm">
+              <span className="text-xs text-red-700 dark:text-red-300">Delete all {notifications.length} notifications?</span>
+              <div className="flex items-center gap-1">
+                <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setConfirmClear(false)} data-testid="notification-clear-all-cancel">
+                  Cancel
+                </Button>
+                <Button size="sm" className="h-7 text-xs bg-red-600 hover:bg-red-700 text-white" onClick={clearAll} data-testid="notification-clear-all-confirm-button">
+                  Delete all
+                </Button>
+              </div>
+            </div>
+          )}
 
           {/* Notification List */}
           <div className="max-h-96 overflow-y-auto">
@@ -260,48 +300,55 @@ export const NotificationBell = () => {
               </div>
             ) : (
               notifications.map((notification) => (
-                <div
+                <SwipeableNotification
                   key={notification.id}
-                  className={cn(
-                    "flex items-start gap-3 px-4 py-3 border-b border-border cursor-pointer transition-colors hover:bg-muted/50",
-                    !notification.is_read && "bg-blue-500/5"
-                  )}
+                  id={notification.id}
+                  onDelete={() => deleteNotification(notification.id)}
                   onClick={() => handleNotificationClick(notification)}
-                  data-testid={`notification-item-${notification.id}`}
+                  className="cursor-pointer"
                 >
-                  {/* Icon */}
-                  <div className="flex-shrink-0 mt-1">
-                    {getNotificationIcon(notification.type)}
-                  </div>
-                  
-                  {/* Content */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-start justify-between gap-2">
-                      <p className={cn(
-                        "text-sm",
-                        !notification.is_read && "font-semibold"
-                      )}>
-                        {notification.title}
+                  <div className={cn(
+                    "group flex items-start gap-3 px-4 py-3 transition-colors hover:bg-muted/50",
+                    !notification.is_read && "bg-blue-500/5"
+                  )}>
+                    <div className="flex-shrink-0 mt-1">
+                      {getNotificationIcon(notification.type)}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className={cn("text-sm", !notification.is_read && "font-semibold")}>
+                          {notification.title}
+                        </p>
+                        {!notification.is_read && (
+                          <div className="flex-shrink-0 h-2 w-2 rounded-full bg-blue-500 mt-1.5" />
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
+                        {notification.message}
                       </p>
-                      {!notification.is_read && (
-                        <div className="flex-shrink-0 h-2 w-2 rounded-full bg-blue-500 mt-1.5" />
-                      )}
-                    </div>
-                    <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
-                      {notification.message}
-                    </p>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className="text-xs text-muted-foreground">
-                        {formatTimeAgo(notification.created_at)}
-                      </span>
-                      {notification.link_label && (
-                        <span className="text-xs text-blue-500 hover:underline">
-                          {notification.link_label}
+                      <div className="flex items-center gap-2 mt-1">
+                        <span className="text-xs text-muted-foreground">
+                          {formatTimeAgo(notification.created_at)}
                         </span>
-                      )}
+                        {notification.link_label && (
+                          <span className="text-xs text-blue-500 hover:underline">
+                            {notification.link_label}
+                          </span>
+                        )}
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      className="hidden sm:flex flex-shrink-0 h-7 w-7 items-center justify-center rounded text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-red-500/10 hover:text-red-600 transition-opacity"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => { e.stopPropagation(); deleteNotification(notification.id); }}
+                      aria-label="Delete notification"
+                      data-testid={`notification-quick-delete-${notification.id}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
-                </div>
+                </SwipeableNotification>
               ))
             )}
           </div>
