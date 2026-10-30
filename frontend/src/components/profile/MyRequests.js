@@ -7,7 +7,7 @@ import { ShiftDayCalendar } from '../requests/ShiftDayPicker';
 
 // Trades waiting on me, my own undecided/denied requests (edit, cancel), and TBD payback days to propose/confirm.
 // Battalion Chiefs can also approve trades they're part of.
-export const MyRequests = ({ profile, api, reload, onEdit }) => {
+export const MyRequests = ({ profile, api, reload, onEdit, onEditLeave }) => {
   const act = async (id, verb, ok, body = { note: '' }) => { try { await api.post(`/requests/${id}/${verb}`, body); toast.success(ok); reload(); } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); } };
   const incoming = profile.incoming_trades || [];
   const mine = profile.requests || [];
@@ -31,6 +31,7 @@ export const MyRequests = ({ profile, api, reload, onEdit }) => {
           <div className="flex items-start gap-2"><Hourglass className="mt-0.5 h-4 w-4 text-amber-400" /><div><div className="text-sm font-medium">{r.type === 'leave' ? `${r.leave_type[0].toUpperCase()}${r.leave_type.slice(1)} request` : `Shift trade with ${who(r.partner_rank, r.partner_name)}`} <StatusBadge status={r.status} /></div><p className="text-xs text-muted-foreground">{describe(r)}{r.type === 'trade' && r.status === 'pending_coworker' ? ` · waiting on ${who(r.partner_rank, r.partner_name)}` : ''}{r.notes ? ` · note: “${r.notes}”` : ''}{r.status === 'denied' && r.decision_note ? ` · denied: “${r.decision_note}”` : ''}</p></div></div>
           <div className="flex flex-wrap gap-1.5 items-center">
             {r.type === 'leave' && r.status === 'pending' && <LeaveTypeSwitch r={r} api={api} canSwitch onDone={reload} />}
+            {r.type === 'leave' && r.status === 'pending' && onEditLeave && <Button size="sm" variant="outline" className="h-8" onClick={() => onEditLeave(r)} data-testid={`leave-edit-${r.id}`}><Pencil className="mr-1 h-3.5 w-3.5" /> Edit days</Button>}
             {bc && r.type === 'trade' && r.status === 'pending' && <Button size="sm" className="h-8 bg-emerald-600 hover:bg-emerald-500" onClick={() => act(r.id, 'approve', 'Trade approved')} data-testid={`request-self-approve-${r.id}`}><ShieldCheck className="mr-1 h-3.5 w-3.5" /> Approve</Button>}
             {r.type === 'trade' && onEdit && <Button size="sm" variant="outline" className="h-8" onClick={() => onEdit(r)} data-testid={`request-edit-${r.id}`}><Pencil className="mr-1 h-3.5 w-3.5" /> {r.status === 'denied' ? 'Reopen & resubmit' : 'Edit'}</Button>}
             {r.status !== 'denied' && <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => act(r.id, 'cancel', 'Request cancelled')} data-testid={`request-cancel-${r.id}`}>Cancel request</Button>}

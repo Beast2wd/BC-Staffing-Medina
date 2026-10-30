@@ -300,6 +300,9 @@ class TenantSettingsUpdate(BaseModel):
     trade_payback_tracking: Optional[bool] = None  # shift trades: track shifts owed / repaid per member
     trade_reminder_morning: Optional[bool] = None  # day-before trade reminder at 8:00 AM dept time
     trade_reminder_evening: Optional[bool] = None  # day-before trade reminder at 6:00 PM dept time
+    leave_projection_hour: Optional[int] = None    # hour (0-23, dept time) the tour leave projection goes out
+    leave_projection_captains: Optional[bool] = None     # also send to Captains on the working shift
+    leave_projection_lieutenants: Optional[bool] = None  # also send to Lieutenants on the working shift
 
 
 @router.get("/me")
@@ -373,6 +376,14 @@ async def update_tenant_settings(
         update_fields["settings.trade_reminder_morning"] = settings_update.trade_reminder_morning
     if settings_update.trade_reminder_evening is not None:
         update_fields["settings.trade_reminder_evening"] = settings_update.trade_reminder_evening
+    if settings_update.leave_projection_hour is not None:
+        if not 0 <= settings_update.leave_projection_hour <= 23:
+            raise HTTPException(status_code=400, detail="leave_projection_hour must be 0-23")
+        update_fields["settings.leave_projection_hour"] = settings_update.leave_projection_hour
+    if settings_update.leave_projection_captains is not None:
+        update_fields["settings.leave_projection_captains"] = settings_update.leave_projection_captains
+    if settings_update.leave_projection_lieutenants is not None:
+        update_fields["settings.leave_projection_lieutenants"] = settings_update.leave_projection_lieutenants
     
     await db.tenants.update_one(
         {"id": tenant_id},

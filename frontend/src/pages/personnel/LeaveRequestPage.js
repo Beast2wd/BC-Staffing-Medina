@@ -16,6 +16,8 @@ export default function LeaveRequestPage() {
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState(null);
   const [dialog, setDialog] = useState(null);
+  const [editLeave, setEditLeave] = useState(null);
+  const openEditLeave = (r) => { setEditLeave(r); setDialog(r.leave_type); };
   const today = new Date().toLocaleDateString('en-CA');
   const load = useCallback(() => api.get('/profile/me', { params: { today } }).then(r => setProfile(r.data)).catch(e => setError(e.response?.data?.detail || 'Could not load your benefit time')), [api, today]);
   useEffect(() => { load(); }, [load]);
@@ -32,13 +34,13 @@ export default function LeaveRequestPage() {
             <p className="text-muted-foreground mt-1">Sick, vacation and holiday time off{shift ? ` — you are ${shift} Shift, so only your ${shift} Shift days (and any extra days you're scheduled to work) can be picked.` : '.'}</p>
           </div>
           {linked && <div className="flex flex-wrap gap-2">
-            {['sick', 'vacation', 'holiday'].map(t => <Button key={t} variant={t === 'vacation' ? 'default' : 'outline'} onClick={() => setDialog(t)} data-testid={`leave-request-${t}-btn`}><CalendarPlus className="mr-2 h-4 w-4" /> Request {t}</Button>)}
+            {['sick', 'vacation', 'holiday'].map(t => <Button key={t} variant={t === 'vacation' ? 'default' : 'outline'} onClick={() => { setEditLeave(null); setDialog(t); }} data-testid={`leave-request-${t}-btn`}><CalendarPlus className="mr-2 h-4 w-4" /> Request {t}</Button>)}
           </div>}
         </div>
         {error && <p className="text-sm text-red-400" data-testid="leave-request-error">{error}</p>}
         {profile && !linked && <p className="text-sm text-amber-400" data-testid="leave-request-unlinked">Your login is not linked to a personnel record, so time off can't be requested from this account.</p>}
         {profile && <Card data-testid="leave-request-balances"><CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 font-heading text-base uppercase tracking-wide md:text-lg"><Palmtree className="h-5 w-5 text-emerald-400" /> Benefit time</CardTitle></CardHeader><CardContent><BenefitTime balances={profile.balances} /></CardContent></Card>}
-        {profile && <MyRequests profile={profile} api={api} reload={load} />}
+        {profile && <MyRequests profile={profile} api={api} reload={load} onEditLeave={openEditLeave} />}
         <Card data-testid="leave-request-upcoming">
           <CardHeader className="pb-3"><CardTitle className="flex items-center justify-between gap-2 font-heading text-base uppercase tracking-wide md:text-lg"><span>Upcoming time off</span><ShiftLegend testId="leave-request-legend" /></CardTitle></CardHeader>
           <CardContent>
@@ -48,7 +50,7 @@ export default function LeaveRequestPage() {
             </ul>
           </CardContent>
         </Card>
-        <LeaveRequestDialog open={!!dialog} initialType={dialog || 'vacation'} onClose={() => setDialog(null)} api={api} onDone={load} balances={profile?.balances} myShift={shift} />
+        <LeaveRequestDialog open={!!dialog} initialType={dialog || 'vacation'} initial={editLeave} onClose={() => { setDialog(null); setEditLeave(null); }} api={api} onDone={load} balances={profile?.balances} myShift={shift} />
       </main>
     </div>
   );

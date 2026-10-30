@@ -131,11 +131,10 @@ async def send_leave_projections(force_date: Optional[str] = None, force: bool =
     tenants.append({"id": None})
     for t in tenants:
         now_local = datetime.now(ZoneInfo(_tenant_tz(t)))
-        if not force and now_local.hour != PROJECTION_HOUR:
-            continue
-
-        today = datetime.strptime(force_date, "%Y-%m-%d").date() if force_date else now_local.date()
         s = t.get("settings") or {}
+        if not force and now_local.hour != int(s.get("leave_projection_hour", PROJECTION_HOUR) if s.get("leave_projection_hour") is not None else PROJECTION_HOUR):
+            continue
+        today = datetime.strptime(force_date, "%Y-%m-%d").date() if force_date else now_local.date()
         ref = datetime.strptime(s.get("shift_reference_date") or "2026-03-24", "%Y-%m-%d").date()
         order = {"C": "CCAABB", "A": "AABBCC", "B": "BBCCAA"}[(s.get("shift_reference_shift") or "C").upper()[:1]]
         shift_on = lambda ds: order[(datetime.strptime(ds, "%Y-%m-%d").date() - ref).days % 6]  # noqa: E731
@@ -172,11 +171,13 @@ async def send_leave_projections(force_date: Optional[str] = None, force: bool =
         uq = {"is_active": True, **({"tenant_id": t["id"]} if t["id"] else {})}
         users = await db.users.find(uq, {"_id": 0, "id": 1, "role": 1, "payroll_number": 1}).to_list(2000)
         all_people = {p["payroll_number"]: p for p in await db.personnel.find(tq, {"_id": 0, "payroll_number": 1, "rank": 1, "shift": 1}).to_list(5000)}
+        extra_ranks = {r for r, on in (("Captain", s.get("leave_projection_captains")), ("Lieutenant", s.get("leave_projection_lieutenants"))) if on}
         targets = []
         for u in users:
             p = all_people.get(u.get("payroll_number"))
             rank = (p or {}).get("rank") or ""
-            if rank == "Deputy Chief" or (rank == "Battalion Chief" and (p or {}).get("shift") == shift) or (u.get("role") == "battalion_chief" and (not p or p.get("shift") == shift)):
+            on_shift = (p or {}).get("shift") == shift
+            if rank == "Deputy Chief" or (rank == "Battalion Chief" and on_shift) or (u.get("role") == "battalion_chief" and (not p or on_shift)) or (rank in extra_ranks and on_shift):
                 targets.append(u["id"])
         for uid in set(targets):
             await create_notification(uid, title, message, "request", f"/battalion-chief/leave-calendar?month={tours[0][0][:7]}&shift={shift}", "Open Request Calendar", {"shift": shift, "tours": tours}, t["id"])

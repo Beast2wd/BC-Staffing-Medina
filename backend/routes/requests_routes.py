@@ -248,6 +248,40 @@ async def request_trade(data: TradeRequestIn, current_user: dict = Depends(get_c
     return public(doc)
 
 
+class LeaveEditIn(BaseModel):
+    days: List[str]
+    hours: Optional[float] = None   # per day
+    notes: Optional[str] = None
+
+
+@router.put("/{request_id}/leave")
+async def edit_leave(request_id: str, data: LeaveEditIn, current_user: dict = Depends(get_current_user)):
+    """Member adds/removes days (or changes hours/note) on their own pending leave request."""
+    r = await load_request(request_id, current_user)
+    me = await my_person(current_user)
+    if r["type"] != "leave" or r["requester_personnel_id"] != me["id"]:
+        raise HTTPException(status_code=403, detail="Only the member who made this request can edit it")
+    if r["status"] != "pending":
+        raise HTTPException(status_code=400, detail="Only a request that is still awaiting approval can be edited")
+    days = sorted(set(data.days))
+    if not days:
+        raise HTTPException(status_code=400, detail="Keep at least one day, or cancel the request")
+    per_day = data.hours if data.hours is not None else (r.get("hours_per_day") or r["hours"])
+    if per_day <= 0:
+        raise HTTPException(status_code=400, detail="Hours must be greater than zero")
+    check_dates(*days)
+    await check_leave_days(me, days, current_user)
+    old = request_days(r)
+    upd = {"days": days, "start_date": days[0], "end_date": days[-1], "hours_per_day": per_day, "hours": per_day * len(days), "edited_at": now_iso()}
+    if data.notes is not None:
+        upd["notes"] = data.notes.strip()[:500]
+    await db.member_requests.update_one({"id": request_id}, {"$set": upd})
+    added, removed = [d for d in days if d not in old], [d for d in old if d not in days]
+    change = "; ".join(x for x in (f"added {', '.join(added)}" if added else "", f"removed {', '.join(removed)}" if removed else "") if x) or "updated hours/note"
+    await notify_approvers(current_user, [UserRole.BATTALION_CHIEF, UserRole.ADMIN, UserRole.CAPTAIN, UserRole.LIEUTENANT], f"{r['leave_type'].title()} request changed — {me['name']}", f"{me['name']} {change}. Now {len(days)} day{'s' if len(days) != 1 else ''}: {', '.join(days) if len(days) <= 5 else f'{days[0]} → {days[-1]}'}.", "Review in Leave Management", "can_approve_leave")
+    return public(await db.member_requests.find_one({"id": request_id}))
+
+
 @router.put("/{request_id}")
 async def edit_trade(request_id: str, data: TradeRequestIn, current_user: dict = Depends(get_current_user)):
     """Requester reopens a trade to change it. It goes back to the coworker; an approved trade is pulled off the roster until re-approved."""

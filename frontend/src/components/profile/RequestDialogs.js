@@ -12,33 +12,37 @@ import { Checkbox } from '../ui/checkbox';
 import { fmtDate } from '../requests/RequestBits';
 
 // Member requests time off (vacation / holiday / sick); goes to Leave Management for a BC to approve.
-export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShift, initialType = 'vacation' }) => {
+export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShift, initialType = 'vacation', initial = null }) => {
   const blank = { leave_type: initialType, days: [], hours: 24, notes: '' };
   const [f, setF] = useState(blank);
   const [busy, setBusy] = useState(false);
   const [extraDays, setExtraDays] = useState([]);
+  const editing = !!initial?.id;
   const remaining = balances?.[f.leave_type]?.remaining;
   // Non-shift days the member is scheduled to work (OT, fill-in, trade coverage) are selectable too
   useEffect(() => {
     if (!open) return;
-    setF({ ...blank, leave_type: initialType });
+    setF(initial ? { leave_type: initial.leave_type, days: initial.days?.length ? initial.days : [initial.start_date], hours: initial.hours_per_day || initial.hours || 24, notes: initial.notes || '' } : { ...blank, leave_type: initialType });
     const from = new Date(); const to = new Date(); to.setFullYear(to.getFullYear() + 1);
     api.get('/requests/work-days', { params: { start: from.toISOString().slice(0, 10), end: to.toISOString().slice(0, 10) } }).then(r => setExtraDays(r.data.days || [])).catch(() => setExtraDays([]));
-  }, [open, api, initialType]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, api, initialType, initial]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = Number(f.hours) * f.days.length;
   const submit = async (e) => {
     e.preventDefault(); setBusy(true);
-    try { await api.post('/requests/leave', { leave_type: f.leave_type, days: f.days, hours: Number(f.hours), notes: f.notes }); toast.success(`Request for ${f.days.length} day${f.days.length > 1 ? 's' : ''} sent to your Battalion Chief`); onDone(); onClose(); }
-    catch (err) { toast.error(err.response?.data?.detail || 'Could not send request'); } finally { setBusy(false); }
+    try {
+      if (editing) { await api.put(`/requests/${initial.id}/leave`, { days: f.days, hours: Number(f.hours), notes: f.notes }); toast.success(`Request updated — ${f.days.length} day${f.days.length > 1 ? 's' : ''}`); }
+      else { await api.post('/requests/leave', { leave_type: f.leave_type, days: f.days, hours: Number(f.hours), notes: f.notes }); toast.success(`Request for ${f.days.length} day${f.days.length > 1 ? 's' : ''} sent to your Battalion Chief`); }
+      onDone(); onClose();
+    } catch (err) { toast.error(err.response?.data?.detail || 'Could not send request'); } finally { setBusy(false); }
   };
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="sm:max-w-lg max-h-[92vh] overflow-y-auto" data-testid="leave-request-dialog">
         <form onSubmit={submit} className="space-y-4">
-          <DialogHeader><DialogTitle className="font-heading uppercase tracking-wide">Request time off</DialogTitle><DialogDescription>Tap every shift day you want off — one request can cover several days. Your balance is only deducted once a Battalion Chief approves.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle className="font-heading uppercase tracking-wide">{editing ? 'Edit time off request' : 'Request time off'}</DialogTitle><DialogDescription>{editing ? 'Add or remove days — it stays awaiting approval and your Chief is told what changed.' : 'Tap every shift day you want off — one request can cover several days. Your balance is only deducted once a Battalion Chief approves.'}</DialogDescription></DialogHeader>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5"><Label>Type</Label>
-              <Select value={f.leave_type} onValueChange={(v) => setF({ ...f, leave_type: v })}><SelectTrigger data-testid="leave-request-type"><SelectValue /></SelectTrigger>
+              <Select value={f.leave_type} onValueChange={(v) => setF({ ...f, leave_type: v })} disabled={editing}><SelectTrigger data-testid="leave-request-type"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="vacation">Vacation</SelectItem><SelectItem value="holiday">Holiday</SelectItem><SelectItem value="sick">Sick</SelectItem></SelectContent></Select>
               {remaining != null && <p className="text-xs text-muted-foreground" data-testid="leave-request-remaining">{remaining} {f.leave_type} shifts remaining this year</p>}
             </div>
@@ -53,7 +57,7 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShi
             <ShiftDayCalendar multiple value={f.days} shift={myShift} extraDays={extraDays} testId="leave-request-calendar" note={myShift ? `Only your ${myShift} Shift days${extraDays.length ? ' and scheduled extra days' : ''} can be picked` : null} onChange={(days) => setF({ ...f, days })} />
           </div>
           <div className="space-y-1.5"><Label>Note to the Chief (optional)</Label><Textarea rows={2} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} data-testid="leave-request-notes" /></div>
-          <DialogFooter><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !f.days.length} data-testid="leave-request-submit">Send request{f.days.length > 1 ? ` (${f.days.length} days)` : ''}</Button></DialogFooter>
+          <DialogFooter><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !f.days.length} data-testid="leave-request-submit">{editing ? `Save changes (${f.days.length} day${f.days.length > 1 ? 's' : ''})` : `Send request${f.days.length > 1 ? ` (${f.days.length} days)` : ''}`}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
