@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
 
 from database import db
-from routes.user_notifications_routes import create_notification_for_personnel
+from routes.user_notifications_routes import create_notification, create_notification_for_personnel
 
 router = APIRouter(prefix="/cron", tags=["cron"])
 
@@ -101,3 +101,116 @@ async def trade_reminders_now(authorization: Optional[str] = Header(None), slot:
     if slot not in SLOT_HOUR:
         raise HTTPException(status_code=400, detail="slot must be morning or evening")
     return await asyncio.wait_for(send_trade_reminders(slot, date), timeout=60)
+
+
+# ---------- leave projections: BCs of the working shift + deputy chiefs get next two tours' approved vacation/holiday ----------
+PROJECTION_HOUR = 7
+
+
+def _tours(shift: str, start, shift_on, n: int = 2):
+    """Next `n` tours (blocks of consecutive working days) for `shift`, after the tour that contains `start`."""
+    d = start + timedelta(days=1)
+    while shift_on(d.isoformat()) == shift:  # finish the current tour first
+        d += timedelta(days=1)
+    tours, cur = [], []
+    for _ in range(60):
+        if shift_on(d.isoformat()) == shift:
+            cur.append(d.isoformat())
+        elif cur:
+            tours.append(cur)
+            cur = []
+            if len(tours) == n:
+                break
+        d += timedelta(days=1)
+    return tours[:n]
+
+
+async def send_leave_projections(force_date: Optional[str] = None, force: bool = False) -> dict:
+    sent = 0
+    tenants = await db.tenants.find({}, {"_id": 0, "id": 1, "timezone": 1, "settings": 1}).to_list(1000)
+    tenants.append({"id": None})
+    for t in tenants:
+        now_local = datetime.now(ZoneInfo(_tenant_tz(t)))
+        if not force and now_local.hour != PROJECTION_HOUR:
+            continue
+
+        today = datetime.strptime(force_date, "%Y-%m-%d").date() if force_date else now_local.date()
+        s = t.get("settings") or {}
+        ref = datetime.strptime(s.get("shift_reference_date") or "2026-03-24", "%Y-%m-%d").date()
+        order = {"C": "CCAABB", "A": "AABBCC", "B": "BBCCAA"}[(s.get("shift_reference_shift") or "C").upper()[:1]]
+        shift_on = lambda ds: order[(datetime.strptime(ds, "%Y-%m-%d").date() - ref).days % 6]  # noqa: E731
+        shift = shift_on(today.isoformat())
+        if shift_on((today - timedelta(days=1)).isoformat()) == shift and not force:
+            continue  # only on the first day of a tour
+        key = f"{t['id']}:{today.isoformat()}"
+        if await db.leave_projection_sent.find_one({"key": key}) and not force:
+            continue
+        tours = _tours(shift, today, shift_on, 2)
+        if not tours:
+            continue
+        tq = {"tenant_id": t["id"]} if t["id"] else {"tenant_id": {"$in": [None, ""]}}
+        people = {p["id"]: p for p in await db.personnel.find({**tq, "shift": shift, "is_active": {"$ne": False}}, {"_id": 0, "id": 1, "name": 1, "rank": 1, "station_id": 1, "payroll_number": 1}).to_list(5000)}
+        stations = {s["id"]: s.get("station_number") for s in await db.stations.find(tq, {"_id": 0, "id": 1, "station_number": 1}).to_list(500)}
+        all_days = [d for tour in tours for d in tour]
+        recs = await db.leave_records.find({**tq, "status": "approved", "leave_type": {"$in": ["vacation", "holiday"]}, "start_date": {"$in": all_days}, "personnel_id": {"$in": list(people)}}, {"_id": 0, "personnel_id": 1, "start_date": 1, "leave_type": 1}).to_list(5000)
+        max_off = int(((t.get("settings") or {}).get("max_off_per_shift") or 0))
+        lines = []
+        for i, tour in enumerate(tours):
+            label = "Next tour" if i == 0 else "Tour after"
+            span = f"{tour[0][5:].replace('-', '/')}" + (f"–{tour[-1][5:].replace('-', '/')}" if len(tour) > 1 else "")
+            parts = []
+            for day in tour:
+                offs = [r for r in recs if r["start_date"] == day]
+                names = ", ".join(f"{(people[r['personnel_id']].get('rank') or '')} {people[r['personnel_id']]['name']}".strip() + (f" (Sta {stations.get(people[r['personnel_id']].get('station_id'))})" if stations.get(people[r['personnel_id']].get('station_id')) else "") + f" · {r['leave_type']}" for r in offs)
+                flag = " ⚠ AT/OVER MAX" if max_off and len(offs) >= max_off else ""
+                parts.append(f"{day[5:].replace('-', '/')}: {len(offs)} off{flag}" + (f" — {names}" if names else ""))
+            lines.append(f"{label} ({span}): " + " | ".join(parts))
+        total = len(recs)
+        title = f"{shift} Shift leave projection — {total} approved vacation/holiday day{'s' if total != 1 else ''} over the next two tours"
+        message = "\n".join(lines) if recs else f"No approved vacation or holiday for {shift} Shift in the next two tours ({tours[0][0]} → {tours[-1][-1]})."
+        # recipients: Battalion Chiefs on this shift + Deputy Chiefs (by linked personnel), plus BC-role users with no link
+        uq = {"is_active": True, **({"tenant_id": t["id"]} if t["id"] else {})}
+        users = await db.users.find(uq, {"_id": 0, "id": 1, "role": 1, "payroll_number": 1}).to_list(2000)
+        all_people = {p["payroll_number"]: p for p in await db.personnel.find(tq, {"_id": 0, "payroll_number": 1, "rank": 1, "shift": 1}).to_list(5000)}
+        targets = []
+        for u in users:
+            p = all_people.get(u.get("payroll_number"))
+            rank = (p or {}).get("rank") or ""
+            if rank == "Deputy Chief" or (rank == "Battalion Chief" and (p or {}).get("shift") == shift) or (u.get("role") == "battalion_chief" and (not p or p.get("shift") == shift)):
+                targets.append(u["id"])
+        for uid in set(targets):
+            await create_notification(uid, title, message, "request", f"/battalion-chief/leave-calendar?month={tours[0][0][:7]}&shift={shift}", "Open Request Calendar", {"shift": shift, "tours": tours}, t["id"])
+            sent += 1
+        await db.leave_projection_sent.update_one({"key": key}, {"$set": {"key": key, "shift": shift, "sent_at": datetime.now(timezone.utc).isoformat(), "recipients": len(set(targets))}}, upsert=True)
+    return {"sent": sent}
+
+
+@router.post("/leave-projections")
+async def leave_projections(request: Request, background: BackgroundTasks, authorization: Optional[str] = Header(None), x_webhook_id: Optional[str] = Header(None)):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    _check_auth(authorization)
+    try:
+        body = await request.json() if await request.body() else {}
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid JSON body")
+    run_id = x_webhook_id or (body or {}).get("run_id")
+    if run_id:
+        if await db.cron_runs.find_one({"run_id": run_id}):
+            return {"status": "duplicate", "run_id": run_id}
+        await db.cron_runs.insert_one({"run_id": run_id, "job": "leave-projections", "at": datetime.now(timezone.utc).isoformat()})
+    background.add_task(_safe_projection)
+    return {"status": "accepted", "run_id": run_id}
+
+
+async def _safe_projection():
+    try:
+        await send_leave_projections()
+    except Exception as e:
+        logging.getLogger("cron").exception("leave-projections failed: %s", e)
+
+
+@router.post("/leave-projections/run-now")
+async def leave_projections_now(authorization: Optional[str] = Header(None), date: Optional[str] = None):
+    """Synchronous, forced variant for verification/tests (same secret). `date` = pretend today."""
+    _check_auth(authorization)
+    return await asyncio.wait_for(send_leave_projections(date, force=True), timeout=60)

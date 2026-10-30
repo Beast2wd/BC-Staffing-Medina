@@ -1725,3 +1725,7 @@ NOTE: auth changes require integration_expert playbook first.
 - STATUS_LABEL pending → "Awaiting approval".
 - POST /requests/{id}/type {leave_type}: member while pending; officers (can_approve_leave) while pending or approved (approved → old leave_records deleted, re-created under new type → balances move). P-021 rule: vacation/holiday may go negative (balance_warning returned), sick cannot (400 when short). Records type_changed_from/by/at; notifications to the other party.
 - UI: LeaveTypeSwitch (request-type-switch-<id>) on member cards (pending) and officer rows (pending/approved); officer row shows "switched from X by Y".
+
+## 2026-06 — Leave projections to shift BCs + Deputy Chiefs (backend tests/test_iter87_leave_projections.py pass; run-now verified)
+- cron_routes.send_leave_projections(): hourly cron `leave-projections` (.emergent/crons.yml) → at 7 AM dept time on the FIRST day of the working shift's tour, bell notification to users whose linked personnel is a Battalion Chief on that shift (or BC-role users unlinked) and any Deputy Chief: approved vacation/holiday per day for the next two tours (_tours skips the rest of the current tour), with station, type, per-day off counts and ⚠ at/over max_off. Idempotent via leave_projection_sent (tenant:date). Link → Request Calendar for that month/shift. POST /api/cron/leave-projections/run-now?date=YYYY-MM-DD (forced) for verification.
+- Demo: Dana Ortiz approved vacation 2026-12-10 left in place.

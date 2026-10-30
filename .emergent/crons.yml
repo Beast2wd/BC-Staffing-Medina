@@ -6,3 +6,10 @@ crons:
     method: POST
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true
+  - name: leave-projections
+    description: "Hourly: at 7 AM dept time on the first day of a tour, sends the working shift's BCs and Deputy Chiefs the approved vacation/holiday for the next two tours"
+    cron: "0 * * * *"
+    endpoint: "{{BASE_URL}}/api/cron/leave-projections"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true
