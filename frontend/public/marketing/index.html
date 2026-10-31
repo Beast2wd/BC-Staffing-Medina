@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>BC Staffing 360 — Marketing Videos</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet" />
+<style>
+  :root { --navy:#0b1020; --red:#e11d2e; --ink:#e8ebf3; --muted:#9aa3b8; --card:#141a2c; }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--navy); color:var(--ink); font-family:Inter, system-ui, sans-serif; }
+  header { padding:40px 32px 8px; max-width:1240px; margin:0 auto; }
+  h1 { font-family:'Barlow Condensed', sans-serif; font-weight:700; font-size:clamp(2rem,5vw,3.5rem); letter-spacing:.02em; text-transform:uppercase; margin:0; }
+  h1 span { color:var(--red); }
+  p.lead { color:var(--muted); margin:8px 0 0; max-width:760px; }
+  h2 { font-family:'Barlow Condensed', sans-serif; text-transform:uppercase; letter-spacing:.06em; font-size:1.1rem; color:var(--muted); margin:40px 0 12px; border-left:4px solid var(--red); padding-left:12px; }
+  main { max-width:1240px; margin:0 auto; padding:0 32px 64px; }
+  .grid { display:grid; align-items:start; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:20px; }
+  .card { background:var(--card); border:1px solid #232b45; border-radius:12px; overflow:hidden; display:flex; flex-direction:column; }
+  .card video { width:100%; background:#000; display:block; }
+  .card .v { aspect-ratio:9/16; max-height:560px; }
+  .card .h { aspect-ratio:16/9; }
+  .meta { padding:14px 16px 16px; display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .meta b { font-family:'Barlow Condensed', sans-serif; font-size:1.15rem; text-transform:uppercase; letter-spacing:.04em; }
+  .meta small { display:block; color:var(--muted); font-size:.8rem; margin-top:2px; }
+  a.dl { background:var(--red); color:#fff; text-decoration:none; font-weight:600; font-size:.85rem; padding:8px 14px; border-radius:999px; white-space:nowrap; }
+  a.dl:hover { filter:brightness(1.1); }
+</style>
+</head>
+<body>
+<header>
+  <h1>BC Staffing <span>360</span> — Marketing Spots</h1>
+  <p class="lead">Six 15-second videos, each in landscape (16:9, web / YouTube / screens) and vertical (9:16, Reels / TikTok / Stories). Narrated, scored, 1080p MP4 (H.264 + AAC). Tap Download to save.</p>
+</header>
+<main id="root"></main>
+<script>
+  const sets = [
+    ["Staffing — real app", "Daily worksheet · riding assignments · leave management · calendar", "staffing_real"],
+    ["Staffing — cinematic concept", "AI-generated footage, illustrative screens", "staffing_ai"],
+    ["Command Board — real app", "Live incident board: units, benchmarks, PAR", "command_real"],
+    ["Command Board — cinematic concept", "AI-generated footage, illustrative screens", "command_ai"],
+    ["Problems we solve — cinematic", "Empty seats, paper rosters, lost trades → one platform", "problems_ai"],
+    ["Problems we solve — real app montage", "Fast cuts across the platform", "problems_real"],
+  ];
+  const root = document.getElementById("root");
+  for (const [title, sub, key] of sets) {
+    const h2 = document.createElement("h2"); h2.textContent = title; root.appendChild(h2);
+    const grid = document.createElement("div"); grid.className = "grid"; root.appendChild(grid);
+    for (const [ratio, cls, label] of [["landscape", "h", "16:9 · 1920×1080"], ["vertical", "v", "9:16 · 1080×1920"]]) {
+      const src = `/marketing/bc360_${key}_${ratio}.mp4`;
+      grid.insertAdjacentHTML("beforeend", `<div class="card"><video class="${cls}" src="${src}#t=2.5" controls preload="metadata" playsinline></video><div class="meta"><div><b>${label}</b><small>${sub}</small></div><a class="dl" href="${src}" download>Download</a></div></div>`);
+    }
+  }
+</script>
+</body>
+</html>

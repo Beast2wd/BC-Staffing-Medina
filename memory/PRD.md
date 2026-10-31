@@ -1742,3 +1742,8 @@ NOTE: auth changes require integration_expert playbook first.
 ## 2026-06 — No stacking benefit time (backend tests/test_iter89_no_stacked_leave.py pass; UI verified)
 - `check_no_stacked_leave` in requests_routes.py blocks POST /requests/leave and PUT /requests/{id}/leave when any day is already covered by the member's approved leave record or another pending leave request (any of vacation/holiday/sick). 400 message names the day and the existing leave ("already covered by your approved vacation").
 - GET /requests/work-days now returns `taken: {date: "approved vacation" | "pending sick" ...}`; ShiftDayCalendar greys/crosses those days out (`takenDays` prop) with an "Already off (benefit time)" legend. Editing a request still allows its own days.
+
+## 2026-06 — Marketing videos (12 MP4s, self-verified frames/loudness)
+- Pipeline in `/app/marketing/` (see README): Kling v3 pro AI clips + Playwright screen recordings + OpenAI TTS VO + Lyria2 music, assembled with ffmpeg. Outputs served at `/marketing/index.html` (gallery with downloads) from `frontend/public/marketing/`.
+- Six spots x (16:9, 9:16): staffing_real, staffing_ai, command_real, command_ai, problems_ai, problems_real. Demo roster used for recording was seeded then removed (`seed_demo_day.py --cleanup`).
+- Shipped, not yet user-reviewed. Platform guidance for custom domain/deploy given via support agent.
