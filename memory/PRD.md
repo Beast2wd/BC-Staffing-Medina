@@ -1738,3 +1738,7 @@ NOTE: auth changes require integration_expert playbook first.
 - New `frontend/src/components/layout/SwipeableNotification.js`: pointer-based swipe left reveals a red Delete button (tap confirms); desktop also gets a hover trash icon per row. Reuses existing `DELETE /api/user-notifications/{id}`.
 - Bell header "Clear all" now shows an inline confirm bar (Cancel / Delete all) before calling `DELETE /api/user-notifications/clear-all`; confirm resets when dropdown closes.
 - Unread badge decrements when an unread notification is deleted. Shipped; not yet user-confirmed on iPad touch.
+
+## 2026-06 — No stacking benefit time (backend tests/test_iter89_no_stacked_leave.py pass; UI verified)
+- `check_no_stacked_leave` in requests_routes.py blocks POST /requests/leave and PUT /requests/{id}/leave when any day is already covered by the member's approved leave record or another pending leave request (any of vacation/holiday/sick). 400 message names the day and the existing leave ("already covered by your approved vacation").
+- GET /requests/work-days now returns `taken: {date: "approved vacation" | "pending sick" ...}`; ShiftDayCalendar greys/crosses those days out (`takenDays` prop) with an "Already off (benefit time)" legend. Editing a request still allows its own days.

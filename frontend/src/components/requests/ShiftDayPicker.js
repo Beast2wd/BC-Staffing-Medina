@@ -11,6 +11,7 @@ export const SHIFT_CLS = {
   shiftB: 'bg-green-500/20 text-green-700 dark:text-green-300 hover:bg-green-500/30 aria-disabled:opacity-35',
   shiftC: 'bg-blue-500/20 text-blue-700 dark:text-blue-300 hover:bg-blue-500/30 aria-disabled:opacity-35',
   extraDay: 'ring-2 ring-inset ring-amber-400/80',
+  takenDay: '!line-through !text-muted-foreground !opacity-50 !bg-muted',
 };
 
 // Shift-color modifiers for any react-day-picker Calendar (A red · B green · C blue)
@@ -25,12 +26,13 @@ export const useShiftModifiers = (extraDays = []) => {
   };
 };
 
-export const ShiftLegend = ({ extraLabel, testId }) => (
+export const ShiftLegend = ({ extraLabel, takenLabel, testId }) => (
   <div className="flex flex-wrap items-center gap-3 text-xs" data-testid={testId}>
     <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-red-500/70" />A Shift</span>
     <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-green-500/70" />B Shift</span>
     <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-blue-500/70" />C Shift</span>
     {extraLabel && <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm ring-2 ring-inset ring-amber-400/80" />{extraLabel}</span>}
+    {takenLabel && <span className="flex items-center gap-1 line-through text-muted-foreground" data-testid={`${testId}-taken`}>{takenLabel}</span>}
   </div>
 );
 
@@ -46,14 +48,15 @@ export const ShiftDayButton = ({ value, placeholder, active, onClick, testId, di
 
 // Large inline calendar, color-coded by shift; only future days where `shift` works (or listed extraDays) are selectable.
 // `multiple`: value is an array of ISO dates and onChange receives the full (sorted) array.
-export const ShiftDayCalendar = ({ value, onChange, shift, needsPartner = false, excludeDate = null, extraDays = [], minDate = null, multiple = false, testId, note }) => {
+export const ShiftDayCalendar = ({ value, onChange, shift, needsPartner = false, excludeDate = null, extraDays = [], takenDays = {}, minDate = null, multiple = false, testId, note }) => {
   const { getTodayDate } = useTimezone();
   const { shiftOf, modifiers, modifiersClassNames } = useShiftModifiers(extraDays);
   const today = getTodayDate ? getTodayDate() : toStr(new Date());
   const extra = new Set(extraDays);
+  const takenCount = Object.keys(takenDays).length;
   const disabled = (d) => {
     const s = toStr(d);
-    if (s <= today || s === excludeDate || (minDate && s < minDate)) return true;
+    if (s <= today || s === excludeDate || (minDate && s < minDate) || takenDays[s]) return true;
     if (extra.has(s)) return false;
     return shift ? shiftOf(d) !== shift : needsPartner;
   };
@@ -63,7 +66,7 @@ export const ShiftDayCalendar = ({ value, onChange, shift, needsPartner = false,
   return (
     <div className="rounded-lg border bg-card/60 p-2" data-testid={testId}>
       <Calendar mode={multiple ? 'multiple' : 'single'} selected={selected} disabled={disabled} defaultMonth={first ? toDate(first) : undefined}
-        modifiers={modifiers} modifiersClassNames={modifiersClassNames}
+        modifiers={{ ...modifiers, takenDay: (d) => !!takenDays[toStr(d)] }} modifiersClassNames={{ ...modifiersClassNames, takenDay: SHIFT_CLS.takenDay }}
         className="p-2 w-full"
         classNames={{
           months: 'flex flex-col', month: 'space-y-3 w-full', table: 'w-full border-collapse', head_row: 'flex w-full', row: 'flex w-full mt-1.5',
@@ -75,7 +78,7 @@ export const ShiftDayCalendar = ({ value, onChange, shift, needsPartner = false,
         }}
         onSelect={(d) => { if (multiple) onChange((d || []).map(toStr).sort()); else if (d) onChange(toStr(d)); }} />
       <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-1 text-xs">
-        <ShiftLegend extraLabel={extraDays.length ? 'Scheduled extra day' : null} testId={`${testId}-legend`} />
+        <ShiftLegend extraLabel={extraDays.length ? 'Scheduled extra day' : null} takenLabel={takenCount ? 'Already off (benefit time)' : null} testId={`${testId}-legend`} />
         <span className="text-muted-foreground">{note || (shift ? `Only ${shift} Shift days can be picked` : needsPartner ? 'Pick a coworker first to see their shift days' : 'Any future day')}</span>
       </div>
     </div>

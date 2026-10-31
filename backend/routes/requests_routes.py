@@ -147,11 +147,38 @@ async def scheduled_work_days(pid: str, user: dict, start: str, end: str) -> set
     return days
 
 
+async def taken_leave_days(pid: str, user: dict, start: str, end: str, exclude_request_id: Optional[str] = None) -> dict:
+    """Days already covered by this member's benefit time: approved leave records plus days on requests still awaiting approval."""
+    taken: dict = {}
+    for rec in await db.leave_records.find(add_tenant_to_query({"personnel_id": pid, "status": {"$ne": "denied"}, "start_date": {"$lte": end}, "end_date": {"$gte": start}}, user), {"_id": 0, "start_date": 1, "end_date": 1, "leave_type": 1}).to_list(500):
+        for d in request_days(rec):
+            if start <= d <= end:
+                taken[d] = f"approved {rec.get('leave_type', 'leave')}"
+    for r in await db.member_requests.find(add_tenant_to_query({"type": "leave", "requester_personnel_id": pid, "status": "pending"}, user), {"_id": 0}).to_list(500):
+        if r["id"] == exclude_request_id:
+            continue
+        for d in request_days(r):
+            if start <= d <= end and d not in taken:
+                taken[d] = f"pending {r['leave_type']}"
+    return taken
+
+
+async def check_no_stacked_leave(me: dict, days: List[str], leave_type: str, user: dict, exclude_request_id: Optional[str] = None):
+    """A member can't put in vacation, holiday or sick on a day they already have benefit time (approved or awaiting approval)."""
+    if not days:
+        return
+    taken = await taken_leave_days(me["id"], user, min(days), max(days), exclude_request_id)
+    clash = [d for d in days if d in taken]
+    if clash:
+        d = clash[0]
+        raise HTTPException(status_code=400, detail=f"{d} is already covered by your {taken[d]} — you can't put in {leave_type} on top of it" + (f" ({len(clash)} days overlap)" if len(clash) > 1 else ""))
+
+
 @router.get("/work-days")
 async def my_work_days(start: str, end: str, current_user: dict = Depends(get_current_user)):
-    """Days the member works outside their regular shift rotation (selectable for leave)."""
+    """Days the member works outside their regular shift rotation (selectable for leave), plus days already taken by benefit time."""
     me = await my_person(current_user)
-    return {"shift": me.get("shift"), "days": sorted(await scheduled_work_days(me["id"], current_user, start, end))}
+    return {"shift": me.get("shift"), "days": sorted(await scheduled_work_days(me["id"], current_user, start, end)), "taken": await taken_leave_days(me["id"], current_user, start, end)}
 
 
 async def check_leave_days(me: dict, days: List[str], user: dict):
@@ -192,6 +219,7 @@ async def request_leave(data: LeaveRequestIn, current_user: dict = Depends(get_c
     check_dates(*days)
     me = await my_person(current_user)
     await check_leave_days(me, days, current_user)
+    await check_no_stacked_leave(me, days, data.leave_type, current_user)
     total = data.hours * len(days)
     doc = add_tenant_to_doc({"id": str(uuid.uuid4()), "type": "leave", "status": "pending", "requester_personnel_id": me["id"], "requester_name": me["name"], "requester_user_id": current_user["id"],
                              "leave_type": data.leave_type, "days": days, "hours_per_day": data.hours, "start_date": days[0], "end_date": days[-1], "hours": total, "notes": data.notes.strip()[:500],
@@ -271,6 +299,7 @@ async def edit_leave(request_id: str, data: LeaveEditIn, current_user: dict = De
         raise HTTPException(status_code=400, detail="Hours must be greater than zero")
     check_dates(*days)
     await check_leave_days(me, days, current_user)
+    await check_no_stacked_leave(me, days, r["leave_type"], current_user, exclude_request_id=request_id)
     old = request_days(r)
     upd = {"days": days, "start_date": days[0], "end_date": days[-1], "hours_per_day": per_day, "hours": per_day * len(days), "edited_at": now_iso()}
     if data.notes is not None:

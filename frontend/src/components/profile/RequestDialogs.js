@@ -17,14 +17,19 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShi
   const [f, setF] = useState(blank);
   const [busy, setBusy] = useState(false);
   const [extraDays, setExtraDays] = useState([]);
+  const [takenDays, setTakenDays] = useState({});
   const editing = !!initial?.id;
   const remaining = balances?.[f.leave_type]?.remaining;
-  // Non-shift days the member is scheduled to work (OT, fill-in, trade coverage) are selectable too
+  // Non-shift days the member is scheduled to work (OT, fill-in, trade coverage) are selectable too; days already off are blocked
   useEffect(() => {
     if (!open) return;
-    setF(initial ? { leave_type: initial.leave_type, days: initial.days?.length ? initial.days : [initial.start_date], hours: initial.hours_per_day || initial.hours || 24, notes: initial.notes || '' } : { ...blank, leave_type: initialType });
+    const own = new Set(initial ? (initial.days?.length ? initial.days : [initial.start_date]) : []);
+    setF(initial ? { leave_type: initial.leave_type, days: [...own], hours: initial.hours_per_day || initial.hours || 24, notes: initial.notes || '' } : { ...blank, leave_type: initialType });
     const from = new Date(); const to = new Date(); to.setFullYear(to.getFullYear() + 1);
-    api.get('/requests/work-days', { params: { start: from.toISOString().slice(0, 10), end: to.toISOString().slice(0, 10) } }).then(r => setExtraDays(r.data.days || [])).catch(() => setExtraDays([]));
+    api.get('/requests/work-days', { params: { start: from.toISOString().slice(0, 10), end: to.toISOString().slice(0, 10) } }).then(r => {
+      setExtraDays(r.data.days || []);
+      setTakenDays(Object.fromEntries(Object.entries(r.data.taken || {}).filter(([d]) => !own.has(d))));
+    }).catch(() => { setExtraDays([]); setTakenDays({}); });
   }, [open, api, initialType, initial]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = Number(f.hours) * f.days.length;
   const submit = async (e) => {
@@ -54,7 +59,7 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShi
               {f.days.length === 0 && <span className="text-xs text-muted-foreground">No days picked yet</span>}
               {f.days.map(d => <span key={d} className="inline-flex items-center gap-1 rounded-full border border-primary/50 bg-primary/10 px-2 py-0.5 text-xs" data-testid={`leave-day-chip-${d}`}>{fmtDate(d)}<button type="button" aria-label={`Remove ${d}`} className="text-muted-foreground hover:text-foreground" onClick={() => setF({ ...f, days: f.days.filter(x => x !== d) })} data-testid={`leave-day-remove-${d}`}>×</button></span>)}
             </div>
-            <ShiftDayCalendar multiple value={f.days} shift={myShift} extraDays={extraDays} testId="leave-request-calendar" note={myShift ? `Only your ${myShift} Shift days${extraDays.length ? ' and scheduled extra days' : ''} can be picked` : null} onChange={(days) => setF({ ...f, days })} />
+            <ShiftDayCalendar multiple value={f.days} shift={myShift} extraDays={extraDays} takenDays={takenDays} testId="leave-request-calendar" note={myShift ? `Only your ${myShift} Shift days${extraDays.length ? ' and scheduled extra days' : ''} can be picked${Object.keys(takenDays).length ? ' · crossed-out days already have benefit time' : ''}` : null} onChange={(days) => setF({ ...f, days })} />
           </div>
           <div className="space-y-1.5"><Label>Note to the Chief (optional)</Label><Textarea rows={2} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} data-testid="leave-request-notes" /></div>
           <DialogFooter><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !f.days.length} data-testid="leave-request-submit">{editing ? `Save changes (${f.days.length} day${f.days.length > 1 ? 's' : ''})` : `Send request${f.days.length > 1 ? ` (${f.days.length} days)` : ''}`}</Button></DialogFooter>
