@@ -122,9 +122,9 @@ def body_real(name, vertical):
 
 
 AI_SEGMENTS = {  # (file pattern, start, length) — keyframe-animated shots first, then the sunrise/advance shot from the original clip
-    "staffing_ai": [("trk_staffing_chief_{tag}.mp4", 0, 10.0), ("staffing_ai_{tag}.mp4", 10.0, 5.0)],
-    "command_ai": [("i2v_command_suv_{tag}.mp4", 0, 5.0), ("trk_command_tablet_{tag}.mp4", 0, 2.6, 0.52), ("command_ai_{tag}.mp4", 10.0, 5.0)],
-    "problems_ai": [("i2v_problems_board_{tag}.mp4", 0, 5.0), ("trk_problems_tablet_{tag}.mp4", 0, 5.0), ("problems_ai_{tag}.mp4", 10.0, 5.0)],
+    "staffing_ai": [("trk_s2_staffing_{tag}.mp4", 0, 10.0), ("staffing_ai_{tag}.mp4", 10.0, 5.0)],
+    "command_ai": [("i2v_command_suv_{tag}.mp4", 0, 5.0), ("i2v_s2_command_ic_{tag}.mp4", 0, 5.0), ("i2v_s2_command_entry_{tag}.mp4", 0, 5.0)],
+    "problems_ai": [("i2v_problems_board_{tag}.mp4", 0, 5.0), ("trk_problems_tablet_{tag}.mp4", 0, 5.0), ("i2v_s2_station_{tag}.mp4", 0, 5.0)],
 }
 
 
@@ -133,7 +133,9 @@ def body_ai(name, vertical):
     tag = "v" if vertical else "h"
     body = f"{WORK}/{name}_{tag}_body.mp4"
     segs = AI_SEGMENTS.get(name, [(f"{name}_{{tag}}.mp4", 0, DUR)])
-    fill = f"fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,format=yuv420p"
+    # film-style grade on generated footage: slight desaturation, soft vignette, fine grain
+    grade = "eq=saturation=0.9:contrast=1.03,vignette=angle=PI/5.5,noise=alls=7:allf=t"
+    fill = f"fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,{grade},format=yuv420p"
     parts = []
     for i, seg in enumerate(segs):
         pat, st, ln = seg[:3]

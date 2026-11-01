@@ -1,4 +1,5 @@
 """Composite the exact screen graphic onto the tablet in a keyframe (detect the dark screen quad, perspective-warp the PNG onto it)."""
+import os
 import sys
 
 import cv2
@@ -44,7 +45,7 @@ def composite(frame_path, screen_path, out_path, inset=0.985, corners=None, roi=
     ctr = quad.mean(0)
     quad = ctr + (quad - ctr) * inset
     warped, mask = warp_device(scr, quad, img.shape[1], img.shape[0])
-    out = blend_screen(img, warped, mask)
+    out = blend_screen(img, warped, mask, plain_screen=os.environ.get('PLAIN_SCREEN') == '1')
     cv2.imwrite(out_path, out, [cv2.IMWRITE_JPEG_QUALITY, 95])
     print(out_path, quad.astype(int).tolist())
 

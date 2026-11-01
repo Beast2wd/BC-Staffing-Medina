@@ -1755,3 +1755,7 @@ NOTE: auth changes require integration_expert playbook first.
 - Tablets in every concept shot now show real app captures (`marketing/shoot_ui.py` -> assets/ui_worksheet_tab.png, ui_command_tab.png) composited with `screen_blend.py` (scene light map, specular-only reflections, bezel shadow, grain, softening) and a bezel ring (`device_warp.py`) so drift never shows as overflow. Command tablet shot uses first 2.6s slowed (segment speed field in build.py) because Kling drifts afterwards.
 - problems_ai re-shot: English whiteboard (A/B/C SHIFT, OPEN SEAT, SICK, TRADE?) + tablet-on-table with real worksheet; sunrise aerial retained.
 - Landing page: `components/landing/PlatformReel.js` section (4 spots, posters at /marketing/posters, mute toggle, auto-advance) inserted before Features.
+
+## 2026-06 — Concept spots v3 (realistic)
+- Chief is now the man from the uploaded intro video (keyframes/chief_ref.jpg), white shirt, gold crossed-bugle badge (left chest) + collar brass, gold plate A. COSTELLO (plate re-lettered in PIL on the landscape keyframe). Tablet shots generated with a PLAIN navy screen, then real portrait/landscape worksheet captures composited per frame with occlusion handling (`PLAIN_SCREEN=1`, screen_blend.occluders) + anti-alias pre-shrink (device_warp).
+- command_ai: no tablet anywhere — SUV (BATTALION CHIEF) -> IC on radio pointing at the fire -> firefighters making entry (all i2v from realistic keyframes). problems_ai ends on STATION 1 aerial. Film grade (desat/vignette/grain) on all generated footage. fal_media retries 502/503.

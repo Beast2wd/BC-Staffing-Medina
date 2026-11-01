@@ -23,8 +23,13 @@ def device_image(screen_bgr):
 
 
 def warp_device(screen_bgr, quad, out_w, out_h):
+    q = quad.reshape(4, 2).astype(np.float32)
+    tw = max(np.linalg.norm(q[1] - q[0]), np.linalg.norm(q[2] - q[3])) * 1.4
+    th = max(np.linalg.norm(q[3] - q[0]), np.linalg.norm(q[2] - q[1])) * 1.4
+    if screen_bgr.shape[1] > tw:  # pre-shrink with area averaging so fine UI detail doesn't alias
+        screen_bgr = cv2.resize(screen_bgr, (int(tw), int(th)), interpolation=cv2.INTER_AREA)
     dev, dmask, inner = device_image(screen_bgr)
-    M = cv2.getPerspectiveTransform(inner, quad.reshape(4, 2).astype(np.float32))
-    warped = cv2.warpPerspective(dev, M, (out_w, out_h), flags=cv2.INTER_AREA)
+    M = cv2.getPerspectiveTransform(inner, q)
+    warped = cv2.warpPerspective(dev, M, (out_w, out_h), flags=cv2.INTER_LINEAR)
     mask = cv2.warpPerspective(dmask, M, (out_w, out_h))
     return warped, mask

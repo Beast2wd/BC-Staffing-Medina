@@ -3,9 +3,28 @@ import cv2
 import numpy as np
 
 
-def blend_screen(frame, warped, mask_u8, rng=None):
+def occluders(frame, mask_u8):
+    """Inside the screen region, anything that is not the plain dark-navy screen / black bezel (fingers, pen) stays on top."""
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    screen = ((h >= 85) & (h <= 145) & (s > 25)) | (v < 80)
+    occ = ((~screen) & (mask_u8 > 0)).astype(np.uint8) * 255
+    occ = cv2.morphologyEx(occ, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(occ)
+    keep = np.zeros_like(occ)
+    min_area = 0.004 * max(int((mask_u8 > 0).sum()), 1)
+    for i in range(1, n):
+        if stats[i, cv2.CC_STAT_AREA] >= min_area:
+            keep[lab == i] = 255
+    keep = cv2.dilate(keep, np.ones((9, 9), np.uint8))
+    return cv2.GaussianBlur(keep, (0, 0), 2.5)
+
+
+def blend_screen(frame, warped, mask_u8, rng=None, plain_screen=False):
     """frame/warped: BGR uint8 same size; mask_u8: 0/255 screen region. Returns composited BGR uint8."""
     rng = rng or np.random.default_rng(7)
+    if plain_screen:
+        mask_u8 = cv2.subtract(mask_u8, occluders(frame, mask_u8))
     m = mask_u8 > 0
     if not m.any():
         return frame
@@ -18,7 +37,7 @@ def blend_screen(frame, warped, mask_u8, rng=None):
     light = np.clip(lum_blur / mean, 0.55, 1.45)[..., None]
     g = g * (0.6 + 0.4 * light)
     # 2) lift blacks a touch (a lit LCD is never pure black) and tint toward the scene's screen colour
-    g = g * 1.35 + 22
+    g = g * 1.45 + 26
     scene = f[m].mean(0)
     gm = g[m].mean(0)
     tint = np.clip(scene / np.maximum(gm, 1), 0.85, 1.15) ** 0.35

@@ -12,6 +12,10 @@ ENDPOINT = "fal-ai/kling-video/v3/pro/image-to-video"
 NEG = "text changing, garbled letters, new text appearing, blur, distort, low quality, extra fingers, deformed face, morphing badge"
 
 SHOTS = {
+    "s2_staffing": ("10", "Realistic documentary footage, natural light, very subtle handheld camera. The battalion chief holds the tablet steady toward the camera, glances down at the screen, then looks back up at the camera with a small confident nod and the hint of a smile. Minimal movement, hands stay still on the tablet, screen stays plain dark. Badge, name plate and patch unchanged. No new text."),
+    "s2_command_ic": ("5", "Realistic documentary news footage at a night house fire, natural scene light, slight handheld. The incident commander lowers the radio from his mouth, points firmly toward the fire, then raises the radio again and speaks. Emergency lights sweep across him, smoke drifts, firefighters move hose in the background. Face, helmet, vest and patch unchanged. No readable text."),
+    "s2_command_entry": ("5", "Realistic documentary news footage, natural scene light, slight handheld. The two firefighters advance steadily up the steps and through the doorway into the smoke, hose line dragging behind them, embers drifting, the fire glow pulsing inside, the commander's shoulder in the foreground shifts slightly. No text, no screens."),
+    "s2_station": ("5", "Realistic aerial drone footage at sunrise, slow smooth forward push and gentle descent toward the fire station. The two fire engines and the ambulance roll slowly out of the bays onto the road, the flag waves, long shadows. The STATION 1 lettering on the building stays exactly as it is. No new text."),
     "staffing_chief": ("10", "Very slow, subtle push-in that keeps the whole tablet in frame. The battalion chief in the white uniform shirt looks down at the tablet he is holding toward the camera, taps the screen once, the red, green and blue shift blocks on the BC STAFFING calendar glow brighter one by one, he exhales and gives a small satisfied nod and faint smile. Warm practical light flickers softly, the fire engine stays out of focus behind him. Badge, crossed bugles, gold A. CASTILLO name plate and sleeve patch stay exactly as in the image. No camera shake."),
     "command_suv": ("5", "The red BATTALION CHIEF command SUV rolls slowly forward and comes to a stop, emergency lights sweeping red and white across wet pavement, rain mist drifting, smoke and orange glow pulsing from the house, firefighters in the background pull hose. Lettering on the door stays crisp and unchanged. Cinematic, subtle handheld."),
     "problems_board": ("5", "Slow dolly in toward the crowded whiteboard. The lieutenant sighs and rubs his neck, both phones on the table light up and buzz, one sticky note peels off and drifts to the floor. Marker writing stays exactly as it is, no new text. Morning light, natural, cinematic."),
@@ -30,7 +34,8 @@ def main(only=None):
             if os.path.exists(out):
                 print("skip", out)
                 continue
-            src = f"{KF}/{shot}_{tag}_final.jpg" if os.path.exists(f"{KF}/{shot}_{tag}_final.jpg") else f"{KF}/{shot}_{tag}.jpg"
+            cands = [f"{KF}/{shot}_{tag}_fixed.jpg", f"{KF}/{shot}_{tag}.jpg"] if shot.startswith("s2_") else [f"{KF}/{shot}_{tag}_final.jpg", f"{KF}/{shot}_{tag}.jpg"]
+            src = next(c for c in cands if os.path.exists(c))
             shutil.copy(src, f"{PUB}/{shot}_{tag}.jpg")
             img_url = f"{URL}/marketing/refs/{shot}_{tag}.jpg"
             print("animating", shot, tag, img_url, flush=True)

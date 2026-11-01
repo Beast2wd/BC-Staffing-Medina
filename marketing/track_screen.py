@@ -1,5 +1,6 @@
 """Track the tablet screen through an animated clip and re-composite the crisp screen graphic on every frame."""
 import subprocess
+import os
 import sys
 
 import cv2
@@ -50,7 +51,7 @@ def track_composite(video_in, keyframe, screen_png, quad_kf, video_out, smooth=0
                         ok_frames += 1
         prev_quad = cur
         warped, mask = warp_device(scr, cur, W, H)
-        comp = blend_screen(frame, warped, mask, rng)
+        comp = blend_screen(frame, warped, mask, rng, plain_screen=os.environ.get('PLAIN_SCREEN') == '1')
         out.write(comp)
         n += 1
     cap.release()

@@ -53,7 +53,12 @@ def _get(url, deadline, timeout=30):
 
 
 def run(endpoint_id, payload, timeout_seconds=1200):
-    r = requests.post(f"{CONTROL_BASE}/proxy", headers=_headers({"X-Fal-Target-Url": f"{QUEUE_ORIGIN}/{endpoint_id}"}), json=payload, timeout=60)
+    for attempt in range(6):
+        r = requests.post(f"{CONTROL_BASE}/proxy", headers=_headers({"X-Fal-Target-Url": f"{QUEUE_ORIGIN}/{endpoint_id}"}), json=payload, timeout=60)
+        if r.status_code in (502, 503, 429) and attempt < 5:
+            time.sleep(30 * (attempt + 1))
+            continue
+        break
     if r.status_code == 402:
         raise MediaError("Insufficient Universal Key credits")
     if r.status_code >= 400:
