@@ -1747,3 +1747,6 @@ NOTE: auth changes require integration_expert playbook first.
 - Pipeline in `/app/marketing/` (see README): Kling v3 pro AI clips + Playwright screen recordings + OpenAI TTS VO + Lyria2 music, assembled with ffmpeg. Outputs served at `/marketing/index.html` (gallery with downloads) from `frontend/public/marketing/`.
 - Six spots x (16:9, 9:16): staffing_real, staffing_ai, command_real, command_ai, problems_ai, problems_real. Demo roster used for recording was seeded then removed (`seed_demo_day.py --cleanup`).
 - Shipped, not yet user-reviewed. Platform guidance for custom domain/deploy given via support agent.
+
+## 2026-06 — Cinematic concept re-shoot (staffing_ai, command_ai)
+- Keyframe-first workflow: Gemini image keyframes (white shirt, gold crossed-bugle badge + collar brass, gold A. CASTILLO plate, logo sleeve patch; BATTALION CHIEF SUV lettering) -> exact screen graphics (`render_screens.py`) perspective-composited onto the tablet (`composite_screen.py`) -> Kling v3 pro image-to-video (`gen_i2v.py`) -> per-frame SIFT/homography re-composite so screen text stays crisp (`track_screen.py`). Third shot of each spot reused from original clips. Rebuilt all 4 files.

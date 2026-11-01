@@ -32,6 +32,8 @@ CAPTIONS = {
     "problems_real": ["Daily staffing & benefit time", "Shift trades, reminders & projections", "Live incident command board"],
 }
 CAP_TIMES = [(0.9, 4.9), (5.1, 8.9), (9.1, 12.3)]
+CAPTION_TOP = {"staffing_ai", "command_ai"}  # vertical cuts where the subject fills the lower frame
+CAPTION_TOP_H = {"staffing_ai"}  # landscape cuts where the tablet sits bottom-left
 
 
 def sh(cmd):
@@ -119,17 +121,32 @@ def body_real(name, vertical):
     return body, W, H
 
 
+AI_SEGMENTS = {  # (file pattern, start, length) — keyframe-animated shots first, then the sunrise/advance shot from the original clip
+    "staffing_ai": [("trk_staffing_chief_{tag}.mp4", 0, 10.0), ("staffing_ai_{tag}.mp4", 10.0, 5.0)],
+    "command_ai": [("i2v_command_suv_{tag}.mp4", 0, 5.0), ("trk_command_tablet_{tag}.mp4", 0, 5.0), ("command_ai_{tag}.mp4", 10.0, 5.0)],
+}
+
+
 def body_ai(name, vertical):
     W, H = (1080, 1920) if vertical else (1920, 1080)
-    native = f"{RAW}/{name}_{'v' if vertical else 'h'}.mp4"
-    body = f"{WORK}/{name}_{'v' if vertical else 'h'}_body.mp4"
-    if os.path.exists(native):
-        vf = f"fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},format=yuv420p"
-        src = native
-    else:  # fall back: blur-fill the landscape clip into portrait
-        src = f"{RAW}/{name}_h.mp4"
-        vf = f"fps={FPS},split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=30,eq=brightness=-0.2[bg];[b]scale=1080:-2[fg];[bg][fg]overlay=0:(H-h)/2-120,format=yuv420p"
-    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", src, "-t", str(DUR), "-filter_complex", f"[0:v]{vf}" if "[" not in vf[:1] else vf, "-an", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", body])
+    tag = "v" if vertical else "h"
+    body = f"{WORK}/{name}_{tag}_body.mp4"
+    segs = AI_SEGMENTS.get(name, [(f"{name}_{{tag}}.mp4", 0, DUR)])
+    fill = f"fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,format=yuv420p"
+    parts = []
+    for i, (pat, st, ln) in enumerate(segs):
+        src = f"{RAW}/{pat.format(tag=tag)}"
+        if not os.path.exists(src):  # vertical fallback: blur-fill the landscape clip
+            src = f"{RAW}/{pat.format(tag='h')}"
+            vf = f"[0:v]fps={FPS},split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=30,eq=brightness=-0.2[bg];[b]scale=1080:-2[fg];[bg][fg]overlay=0:(H-h)/2-120,setsar=1,format=yuv420p"
+        else:
+            vf = f"[0:v]{fill}"
+        p = f"{WORK}/{name}_{tag}_seg{i}.mp4"
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-ss", str(st), "-t", str(ln), "-i", src, "-filter_complex", vf, "-an", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", p])
+        parts.append(p)
+    lst = f"{WORK}/{name}_{tag}.txt"
+    open(lst, "w").write("".join(f"file '{p}'\n" for p in parts))
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-t", str(DUR), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-r", str(FPS), "-pix_fmt", "yuv420p", body])
     return body, W, H
 
 
@@ -152,7 +169,7 @@ def finish(name, body, W, H, vertical):
     for i, (p, bw, bh) in enumerate(caps):
         a, b = CAP_TIMES[i]
         x = (W - bw) // 2 if vertical else 80
-        y = H - bh - (420 if vertical else 110)
+        y = 230 if (vertical and name in CAPTION_TOP) else 150 if (not vertical and name in CAPTION_TOP_H) else H - bh - (420 if vertical else 110)
         f.append(f"[{5 + i}:v]format=rgba,fade=t=in:st={a}:d=0.35:alpha=1,fade=t=out:st={b - 0.35}:d=0.35:alpha=1[c{i}]")
         f.append(f"[{last}][c{i}]overlay={x}:{y}:enable='between(t,{a},{b})'[v{i + 2}]")
         last = f"v{i + 2}"
