@@ -6,6 +6,7 @@ import { Shield, Users, Calendar, BarChart3, Clock, Bell, ArrowRight, ChevronRig
 import TenantSwitcher from '../components/dev/TenantSwitcher';
 import { clearManualSubdomain } from '../utils/tenantUtils';
 import VideoIntro from '../components/VideoIntro';
+import { PlatformReel } from '../components/landing/PlatformReel';
 import axios from 'axios';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
@@ -344,6 +345,9 @@ export const LandingPage = () => {
           </div>
         </div>
       </section>
+
+      {/* Platform video reel */}
+      <PlatformReel />
 
       {/* Features Section */}
       <section id="features" className="py-20 sm:py-32 px-4 sm:px-6 lg:px-8 bg-slate-800/30">

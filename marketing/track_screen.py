@@ -5,6 +5,9 @@ import sys
 import cv2
 import numpy as np
 
+from device_warp import warp_device
+from screen_blend import blend_screen
+
 
 def track_composite(video_in, keyframe, screen_png, quad_kf, video_out, smooth=0.6):
     kf = cv2.imread(keyframe)
@@ -23,11 +26,10 @@ def track_composite(video_in, keyframe, screen_png, quad_kf, video_out, smooth=0
     roi = cv2.dilate(roi, np.ones((int(0.12 * H), int(0.12 * H)), np.uint8))
     kp0, des0 = sift.detectAndCompute(gray_kf, roi)
     matcher = cv2.BFMatcher(cv2.NORM_L2)
-    h, w = scr.shape[:2]
-    src_rect = np.array([[0, 0], [w, 0], [w, h], [0, h]], np.float32)
     tmp = video_out.replace(".mp4", "_raw.mp4")
     out = cv2.VideoWriter(tmp, cv2.VideoWriter_fourcc(*"mp4v"), fps, (W, H))
     prev_quad, n, ok_frames = quad.copy(), 0, 0
+    rng = np.random.default_rng(7)
     while True:
         ret, frame = cap.read()
         if not ret:
@@ -47,13 +49,8 @@ def track_composite(video_in, keyframe, screen_png, quad_kf, video_out, smooth=0
                         cur = prev_quad * smooth + cand * (1 - smooth) if n else cand
                         ok_frames += 1
         prev_quad = cur
-        M = cv2.getPerspectiveTransform(src_rect, cur.reshape(4, 2).astype(np.float32))
-        warped = cv2.warpPerspective(scr, M, (W, H), flags=cv2.INTER_AREA)
-        mask = cv2.warpPerspective(np.full((h, w), 255, np.uint8), M, (W, H))
-        mask = cv2.erode(mask, np.ones((3, 3), np.uint8))
-        mask = cv2.GaussianBlur(mask, (7, 7), 0).astype(np.float32)[..., None] / 255.0
-        # keep the clip's own lighting: modulate the graphic by the frame's local luminance ratio
-        comp = (warped * mask + frame * (1 - mask)).astype(np.uint8)
+        warped, mask = warp_device(scr, cur, W, H)
+        comp = blend_screen(frame, warped, mask, rng)
         out.write(comp)
         n += 1
     cap.release()

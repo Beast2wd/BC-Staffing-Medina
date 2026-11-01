@@ -1750,3 +1750,8 @@ NOTE: auth changes require integration_expert playbook first.
 
 ## 2026-06 — Cinematic concept re-shoot (staffing_ai, command_ai)
 - Keyframe-first workflow: Gemini image keyframes (white shirt, gold crossed-bugle badge + collar brass, gold A. CASTILLO plate, logo sleeve patch; BATTALION CHIEF SUV lettering) -> exact screen graphics (`render_screens.py`) perspective-composited onto the tablet (`composite_screen.py`) -> Kling v3 pro image-to-video (`gen_i2v.py`) -> per-frame SIFT/homography re-composite so screen text stays crisp (`track_screen.py`). Third shot of each spot reused from original clips. Rebuilt all 4 files.
+
+## 2026-06 — Real-UI tablets, problems re-shoot, landing reel
+- Tablets in every concept shot now show real app captures (`marketing/shoot_ui.py` -> assets/ui_worksheet_tab.png, ui_command_tab.png) composited with `screen_blend.py` (scene light map, specular-only reflections, bezel shadow, grain, softening) and a bezel ring (`device_warp.py`) so drift never shows as overflow. Command tablet shot uses first 2.6s slowed (segment speed field in build.py) because Kling drifts afterwards.
+- problems_ai re-shot: English whiteboard (A/B/C SHIFT, OPEN SEAT, SICK, TRADE?) + tablet-on-table with real worksheet; sunrise aerial retained.
+- Landing page: `components/landing/PlatformReel.js` section (4 spots, posters at /marketing/posters, mute toggle, auto-advance) inserted before Features.

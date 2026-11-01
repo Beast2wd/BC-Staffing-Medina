@@ -20,7 +20,7 @@ TITLE, TAGLINE = "BC STAFFING 360", "Fire & EMS Staffing Solutions"
 # screen segments: (recording, start, length)
 REAL = {
     "staffing_real": [("worksheet", 3.0, 5.0), ("apparatus", 3.0, 3.6), ("leave_mgmt", 3.0, 3.2), ("leave_calendar", 3.0, 3.2)],
-    "command_real": [("tactical", 6.5, 15.0)],
+    "command_real": [("tactical", 8.5, 15.0)],
     "problems_real": [("worksheet", 3.5, 2.6), ("tour_projections", 3.0, 2.4), ("leave_mgmt", 3.0, 2.5), ("leave_calendar", 3.5, 2.3), ("day_of_staffing", 3.0, 2.4), ("tactical", 22.0, 2.8)],
 }
 CAPTIONS = {
@@ -123,7 +123,8 @@ def body_real(name, vertical):
 
 AI_SEGMENTS = {  # (file pattern, start, length) — keyframe-animated shots first, then the sunrise/advance shot from the original clip
     "staffing_ai": [("trk_staffing_chief_{tag}.mp4", 0, 10.0), ("staffing_ai_{tag}.mp4", 10.0, 5.0)],
-    "command_ai": [("i2v_command_suv_{tag}.mp4", 0, 5.0), ("trk_command_tablet_{tag}.mp4", 0, 5.0), ("command_ai_{tag}.mp4", 10.0, 5.0)],
+    "command_ai": [("i2v_command_suv_{tag}.mp4", 0, 5.0), ("trk_command_tablet_{tag}.mp4", 0, 2.6, 0.52), ("command_ai_{tag}.mp4", 10.0, 5.0)],
+    "problems_ai": [("i2v_problems_board_{tag}.mp4", 0, 5.0), ("trk_problems_tablet_{tag}.mp4", 0, 5.0), ("problems_ai_{tag}.mp4", 10.0, 5.0)],
 }
 
 
@@ -134,13 +135,16 @@ def body_ai(name, vertical):
     segs = AI_SEGMENTS.get(name, [(f"{name}_{{tag}}.mp4", 0, DUR)])
     fill = f"fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,format=yuv420p"
     parts = []
-    for i, (pat, st, ln) in enumerate(segs):
+    for i, seg in enumerate(segs):
+        pat, st, ln = seg[:3]
+        speed = seg[3] if len(seg) > 3 else 1.0
+        slow = f",setpts=PTS/{speed},minterpolate=fps={FPS}:mi_mode=mci:mc_mode=aobmc:vsbmc=1" if speed != 1.0 else ""
         src = f"{RAW}/{pat.format(tag=tag)}"
         if not os.path.exists(src):  # vertical fallback: blur-fill the landscape clip
             src = f"{RAW}/{pat.format(tag='h')}"
             vf = f"[0:v]fps={FPS},split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=30,eq=brightness=-0.2[bg];[b]scale=1080:-2[fg];[bg][fg]overlay=0:(H-h)/2-120,setsar=1,format=yuv420p"
         else:
-            vf = f"[0:v]{fill}"
+            vf = f"[0:v]{fill}{slow}"
         p = f"{WORK}/{name}_{tag}_seg{i}.mp4"
         sh(["ffmpeg", "-y", "-loglevel", "error", "-ss", str(st), "-t", str(ln), "-i", src, "-filter_complex", vf, "-an", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", p])
         parts.append(p)

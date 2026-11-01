@@ -4,6 +4,9 @@ import sys
 import cv2
 import numpy as np
 
+from device_warp import warp_device
+from screen_blend import blend_screen
+
 
 def screen_quad(img, roi=None):
     x0, y0, x1, y1 = roi or (0, 0, img.shape[1], img.shape[0])
@@ -40,14 +43,8 @@ def composite(frame_path, screen_path, out_path, inset=0.985, corners=None, roi=
     cv2.imwrite(out_path.replace(".jpg", "_debug.jpg"), dbg)
     ctr = quad.mean(0)
     quad = ctr + (quad - ctr) * inset
-    h, w = scr.shape[:2]
-    M = cv2.getPerspectiveTransform(np.array([[0, 0], [w, 0], [w, h], [0, h]], np.float32), quad)
-    warped = cv2.warpPerspective(scr, M, (img.shape[1], img.shape[0]), flags=cv2.INTER_AREA)
-    mask = cv2.warpPerspective(np.full((h, w), 255, np.uint8), M, (img.shape[1], img.shape[0]))
-    mask = cv2.GaussianBlur(mask, (5, 5), 0).astype(np.float32)[..., None] / 255.0
-    # keep a little of the original screen glare so it sits naturally
-    blend = warped
-    out = (blend * mask + img * (1 - mask)).astype(np.uint8)
+    warped, mask = warp_device(scr, quad, img.shape[1], img.shape[0])
+    out = blend_screen(img, warped, mask)
     cv2.imwrite(out_path, out, [cv2.IMWRITE_JPEG_QUALITY, 95])
     print(out_path, quad.astype(int).tolist())
 
