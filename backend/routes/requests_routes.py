@@ -3,7 +3,9 @@ import uuid
 from datetime import datetime, timedelta, timezone, date
 from typing import Optional, List
 
-from fastapi import APIRouter, Depends, HTTPException
+import io
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from auth import get_current_user, require_role
@@ -45,7 +47,10 @@ async def my_person(user: dict) -> dict:
 
 
 def public(r: dict) -> dict:
-    return {k: v for k, v in r.items() if k not in ("_id", "tenant_id")}
+    out = {k: v for k, v in r.items() if k not in ("_id", "tenant_id")}
+    if out.get("documents"):
+        out["documents"] = [{k: v for k, v in d.items() if k != "storage_path"} for d in out["documents"]]
+    return out
 
 
 async def notify_approvers(user: dict, roles: List[str], title: str, message: str, link_label: str, extra_flag: Optional[str] = None):
@@ -441,7 +446,7 @@ async def my_requests(current_user: dict = Depends(get_current_user)):
     if not p:
         return {"requests": [], "incoming_trades": [], "trades": []}
     pid = p["id"]
-    reqs = await db.member_requests.find(add_tenant_to_query({"requester_personnel_id": pid}, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(100)
+    reqs = await db.member_requests.find(add_tenant_to_query({"requester_personnel_id": pid}, current_user), {"_id": 0, "tenant_id": 0, "documents.storage_path": 0}).sort("created_at", -1).to_list(100)
     incoming = await db.member_requests.find(add_tenant_to_query({"type": "trade", "partner_personnel_id": pid, "status": "pending_coworker"}, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(50)
     trades = await db.shift_trades.find(add_tenant_to_query({"$or": [{"requester_personnel_id": pid}, {"partner_personnel_id": pid}], "status": "approved"}, current_user), {"_id": 0, "tenant_id": 0}).to_list(100)
     await attach_ranks(reqs + incoming + trades, current_user)
@@ -453,6 +458,73 @@ async def load_request(request_id: str, user: dict) -> dict:
     if not r:
         raise HTTPException(status_code=404, detail="Request not found")
     return r
+
+
+# ---------- optional supporting document (orders / service confirmation) on bereavement, military & maternity requests ----------
+DOC_TYPES = {"application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "image/heif": "heif"}
+DOC_MAX = 10 * 1024 * 1024
+DOC_LIMIT = 3
+
+
+def doc_public(d: dict) -> dict:
+    return {k: d.get(k) for k in ("id", "name", "content_type", "size", "uploaded_by", "uploaded_at")}
+
+
+@router.post("/{request_id}/documents")
+async def upload_request_document(request_id: str, file: UploadFile = File(...), current_user: dict = Depends(get_current_user)):
+    from routes.platform_routes import put_object
+    r = await load_request(request_id, current_user)
+    me = await db.personnel.find_one(add_tenant_to_query({"payroll_number": current_user.get("payroll_number")}, current_user), {"_id": 0, "id": 1})
+    if not (can_approve_leave(current_user) or (me and me["id"] == r["requester_personnel_id"])):
+        raise HTTPException(status_code=403, detail="Only the member or a Battalion Chief can attach documents to this request")
+    if r["type"] != "leave" or r.get("leave_type") not in SPECIAL_TYPES:
+        raise HTTPException(status_code=400, detail="Documents can only be attached to bereavement, military or maternity requests")
+    if r["status"] in ("denied", "cancelled"):
+        raise HTTPException(status_code=400, detail="This request is closed")
+    ctype = (file.content_type or "").lower()
+    if ctype not in DOC_TYPES:
+        raise HTTPException(status_code=400, detail="Upload a PDF or a photo (JPG, PNG, HEIC, WebP)")
+    if len(r.get("documents") or []) >= DOC_LIMIT:
+        raise HTTPException(status_code=400, detail=f"Up to {DOC_LIMIT} documents per request")
+    data = await file.read()
+    if len(data) > DOC_MAX:
+        raise HTTPException(status_code=400, detail="File too large — 10 MB max")
+    doc_id = str(uuid.uuid4())
+    path = f"bc-staffing/leave-docs/{get_tenant_id(current_user) or 'default'}/{request_id}/{doc_id}.{DOC_TYPES[ctype]}"
+    try:
+        put_object(path, data, ctype)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Could not store the file: {e}")
+    d = {"id": doc_id, "name": (file.filename or f"document.{DOC_TYPES[ctype]}")[:120], "content_type": ctype, "size": len(data), "storage_path": path,
+         "uploaded_by": current_user.get("name"), "uploaded_at": now_iso()}
+    await db.member_requests.update_one({"id": request_id}, {"$push": {"documents": d}})
+    return doc_public(d)
+
+
+@router.get("/{request_id}/documents/{doc_id}")
+async def download_request_document(request_id: str, doc_id: str, current_user: dict = Depends(get_current_user)):
+    from routes.platform_routes import get_object
+    r = await load_request(request_id, current_user)
+    me = await db.personnel.find_one(add_tenant_to_query({"payroll_number": current_user.get("payroll_number")}, current_user), {"_id": 0, "id": 1})
+    if not (current_user.get("role") in OFFICERS or (me and me["id"] == r["requester_personnel_id"])):
+        raise HTTPException(status_code=403, detail="Not allowed")
+    d = next((x for x in r.get("documents") or [] if x["id"] == doc_id), None)
+    if not d:
+        raise HTTPException(status_code=404, detail="Document not found")
+    data, ctype = get_object(d["storage_path"])
+    return StreamingResponse(io.BytesIO(data), media_type=d.get("content_type") or ctype, headers={"Content-Disposition": f'inline; filename="{d["name"]}"'})
+
+
+@router.delete("/{request_id}/documents/{doc_id}")
+async def delete_request_document(request_id: str, doc_id: str, current_user: dict = Depends(get_current_user)):
+    r = await load_request(request_id, current_user)
+    me = await db.personnel.find_one(add_tenant_to_query({"payroll_number": current_user.get("payroll_number")}, current_user), {"_id": 0, "id": 1})
+    if not (can_approve_leave(current_user) or (me and me["id"] == r["requester_personnel_id"])):
+        raise HTTPException(status_code=403, detail="Not allowed")
+    if not any(x["id"] == doc_id for x in r.get("documents") or []):
+        raise HTTPException(status_code=404, detail="Document not found")
+    await db.member_requests.update_one({"id": request_id}, {"$pull": {"documents": {"id": doc_id}}})
+    return {"ok": True}
 
 
 class AcceptBody(BaseModel):
@@ -540,7 +612,7 @@ async def list_requests(type: Optional[str] = None, status: Optional[str] = None
         q["type"] = type
     if status:
         q["status"] = {"$in": status.split(",")}
-    rows = await db.member_requests.find(add_tenant_to_query(q, current_user), {"_id": 0, "tenant_id": 0}).sort("created_at", -1).to_list(500)
+    rows = await db.member_requests.find(add_tenant_to_query(q, current_user), {"_id": 0, "tenant_id": 0, "documents.storage_path": 0}).sort("created_at", -1).to_list(500)
     await annotate_leave_staffing(rows, current_user)
     await attach_ranks(rows, current_user)
     return {"requests": rows, "can_approve_leave": can_approve_leave(current_user), "can_approve_trades": can_approve_trades(current_user)}

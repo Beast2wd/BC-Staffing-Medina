@@ -26,11 +26,13 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShi
   const [busy, setBusy] = useState(false);
   const [extraDays, setExtraDays] = useState([]);
   const [takenDays, setTakenDays] = useState({});
+  const [doc, setDoc] = useState(null);
   const editing = !!initial?.id;
   const remaining = balances?.[f.leave_type]?.remaining;
   // Non-shift days the member is scheduled to work (OT, fill-in, trade coverage) are selectable too; days already off are blocked
   useEffect(() => {
     if (!open) return;
+    setDoc(null);
     const own = new Set(initial ? (initial.days?.length ? initial.days : [initial.start_date]) : []);
     setF(initial ? { ...blank, leave_type: initial.leave_type, days: [...own], hours: initial.hours_per_day || initial.hours || 24, notes: initial.notes || '', relationship: initial.relationship || '', service_date: initial.service_date || '', orders_note: initial.orders_note || '' } : { ...blank, leave_type: initialType });
     const from = new Date(); const to = new Date(); to.setFullYear(to.getFullYear() + 1);
@@ -44,7 +46,14 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShi
     e.preventDefault(); setBusy(true);
     try {
       if (editing) { await api.put(`/requests/${initial.id}/leave`, { days: f.days, hours: Number(f.hours), notes: f.notes }); toast.success(`Request updated — ${f.days.length} day${f.days.length > 1 ? 's' : ''}`); }
-      else { await api.post('/requests/leave', { leave_type: f.leave_type, days: f.days, hours: Number(f.hours), notes: f.notes, relationship: f.relationship || null, service_date: f.service_date || null, orders_note: f.orders_note || null }); toast.success(`Request for ${f.days.length} day${f.days.length > 1 ? 's' : ''} sent to your Battalion Chief`); }
+      else {
+        const res = await api.post('/requests/leave', { leave_type: f.leave_type, days: f.days, hours: Number(f.hours), notes: f.notes, relationship: f.relationship || null, service_date: f.service_date || null, orders_note: f.orders_note || null });
+        if (special && doc) {
+          const fd = new FormData(); fd.append('file', doc);
+          try { await api.post(`/requests/${res.data.id}/documents`, fd, { headers: { 'Content-Type': 'multipart/form-data' } }); } catch (e2) { toast.error(e2.response?.data?.detail || 'Request sent, but the document could not be attached — add it from My Requests'); }
+        }
+        toast.success(`Request for ${f.days.length} day${f.days.length > 1 ? 's' : ''} sent to your Battalion Chief`);
+      }
       onDone(); onClose();
     } catch (err) { toast.error(err.response?.data?.detail || 'Could not send request'); } finally { setBusy(false); }
   };
@@ -86,6 +95,13 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShi
             </div>
             <ShiftDayCalendar multiple value={f.days} shift={myShift} extraDays={extraDays} takenDays={takenDays} testId="leave-request-calendar" note={myShift ? `Only your ${myShift} Shift days${extraDays.length ? ' and scheduled extra days' : ''} can be picked${Object.keys(takenDays).length ? ' · crossed-out days already have benefit time' : ''}` : null} onChange={(days) => setF({ ...f, days })} />
           </div>
+          {special && !editing && (
+            <div className="space-y-1.5" data-testid="special-leave-document">
+              <Label>Supporting document <span className="font-normal text-muted-foreground">(optional)</span></Label>
+              <Input type="file" accept="application/pdf,image/*" onChange={e => setDoc(e.target.files?.[0] || null)} data-testid="special-leave-document-input" />
+              <p className="text-xs text-muted-foreground">Orders or service confirmation — PDF or photo, 10 MB max. Not required: you can also email it to your Battalion Chief if asked.</p>
+            </div>
+          )}
           <div className="space-y-1.5"><Label>Note to the Chief (optional)</Label><Textarea rows={2} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} data-testid="leave-request-notes" /></div>
           <DialogFooter><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !f.days.length} data-testid="leave-request-submit">{editing ? `Save changes (${f.days.length} day${f.days.length > 1 ? 's' : ''})` : `Send request${f.days.length > 1 ? ` (${f.days.length} days)` : ''}`}</Button></DialogFooter>
         </form>

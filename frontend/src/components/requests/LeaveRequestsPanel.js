@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Button } from '../ui/button';
 import { useAuth } from '../../context/AuthContext';
 import { DecisionButtons, StatusBadge, ShiftGroups, LeaveTypeSwitch, describe, fmtDate, leaveDays, who } from './RequestBits';
+import { RequestDocuments } from './RequestDocuments';
 
 const FILTERS = [['pending', 'Pending'], ['approved', 'Approved'], ['denied', 'Denied'], ['all', 'All']];
 const shortDay = (d) => new Date(d + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -39,6 +40,7 @@ const RequestRow = ({ r, api, canDecide, onDone }) => {
           <Link to={`/battalion-chief/leave-calendar?month=${days[0].slice(0, 7)}${r.shift ? `&shift=${r.shift}` : ''}`} className="self-center text-xs underline" data-testid={`request-calendar-link-${r.id}`}>calendar</Link>
         </div>
         {pending && days.length > 1 && canDecide && <p className="mt-1 text-[11px] text-muted-foreground">Untick a day to approve only part of the request — unticked days are denied.</p>}
+        <div className="mt-1.5"><RequestDocuments r={r} api={api} canEdit={canDecide} onDone={onDone} /></div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <DecisionButtons r={r} api={api} canDecide={canDecide} days={pending && days.length > 1 ? picked : null} onDone={onDone} />
@@ -63,14 +65,15 @@ export const LeaveRequestsPanel = ({ leaveType, onChanged }) => {
   const done = () => { load(); onChanged?.(); };
   return (
     <Card className="mb-6 border-amber-500/40" data-testid={`leave-requests-${leaveType}`}>
-      <CardHeader className="pb-2"><CardTitle className="flex flex-wrap items-center justify-between gap-2 font-heading text-base uppercase tracking-wide md:text-lg"><span className="flex items-center gap-2"><Inbox className="h-5 w-5 text-amber-400" /> {leaveType === 'other' ? 'bereavement · military · maternity' : leaveType} requests from members <span className="ml-1 rounded-full bg-amber-500 px-2 text-xs text-black" data-testid={`leave-requests-count-${leaveType}`}>{counts.pending}</span></span>
-        <Link to="/battalion-chief/leave-calendar" className="inline-flex items-center gap-1 text-xs normal-case tracking-normal text-primary underline" data-testid="open-request-calendar"><CalendarDays className="h-3.5 w-3.5" /> Request calendar</Link></CardTitle></CardHeader>
+      <CardHeader className="pb-2"><CardTitle className="flex flex-wrap items-center justify-between gap-2 font-heading text-base uppercase tracking-wide md:text-lg"><span className="flex items-center gap-2"><Inbox className="h-5 w-5 text-amber-400" /> {leaveType === 'other' ? 'special leave' : leaveType} requests from members <span className="ml-1 rounded-full bg-amber-500 px-2 text-xs text-black" data-testid={`leave-requests-count-${leaveType}`}>{counts.pending}</span></span>
+        <Link to="/battalion-chief/leave-calendar" className="inline-flex items-center gap-1 text-xs normal-case tracking-normal text-primary underline" data-testid="open-request-calendar"><CalendarDays className="h-3.5 w-3.5" /> Request calendar</Link></CardTitle>
+        {leaveType === 'other' && <p className="text-xs text-muted-foreground" data-testid="special-leave-hint">Bereavement · Military · Maternity — District-paid, no benefit time deducted, not counted toward max off. Approved days show under Scheduled Other (−) on the daily worksheet.</p>}</CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap gap-1.5" data-testid={`leave-filter-${leaveType}`}>
           {FILTERS.map(([k, l]) => <Button key={k} size="sm" variant={filter === k ? 'default' : 'outline'} className="h-7 text-xs" onClick={() => setFilter(k)} data-testid={`leave-filter-${leaveType}-${k}`}>{l} <span className="ml-1 opacity-70">{counts[k]}</span></Button>)}
         </div>
         {!data.can_approve_leave && <p className="text-xs text-muted-foreground" data-testid="leave-requests-restricted">Benefit-time approval is limited to Battalion Chiefs and officers approved to ride up as BC. You can view requests here.</p>}
-        <ShiftGroups rows={shown} testid={`leave-requests-shifts-${leaveType}`} emptyText={`No ${filter === 'all' ? '' : filter} ${leaveType} requests`} render={r => <RequestRow key={`${r.id}-${r.status}`} r={r} api={api} canDecide={data.can_approve_leave} onDone={done} />} />
+        <ShiftGroups rows={shown} testid={`leave-requests-shifts-${leaveType}`} emptyText={`No ${filter === 'all' ? '' : filter} ${leaveType === 'other' ? 'special leave' : leaveType} requests`} render={r => <RequestRow key={`${r.id}-${r.status}`} r={r} api={api} canDecide={data.can_approve_leave} onDone={done} />} />
       </CardContent>
     </Card>
   );

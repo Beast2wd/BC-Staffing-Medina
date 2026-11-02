@@ -7,7 +7,7 @@ import { LeaveRequestsPanel } from '../../components/requests/LeaveRequestsPanel
 import { ShiftTradeTab } from '../../components/requests/ShiftTradeTab';
 import { useAuth } from '../../context/AuthContext';
 
-const TABS = [['sick', 'Sick'], ['vacation', 'Vacation'], ['holiday', 'Holiday'], ['other', 'Bereavement · Military · Maternity'], ['trade', 'Shift Trade']];
+const TABS = [['sick', 'Sick'], ['vacation', 'Vacation'], ['holiday', 'Holiday'], ['other', 'Special Leave'], ['trade', 'Shift Trade']];
 const OTHER = ['bereavement', 'military', 'maternity'];
 
 // Leave Management hub: Sick (default) · Vacation · Holiday · Shift Trade in one page.

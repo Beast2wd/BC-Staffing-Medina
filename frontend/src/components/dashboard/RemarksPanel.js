@@ -6,9 +6,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
 import { toast } from 'sonner';
-import { Edit2, Save, X, ArrowRightLeft } from 'lucide-react';
+import { Edit2, Save, X, ArrowRightLeft, Flag } from 'lucide-react';
 import { formatDisplayDate } from '../../utils/dateUtils';
 import { useDayTrades } from '../../hooks/useDayTrades';
+
+const SPECIAL_LEAVE = ['bereavement', 'military', 'maternity'];
+const SHIFT_BADGE = { A: 'bg-red-500/20 text-red-500', B: 'bg-green-500/20 text-green-500', C: 'bg-blue-500/20 text-blue-500' };
 
 const REMARK_TABS = [
   { id: 'remarks', label: 'Remarks/Notes' },
@@ -75,6 +78,17 @@ export const RemarksPanel = () => {
     
     return notes;
   }, [leaveRecords, personnel, selectedDate]);
+
+  // Members off on District-paid special leave (bereavement / military / maternity) — auto-noted under Remarks/Notes as Scheduled Other
+  const specialOff = useMemo(() => leaveRecords
+    .filter(l => l.status === 'approved' && SPECIAL_LEAVE.includes(l.leave_type) && selectedDate >= l.start_date && selectedDate <= l.end_date)
+    .map(l => ({ leave: l, person: personnel.find(p => p.id === l.personnel_id) }))
+    .filter(x => x.person)
+    .map(({ leave, person }) => ({
+      id: leave.id, type: leave.leave_type, shift: person.shift, hours: leave.hours || 24,
+      name: `${person.rank || ''} ${person.name}`.trim(),
+      station: stations.find(s => s.id === person.station_id)?.station_number,
+    })), [leaveRecords, personnel, selectedDate, stations]);
 
   useEffect(() => {
     if (!editMode) fetchRemarks();
@@ -215,6 +229,21 @@ export const RemarksPanel = () => {
                           {t.shift && <span className="px-1.5 py-0.5 rounded text-[10px] bg-muted">{t.shift} Shift</span>}
                           {stations.find(s => s.id === t.station_id) && <span className="text-xs text-muted-foreground">• Station {stations.find(s => s.id === t.station_id).station_number}</span>}
                           {t.approved_by && <span className="text-xs text-muted-foreground">• approved by {t.approved_by}</span>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {/* Members off on bereavement / military / maternity leave — counted under Scheduled Other (-) */}
+                  {tab.id === 'remarks' && specialOff.length > 0 && (
+                    <div className="mb-4 space-y-2" data-testid="remarks-scheduled-other">
+                      <div className="font-semibold text-muted-foreground uppercase text-xs tracking-wide border-b pb-1 mb-2">Scheduled Other — Special Leave</div>
+                      {specialOff.map(x => (
+                        <div key={x.id} className="flex flex-wrap items-center gap-2 p-2 bg-background/50 rounded border-l-2 border-red-500" data-testid={`remarks-special-${x.id}`}>
+                          <Flag className="h-3.5 w-3.5 text-red-400" />
+                          <span className="font-medium">{x.name}</span>
+                          <span className="text-muted-foreground">is off on <span className="capitalize text-foreground">{x.type} leave</span> under Scheduled Other ({x.hours} hrs)</span>
+                          {x.shift && <span className={`px-1.5 py-0.5 rounded text-[10px] ${SHIFT_BADGE[x.shift] || 'bg-muted'}`}>{x.shift} Shift</span>}
+                          {x.station && <span className="text-xs text-muted-foreground">• Station {x.station}</span>}
                         </div>
                       ))}
                     </div>
