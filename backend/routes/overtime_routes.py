@@ -412,7 +412,7 @@ async def create_leave_record(
     leave_type = data.leave_type
     hours_used = data.hours if data.hours else 24  # Default to 24 hours if not specified
     
-    if leave_type and data.personnel_id:
+    if leave_type in ("vacation", "holiday", "sick") and data.personnel_id:  # bereavement / military / maternity are District-paid, no bank
         balance_field = f"{leave_type}_current_balance"
         
         # Get current balance to check if sick can go negative (with tenant isolation)

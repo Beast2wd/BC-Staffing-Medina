@@ -11,10 +11,18 @@ import { ShiftDayButton, ShiftDayCalendar } from '../requests/ShiftDayPicker';
 import { Checkbox } from '../ui/checkbox';
 import { fmtDate } from '../requests/RequestBits';
 
-// Member requests time off (vacation / holiday / sick); goes to Leave Management for a BC to approve.
+export const LEAVE_TYPE_OPTIONS = [
+  { value: 'vacation', label: 'Vacation' }, { value: 'holiday', label: 'Holiday' }, { value: 'sick', label: 'Sick' },
+  { value: 'bereavement', label: 'Bereavement' }, { value: 'military', label: 'Military' }, { value: 'maternity', label: 'Maternity' },
+];
+export const SPECIAL_TYPES = ['bereavement', 'military', 'maternity'];
+const FAMILY = ['spouse', 'parent', 'grandparent', 'child', 'grandchild', 'sibling', "spouse's parent", "spouse's grandparent", "spouse's child", "spouse's grandchild", "spouse's sibling"];
+
+// Member requests time off (vacation / holiday / sick / bereavement / military / maternity); goes to Leave Management for a BC to approve.
 export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShift, initialType = 'vacation', initial = null }) => {
-  const blank = { leave_type: initialType, days: [], hours: 24, notes: '' };
+  const blank = { leave_type: initialType, days: [], hours: 24, notes: '', relationship: '', service_date: '', orders_note: '' };
   const [f, setF] = useState(blank);
+  const special = SPECIAL_TYPES.includes(f.leave_type);
   const [busy, setBusy] = useState(false);
   const [extraDays, setExtraDays] = useState([]);
   const [takenDays, setTakenDays] = useState({});
@@ -24,7 +32,7 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShi
   useEffect(() => {
     if (!open) return;
     const own = new Set(initial ? (initial.days?.length ? initial.days : [initial.start_date]) : []);
-    setF(initial ? { leave_type: initial.leave_type, days: [...own], hours: initial.hours_per_day || initial.hours || 24, notes: initial.notes || '' } : { ...blank, leave_type: initialType });
+    setF(initial ? { ...blank, leave_type: initial.leave_type, days: [...own], hours: initial.hours_per_day || initial.hours || 24, notes: initial.notes || '', relationship: initial.relationship || '', service_date: initial.service_date || '', orders_note: initial.orders_note || '' } : { ...blank, leave_type: initialType });
     const from = new Date(); const to = new Date(); to.setFullYear(to.getFullYear() + 1);
     api.get('/requests/work-days', { params: { start: from.toISOString().slice(0, 10), end: to.toISOString().slice(0, 10) } }).then(r => {
       setExtraDays(r.data.days || []);
@@ -36,7 +44,7 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShi
     e.preventDefault(); setBusy(true);
     try {
       if (editing) { await api.put(`/requests/${initial.id}/leave`, { days: f.days, hours: Number(f.hours), notes: f.notes }); toast.success(`Request updated — ${f.days.length} day${f.days.length > 1 ? 's' : ''}`); }
-      else { await api.post('/requests/leave', { leave_type: f.leave_type, days: f.days, hours: Number(f.hours), notes: f.notes }); toast.success(`Request for ${f.days.length} day${f.days.length > 1 ? 's' : ''} sent to your Battalion Chief`); }
+      else { await api.post('/requests/leave', { leave_type: f.leave_type, days: f.days, hours: Number(f.hours), notes: f.notes, relationship: f.relationship || null, service_date: f.service_date || null, orders_note: f.orders_note || null }); toast.success(`Request for ${f.days.length} day${f.days.length > 1 ? 's' : ''} sent to your Battalion Chief`); }
       onDone(); onClose();
     } catch (err) { toast.error(err.response?.data?.detail || 'Could not send request'); } finally { setBusy(false); }
   };
@@ -48,11 +56,28 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShi
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5"><Label>Type</Label>
               <Select value={f.leave_type} onValueChange={(v) => setF({ ...f, leave_type: v })} disabled={editing}><SelectTrigger data-testid="leave-request-type"><SelectValue /></SelectTrigger>
-                <SelectContent><SelectItem value="vacation">Vacation</SelectItem><SelectItem value="holiday">Holiday</SelectItem><SelectItem value="sick">Sick</SelectItem></SelectContent></Select>
-              {remaining != null && <p className="text-xs text-muted-foreground" data-testid="leave-request-remaining">{remaining} {f.leave_type} shifts remaining this year</p>}
+                <SelectContent>{LEAVE_TYPE_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent></Select>
+              {!special && remaining != null && <p className="text-xs text-muted-foreground" data-testid="leave-request-remaining">{remaining} {f.leave_type} shifts remaining this year</p>}
+              {special && <p className="text-xs text-muted-foreground" data-testid="leave-request-special-note">District-paid leave — no benefit time is deducted.</p>}
             </div>
             <div className="space-y-1.5"><Label>Hours per day</Label><Input type="number" min="1" step="1" value={f.hours} onChange={e => setF({ ...f, hours: e.target.value })} data-testid="leave-request-hours" /><p className="text-xs text-muted-foreground">24 = a full shift.</p></div>
           </div>
+          {f.leave_type === 'bereavement' && (
+            <div className="grid grid-cols-2 gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3" data-testid="bereavement-fields">
+              <div className="space-y-1.5 col-span-2 text-xs text-muted-foreground">P-021: immediate family only — the District provides the day before, the day of and the day after the service. Bring confirmation of the service date when you return. For anyone else, use holiday or vacation.</div>
+              <div className="space-y-1.5"><Label>Relationship</Label>
+                <Select value={f.relationship} onValueChange={(v) => setF({ ...f, relationship: v })}><SelectTrigger data-testid="bereavement-relationship"><SelectValue placeholder="Who passed" /></SelectTrigger>
+                  <SelectContent>{FAMILY.map(r => <SelectItem key={r} value={r} className="capitalize">{r}</SelectItem>)}</SelectContent></Select></div>
+              <div className="space-y-1.5"><Label>Date of service</Label><Input type="date" value={f.service_date} onChange={e => setF({ ...f, service_date: e.target.value })} data-testid="bereavement-service-date" /></div>
+            </div>
+          )}
+          {f.leave_type === 'military' && (
+            <div className="space-y-1.5 rounded-lg border border-blue-500/40 bg-blue-500/5 p-3" data-testid="military-fields">
+              <Label>Duty and order dates</Label>
+              <Textarea rows={2} placeholder="e.g. Annual training, orders 06/10–06/24" value={f.orders_note} onChange={e => setF({ ...f, orders_note: e.target.value })} data-testid="military-orders-note" />
+              <p className="text-xs text-muted-foreground">Paid up to 15 workdays per fiscal year (Oct 1 – Sep 30); present your orders on return.</p>
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label>Days off {f.days.length > 0 && <span className="text-muted-foreground font-normal">· {f.days.length} day{f.days.length > 1 ? 's' : ''} · {total} hrs total</span>}</Label>
             <div className="flex flex-wrap gap-1.5 min-h-[1.75rem]" data-testid="leave-request-days">

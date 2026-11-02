@@ -151,7 +151,7 @@ async def send_leave_projections(force_date: Optional[str] = None, force: bool =
         people = {p["id"]: p for p in await db.personnel.find({**tq, "shift": shift, "is_active": {"$ne": False}}, {"_id": 0, "id": 1, "name": 1, "rank": 1, "station_id": 1, "payroll_number": 1}).to_list(5000)}
         stations = {s["id"]: s.get("station_number") for s in await db.stations.find(tq, {"_id": 0, "id": 1, "station_number": 1}).to_list(500)}
         all_days = [d for tour in tours for d in tour]
-        recs = await db.leave_records.find({**tq, "status": "approved", "leave_type": {"$in": ["vacation", "holiday"]}, "start_date": {"$in": all_days}, "personnel_id": {"$in": list(people)}}, {"_id": 0, "personnel_id": 1, "start_date": 1, "leave_type": 1}).to_list(5000)
+        recs = await db.leave_records.find({**tq, "status": "approved", "leave_type": {"$in": ["vacation", "holiday", "bereavement", "military", "maternity"]}, "start_date": {"$in": all_days}, "personnel_id": {"$in": list(people)}}, {"_id": 0, "personnel_id": 1, "start_date": 1, "leave_type": 1}).to_list(5000)
         max_off = int(((t.get("settings") or {}).get("max_off_per_shift") or 0))
         lines = []
         for i, tour in enumerate(tours):
@@ -161,7 +161,8 @@ async def send_leave_projections(force_date: Optional[str] = None, force: bool =
             for day in tour:
                 offs = [r for r in recs if r["start_date"] == day]
                 names = ", ".join(f"{(people[r['personnel_id']].get('rank') or '')} {people[r['personnel_id']]['name']}".strip() + (f" (Sta {stations.get(people[r['personnel_id']].get('station_id'))})" if stations.get(people[r['personnel_id']].get('station_id')) else "") + f" · {r['leave_type']}" for r in offs)
-                flag = " ⚠ AT/OVER MAX" if max_off and len(offs) >= max_off else ""
+                counted = [o for o in offs if o["leave_type"] in ("vacation", "holiday")]  # District-paid leave never counts toward max-off
+                flag = " ⚠ AT/OVER MAX" if max_off and len(counted) >= max_off else ""
                 parts.append(f"{day[5:].replace('-', '/')}: {len(offs)} off{flag}" + (f" — {names}" if names else ""))
             lines.append(f"{label} ({span}): " + " | ".join(parts))
         total = len(recs)

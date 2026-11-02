@@ -84,7 +84,7 @@ export const StatusBadge = ({ status }) => <Badge className={`${STATUS_STYLE[sta
 // Switch a benefit-time request between vacation / holiday / sick in place (member while pending, BC also after approval).
 export const LeaveTypeSwitch = ({ r, api, onDone, canSwitch }) => {
   const [busy, setBusy] = useState(false);
-  if (r.type !== 'leave' || !canSwitch || !['pending', 'approved'].includes(r.status)) return null;
+  if (r.type !== 'leave' || !canSwitch || !['pending', 'approved'].includes(r.status) || !['vacation', 'holiday', 'sick'].includes(r.leave_type)) return null;
   const change = async (v) => {
     if (v === r.leave_type) return;
     setBusy(true);

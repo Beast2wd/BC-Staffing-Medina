@@ -1765,3 +1765,9 @@ NOTE: auth changes require integration_expert playbook first.
 
 ## 2026-06 — Pre-publish purge (marketing/purge_preview.py)
 - Deleted all test personnel/users except 100001 Admin and 123456 Aj Castillo; wiped requests, leave, trades, notifications, worksheet/apparatus/fill-in history, alerts, cron/webhook logs, voice logs, part-time, imports. Kept stations/battalions/tenant settings/platform settings/tactical settings/deployment roster+history/reference caches. Backup gz in /app/memory/backups.
+
+## 2026-06 — Bereavement / Military / Maternity leave (P-021) — backend tests/test_iter90_special_leave.py 3 passed; hub tab screenshot-verified
+- LEAVE_TYPES += bereavement, military, maternity (SPECIAL_TYPES). District-paid: no balance deduction (overtime_routes create_leave_record only debits vacation/holiday/sick). Never count toward max-off (calendar annotations + projection ⚠ flag) but DO appear in projections and as taken days.
+- Bereavement: relationship must be immediate family (incl. spouse side) else 400 pointing to holiday/vacation; service_date required; days limited to day before/of/after service. Military: orders_note required; cap 15 workdays per fiscal year (Oct 1–Sep 30) counting approved + pending. Maternity: dates + note. Switching type restricted to vacation/holiday/sick.
+- UI: RequestDialogs type list + bereavement/military fields; Personnel → Leave Request buttons; Leave Management hub tab "Bereavement · Military · Maternity" (LeaveRequestsPanel leaveType=other) shows relationship/service date/orders on cards. Document upload NOT built (note only).
+- Lesson: DELETE /personnel soft-deactivates; tests must hard-delete TEST_ docs afterwards.

@@ -7,7 +7,8 @@ import { LeaveRequestsPanel } from '../../components/requests/LeaveRequestsPanel
 import { ShiftTradeTab } from '../../components/requests/ShiftTradeTab';
 import { useAuth } from '../../context/AuthContext';
 
-const TABS = [['sick', 'Sick'], ['vacation', 'Vacation'], ['holiday', 'Holiday'], ['trade', 'Shift Trade']];
+const TABS = [['sick', 'Sick'], ['vacation', 'Vacation'], ['holiday', 'Holiday'], ['other', 'Bereavement · Military · Maternity'], ['trade', 'Shift Trade']];
+const OTHER = ['bereavement', 'military', 'maternity'];
 
 // Leave Management hub: Sick (default) · Vacation · Holiday · Shift Trade in one page.
 export const LeaveHubPage = () => {
@@ -19,7 +20,7 @@ export const LeaveHubPage = () => {
   useEffect(() => {
     api.get('/requests', { params: { status: 'pending,pending_coworker' } }).then(r => {
       const c = {};
-      r.data.requests.forEach(x => { const k = x.type === 'trade' ? 'trade' : x.leave_type; c[k] = (c[k] || 0) + 1; });
+      r.data.requests.forEach(x => { const k = x.type === 'trade' ? 'trade' : OTHER.includes(x.leave_type) ? 'other' : x.leave_type; c[k] = (c[k] || 0) + 1; });
       setCounts(c);
     }).catch(() => {});
   }, [api, tab, refresh]);
@@ -30,12 +31,12 @@ export const LeaveHubPage = () => {
         <div className="mb-6 text-center">
           <h1 className="font-heading text-3xl uppercase tracking-wider font-bold sm:text-4xl">Leave Management</h1>
           <Tabs value={tab} onValueChange={(v) => setParams({ tab: v })} className="mt-4">
-            <TabsList className="mx-auto grid h-auto w-full max-w-2xl grid-cols-4" data-testid="leave-tabs">
+            <TabsList className="mx-auto grid h-auto w-full max-w-4xl grid-cols-2 sm:grid-cols-5" data-testid="leave-tabs">
               {TABS.map(([k, l]) => <TabsTrigger key={k} value={k} className="font-heading uppercase tracking-wide py-2" data-testid={`leave-tab-${k}`}>{l}{counts[k] ? <span className="ml-1.5 rounded-full bg-amber-500 px-1.5 text-[10px] text-black" data-testid={`leave-tab-count-${k}`}>{counts[k]}</span> : null}</TabsTrigger>)}
             </TabsList>
             {TABS.map(([k]) => (
               <TabsContent key={k} value={k} className="mt-6 text-left">
-                {k === 'trade' ? <ShiftTradeTab /> : tab === k && <LeaveManagementPage key={`${k}-${refresh}`} leaveType={k} embedded topPanel={<LeaveRequestsPanel leaveType={k} onChanged={() => setRefresh(x => x + 1)} />} />}
+                {k === 'trade' ? <ShiftTradeTab /> : k === 'other' ? (tab === k && <LeaveRequestsPanel leaveType="other" onChanged={() => setRefresh(x => x + 1)} />) : tab === k && <LeaveManagementPage key={`${k}-${refresh}`} leaveType={k} embedded topPanel={<LeaveRequestsPanel leaveType={k} onChanged={() => setRefresh(x => x + 1)} />} />}
               </TabsContent>
             ))}
           </Tabs>

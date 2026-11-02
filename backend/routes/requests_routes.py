@@ -16,7 +16,11 @@ from tenant_utils import add_tenant_to_query, add_tenant_to_doc, get_tenant_id
 router = APIRouter(prefix="/requests", tags=["Member Requests"])
 
 OFFICERS = [UserRole.ADMIN, UserRole.BATTALION_CHIEF, UserRole.CAPTAIN, UserRole.LIEUTENANT]
-LEAVE_TYPES = ("vacation", "holiday", "sick")
+LEAVE_TYPES = ("vacation", "holiday", "sick", "bereavement", "military", "maternity")
+BANK_TYPES = ("vacation", "holiday", "sick")           # deducted from a balance
+SPECIAL_TYPES = ("bereavement", "military", "maternity")  # District-paid; shown in projections, never count toward max-off
+IMMEDIATE_FAMILY = ("spouse", "parent", "grandparent", "child", "grandchild", "sibling", "spouse's parent", "spouse's grandparent", "spouse's child", "spouse's grandchild", "spouse's sibling")
+MILITARY_FY_DAYS = 15  # paid workdays per fiscal year (Oct 1 – Sep 30)
 LEAVE_LINK = "/battalion-chief/leave"
 
 
@@ -64,6 +68,9 @@ class LeaveRequestIn(BaseModel):
     end_date: Optional[str] = None
     hours: float = 24                  # hours per day
     notes: str = ""
+    relationship: Optional[str] = None  # bereavement: who passed (must be immediate family per P-021)
+    service_date: Optional[str] = None  # bereavement: date of the service; leave = day before / of / after
+    orders_note: Optional[str] = None   # military: duty type + order dates (documentation presented on return)
 
 
 class TradeRequestIn(BaseModel):
@@ -202,10 +209,49 @@ def request_days(r: dict) -> List[str]:
     return out
 
 
+def fiscal_year_bounds(day: str):
+    y = int(day[:4])
+    start = f"{y}-10-01" if day >= f"{y}-10-01" else f"{y - 1}-10-01"
+    return start, f"{int(start[:4]) + 1}-09-30"
+
+
+async def check_special_leave(me: dict, data: LeaveRequestIn, days: List[str], user: dict) -> dict:
+    """P-021 rules for District-paid leave. Returns the extra fields to store on the request."""
+    lt = data.leave_type
+    if lt == "bereavement":
+        rel = (data.relationship or "").strip().lower()
+        if rel not in IMMEDIATE_FAMILY:
+            raise HTTPException(status_code=400, detail="Bereavement leave covers immediate family only (spouse, parents, grandparents, children, grandchildren, brothers/sisters of you or your spouse). For anyone else, use holiday or vacation time.")
+        if not data.service_date:
+            raise HTTPException(status_code=400, detail="Enter the date of the service — leave covers the day before, the day of and the day after.")
+        check_dates(data.service_date)
+        svc = datetime.strptime(data.service_date, "%Y-%m-%d").date()
+        window = {(svc + timedelta(days=i)).isoformat() for i in (-1, 0, 1)}
+        bad = [d for d in days if d not in window]
+        if bad:
+            raise HTTPException(status_code=400, detail=f"Bereavement days must fall on the day before, the day of or the day after the service ({data.service_date}): {', '.join(bad)} is outside that window.")
+        return {"relationship": rel, "service_date": data.service_date}
+    if lt == "military":
+        note = (data.orders_note or "").strip()
+        if len(note) < 5:
+            raise HTTPException(status_code=400, detail="Describe the duty and the dates on your orders (you present the orders on return).")
+        fy_start, fy_end = fiscal_year_bounds(days[0])
+        used = await db.leave_records.count_documents(add_tenant_to_query({"personnel_id": me["id"], "leave_type": "military", "status": "approved", "start_date": {"$gte": fy_start, "$lte": fy_end}}, user))
+        pend = 0
+        for r in await db.member_requests.find(add_tenant_to_query({"type": "leave", "leave_type": "military", "status": "pending", "requester_personnel_id": me["id"]}, user), {"_id": 0, "days": 1, "start_date": 1, "end_date": 1}).to_list(200):
+            pend += sum(1 for d in request_days(r) if fy_start <= d <= fy_end)
+        if used + pend + len(days) > MILITARY_FY_DAYS:
+            raise HTTPException(status_code=400, detail=f"Paid military leave is limited to {MILITARY_FY_DAYS} workdays per fiscal year (Oct 1 – Sep 30). {used} approved + {pend} pending already this year; {MILITARY_FY_DAYS - used - pend} day(s) remain. Use vacation/holiday or unpaid leave for the rest.")
+        return {"orders_note": note[:500], "military_fy_used": used + pend}
+    if lt == "maternity":
+        return {}
+    return {}
+
+
 @router.post("/leave")
 async def request_leave(data: LeaveRequestIn, current_user: dict = Depends(get_current_user)):
     if data.leave_type not in LEAVE_TYPES:
-        raise HTTPException(status_code=400, detail="leave_type must be vacation, holiday or sick")
+        raise HTTPException(status_code=400, detail="leave_type must be vacation, holiday, sick, bereavement, military or maternity")
     if data.hours <= 0:
         raise HTTPException(status_code=400, detail="Hours must be greater than zero")
     if data.days:
@@ -220,9 +266,10 @@ async def request_leave(data: LeaveRequestIn, current_user: dict = Depends(get_c
     me = await my_person(current_user)
     await check_leave_days(me, days, current_user)
     await check_no_stacked_leave(me, days, data.leave_type, current_user)
+    extra = await check_special_leave(me, data, days, current_user)
     total = data.hours * len(days)
     doc = add_tenant_to_doc({"id": str(uuid.uuid4()), "type": "leave", "status": "pending", "requester_personnel_id": me["id"], "requester_name": me["name"], "requester_user_id": current_user["id"],
-                             "leave_type": data.leave_type, "days": days, "hours_per_day": data.hours, "start_date": days[0], "end_date": days[-1], "hours": total, "notes": data.notes.strip()[:500],
+                             "leave_type": data.leave_type, "days": days, "hours_per_day": data.hours, "start_date": days[0], "end_date": days[-1], "hours": total, "notes": data.notes.strip()[:500], **extra,
                              "created_at": now_iso(), "decided_by": None, "decided_at": None, "decision_note": "", "leave_record_id": None, "leave_record_ids": [], "day_status": {}}, current_user)
     await db.member_requests.insert_one(doc)
     when = ", ".join(days) if len(days) <= 4 else f"{len(days)} days ({days[0]} → {days[-1]})"
@@ -467,8 +514,8 @@ async def annotate_leave_staffing(rows: List[dict], user: dict):
     max_off = int((await tenant_settings(user)).get("max_off_per_shift") or 0)
     people = {p["id"]: p for p in await db.personnel.find(add_tenant_to_query({}, user), {"_id": 0, "id": 1, "shift": 1}).to_list(5000)}
     dates = sorted({d for r in leave_rows for d in request_days(r)})
-    approved = await db.leave_records.find(add_tenant_to_query({"status": "approved", "start_date": {"$in": dates}}, user), {"_id": 0, "personnel_id": 1, "start_date": 1}).to_list(5000)
-    pending = await db.member_requests.find(add_tenant_to_query({"type": "leave", "status": "pending", "start_date": {"$lte": dates[-1]}, "end_date": {"$gte": dates[0]}}, user), {"_id": 0, "id": 1, "requester_personnel_id": 1, "start_date": 1, "end_date": 1, "days": 1}).to_list(5000)
+    approved = await db.leave_records.find(add_tenant_to_query({"status": "approved", "leave_type": {"$nin": list(SPECIAL_TYPES)}, "start_date": {"$in": dates}}, user), {"_id": 0, "personnel_id": 1, "start_date": 1}).to_list(5000)
+    pending = await db.member_requests.find(add_tenant_to_query({"type": "leave", "status": "pending", "leave_type": {"$nin": list(SPECIAL_TYPES)}, "start_date": {"$lte": dates[-1]}, "end_date": {"$gte": dates[0]}}, user), {"_id": 0, "id": 1, "requester_personnel_id": 1, "start_date": 1, "end_date": 1, "days": 1}).to_list(5000)
     for r in leave_rows:
         shift = (people.get(r["requester_personnel_id"]) or {}).get("shift")
         same = lambda pid: (people.get(pid) or {}).get("shift") == shift  # noqa: E731
@@ -575,8 +622,10 @@ async def switch_leave_type(request_id: str, body: LeaveTypeIn, current_user: di
     if r["type"] != "leave":
         raise HTTPException(status_code=400, detail="Only benefit-time requests have a leave type")
     new = body.leave_type
-    if new not in LEAVE_TYPES:
-        raise HTTPException(status_code=400, detail="leave_type must be vacation, holiday or sick")
+    if new not in BANK_TYPES:
+        raise HTTPException(status_code=400, detail="Only vacation, holiday and sick can be switched between each other")
+    if r["leave_type"] not in BANK_TYPES:
+        raise HTTPException(status_code=400, detail="Bereavement, military and maternity leave can't be switched to benefit time — cancel and submit a new request instead")
     if new == r["leave_type"]:
         return public(r)
     officer = can_approve_leave(current_user)
