@@ -1,0 +1,29 @@
+{
+  "summary": "Frontend E2E of Special Leave (military) with optional supporting documents. All 5 requested flows PASSED: (1) Leave Mgmt tabs Sick/Vacation/Holiday/SPECIAL LEAVE/Shift Trade, hint + panel render; (2) member TQA1234 (C shift) requested military for 2026-12-07 via dialog with orders note + PNG upload -> success toast, My Requests shows doc chip orders.png (1 KB) + 'Add document'; (3) admin Special Leave tab shows the row with doc chip + Add document, clicking chip opened a blob: tab with no error toast, Approve -> 'Request approved', row moved to Approved filter (doc retained); (4) Daily Worksheet 12/07/2026 C shift Battalion 8110: Station 10 Scheduled Other (-)=1, Personnel Assigned 1 -> Total on duty 0; Remarks/Notes tab shows 'SCHEDULED OTHER — SPECIAL LEAVE' (remarks-scheduled-other) with 'Firefighter TEST_QA Special is off on Military Leave under Scheduled Other (24 hrs) · C Shift · Station 10' (remarks-special-<leaveRecordId>); (5) vacation request row rendered with no request-docs-* widget. Aj Castillo's pending military request untouched.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Personnel LeaveRequest page - Upcoming Time Off card", "issue": "With a pending military request for Dec 7 visible above, the 'Upcoming time off' card still said 'No approved or pending time off coming up' (special leave types seem excluded from that card). Verify whether intentional.", "selector": "Upcoming Time Off card", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/personnel/leave-request", "issues": ["Page subtitle says 'Sick, vacation and holiday time off' although Bereavement/Military/Maternity buttons are also offered", "Supporting document uses native browser file input ('Choose File') – stylistically inconsistent with the shadcn UI (functional)"]}
+    ]
+  },
+  "test_report_links": ["/app/tests/iter92_setup.py"],
+  "action_items": [
+    "LOW: include special leave (bereavement/military/maternity) in member 'Upcoming time off' card or confirm exclusion is intended",
+    "LOW: update leave-request page subtitle to mention special leave"
+  ],
+  "critical_code_review_comments": [
+    "RemarksPanel specialOff does not filter by currentShift or selected battalion (StaffingGrid leaveCounts does filter by shift). A member on special leave for an extra/OT day of another shift, or in another battalion, would still be listed in Remarks for the date — consider aligning with StaffingGrid filtering.",
+    "DELETE /api/personnel is a soft delete (is_active=false) and the linked user is also soft-deactivated; DELETE /api/users/{id} then returns 404. Cleanup instructions in review request assume hard delete.",
+    "Approving special leave triggers 'Station below minimum' alert toast — consistent with Scheduled Other reducing on-duty, but hint text says 'not counted toward max off' (that's about max-off quota, fine)."
+  ],
+  "updated_files": ["/app/tests/iter92_setup.py (test helper only)"],
+  "success_rate": {"backend": "not tested (frontend only)", "frontend": "100%"},
+  "seed_data_creation": "Created TEST_QA Special (TQA1234, C shift, sta-10) + military request (approved) + vacation request; ALL cleaned up: leave record deleted, member_requests deleted, personnel/user hard-deleted from Mongo, 7 related user_notifications deleted.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Worksheet date can be set by sessionStorage 'staffing_selected_date' and 'staffing_selected_battalion' before loading /dashboard. Today in container = 2026-11-02. Member must change password on first login (POST /api/auth/change-password). Request owner field is requester_personnel_id. Do not touch Aj Castillo's pending military request (Nov 13-14)."
+}
