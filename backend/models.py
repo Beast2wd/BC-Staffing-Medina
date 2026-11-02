@@ -116,6 +116,7 @@ class PersonnelBase(BaseModel):
     leave_year_start: Optional[str] = None  # YYYY-MM-DD, defaults to Jan 1
     # PTO Settings - Universal for all leave types per Policy P-021
     personnel_type: str = "operations"  # operations or administrative (determines accrual rates)
+    is_military: bool = False  # military member: 15 paid military leave days per fiscal year (Oct 1 – Sep 30)
     hire_date: Optional[str] = None  # YYYY-MM-DD, for years of service calculation
     vacation_current_balance: float = 0.0  # Current vacation balance (can be negative)
     sick_current_balance: float = 0.0  # Current sick balance (CANNOT be negative per policy)
@@ -148,6 +149,7 @@ class PersonnelCreate(BaseModel):
     leave_year_start: Optional[str] = None
     # PTO fields - Universal for all leave types per P-021
     personnel_type: str = "operations"
+    is_military: bool = False
     hire_date: Optional[str] = None
     vacation_current_balance: float = 0.0
     sick_current_balance: float = 0.0
@@ -174,6 +176,7 @@ class PersonnelUpdate(BaseModel):
     leave_year_start: Optional[str] = None
     # PTO fields - Universal for all leave types per P-021
     personnel_type: Optional[str] = None
+    is_military: Optional[bool] = None
     hire_date: Optional[str] = None
     vacation_current_balance: Optional[float] = None
     sick_current_balance: Optional[float] = None

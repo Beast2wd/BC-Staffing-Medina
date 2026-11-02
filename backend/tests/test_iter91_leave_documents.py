@@ -32,7 +32,7 @@ def ctx():
     admin = login("100001", "admin123")
     st = requests.get(f"{API}/api/stations", headers=admin).json()[0]
     payroll = f"T{uuid.uuid4().hex[:6]}"
-    p = requests.post(f"{API}/api/personnel", json={"payroll_number": payroll, "name": "TEST_Docs", "rank": "Firefighter", "station_id": st["id"], "shift": "B", "battalion_id": st["battalion_id"], "vacation_current_balance": 100, "sick_current_balance": 100, "holiday_current_balance": 100}, headers=admin)
+    p = requests.post(f"{API}/api/personnel", json={"payroll_number": payroll, "name": "TEST_Docs", "rank": "Firefighter", "station_id": st["id"], "shift": "B", "battalion_id": st["battalion_id"], "vacation_current_balance": 100, "sick_current_balance": 100, "holiday_current_balance": 100, "is_military": True}, headers=admin)
     assert p.status_code == 200, p.text
     yield {"admin": admin, "me": login(payroll, "changeme123"), "pid": p.json()["id"], "station": st}
     requests.delete(f"{API}/api/personnel/{p.json()['id']}", headers=admin)

@@ -10,6 +10,7 @@ import { useTimezone } from '../../context/TimezoneContext';
 import { ShiftDayButton, ShiftDayCalendar } from '../requests/ShiftDayPicker';
 import { Checkbox } from '../ui/checkbox';
 import { fmtDate } from '../requests/RequestBits';
+import { MilitaryCounter } from './BenefitTime';
 
 export const LEAVE_TYPE_OPTIONS = [
   { value: 'vacation', label: 'Vacation' }, { value: 'holiday', label: 'Holiday' }, { value: 'sick', label: 'Sick' },
@@ -67,7 +68,7 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShi
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5"><Label>Type</Label>
               <Select value={f.leave_type} onValueChange={(v) => setF({ ...f, leave_type: v })} disabled={editing}><SelectTrigger data-testid="leave-request-type"><SelectValue /></SelectTrigger>
-                <SelectContent>{LEAVE_TYPE_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent></Select>
+                <SelectContent>{LEAVE_TYPE_OPTIONS.filter(o => o.value !== 'military' || balances?.military || f.leave_type === 'military').map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent></Select>
               {!special && remaining != null && <p className="text-xs text-muted-foreground" data-testid="leave-request-remaining">{remaining} {f.leave_type} shifts remaining this year</p>}
               {special && <p className="text-xs text-muted-foreground" data-testid="leave-request-special-note">{f.leave_type === 'maternity' ? 'Paid from the bank you choose below (or unpaid) — never counts toward max off per shift.' : 'District-paid leave — no benefit time is deducted.'}</p>}
             </div>
@@ -95,6 +96,7 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShi
               <Label>Duty and order dates</Label>
               <Textarea rows={2} placeholder="e.g. Annual training, orders 06/10–06/24" value={f.orders_note} onChange={e => setF({ ...f, orders_note: e.target.value })} data-testid="military-orders-note" />
               <p className="text-xs text-muted-foreground">Paid up to 15 workdays per fiscal year (Oct 1 – Sep 30); present your orders on return.</p>
+              {balances?.military && <MilitaryCounter m={balances.military} compact />}
             </div>
           )}
           <div className="space-y-1.5">

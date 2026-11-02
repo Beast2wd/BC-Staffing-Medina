@@ -1,4 +1,4 @@
-import { Palmtree, Thermometer, Gift } from 'lucide-react';
+import { Palmtree, Thermometer, Gift, Shield } from 'lucide-react';
 
 const TYPES = [['vacation', 'Vacation', Palmtree, 'text-emerald-400'], ['sick', 'Sick', Thermometer, 'text-amber-400'], ['holiday', 'Holiday', Gift, 'text-sky-400']];
 
@@ -24,6 +24,25 @@ export const BenefitTime = ({ balances }) => {
           );
         })}
       </div>
+      {balances.military && <MilitaryCounter m={balances.military} />}
+    </div>
+  );
+};
+
+// Military members: 15 paid military days per fiscal year (Oct 1 – Sep 30), resets automatically each FY.
+export const MilitaryCounter = ({ m, compact = false }) => {
+  if (!m) return null;
+  const pct = Math.min(100, Math.round(((m.used + m.pending) / m.allowance) * 100));
+  if (compact) return <span className="text-xs text-muted-foreground tabular-nums" data-testid="military-counter-compact">{m.fy_label}: {m.used} used{m.pending ? ` + ${m.pending} pending` : ''} · <b className={m.remaining === 0 ? 'text-red-400' : 'text-foreground'}>{m.remaining} of {m.allowance}</b> military days left</span>;
+  return (
+    <div className="rounded-xl border border-border bg-background/60 p-4" data-testid="benefit-military">
+      <div className="flex items-center justify-between">
+        <span className="inline-flex items-center gap-1.5 font-heading uppercase tracking-wide"><Shield className="h-4 w-4 text-indigo-400" />Military</span>
+        <span className="text-xs text-muted-foreground">{m.used} of {m.allowance} days used{m.pending ? ` · ${m.pending} pending` : ''}</span>
+      </div>
+      <p className="mt-2 font-heading text-4xl tabular-nums" data-testid="benefit-military-remaining">{m.remaining}<span className="ml-1 text-sm font-normal text-muted-foreground">paid military days left</span></p>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-indigo-500" style={{ width: `${pct}%` }} /></div>
+      <p className="mt-2 text-xs text-muted-foreground">{m.fy_label} · {m.fy_start} → {m.fy_end} · resets Oct 1</p>
     </div>
   );
 };

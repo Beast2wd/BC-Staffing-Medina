@@ -69,6 +69,7 @@ const PersonnelFormDialog = memo(({
   const [annualHolidayHours, setAnnualHolidayHours] = useState(264);
   // PTO (Paid Time Off) fields - applies to vacation, sick, and holiday per P-021
   const [personnelType, setPersonnelType] = useState('operations');  // operations or administrative
+  const [isMilitary, setIsMilitary] = useState(false);
   const [hireDate, setHireDate] = useState('');
   const [vacationCurrentBalance, setVacationCurrentBalance] = useState(0);
   const [sickCurrentBalance, setSickCurrentBalance] = useState(0);
@@ -94,6 +95,7 @@ const PersonnelFormDialog = memo(({
       setAnnualHolidayHours(initialData.annual_holiday_hours ?? 264);
       // PTO fields - universal for all leave types
       setPersonnelType(initialData.personnel_type || initialData.holiday_personnel_type || 'operations');
+      setIsMilitary(!!initialData.is_military);
       setHireDate(initialData.hire_date || initialData.holiday_hire_date || '');
       setVacationCurrentBalance(initialData.vacation_current_balance ?? 0);
       setSickCurrentBalance(initialData.sick_current_balance ?? 0);
@@ -118,6 +120,7 @@ const PersonnelFormDialog = memo(({
       setAnnualHolidayHours(264);
       // Reset PTO fields
       setPersonnelType('operations');
+      setIsMilitary(false);
       setHireDate('');
       setVacationCurrentBalance(0);
       setSickCurrentBalance(0);
@@ -179,6 +182,7 @@ const PersonnelFormDialog = memo(({
       annual_holiday_hours: parseInt(annualHolidayHours) || 264,
       // PTO fields - universal for all leave types per P-021
       personnel_type: personnelType,
+      is_military: isMilitary,
       hire_date: hireDate || null,
       vacation_current_balance: parseFloat(vacationCurrentBalance) || 0,
       sick_current_balance: parseFloat(sickCurrentBalance) || 0,
@@ -540,6 +544,15 @@ const PersonnelFormDialog = memo(({
               </p>
             </div>
 
+            {/* Military member: 15 paid military leave days per fiscal year */}
+            <div className="flex items-start justify-between gap-3 rounded-md border border-border bg-muted/30 p-3" data-testid="military-member-row">
+              <div>
+                <Label className="text-xs font-medium">Military member</Label>
+                <p className="text-[10px] text-muted-foreground">Turns on Military leave requests — 15 paid workdays each fiscal year (Oct 1 – Sep 30), with a counter that resets automatically.</p>
+              </div>
+              <Switch checked={isMilitary} onCheckedChange={setIsMilitary} data-testid="military-member-switch" />
+            </div>
+
             {/* Hire Date - Critical for years of service calculation */}
             <div className="space-y-2">
               <Label className="text-xs font-medium">Hire Date *</Label>
@@ -759,6 +772,7 @@ export const PersonnelManagementPage = () => {
         annual_holiday_hours: formData.annual_holiday_hours,
         // PTO fields - universal for all leave types per P-021
         personnel_type: formData.personnel_type,
+        is_military: formData.is_military,
         hire_date: formData.hire_date,
         vacation_current_balance: formData.vacation_current_balance,
         sick_current_balance: formData.sick_current_balance,

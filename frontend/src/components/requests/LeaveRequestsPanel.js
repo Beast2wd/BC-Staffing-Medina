@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { DecisionButtons, StatusBadge, ShiftGroups, LeaveTypeSwitch, describe, fmtDate, leaveDays, who } from './RequestBits';
 import { RequestDocuments } from './RequestDocuments';
 import { FmlaToggle, PaySourceSwitch } from './SpecialLeaveControls';
+import { MilitaryCounter } from '../profile/BenefitTime';
 
 const FILTERS = [['pending', 'Pending'], ['approved', 'Approved'], ['denied', 'Denied'], ['all', 'All']];
 const shortDay = (d) => new Date(d + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -36,6 +37,7 @@ const RequestRow = ({ r, api, canDecide, onDone }) => {
       <div>
         <div className="flex flex-wrap items-center gap-2 font-medium">{who(r.requester_rank, r.requester_name)} <StatusBadge status={r.status} /><span className="text-xs font-normal text-muted-foreground">· asked {fmtDate(r.created_at?.slice(0, 10))}{r.decided_by ? ` · ${r.status} by ${r.decided_by}` : ''}</span></div>
         <p className="text-sm text-muted-foreground">{describe(r)}{r.relationship ? ` · ${r.relationship}, service ${r.service_date}` : ''}{r.orders_note ? ` · orders: ${r.orders_note}` : ''}{r.notes ? ` — “${r.notes}”` : ''}{r.decision_note ? ` · officer: “${r.decision_note}”` : ''}</p>
+        {r.military_counter && <p className="mt-0.5" data-testid={`request-military-counter-${r.id}`}><MilitaryCounter m={r.military_counter} compact /></p>}
         <div className="mt-1.5 flex flex-wrap gap-1.5" data-testid={`request-days-${r.id}`}>
           {days.map(d => <DayChip key={d} r={r} d={d} checked={picked.includes(d)} onToggle={() => toggle(d)} editable={pending && canDecide} />)}
           <Link to={`/battalion-chief/leave-calendar?month=${days[0].slice(0, 7)}${r.shift ? `&shift=${r.shift}` : ''}`} className="self-center text-xs underline" data-testid={`request-calendar-link-${r.id}`}>calendar</Link>

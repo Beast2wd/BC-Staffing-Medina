@@ -30,7 +30,7 @@ def ctx():
     admin = login("100001", "admin123")
     st = requests.get(f"{API}/api/stations", headers=admin).json()[0]
     payroll = f"T{uuid.uuid4().hex[:6]}"
-    p = requests.post(f"{API}/api/personnel", json={"payroll_number": payroll, "name": "TEST_Special", "rank": "Firefighter", "station_id": st["id"], "shift": "A", "battalion_id": st["battalion_id"], "vacation_current_balance": 100, "sick_current_balance": 100, "holiday_current_balance": 100}, headers=admin)
+    p = requests.post(f"{API}/api/personnel", json={"payroll_number": payroll, "name": "TEST_Special", "rank": "Firefighter", "station_id": st["id"], "shift": "A", "battalion_id": st["battalion_id"], "vacation_current_balance": 100, "sick_current_balance": 100, "holiday_current_balance": 100, "is_military": True}, headers=admin)
     assert p.status_code == 200, p.text
     yield {"admin": admin, "me": login(payroll, "changeme123"), "pid": p.json()["id"]}
     requests.delete(f"{API}/api/personnel/{p.json()['id']}", headers=admin)
@@ -90,6 +90,33 @@ def test_maternity_and_invalid_type(ctx):
     me = ctx["me"]
     d = shift_days("A", 70, 1)
     assert post(me, leave_type="paternity", days=d).status_code == 400
-    r = post(me, leave_type="maternity", days=d, notes="Due in June")
+    r = post(me, leave_type="maternity", days=d, notes="Due in June", pay_source="unpaid")
     assert r.status_code == 200, r.text
     requests.post(f"{API}/api/requests/{r.json()['id']}/cancel", headers=me)
+
+
+def test_military_requires_flag_and_counter(ctx):
+    me, admin, pid = ctx["me"], ctx["admin"], ctx["pid"]
+    d = shift_days("A", 120, 2)
+    # flag off → blocked with a pointer to Personnel Management
+    assert requests.put(f"{API}/api/personnel/{pid}", json={"is_military": False}, headers=admin).status_code == 200
+    r = post(me, leave_type="military", days=d[:1], orders_note="Drill weekend orders")
+    assert r.status_code == 400 and "Personnel Management" in r.json()["detail"]
+    assert requests.get(f"{API}/api/profile/me", headers=me).json()["balances"].get("military") is None
+    # flag on → counter appears in profile balances: 15 allowance, pending counts
+    assert requests.put(f"{API}/api/personnel/{pid}", json={"is_military": True}, headers=admin).status_code == 200
+    r = post(me, leave_type="military", days=d, orders_note="Drill weekend orders")
+    assert r.status_code == 200, r.text
+    rid = r.json()["id"]
+    m = requests.get(f"{API}/api/profile/me", headers=me).json()["balances"]["military"]
+    assert m["allowance"] == 15 and m["pending"] >= 2 and m["remaining"] == 15 - m["used"] - m["pending"] and m["fy_start"].endswith("-10-01")
+    # officer list carries the counter on the row
+    row = next(x for x in requests.get(f"{API}/api/requests", params={"type": "leave"}, headers=admin).json()["requests"] if x["id"] == rid)
+    assert row["military_counter"]["allowance"] == 15
+    # approve one day → used 1, pending drops
+    assert requests.post(f"{API}/api/requests/{rid}/approve", json={"note": "", "days": d[:1]}, headers=admin).status_code == 200
+    m2 = requests.get(f"{API}/api/profile/me", headers=me).json()["balances"]["military"]
+    assert m2["used"] == m["used"] + 1 and m2["pending"] == m["pending"] - 2
+    for rec in requests.get(f"{API}/api/leave-records", params={"start_date": d[0], "end_date": d[-1]}, headers=admin).json():
+        if rec["personnel_id"] == pid:
+            requests.delete(f"{API}/api/leave-records/{rec['id']}", headers=admin)

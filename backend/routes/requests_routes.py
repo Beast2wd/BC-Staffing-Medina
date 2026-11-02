@@ -128,6 +128,14 @@ async def attach_ranks(rows: list, user: dict):
         if r.get("partner_personnel_id"):
             r["partner_rank"] = ranks.get(r["partner_personnel_id"], r.get("partner_rank") or "")
             r["partner_shift"] = shifts.get(r["partner_personnel_id"])
+    # military requests carry the requester's fiscal-year counter (used / pending / remaining of 15)
+    cache = {}
+    for r in rows:
+        if r.get("type") == "leave" and r.get("leave_type") == "military":
+            key = (r["requester_personnel_id"], (r.get("start_date") or "")[:10])
+            if key not in cache:
+                cache[key] = await military_counter(r["requester_personnel_id"], user, r.get("start_date"))
+            r["military_counter"] = cache[key]
     return rows
 
 
@@ -226,6 +234,16 @@ def fiscal_year_bounds(day: str):
     return start, f"{int(start[:4]) + 1}-09-30"
 
 
+async def military_counter(pid: str, user: dict, on_day: Optional[str] = None) -> dict:
+    """Paid military days this fiscal year (Oct 1 – Sep 30): approved + pending vs the 15-day allowance. Resets each FY automatically."""
+    fy_start, fy_end = fiscal_year_bounds(on_day or date.today().isoformat())
+    used = await db.leave_records.count_documents(add_tenant_to_query({"personnel_id": pid, "leave_type": "military", "status": "approved", "start_date": {"$gte": fy_start, "$lte": fy_end}}, user))
+    pend = 0
+    for r in await db.member_requests.find(add_tenant_to_query({"type": "leave", "leave_type": "military", "status": "pending", "requester_personnel_id": pid}, user), {"_id": 0, "days": 1, "start_date": 1, "end_date": 1}).to_list(200):
+        pend += sum(1 for d in request_days(r) if fy_start <= d <= fy_end)
+    return {"fy_start": fy_start, "fy_end": fy_end, "fy_label": f"FY {fy_end[:4]}", "allowance": MILITARY_FY_DAYS, "used": used, "pending": pend, "remaining": max(0, MILITARY_FY_DAYS - used - pend)}
+
+
 async def check_special_leave(me: dict, data: LeaveRequestIn, days: List[str], user: dict) -> dict:
     """P-021 rules for District-paid leave. Returns the extra fields to store on the request."""
     lt = data.leave_type
@@ -243,17 +261,15 @@ async def check_special_leave(me: dict, data: LeaveRequestIn, days: List[str], u
             raise HTTPException(status_code=400, detail=f"Bereavement days must fall on the day before, the day of or the day after the service ({data.service_date}): {', '.join(bad)} is outside that window.")
         return {"relationship": rel, "service_date": data.service_date}
     if lt == "military":
+        if not me.get("is_military"):
+            raise HTTPException(status_code=400, detail="Military leave is only available to members flagged as Military. Ask your Admin to turn on Military under Tools › Personnel Management.")
         note = (data.orders_note or "").strip()
         if len(note) < 5:
             raise HTTPException(status_code=400, detail="Describe the duty and the dates on your orders (you present the orders on return).")
-        fy_start, fy_end = fiscal_year_bounds(days[0])
-        used = await db.leave_records.count_documents(add_tenant_to_query({"personnel_id": me["id"], "leave_type": "military", "status": "approved", "start_date": {"$gte": fy_start, "$lte": fy_end}}, user))
-        pend = 0
-        for r in await db.member_requests.find(add_tenant_to_query({"type": "leave", "leave_type": "military", "status": "pending", "requester_personnel_id": me["id"]}, user), {"_id": 0, "days": 1, "start_date": 1, "end_date": 1}).to_list(200):
-            pend += sum(1 for d in request_days(r) if fy_start <= d <= fy_end)
-        if used + pend + len(days) > MILITARY_FY_DAYS:
-            raise HTTPException(status_code=400, detail=f"Paid military leave is limited to {MILITARY_FY_DAYS} workdays per fiscal year (Oct 1 – Sep 30). {used} approved + {pend} pending already this year; {MILITARY_FY_DAYS - used - pend} day(s) remain. Use vacation/holiday or unpaid leave for the rest.")
-        return {"orders_note": note[:500], "military_fy_used": used + pend}
+        c = await military_counter(me["id"], user, days[0])
+        if c["remaining"] < len(days):
+            raise HTTPException(status_code=400, detail=f"Paid military leave is limited to {MILITARY_FY_DAYS} workdays per fiscal year (Oct 1 – Sep 30). {c['used']} approved + {c['pending']} pending already this year; {c['remaining']} day(s) remain. Use vacation/holiday or unpaid leave for the rest.")
+        return {"orders_note": note[:500], "military_fy_used": c["used"] + c["pending"]}
     if lt == "maternity":
         src = (data.pay_source or "").strip().lower()
         if src not in PAY_SOURCES:

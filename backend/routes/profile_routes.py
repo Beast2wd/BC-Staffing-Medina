@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from auth import get_current_user
 from database import db
 from routes.overtime_routes import get_leave_balances
+from routes.requests_routes import military_counter
 from tenant_utils import add_tenant_to_query
 
 router = APIRouter(prefix="/profile", tags=["My Profile"])
@@ -63,7 +64,10 @@ async def get_my_profile(today: Optional[str] = None, current_user: dict = Depen
         for k in ("vacation", "sick", "holiday"):
             bal[k]["hours_balance"] = person.get(f"{k}_current_balance", 0.0)
             bal[k]["annual_hours"] = person.get(f"annual_{k}_hours")
+        if person.get("is_military"):
+            bal["military"] = await military_counter(pid, current_user)
     out["balances"] = bal
+    out["service"]["is_military"] = bool(person.get("is_military"))
 
     today_q = add_tenant_to_query({"date": today, "personnel_ids": pid}, current_user)
     a = await db.apparatus_assignments.find_one(today_q, {"_id": 0, "apparatus_name": 1, "station_id": 1, "shift": 1, "position_assignments": 1})

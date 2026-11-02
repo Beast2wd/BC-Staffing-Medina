@@ -34,7 +34,7 @@ export default function LeaveRequestPage() {
             <p className="text-muted-foreground mt-1">Sick, vacation and holiday time off{shift ? ` — you are ${shift} Shift, so only your ${shift} Shift days (and any extra days you're scheduled to work) can be picked.` : '.'}</p>
           </div>
           {linked && <div className="flex flex-wrap gap-2">
-            {['sick', 'vacation', 'holiday', 'bereavement', 'military', 'maternity'].map(t => <Button key={t} variant={t === 'vacation' ? 'default' : 'outline'} className="capitalize" onClick={() => { setEditLeave(null); setDialog(t); }} data-testid={`leave-request-${t}-btn`}><CalendarPlus className="mr-2 h-4 w-4" /> Request {t}</Button>)}
+            {['sick', 'vacation', 'holiday', 'bereavement', 'military', 'maternity'].filter(t => t !== 'military' || profile?.service?.is_military).map(t => <Button key={t} variant={t === 'vacation' ? 'default' : 'outline'} className="capitalize" onClick={() => { setEditLeave(null); setDialog(t); }} data-testid={`leave-request-${t}-btn`}><CalendarPlus className="mr-2 h-4 w-4" /> Request {t}</Button>)}
           </div>}
         </div>
         {error && <p className="text-sm text-red-400" data-testid="leave-request-error">{error}</p>}
