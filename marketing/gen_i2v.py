@@ -12,6 +12,12 @@ ENDPOINT = "fal-ai/kling-video/v3/pro/image-to-video"
 NEG = "text changing, garbled letters, new text appearing, blur, distort, low quality, extra fingers, deformed face, morphing badge"
 
 SHOTS = {
+    "s3_table": ("5", "Realistic documentary footage, natural pre-dawn light, very subtle handheld. The battalion chief lifts the coffee mug, takes a slow sip, sets it down and looks out toward the engine bay, calm and steady. Minimal motion, face and uniform unchanged. No screens, no text."),
+    "s3_bay": ("5", "Realistic documentary footage, natural morning light, subtle handheld. The chief and the firefighter finish the handshake, exchange a few words and a nod, the firefighter turns back to his gear while the chief continues walking along the engine. Natural, unhurried motion. No screens, no text."),
+    "s3_sunrise": ("5", "Realistic documentary footage at sunrise, slow steady camera. The firefighters climb aboard the fire engine and pull the doors shut, the chief watches with quiet pride and takes a sip of coffee, warm lens flare drifting. Natural motion. No screens, no text."),
+    "s5_sunrise": ("5", "Realistic documentary footage at sunrise, slow steady camera. Behind the chief the firefighters climb aboard the fire engine and pull the doors shut; the chief in the white shirt glances back at them, then turns to the camera with quiet pride and takes a sip of coffee, warm lens flare drifting. Natural motion. No screens, no text, the engine stays plain red, the white shirt stays white."),
+    "s4_sunrise": ("5", "Realistic documentary footage at sunrise, slow steady camera. The firefighters climb aboard the fire engine and pull the doors shut, the chief watches with quiet pride and takes a sip of coffee, warm lens flare drifting. Natural motion. No screens, no text, the engine stays plain red."),
+    "s3_wipe": ("5", "Realistic documentary footage, bright morning light, subtle handheld. The lieutenant wipes the last marks off the whiteboard with steady strokes, peels off a final sticky note and drops it in the trash, then steps back with a relieved exhale. The remaining marker headers stay as they are. No screens lighting up, no new text."),
     "s2_staffing": ("10", "Realistic documentary footage, natural light, very subtle handheld camera. The battalion chief holds the tablet steady toward the camera, glances down at the screen, then looks back up at the camera with a small confident nod and the hint of a smile. Minimal movement, hands stay still on the tablet, screen stays plain dark. Badge, name plate and patch unchanged. No new text."),
     "s2_command_ic": ("5", "Realistic documentary news footage at a night house fire, natural scene light, slight handheld. The incident commander lowers the radio from his mouth, points firmly toward the fire, then raises the radio again and speaks. Emergency lights sweep across him, smoke drifts, firefighters move hose in the background. Face, helmet, vest and patch unchanged. No readable text."),
     "s2_command_entry": ("5", "Realistic documentary news footage, natural scene light, slight handheld. The two firefighters advance steadily up the steps and through the doorway into the smoke, hose line dragging behind them, embers drifting, the fire glow pulsing inside, the commander's shoulder in the foreground shifts slightly. No text, no screens."),
@@ -34,7 +40,7 @@ def main(only=None):
             if os.path.exists(out):
                 print("skip", out)
                 continue
-            cands = [f"{KF}/{shot}_{tag}_fixed.jpg", f"{KF}/{shot}_{tag}.jpg"] if shot.startswith("s2_") else [f"{KF}/{shot}_{tag}_final.jpg", f"{KF}/{shot}_{tag}.jpg"]
+            cands = [f"{KF}/{shot}_{tag}_fixed.jpg", f"{KF}/{shot}_{tag}.jpg"] if shot.startswith(("s2_", "s3_", "s4_", "s5_")) else [f"{KF}/{shot}_{tag}_final.jpg", f"{KF}/{shot}_{tag}.jpg"]
             src = next(c for c in cands if os.path.exists(c))
             shutil.copy(src, f"{PUB}/{shot}_{tag}.jpg")
             img_url = f"{URL}/marketing/refs/{shot}_{tag}.jpg"

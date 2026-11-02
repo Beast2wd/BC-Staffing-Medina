@@ -1759,3 +1759,6 @@ NOTE: auth changes require integration_expert playbook first.
 ## 2026-06 — Concept spots v3 (realistic)
 - Chief is now the man from the uploaded intro video (keyframes/chief_ref.jpg), white shirt, gold crossed-bugle badge (left chest) + collar brass, gold plate A. COSTELLO (plate re-lettered in PIL on the landscape keyframe). Tablet shots generated with a PLAIN navy screen, then real portrait/landscape worksheet captures composited per frame with occlusion handling (`PLAIN_SCREEN=1`, screen_blend.occluders) + anti-alias pre-shrink (device_warp).
 - command_ai: no tablet anywhere — SUV (BATTALION CHIEF) -> IC on radio pointing at the fire -> firefighters making entry (all i2v from realistic keyframes). problems_ai ends on STATION 1 aerial. Film grade (desat/vignette/grain) on all generated footage. fal_media retries 502/503.
+
+## 2026-06 — Cinematic spots v4: no tablets anywhere
+- staffing_ai = chief (Costello, white shirt) with coffee at dawn -> handshake in the bay -> sunrise crew boarding (i2v from photoreal keyframes s3_table/s3_bay/s5_sunrise). problems_ai middle shot = lieutenant wiping the whiteboard (s3_wipe). command_ai unchanged (SUV / IC on radio / entry). All text English, app footage already °F/mph. Tracking/compositing scripts retained but unused.

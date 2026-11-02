@@ -122,9 +122,9 @@ def body_real(name, vertical):
 
 
 AI_SEGMENTS = {  # (file pattern, start, length) — keyframe-animated shots first, then the sunrise/advance shot from the original clip
-    "staffing_ai": [("trk_s2_staffing_{tag}.mp4", 0, 10.0), ("staffing_ai_{tag}.mp4", 10.0, 5.0)],
+    "staffing_ai": [("i2v_s3_table_{tag}.mp4", 0, 5.0), ("i2v_s3_bay_{tag}.mp4", 0, 5.0), ("i2v_s5_sunrise_{tag}.mp4", 0, 5.0)],
     "command_ai": [("i2v_command_suv_{tag}.mp4", 0, 5.0), ("i2v_s2_command_ic_{tag}.mp4", 0, 5.0), ("i2v_s2_command_entry_{tag}.mp4", 0, 5.0)],
-    "problems_ai": [("i2v_problems_board_{tag}.mp4", 0, 5.0), ("trk_problems_tablet_{tag}.mp4", 0, 5.0), ("i2v_s2_station_{tag}.mp4", 0, 5.0)],
+    "problems_ai": [("i2v_problems_board_{tag}.mp4", 0, 5.0), ("i2v_s3_wipe_{tag}.mp4", 0, 5.0), ("i2v_s2_station_{tag}.mp4", 0, 5.0)],
 }
 
 
@@ -140,13 +140,15 @@ def body_ai(name, vertical):
     for i, seg in enumerate(segs):
         pat, st, ln = seg[:3]
         speed = seg[3] if len(seg) > 3 else 1.0
+        keep_w = seg[4] if len(seg) > 4 else 1.0  # crop away the right edge (fraction of width kept)
+        pre = f"crop=iw*{keep_w}:ih:0:0," if keep_w < 1.0 and not vertical else ""
         slow = f",setpts=PTS/{speed},minterpolate=fps={FPS}:mi_mode=mci:mc_mode=aobmc:vsbmc=1" if speed != 1.0 else ""
         src = f"{RAW}/{pat.format(tag=tag)}"
         if not os.path.exists(src):  # vertical fallback: blur-fill the landscape clip
             src = f"{RAW}/{pat.format(tag='h')}"
             vf = f"[0:v]fps={FPS},split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=30,eq=brightness=-0.2[bg];[b]scale=1080:-2[fg];[bg][fg]overlay=0:(H-h)/2-120,setsar=1,format=yuv420p"
         else:
-            vf = f"[0:v]{fill}{slow}"
+            vf = f"[0:v]{pre}{fill}{slow}"
         p = f"{WORK}/{name}_{tag}_seg{i}.mp4"
         sh(["ffmpeg", "-y", "-loglevel", "error", "-ss", str(st), "-t", str(ln), "-i", src, "-filter_complex", vf, "-an", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", p])
         parts.append(p)
