@@ -1,5 +1,15 @@
 # Medina County BC Staffing - Test Credentials
 
+> **2026-06 pre-publish purge:** every test/demo login below the admin was DELETED from the preview DB (backup: /app/memory/backups/preview_purge_*.json.gz). Only these two logins remain:
+
+- **100001 / admin123** — Admin User (admin)
+- **123456 / (user's own password)** — Aj Castillo, Battalion Chief
+
+All other accounts listed in the historical section below NO LONGER EXIST; recreate via Admin → Personnel if a test needs them.
+
+---
+## Historical (deleted) accounts
+
 ## Super Admin Account
 - **Payroll Number**: 100001
 - **Password**: admin123

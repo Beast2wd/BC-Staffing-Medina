@@ -1762,3 +1762,6 @@ NOTE: auth changes require integration_expert playbook first.
 
 ## 2026-06 — Cinematic spots v4: no tablets anywhere
 - staffing_ai = chief (Costello, white shirt) with coffee at dawn -> handshake in the bay -> sunrise crew boarding (i2v from photoreal keyframes s3_table/s3_bay/s5_sunrise). problems_ai middle shot = lieutenant wiping the whiteboard (s3_wipe). command_ai unchanged (SUV / IC on radio / entry). All text English, app footage already °F/mph. Tracking/compositing scripts retained but unused.
+
+## 2026-06 — Pre-publish purge (marketing/purge_preview.py)
+- Deleted all test personnel/users except 100001 Admin and 123456 Aj Castillo; wiped requests, leave, trades, notifications, worksheet/apparatus/fill-in history, alerts, cron/webhook logs, voice logs, part-time, imports. Kept stations/battalions/tenant settings/platform settings/tactical settings/deployment roster+history/reference caches. Backup gz in /app/memory/backups.
