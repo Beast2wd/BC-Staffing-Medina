@@ -1778,3 +1778,4 @@ NOTE: auth changes require integration_expert playbook first.
 - Optional supporting document (PDF/JPG/PNG/HEIC/WebP, 10 MB, max 3) on special-leave requests via Emergent Object Storage (platform_routes put/get_object): POST/GET/DELETE /api/requests/{id}/documents[/{doc_id}]; storage_path never returned. UI: file input in LeaveRequestDialog (uploaded after create), RequestDocuments chip/add/remove in MyRequests and the BC panel. Not mandatory — member may email BC instead.
 - Still open: outbound email to BC on submission (user says email is optional path, not built).
 - 2026-06: Removed the "Untick a day to approve only part…" helper line from leave request cards (all tabs) per user; per-day checkboxes still work.
+- 2026-06: iOS Safari fix — native date/time inputs reset (-webkit-appearance:none, min-width:0, max-width:100%) in index.css so "Date of service" no longer overflows the bereavement box; grid cells min-w-0.

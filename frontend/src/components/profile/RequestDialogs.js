@@ -74,10 +74,10 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShi
           {f.leave_type === 'bereavement' && (
             <div className="grid grid-cols-2 gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3" data-testid="bereavement-fields">
               <div className="space-y-1.5 col-span-2 text-xs text-muted-foreground">P-021: immediate family only — the District provides the day before, the day of and the day after the service. Bring confirmation of the service date when you return. For anyone else, use holiday or vacation.</div>
-              <div className="space-y-1.5"><Label>Relationship</Label>
+              <div className="min-w-0 space-y-1.5"><Label>Relationship</Label>
                 <Select value={f.relationship} onValueChange={(v) => setF({ ...f, relationship: v })}><SelectTrigger data-testid="bereavement-relationship"><SelectValue placeholder="Who passed" /></SelectTrigger>
                   <SelectContent>{FAMILY.map(r => <SelectItem key={r} value={r} className="capitalize">{r}</SelectItem>)}</SelectContent></Select></div>
-              <div className="space-y-1.5"><Label>Date of service</Label><Input type="date" value={f.service_date} onChange={e => setF({ ...f, service_date: e.target.value })} data-testid="bereavement-service-date" /></div>
+              <div className="min-w-0 space-y-1.5"><Label>Date of service</Label><Input type="date" className="w-full min-w-0" value={f.service_date} onChange={e => setF({ ...f, service_date: e.target.value })} data-testid="bereavement-service-date" /></div>
             </div>
           )}
           {f.leave_type === 'military' && (
