@@ -16,13 +16,15 @@ export const LEAVE_TYPE_OPTIONS = [
   { value: 'bereavement', label: 'Bereavement' }, { value: 'military', label: 'Military' }, { value: 'maternity', label: 'Maternity' },
 ];
 export const SPECIAL_TYPES = ['bereavement', 'military', 'maternity'];
+export const PAY_SOURCES = [{ value: 'sick', label: 'Sick time' }, { value: 'vacation', label: 'Vacation time' }, { value: 'holiday', label: 'Holiday time' }, { value: 'unpaid', label: 'Unpaid leave' }];
 const FAMILY = ['spouse', 'parent', 'grandparent', 'child', 'grandchild', 'sibling', "spouse's parent", "spouse's grandparent", "spouse's child", "spouse's grandchild", "spouse's sibling"];
 
 // Member requests time off (vacation / holiday / sick / bereavement / military / maternity); goes to Leave Management for a BC to approve.
 export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShift, initialType = 'vacation', initial = null }) => {
-  const blank = { leave_type: initialType, days: [], hours: 24, notes: '', relationship: '', service_date: '', orders_note: '' };
+  const blank = { leave_type: initialType, days: [], hours: 24, notes: '', relationship: '', service_date: '', orders_note: '', pay_source: 'sick', fmla_offered: false };
   const [f, setF] = useState(blank);
   const special = SPECIAL_TYPES.includes(f.leave_type);
+  const fmla = ['sick', 'maternity'].includes(f.leave_type);
   const [busy, setBusy] = useState(false);
   const [extraDays, setExtraDays] = useState([]);
   const [takenDays, setTakenDays] = useState({});
@@ -34,7 +36,7 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShi
     if (!open) return;
     setDoc(null);
     const own = new Set(initial ? (initial.days?.length ? initial.days : [initial.start_date]) : []);
-    setF(initial ? { ...blank, leave_type: initial.leave_type, days: [...own], hours: initial.hours_per_day || initial.hours || 24, notes: initial.notes || '', relationship: initial.relationship || '', service_date: initial.service_date || '', orders_note: initial.orders_note || '' } : { ...blank, leave_type: initialType });
+    setF(initial ? { ...blank, leave_type: initial.leave_type, days: [...own], hours: initial.hours_per_day || initial.hours || 24, notes: initial.notes || '', relationship: initial.relationship || '', service_date: initial.service_date || '', orders_note: initial.orders_note || '', pay_source: initial.pay_source || 'sick', fmla_offered: !!initial.fmla_offered } : { ...blank, leave_type: initialType });
     const from = new Date(); const to = new Date(); to.setFullYear(to.getFullYear() + 1);
     api.get('/requests/work-days', { params: { start: from.toISOString().slice(0, 10), end: to.toISOString().slice(0, 10) } }).then(r => {
       setExtraDays(r.data.days || []);
@@ -47,7 +49,7 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShi
     try {
       if (editing) { await api.put(`/requests/${initial.id}/leave`, { days: f.days, hours: Number(f.hours), notes: f.notes }); toast.success(`Request updated — ${f.days.length} day${f.days.length > 1 ? 's' : ''}`); }
       else {
-        const res = await api.post('/requests/leave', { leave_type: f.leave_type, days: f.days, hours: Number(f.hours), notes: f.notes, relationship: f.relationship || null, service_date: f.service_date || null, orders_note: f.orders_note || null });
+        const res = await api.post('/requests/leave', { leave_type: f.leave_type, days: f.days, hours: Number(f.hours), notes: f.notes, relationship: f.relationship || null, service_date: f.service_date || null, orders_note: f.orders_note || null, pay_source: f.leave_type === 'maternity' ? f.pay_source : null, fmla_offered: fmla && f.fmla_offered });
         if (special && doc) {
           const fd = new FormData(); fd.append('file', doc);
           try { await api.post(`/requests/${res.data.id}/documents`, fd, { headers: { 'Content-Type': 'multipart/form-data' } }); } catch (e2) { toast.error(e2.response?.data?.detail || 'Request sent, but the document could not be attached — add it from My Requests'); }
@@ -67,10 +69,18 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShi
               <Select value={f.leave_type} onValueChange={(v) => setF({ ...f, leave_type: v })} disabled={editing}><SelectTrigger data-testid="leave-request-type"><SelectValue /></SelectTrigger>
                 <SelectContent>{LEAVE_TYPE_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent></Select>
               {!special && remaining != null && <p className="text-xs text-muted-foreground" data-testid="leave-request-remaining">{remaining} {f.leave_type} shifts remaining this year</p>}
-              {special && <p className="text-xs text-muted-foreground" data-testid="leave-request-special-note">District-paid leave — no benefit time is deducted.</p>}
+              {special && <p className="text-xs text-muted-foreground" data-testid="leave-request-special-note">{f.leave_type === 'maternity' ? 'Paid from the bank you choose below (or unpaid) — never counts toward max off per shift.' : 'District-paid leave — no benefit time is deducted.'}</p>}
             </div>
             <div className="space-y-1.5"><Label>Hours per day</Label><Input type="number" min="1" step="1" value={f.hours} onChange={e => setF({ ...f, hours: e.target.value })} data-testid="leave-request-hours" /><p className="text-xs text-muted-foreground">24 = a full shift.</p></div>
           </div>
+          {f.leave_type === 'maternity' && (
+            <div className="space-y-1.5 rounded-lg border border-pink-500/40 bg-pink-500/5 p-3" data-testid="maternity-fields">
+              <Label>Paid from</Label>
+              <Select value={f.pay_source} onValueChange={(v) => setF({ ...f, pay_source: v })} disabled={editing}><SelectTrigger data-testid="maternity-pay-source"><SelectValue /></SelectTrigger>
+                <SelectContent>{PAY_SOURCES.map(o => <SelectItem key={o.value} value={o.value}>{o.label}{balances?.[o.value]?.remaining != null ? ` · ${balances[o.value].remaining} shifts left` : ''}</SelectItem>)}</SelectContent></Select>
+              <p className="text-xs text-muted-foreground">{f.pay_source === 'unpaid' ? 'No benefit time is deducted.' : f.pay_source === 'sick' ? 'Sick time cannot go negative — pick another bank or unpaid if it runs short.' : `Your ${f.pay_source} balance is deducted once approved.`} Your Battalion Chief can change this later.</p>
+            </div>
+          )}
           {f.leave_type === 'bereavement' && (
             <div className="grid grid-cols-2 gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3" data-testid="bereavement-fields">
               <div className="space-y-1.5 col-span-2 text-xs text-muted-foreground">P-021: immediate family only — the District provides the day before, the day of and the day after the service. Bring confirmation of the service date when you return. For anyone else, use holiday or vacation.</div>
@@ -103,6 +113,12 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShi
             </div>
           )}
           <div className="space-y-1.5"><Label>Note to the Chief (optional)</Label><Textarea rows={2} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} data-testid="leave-request-notes" /></div>
+          {fmla && (
+            <label className="flex items-start gap-2 rounded-lg border border-border bg-muted/30 p-3 text-sm" data-testid="fmla-offered-row">
+              <Checkbox checked={f.fmla_offered} onCheckedChange={(v) => setF({ ...f, fmla_offered: !!v })} disabled={editing} data-testid="fmla-offered-checkbox" className="mt-0.5" />
+              <span><span className="font-medium">FMLA offered to member</span><span className="block text-xs text-muted-foreground">Tick to confirm Family and Medical Leave Act options were offered to you. Your Battalion Chief can also mark this on review.</span></span>
+            </label>
+          )}
           <DialogFooter><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !f.days.length} data-testid="leave-request-submit">{editing ? `Save changes (${f.days.length} day${f.days.length > 1 ? 's' : ''})` : `Send request${f.days.length > 1 ? ` (${f.days.length} days)` : ''}`}</Button></DialogFooter>
         </form>
       </DialogContent>

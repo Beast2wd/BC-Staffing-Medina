@@ -409,10 +409,11 @@ async def create_leave_record(
     
     # Deduct hours from personnel's leave balance
     tenant_id = get_tenant_id(current_user)
-    leave_type = data.leave_type
+    # maternity may be paid from a chosen bank (pay_source); bereavement / military / unpaid never touch a bank
+    leave_type = data.pay_source if data.leave_type == "maternity" else data.leave_type
     hours_used = data.hours if data.hours else 24  # Default to 24 hours if not specified
     
-    if leave_type in ("vacation", "holiday", "sick") and data.personnel_id:  # bereavement / military / maternity are District-paid, no bank
+    if leave_type in ("vacation", "holiday", "sick") and data.personnel_id:
         balance_field = f"{leave_type}_current_balance"
         
         # Get current balance to check if sick can go negative (with tenant isolation)
@@ -506,12 +507,12 @@ async def delete_leave_record(
     if not record:
         raise HTTPException(status_code=404, detail="Leave record not found")
     
-    # Credit hours back to personnel's leave balance
-    leave_type = record.get("leave_type")
+    # Credit hours back to personnel's leave balance (only the three benefit banks; maternity credits its pay_source)
+    leave_type = record.get("pay_source") if record.get("leave_type") == "maternity" else record.get("leave_type")
     hours_used = record.get("hours", 24)  # Default to 24 if not specified
     personnel_id = record.get("personnel_id")
     
-    if leave_type and personnel_id:
+    if leave_type in ("vacation", "holiday", "sick") and personnel_id:
         balance_field = f"{leave_type}_current_balance"
         
         # Get current balance with tenant isolation

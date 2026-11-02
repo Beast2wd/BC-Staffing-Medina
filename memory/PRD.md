@@ -1779,3 +1779,9 @@ NOTE: auth changes require integration_expert playbook first.
 - Still open: outbound email to BC on submission (user says email is optional path, not built).
 - 2026-06: Removed the "Untick a day to approve only part…" helper line from leave request cards (all tabs) per user; per-day checkboxes still work.
 - 2026-06: iOS Safari fix — native date/time inputs reset (-webkit-appearance:none, min-width:0, max-width:100%) in index.css so "Date of service" no longer overflows the bereavement box; grid cells min-w-0.
+
+## 2026-06 — FMLA-offered flag + maternity pay source (backend tests/test_iter92_fmla_maternity_pay.py 3 passed; UI smoke-tested member + BC)
+- Sick & maternity requests carry `fmla_offered` (member checkbox under "Note to the Chief"; member may change while pending, officer any time before denial via POST /api/requests/{id}/fmla). Shown as a green "FMLA offered to member" chip on BC cards and My Requests with who marked it.
+- Maternity requires `pay_source` ∈ sick/vacation/holiday/unpaid ("Paid from" dropdown with shifts-left). Leave records keep leave_type=maternity (+pay_source) so it stays under Special Leave / Scheduled Other and never counts toward max off; create/delete_leave_record debit/credit the pay_source bank. Sick can't go negative (blocked at request/switch); vacation/holiday follow pto allow-negative settings.
+- POST /api/requests/{id}/pay-source: member while pending, BC while pending or approved (records re-booked, balances move; "unpaid" credits everything back). PaySourceSwitch/FmlaToggle in components/requests/SpecialLeaveControls.js.
+- Bug fixed along the way: delete_leave_record used to credit `<type>_current_balance` for any type (would have created military_current_balance); now banks only.

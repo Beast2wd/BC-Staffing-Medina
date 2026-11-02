@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { StatusBadge, LeaveTypeSwitch, describe, fmtDate, fmtOrTbd, who } from '../requests/RequestBits';
 import { ShiftDayCalendar } from '../requests/ShiftDayPicker';
 import { RequestDocuments } from '../requests/RequestDocuments';
+import { FmlaToggle, PaySourceSwitch } from '../requests/SpecialLeaveControls';
 
 // Trades waiting on me, my own undecided/denied requests (edit, cancel), and TBD payback days to propose/confirm.
 // Battalion Chiefs can also approve trades they're part of.
@@ -29,7 +30,7 @@ export const MyRequests = ({ profile, api, reload, onEdit, onEditLeave }) => {
       ))}
       {mine.map(r => (
         <div key={r.id} className="flex flex-col gap-2 rounded-xl border border-amber-500/40 bg-amber-500/5 p-3 sm:flex-row sm:items-center sm:justify-between" data-testid={`my-request-${r.id}`}>
-          <div className="flex items-start gap-2"><Hourglass className="mt-0.5 h-4 w-4 text-amber-400" /><div><div className="text-sm font-medium">{r.type === 'leave' ? `${r.leave_type[0].toUpperCase()}${r.leave_type.slice(1)} request` : `Shift trade with ${who(r.partner_rank, r.partner_name)}`} <StatusBadge status={r.status} /></div><p className="text-xs text-muted-foreground">{describe(r)}{r.type === 'trade' && r.status === 'pending_coworker' ? ` · waiting on ${who(r.partner_rank, r.partner_name)}` : ''}{r.notes ? ` · note: “${r.notes}”` : ''}{r.status === 'denied' && r.decision_note ? ` · denied: “${r.decision_note}”` : ''}</p><div className="mt-1.5"><RequestDocuments r={r} api={api} canEdit onDone={reload} /></div></div></div>
+          <div className="flex items-start gap-2"><Hourglass className="mt-0.5 h-4 w-4 text-amber-400" /><div><div className="text-sm font-medium">{r.type === 'leave' ? `${r.leave_type[0].toUpperCase()}${r.leave_type.slice(1)} request` : `Shift trade with ${who(r.partner_rank, r.partner_name)}`} <StatusBadge status={r.status} /></div><p className="text-xs text-muted-foreground">{describe(r)}{r.type === 'trade' && r.status === 'pending_coworker' ? ` · waiting on ${who(r.partner_rank, r.partner_name)}` : ''}{r.notes ? ` · note: “${r.notes}”` : ''}{r.status === 'denied' && r.decision_note ? ` · denied: “${r.decision_note}”` : ''}</p><div className="mt-1.5 flex flex-wrap items-center gap-2"><FmlaToggle r={r} api={api} canEdit={r.status === 'pending'} onDone={reload} /><PaySourceSwitch r={r} api={api} canEdit={r.status === 'pending'} onDone={reload} /><RequestDocuments r={r} api={api} canEdit onDone={reload} /></div></div></div>
           <div className="flex flex-wrap gap-1.5 items-center">
             {r.type === 'leave' && r.status === 'pending' && <LeaveTypeSwitch r={r} api={api} canSwitch onDone={reload} />}
             {r.type === 'leave' && r.status === 'pending' && onEditLeave && <Button size="sm" variant="outline" className="h-8" onClick={() => onEditLeave(r)} data-testid={`leave-edit-${r.id}`}><Pencil className="mr-1 h-3.5 w-3.5" /> Edit days</Button>}

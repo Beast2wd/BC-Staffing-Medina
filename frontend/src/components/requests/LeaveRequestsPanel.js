@@ -6,6 +6,7 @@ import { Button } from '../ui/button';
 import { useAuth } from '../../context/AuthContext';
 import { DecisionButtons, StatusBadge, ShiftGroups, LeaveTypeSwitch, describe, fmtDate, leaveDays, who } from './RequestBits';
 import { RequestDocuments } from './RequestDocuments';
+import { FmlaToggle, PaySourceSwitch } from './SpecialLeaveControls';
 
 const FILTERS = [['pending', 'Pending'], ['approved', 'Approved'], ['denied', 'Denied'], ['all', 'All']];
 const shortDay = (d) => new Date(d + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -39,7 +40,7 @@ const RequestRow = ({ r, api, canDecide, onDone }) => {
           {days.map(d => <DayChip key={d} r={r} d={d} checked={picked.includes(d)} onToggle={() => toggle(d)} editable={pending && canDecide} />)}
           <Link to={`/battalion-chief/leave-calendar?month=${days[0].slice(0, 7)}${r.shift ? `&shift=${r.shift}` : ''}`} className="self-center text-xs underline" data-testid={`request-calendar-link-${r.id}`}>calendar</Link>
         </div>
-        <div className="mt-1.5"><RequestDocuments r={r} api={api} canEdit={canDecide} onDone={onDone} /></div>
+        <div className="mt-1.5 flex flex-wrap items-center gap-2"><FmlaToggle r={r} api={api} canEdit={canDecide} onDone={onDone} /><PaySourceSwitch r={r} api={api} canEdit={canDecide} onDone={onDone} /><RequestDocuments r={r} api={api} canEdit={canDecide} onDone={onDone} /></div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <DecisionButtons r={r} api={api} canDecide={canDecide} days={pending && days.length > 1 ? picked : null} onDone={onDone} />

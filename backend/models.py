@@ -312,6 +312,7 @@ class LeaveRecord(BaseModel):
     hours: float = 24.0  # Hours of leave (default 24 for full shift)
     status: str = "approved"  # pending, approved, denied
     notes: str = ""
+    pay_source: Optional[str] = None  # maternity: sick / vacation / holiday bank the hours come from, or "unpaid"
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
@@ -323,6 +324,7 @@ class LeaveRecordCreate(BaseModel):
     hours: float = 24.0  # Hours of leave (default 24 for full shift)
     status: str = "approved"
     notes: str = ""
+    pay_source: Optional[str] = None
 
 
 # Deployment Tracker Models

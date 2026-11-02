@@ -76,6 +76,12 @@ class LeaveRequestIn(BaseModel):
     relationship: Optional[str] = None  # bereavement: who passed (must be immediate family per P-021)
     service_date: Optional[str] = None  # bereavement: date of the service; leave = day before / of / after
     orders_note: Optional[str] = None   # military: duty type + order dates (documentation presented on return)
+    pay_source: Optional[str] = None    # maternity: sick / vacation / holiday bank, or "unpaid"
+    fmla_offered: bool = False          # sick / maternity: member confirms FMLA options were offered
+
+
+PAY_SOURCES = ("sick", "vacation", "holiday", "unpaid")
+FMLA_TYPES = ("sick", "maternity")
 
 
 class TradeRequestIn(BaseModel):
@@ -249,8 +255,25 @@ async def check_special_leave(me: dict, data: LeaveRequestIn, days: List[str], u
             raise HTTPException(status_code=400, detail=f"Paid military leave is limited to {MILITARY_FY_DAYS} workdays per fiscal year (Oct 1 – Sep 30). {used} approved + {pend} pending already this year; {MILITARY_FY_DAYS - used - pend} day(s) remain. Use vacation/holiday or unpaid leave for the rest.")
         return {"orders_note": note[:500], "military_fy_used": used + pend}
     if lt == "maternity":
-        return {}
+        src = (data.pay_source or "").strip().lower()
+        if src not in PAY_SOURCES:
+            raise HTTPException(status_code=400, detail="Choose how maternity leave is paid: sick, vacation or holiday time, or unpaid leave")
+        await check_pay_source_balance(me["id"], src, data.hours * len(days), user)
+        return {"pay_source": src}
     return {}
+
+
+async def check_pay_source_balance(pid: str, src: str, hours: float, user: dict):
+    """Sick can't go negative (P-021); vacation / holiday follow the tenant's allow-negative settings."""
+    if src not in ("sick", "vacation", "holiday"):
+        return
+    person = await db.personnel.find_one(add_tenant_to_query({"id": pid}, user), {"_id": 0, f"{src}_current_balance": 1})
+    balance = float((person or {}).get(f"{src}_current_balance", 0) or 0)
+    tenant = await db.tenants.find_one({"id": get_tenant_id(user)}, {"_id": 0, "settings": 1}) if get_tenant_id(user) else None
+    pto = ((tenant or {}).get("settings") or {}).get("pto_settings") or {}
+    allow_negative = False if src == "sick" else bool(pto.get(f"{src}_allow_negative", True))
+    if not allow_negative and balance - hours < 0:
+        raise HTTPException(status_code=400, detail=f"Not enough {src} time: {balance:g} hrs available, {hours:g} hrs needed. Pick vacation or holiday time, or unpaid leave.")
 
 
 @router.post("/leave")
@@ -275,6 +298,7 @@ async def request_leave(data: LeaveRequestIn, current_user: dict = Depends(get_c
     total = data.hours * len(days)
     doc = add_tenant_to_doc({"id": str(uuid.uuid4()), "type": "leave", "status": "pending", "requester_personnel_id": me["id"], "requester_name": me["name"], "requester_user_id": current_user["id"],
                              "leave_type": data.leave_type, "days": days, "hours_per_day": data.hours, "start_date": days[0], "end_date": days[-1], "hours": total, "notes": data.notes.strip()[:500], **extra,
+                             "fmla_offered": bool(data.fmla_offered) if data.leave_type in FMLA_TYPES else None,
                              "created_at": now_iso(), "decided_by": None, "decided_at": None, "decision_note": "", "leave_record_id": None, "leave_record_ids": [], "day_status": {}}, current_user)
     await db.member_requests.insert_one(doc)
     when = ", ".join(days) if len(days) <= 4 else f"{len(days)} days ({days[0]} → {days[-1]})"
@@ -681,6 +705,76 @@ def require_decider(r: dict, user: dict):
         raise HTTPException(status_code=403, detail="Lieutenant or above required")
 
 
+class FmlaIn(BaseModel):
+    fmla_offered: bool
+
+
+@router.post("/{request_id}/fmla")
+async def set_fmla_offered(request_id: str, body: FmlaIn, current_user: dict = Depends(get_current_user)):
+    """Sick / maternity: record that FMLA options were offered. Member while pending; officer any time before denial."""
+    r = await load_request(request_id, current_user)
+    if r["type"] != "leave" or r.get("leave_type") not in FMLA_TYPES:
+        raise HTTPException(status_code=400, detail="FMLA applies to sick and maternity requests only")
+    me = await db.personnel.find_one(add_tenant_to_query({"payroll_number": current_user.get("payroll_number")}, current_user), {"_id": 0, "id": 1})
+    officer = can_approve_leave(current_user)
+    mine = bool(me) and me["id"] == r["requester_personnel_id"]
+    if not officer and not (mine and r["status"] == "pending"):
+        raise HTTPException(status_code=403, detail="Only the member (while pending) or a Battalion Chief can change this")
+    if r["status"] in ("denied", "cancelled"):
+        raise HTTPException(status_code=400, detail="This request is closed")
+    await db.member_requests.update_one({"id": request_id}, {"$set": {"fmla_offered": body.fmla_offered, "fmla_marked_by": current_user["name"], "fmla_marked_at": now_iso()}})
+    return public(await db.member_requests.find_one({"id": request_id}))
+
+
+class PaySourceIn(BaseModel):
+    pay_source: str
+
+
+@router.post("/{request_id}/pay-source")
+async def switch_pay_source(request_id: str, body: PaySourceIn, current_user: dict = Depends(get_current_user)):
+    """Maternity: change which bank pays (sick / vacation / holiday) or put the member on unpaid leave.
+    Member while pending; officer while pending or approved (records re-booked so balances move between banks)."""
+    r = await load_request(request_id, current_user)
+    if r["type"] != "leave" or r.get("leave_type") != "maternity":
+        raise HTTPException(status_code=400, detail="Only maternity leave has a pay source")
+    new = body.pay_source.strip().lower()
+    if new not in PAY_SOURCES:
+        raise HTTPException(status_code=400, detail="Pay source must be sick, vacation, holiday or unpaid")
+    officer = can_approve_leave(current_user)
+    me = await db.personnel.find_one(add_tenant_to_query({"payroll_number": current_user.get("payroll_number")}, current_user), {"_id": 0, "id": 1})
+    mine = bool(me) and me["id"] == r["requester_personnel_id"]
+    if not officer and not (mine and r["status"] == "pending"):
+        raise HTTPException(status_code=403, detail="Only the member (while pending) or a Battalion Chief can change how maternity leave is paid")
+    if r["status"] not in ("pending", "approved"):
+        raise HTTPException(status_code=400, detail="Only a pending or approved request can be changed")
+    old = r.get("pay_source") or "unpaid"
+    if new == old:
+        return public(r)
+    hours = r.get("hours") or 0
+    await check_pay_source_balance(r["requester_personnel_id"], new, hours, current_user)
+    upd = {"pay_source": new, "pay_source_changed_by": current_user["name"], "pay_source_changed_at": now_iso(), "pay_source_changed_from": old}
+    if r["status"] == "approved":
+        for rid in r.get("leave_record_ids") or ([r["leave_record_id"]] if r.get("leave_record_id") else []):
+            if await db.leave_records.find_one(add_tenant_to_query({"id": rid}, current_user)):
+                await delete_leave_record(rid, current_user)
+        per_day = r.get("hours_per_day") or (hours / max(1, len(r.get("approved_days") or request_days(r))))
+        new_ids = []
+        for d in (r.get("approved_days") or request_days(r)):
+            rec = await create_leave_record(LeaveRecordCreate(personnel_id=r["requester_personnel_id"], leave_type="maternity", start_date=d, end_date=d, hours=per_day, status="approved", pay_source=new, notes=(r.get("notes") or "") + f" (requested by member, approved by {r.get('decided_by') or current_user['name']}; pay source changed {old} → {new} by {current_user['name']})"), current_user)
+            new_ids.append(rec.id)
+        upd.update({"leave_record_ids": new_ids, "leave_record_id": new_ids[0] if new_ids else None})
+    await db.member_requests.update_one({"id": request_id}, {"$set": upd})
+    tid = get_tenant_id(current_user)
+    when = ", ".join(request_days(r)[:4])
+    label_new = "unpaid leave" if new == "unpaid" else f"{new} time"
+    if mine and not officer:
+        await notify_approvers(current_user, [UserRole.BATTALION_CHIEF, UserRole.ADMIN, UserRole.CAPTAIN, UserRole.LIEUTENANT], f"Maternity pay source changed — {r['requester_name']}", f"{r['requester_name']} will use {label_new} for maternity leave {when}.", "Review in Leave Management", "can_approve_leave")
+    else:
+        await create_notification_for_personnel(r["requester_personnel_id"], f"Maternity leave now paid from {label_new}", f"{current_user['name']} changed your maternity leave for {when} from {old} to {label_new}{' (your balances were adjusted)' if r['status'] == 'approved' else ''}.", "request", "/personnel/leave-request", "Open Leave Request", None, tid)
+    return public(await db.member_requests.find_one({"id": request_id}))
+
+
+
 class LeaveTypeIn(BaseModel):
     leave_type: str
 
@@ -769,7 +863,7 @@ async def _approve(r: dict, note: str, current_user: dict, only_days: Optional[L
         per_day = r.get("hours_per_day") or (r["hours"] / len(days))
         ids = []
         for d in chosen:
-            rec = await create_leave_record(LeaveRecordCreate(personnel_id=r["requester_personnel_id"], leave_type=r["leave_type"], start_date=d, end_date=d, hours=per_day, status="approved", notes=(r.get("notes") or "") + f" (requested by member, approved by {current_user['name']})"), current_user)
+            rec = await create_leave_record(LeaveRecordCreate(personnel_id=r["requester_personnel_id"], leave_type=r["leave_type"], start_date=d, end_date=d, hours=per_day, status="approved", pay_source=r.get("pay_source"), notes=(r.get("notes") or "") + f" (requested by member, approved by {current_user['name']})"), current_user)
             ids.append(rec.id)
         denied = [d for d in days if d not in chosen]
         upd.update({"leave_record_id": ids[0], "leave_record_ids": ids, "day_status": {d: ("approved" if d in chosen else "denied") for d in days}, "approved_days": chosen, "denied_days": denied, "hours": per_day * len(chosen)})
