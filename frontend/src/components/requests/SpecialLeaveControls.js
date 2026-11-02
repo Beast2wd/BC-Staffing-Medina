@@ -23,6 +23,24 @@ export const FmlaToggle = ({ r, api, canEdit, onDone }) => {
   );
 };
 
+// Officer-only "FMLA?" on sick / vacation / holiday / maternity: moves the member to FMLA (-) on the worksheet (live, retroactive) and out of the max-off count.
+export const FmlaUsedToggle = ({ r, api, canEdit, onDone }) => {
+  const [busy, setBusy] = useState(false);
+  if (r.type !== 'leave' || !['sick', 'vacation', 'holiday', 'maternity'].includes(r.leave_type) || !['pending', 'approved'].includes(r.status)) return null;
+  const change = async (v) => {
+    setBusy(true);
+    try { await api.post(`/requests/${r.id}/fmla-used`, { fmla: !!v }); toast.success(v ? 'Designated FMLA — worksheet updated' : 'FMLA designation removed'); onDone?.(); }
+    catch (e) { toast.error(e.response?.data?.detail || 'Could not update'); } finally { setBusy(false); }
+  };
+  if (!canEdit) return r.fmla_used ? <span className="rounded-md border border-violet-500/60 bg-violet-500/10 px-2 py-1 text-xs" data-testid={`fmla-used-${r.id}`}>FMLA</span> : null;
+  return (
+    <label className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${r.fmla_used ? 'border-violet-500/60 bg-violet-500/10' : 'border-border bg-background/60'}`} data-testid={`fmla-used-toggle-${r.id}`} data-checked={r.fmla_used ? 'true' : 'false'}>
+      <Checkbox checked={!!r.fmla_used} disabled={busy} onCheckedChange={change} className="h-3.5 w-3.5" data-testid={`fmla-used-checkbox-${r.id}`} />
+      <span>FMLA?{r.fmla_used && r.fmla_used_by ? <span className="text-muted-foreground"> · {r.fmla_used_by}</span> : ''}</span>
+    </label>
+  );
+};
+
 // Maternity: which bank pays (or unpaid). Member while pending, officer while pending or approved (balances re-booked).
 export const PaySourceSwitch = ({ r, api, canEdit, onDone }) => {
   const [busy, setBusy] = useState(false);

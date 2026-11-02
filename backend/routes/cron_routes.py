@@ -151,7 +151,7 @@ async def send_leave_projections(force_date: Optional[str] = None, force: bool =
         people = {p["id"]: p for p in await db.personnel.find({**tq, "shift": shift, "is_active": {"$ne": False}}, {"_id": 0, "id": 1, "name": 1, "rank": 1, "station_id": 1, "payroll_number": 1}).to_list(5000)}
         stations = {s["id"]: s.get("station_number") for s in await db.stations.find(tq, {"_id": 0, "id": 1, "station_number": 1}).to_list(500)}
         all_days = [d for tour in tours for d in tour]
-        recs = await db.leave_records.find({**tq, "status": "approved", "leave_type": {"$in": ["vacation", "holiday", "bereavement", "military", "maternity"]}, "start_date": {"$in": all_days}, "personnel_id": {"$in": list(people)}}, {"_id": 0, "personnel_id": 1, "start_date": 1, "leave_type": 1}).to_list(5000)
+        recs = await db.leave_records.find({**tq, "status": "approved", "leave_type": {"$in": ["vacation", "holiday", "bereavement", "military", "maternity", "training"]}, "start_date": {"$in": all_days}, "personnel_id": {"$in": list(people)}}, {"_id": 0, "personnel_id": 1, "start_date": 1, "leave_type": 1}).to_list(5000)
         max_off = int(((t.get("settings") or {}).get("max_off_per_shift") or 0))
         lines = []
         for i, tour in enumerate(tours):

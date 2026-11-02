@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Label } from '../../components/ui/label';
 import { Textarea } from '../../components/ui/textarea';
 import { Badge } from '../../components/ui/badge';
+import { Checkbox } from '../../components/ui/checkbox';
 import { Calendar } from '../../components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover';
 import { useShiftModifiers, ShiftLegend } from '../../components/requests/ShiftDayPicker';
@@ -284,6 +285,18 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
       refreshGlobalLeaveRecords(); // Sync with Daily Worksheet
     } catch (error) {
       toast.error('Failed to delete record');
+    }
+  };
+
+  // FMLA? — moves the member from Sick/Vacation/Holiday (-) to FMLA (-) on the worksheet, live and retroactive
+  const handleFmla = async (record, value) => {
+    try {
+      await api.put(`/leave-records/${record.id}/fmla`, { fmla: !!value });
+      toast.success(value ? 'Designated FMLA — worksheet updated' : 'FMLA designation removed');
+      fetchLeaveRecords();
+      refreshGlobalLeaveRecords();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Could not update FMLA');
     }
   };
 
@@ -984,6 +997,7 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
                   <TableHead>Date</TableHead>
                   <TableHead>Hours</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead>FMLA?</TableHead>
                   <TableHead>Notes</TableHead>
                   {canEdit && <TableHead className="w-20">Actions</TableHead>}
                 </TableRow>
@@ -991,7 +1005,7 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
               <TableBody>
                 {filteredRecords.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={canEdit ? 8 : 7} className="text-center text-muted-foreground py-8">
+                    <TableCell colSpan={canEdit ? 9 : 8} className="text-center text-muted-foreground py-8">
                       No {leaveType} records for {getShiftForDate(formatDateString(viewDate))} Shift on {formatDisplayDate(formatDateString(viewDate))}
                       {viewMode !== 'all' && ` (${viewMode})`}
                     </TableCell>
@@ -1025,6 +1039,12 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
                           </Badge>
                         </TableCell>
                         <TableCell>{getStatusBadge(record.status)}</TableCell>
+                        <TableCell>
+                          <label className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${record.fmla ? 'border-violet-500/60 bg-violet-500/10' : 'border-border'}`} data-testid={`leave-fmla-${record.id}`} data-checked={record.fmla ? 'true' : 'false'}>
+                            <Checkbox checked={!!record.fmla} disabled={!canEdit} onCheckedChange={(v) => handleFmla(record, v)} className="h-3.5 w-3.5" data-testid={`leave-fmla-checkbox-${record.id}`} />
+                            {record.fmla ? 'FMLA' : 'FMLA?'}
+                          </label>
+                        </TableCell>
                         <TableCell className="max-w-[200px] truncate">{record.notes || '-'}</TableCell>
                         {canEdit && (
                           <TableCell>

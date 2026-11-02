@@ -23,18 +23,32 @@ export default function LeaveRequestPage() {
   useEffect(() => { load(); }, [load]);
   const linked = !!profile?.has_personnel_record;
   const shift = profile?.assignment?.shift;
+  const station = profile?.assignment?.station;
   const upcomingLeave = profile?.upcoming?.leave || [];
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
       <main className="container mx-auto max-w-4xl space-y-5 px-4 py-6" data-testid="leave-request-page">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-4">
           <div>
             <h1 className="font-heading text-3xl uppercase tracking-wider font-bold">Leave Request</h1>
-            <p className="text-muted-foreground mt-1">Sick, vacation and holiday time off{shift ? ` — you are ${shift} Shift, so only your ${shift} Shift days (and any extra days you're scheduled to work) can be picked.` : '.'}</p>
+            <p className="text-muted-foreground mt-1" data-testid="leave-request-subtitle">Benefit Request Time Off.{station || shift ? ` You are assigned to ${station ? `Fire Station ${station.station_number || station.name}` : 'your station'}${shift ? `, ${shift} Shift` : ''}.` : ''}</p>
           </div>
-          {linked && <div className="flex flex-wrap gap-2">
-            {['sick', 'vacation', 'holiday', 'bereavement', 'military', 'maternity'].filter(t => t !== 'military' || profile?.service?.is_military).map(t => <Button key={t} variant={t === 'vacation' ? 'default' : 'outline'} className="capitalize" onClick={() => { setEditLeave(null); setDialog(t); }} data-testid={`leave-request-${t}-btn`}><CalendarPlus className="mr-2 h-4 w-4" /> Request {t}</Button>)}
+          {linked && <div className="grid gap-3 sm:grid-cols-2">
+            <section className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3" data-testid="benefit-leave-section">
+              <h2 className="mb-2 font-heading text-base uppercase tracking-wide text-emerald-300 md:text-lg">Benefit Leave</h2>
+              <p className="mb-2 text-xs text-muted-foreground">Uses your vacation, holiday or sick balance.</p>
+              <div className="flex flex-wrap gap-2">
+                {['vacation', 'holiday', 'sick'].map(t => <Button key={t} variant={t === 'vacation' ? 'default' : 'outline'} className="capitalize" onClick={() => { setEditLeave(null); setDialog(t); }} data-testid={`leave-request-${t}-btn`}><CalendarPlus className="mr-2 h-4 w-4" /> Request {t}</Button>)}
+              </div>
+            </section>
+            <section className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3" data-testid="special-leave-section">
+              <h2 className="mb-2 font-heading text-base uppercase tracking-wide text-amber-300 md:text-lg">Special Leave</h2>
+              <p className="mb-2 text-xs text-muted-foreground">Bereavement, military, maternity and training — not counted toward max off per shift.</p>
+              <div className="flex flex-wrap gap-2">
+                {['bereavement', 'military', 'maternity', 'training'].filter(t => t !== 'military' || profile?.service?.is_military).map(t => <Button key={t} variant="outline" className="capitalize" onClick={() => { setEditLeave(null); setDialog(t); }} data-testid={`leave-request-${t}-btn`}><CalendarPlus className="mr-2 h-4 w-4" /> Request {t}</Button>)}
+              </div>
+            </section>
           </div>}
         </div>
         {error && <p className="text-sm text-red-400" data-testid="leave-request-error">{error}</p>}

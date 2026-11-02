@@ -2,6 +2,7 @@
 Overtime and Leave routes - Multi-tenant enabled
 """
 from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks
+from pydantic import BaseModel
 from typing import List, Optional
 from datetime import datetime, timezone, timedelta
 import uuid
@@ -367,6 +368,23 @@ async def delete_overtime_record(
 
 # ===================== LEAVE ROUTES =====================
 
+class RecordFmlaIn(BaseModel):
+    fmla: bool
+
+
+@router.put("/leave-records/{record_id}/fmla")
+async def set_leave_record_fmla(record_id: str, body: RecordFmlaIn, current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.BATTALION_CHIEF, UserRole.CAPTAIN, UserRole.LIEUTENANT]))):
+    """FMLA? on a leave record (sick / vacation / holiday / maternity): moves it to FMLA (-) on the worksheet, out of the max-off count. Live and retroactive."""
+    rec = await db.leave_records.find_one(add_tenant_to_query({"id": record_id}, current_user), {"_id": 0})
+    if not rec:
+        raise HTTPException(status_code=404, detail="Leave record not found")
+    if rec.get("leave_type") not in ("sick", "vacation", "holiday", "maternity"):
+        raise HTTPException(status_code=400, detail="FMLA applies to sick, vacation, holiday or maternity leave")
+    await db.leave_records.update_one({"id": record_id}, {"$set": {"fmla": body.fmla, "fmla_by": current_user["name"]}})
+    await db.member_requests.update_many(add_tenant_to_query({"leave_record_ids": record_id}, current_user), {"$set": {"fmla_used": body.fmla, "fmla_used_by": current_user["name"], "fmla_used_at": datetime.now(timezone.utc).isoformat()}})
+    return {k: v for k, v in (await db.leave_records.find_one({"id": record_id}, {"_id": 0})).items() if k != "tenant_id"}
+
+
 @router.get("/leave-records", response_model=List[LeaveRecord])
 async def get_leave_records(
     personnel_id: Optional[str] = None,
@@ -409,8 +427,8 @@ async def create_leave_record(
     
     # Deduct hours from personnel's leave balance
     tenant_id = get_tenant_id(current_user)
-    # maternity may be paid from a chosen bank (pay_source); bereavement / military / unpaid never touch a bank
-    leave_type = data.pay_source if data.leave_type == "maternity" else data.leave_type
+    # maternity (and military days over the 15-day cap) may be paid from a chosen bank (pay_source); bereavement / training / unpaid never touch a bank
+    leave_type = data.pay_source if data.leave_type in ("maternity", "military") else data.leave_type
     hours_used = data.hours if data.hours else 24  # Default to 24 hours if not specified
     
     if leave_type in ("vacation", "holiday", "sick") and data.personnel_id:
@@ -508,7 +526,7 @@ async def delete_leave_record(
         raise HTTPException(status_code=404, detail="Leave record not found")
     
     # Credit hours back to personnel's leave balance (only the three benefit banks; maternity credits its pay_source)
-    leave_type = record.get("pay_source") if record.get("leave_type") == "maternity" else record.get("leave_type")
+    leave_type = record.get("pay_source") if record.get("leave_type") in ("maternity", "military") else record.get("leave_type")
     hours_used = record.get("hours", 24)  # Default to 24 if not specified
     personnel_id = record.get("personnel_id")
     

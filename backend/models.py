@@ -316,6 +316,7 @@ class LeaveRecord(BaseModel):
     status: str = "approved"  # pending, approved, denied
     notes: str = ""
     pay_source: Optional[str] = None  # maternity: sick / vacation / holiday bank the hours come from, or "unpaid"
+    fmla: bool = False  # designated FMLA → worksheet counts it under FMLA (-), excluded from max-off
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
@@ -328,6 +329,7 @@ class LeaveRecordCreate(BaseModel):
     status: str = "approved"
     notes: str = ""
     pay_source: Optional[str] = None
+    fmla: bool = False
 
 
 # Deployment Tracker Models

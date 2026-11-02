@@ -6,7 +6,7 @@ import { Button } from '../ui/button';
 import { useAuth } from '../../context/AuthContext';
 import { DecisionButtons, StatusBadge, ShiftGroups, LeaveTypeSwitch, describe, fmtDate, leaveDays, who } from './RequestBits';
 import { RequestDocuments } from './RequestDocuments';
-import { FmlaToggle, PaySourceSwitch } from './SpecialLeaveControls';
+import { FmlaToggle, FmlaUsedToggle, PaySourceSwitch } from './SpecialLeaveControls';
 import { MilitaryCounter } from '../profile/BenefitTime';
 
 const FILTERS = [['pending', 'Pending'], ['approved', 'Approved'], ['denied', 'Denied'], ['all', 'All']];
@@ -42,7 +42,7 @@ const RequestRow = ({ r, api, canDecide, onDone }) => {
           {days.map(d => <DayChip key={d} r={r} d={d} checked={picked.includes(d)} onToggle={() => toggle(d)} editable={pending && canDecide} />)}
           <Link to={`/battalion-chief/leave-calendar?month=${days[0].slice(0, 7)}${r.shift ? `&shift=${r.shift}` : ''}`} className="self-center text-xs underline" data-testid={`request-calendar-link-${r.id}`}>calendar</Link>
         </div>
-        <div className="mt-1.5 flex flex-wrap items-center gap-2"><FmlaToggle r={r} api={api} canEdit={canDecide} onDone={onDone} /><PaySourceSwitch r={r} api={api} canEdit={canDecide} onDone={onDone} /><RequestDocuments r={r} api={api} canEdit={canDecide} onDone={onDone} /></div>
+        <div className="mt-1.5 flex flex-wrap items-center gap-2"><FmlaUsedToggle r={r} api={api} canEdit={canDecide} onDone={onDone} /><FmlaToggle r={r} api={api} canEdit={canDecide} onDone={onDone} /><PaySourceSwitch r={r} api={api} canEdit={canDecide} onDone={onDone} /><RequestDocuments r={r} api={api} canEdit={canDecide} onDone={onDone} /></div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <DecisionButtons r={r} api={api} canDecide={canDecide} days={pending && days.length > 1 ? picked : null} onDone={onDone} />
@@ -60,7 +60,7 @@ export const LeaveRequestsPanel = ({ leaveType, onChanged }) => {
   const [filter, setFilter] = useState('pending');
   const load = useCallback(() => api.get('/requests', { params: { type: 'leave' } }).then(r => setData(r.data)).catch(() => {}), [api]);
   useEffect(() => { load(); }, [load]);
-  const types = leaveType === 'other' ? ['bereavement', 'military', 'maternity'] : [leaveType];
+  const types = leaveType === 'other' ? ['bereavement', 'military', 'maternity', 'training'] : [leaveType];
   const rows = data.requests.filter(r => types.includes(r.leave_type));
   const counts = { pending: rows.filter(r => r.status === 'pending').length, approved: rows.filter(r => r.status === 'approved').length, denied: rows.filter(r => r.status === 'denied').length, all: rows.length };
   const shown = (filter === 'all' ? rows : rows.filter(r => r.status === filter)).slice(0, filter === 'pending' ? 500 : 60);
@@ -69,7 +69,7 @@ export const LeaveRequestsPanel = ({ leaveType, onChanged }) => {
     <Card className="mb-6 border-amber-500/40" data-testid={`leave-requests-${leaveType}`}>
       <CardHeader className="pb-2"><CardTitle className="flex flex-wrap items-center justify-between gap-2 font-heading text-base uppercase tracking-wide md:text-lg"><span className="flex items-center gap-2"><Inbox className="h-5 w-5 text-amber-400" /> {leaveType === 'other' ? 'special leave' : leaveType} requests from members <span className="ml-1 rounded-full bg-amber-500 px-2 text-xs text-black" data-testid={`leave-requests-count-${leaveType}`}>{counts.pending}</span></span>
         <Link to="/battalion-chief/leave-calendar" className="inline-flex items-center gap-1 text-xs normal-case tracking-normal text-primary underline" data-testid="open-request-calendar"><CalendarDays className="h-3.5 w-3.5" /> Request calendar</Link></CardTitle>
-        {leaveType === 'other' && <p className="text-xs text-muted-foreground" data-testid="special-leave-hint">Bereavement · Military · Maternity — District-paid, no benefit time deducted, not counted toward max off. Approved days show under Scheduled Other (−) on the daily worksheet.</p>}</CardHeader>
+        {leaveType === 'other' && <p className="text-xs text-muted-foreground" data-testid="special-leave-hint">Bereavement · Military · Maternity · Training — not counted toward max off. Approved days show under Scheduled Other (−) on the daily worksheet (maternity marked FMLA? moves to FMLA (−)). Training is approved by the BC, Assistant Chief or Fire Chief.</p>}</CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap gap-1.5" data-testid={`leave-filter-${leaveType}`}>
           {FILTERS.map(([k, l]) => <Button key={k} size="sm" variant={filter === k ? 'default' : 'outline'} className="h-7 text-xs" onClick={() => setFilter(k)} data-testid={`leave-filter-${leaveType}-${k}`}>{l} <span className="ml-1 opacity-70">{counts[k]}</span></Button>)}

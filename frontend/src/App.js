@@ -46,6 +46,7 @@ import { VolunteerManagementPage } from "./pages/tools/VolunteerManagementPage";
 import { PartTimeManagementPage } from "./pages/tools/PartTimeManagementPage";
 import { BrandingSettingsPage } from "./pages/tools/BrandingSettingsPage";
 import { ReportsPage } from "./pages/ReportsPage";
+import { FmlaReportPage } from "./pages/FmlaReportPage";
 import { OvertimeAvailabilityPage } from "./pages/OvertimeAvailabilityPage";
 import { VolunteerAvailabilityPage } from "./pages/VolunteerAvailabilityPage";
 import { PartTimeAvailabilityPage } from "./pages/PartTimeAvailabilityPage";
@@ -269,6 +270,9 @@ const AppContent = () => {
           {/* Reports */}
           <Route path="/reports" element={
             <ProtectedRoute><ReportsPage /></ProtectedRoute>
+          } />
+          <Route path="/reports/fmla" element={
+            <ProtectedRoute><FmlaReportPage /></ProtectedRoute>
           } />
           
           {/* Deployment Tracker Routes */}

@@ -5,10 +5,11 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '../../components/ui/ta
 import { LeaveManagementPage } from './LeaveManagementPage';
 import { LeaveRequestsPanel } from '../../components/requests/LeaveRequestsPanel';
 import { ShiftTradeTab } from '../../components/requests/ShiftTradeTab';
+import { SpecialLeaveManagement } from '../../components/requests/SpecialLeaveManagement';
 import { useAuth } from '../../context/AuthContext';
 
 const TABS = [['sick', 'Sick'], ['vacation', 'Vacation'], ['holiday', 'Holiday'], ['other', 'Special Leave'], ['trade', 'Shift Trade']];
-const OTHER = ['bereavement', 'military', 'maternity'];
+const OTHER = ['bereavement', 'military', 'maternity', 'training'];
 
 // Leave Management hub: Sick (default) · Vacation · Holiday · Shift Trade in one page.
 export const LeaveHubPage = () => {
@@ -36,7 +37,7 @@ export const LeaveHubPage = () => {
             </TabsList>
             {TABS.map(([k]) => (
               <TabsContent key={k} value={k} className="mt-6 text-left">
-                {k === 'trade' ? <ShiftTradeTab /> : k === 'other' ? (tab === k && <LeaveRequestsPanel leaveType="other" onChanged={() => setRefresh(x => x + 1)} />) : tab === k && <LeaveManagementPage key={`${k}-${refresh}`} leaveType={k} embedded topPanel={<LeaveRequestsPanel leaveType={k} onChanged={() => setRefresh(x => x + 1)} />} />}
+                {k === 'trade' ? <ShiftTradeTab /> : k === 'other' ? (tab === k && <><LeaveRequestsPanel key={`other-${refresh}`} leaveType="other" onChanged={() => setRefresh(x => x + 1)} /><SpecialLeaveManagement onChanged={() => setRefresh(x => x + 1)} /></>) : tab === k && <LeaveManagementPage key={`${k}-${refresh}`} leaveType={k} embedded topPanel={<LeaveRequestsPanel leaveType={k} onChanged={() => setRefresh(x => x + 1)} />} />}
               </TabsContent>
             ))}
           </Tabs>

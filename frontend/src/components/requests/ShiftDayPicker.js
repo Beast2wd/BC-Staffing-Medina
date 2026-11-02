@@ -48,7 +48,7 @@ export const ShiftDayButton = ({ value, placeholder, active, onClick, testId, di
 
 // Large inline calendar, color-coded by shift; only future days where `shift` works (or listed extraDays) are selectable.
 // `multiple`: value is an array of ISO dates and onChange receives the full (sorted) array.
-export const ShiftDayCalendar = ({ value, onChange, shift, needsPartner = false, excludeDate = null, extraDays = [], takenDays = {}, minDate = null, multiple = false, testId, note }) => {
+export const ShiftDayCalendar = ({ value, onChange, shift, needsPartner = false, excludeDate = null, extraDays = [], takenDays = {}, minDate = null, multiple = false, testId, note, allowPast = false }) => {
   const { getTodayDate } = useTimezone();
   const { shiftOf, modifiers, modifiersClassNames } = useShiftModifiers(extraDays);
   const today = getTodayDate ? getTodayDate() : toStr(new Date());
@@ -56,7 +56,7 @@ export const ShiftDayCalendar = ({ value, onChange, shift, needsPartner = false,
   const takenCount = Object.keys(takenDays).length;
   const disabled = (d) => {
     const s = toStr(d);
-    if (s <= today || s === excludeDate || (minDate && s < minDate) || takenDays[s]) return true;
+    if ((!allowPast && s <= today) || s === excludeDate || (minDate && s < minDate) || takenDays[s]) return true;
     if (extra.has(s)) return false;
     return shift ? shiftOf(d) !== shift : needsPartner;
   };

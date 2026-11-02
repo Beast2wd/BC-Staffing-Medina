@@ -50,8 +50,9 @@ export const describe = (r) => {
   if (r.type !== 'leave') return `${who(r.partner_rank, r.partner_name)} works ${fmtDate(r.my_date)} · ${who(r.requester_rank, r.requester_name)} works ${fmtOrTbd(r.partner_date)}`;
   const days = leaveDays(r);
   const per = r.hours_per_day || r.hours;
-  if (days.length === 1) return `${r.hours} hrs ${r.leave_type} · ${fmtDate(days[0])}`;
-  return `${days.length} days ${r.leave_type} · ${days.map(shortDay).join(', ')} · ${per} hrs/day`;
+  const extra = r.leave_type === 'training' && r.training_start ? ` · ${r.training_desc || 'training'} ${r.training_start}–${r.training_end}` : r.overflow_source ? ` · ${Object.keys(r.day_pay_sources || {}).length} day(s) over the 15-day cap on ${r.overflow_source}` : '';
+  if (days.length === 1) return `${r.hours} hrs ${r.leave_type} · ${fmtDate(days[0])}${extra}`;
+  return `${days.length} days ${r.leave_type} · ${days.map(shortDay).join(', ')} · ${per} hrs/day${extra}`;
 };
 
 // Approve / Deny / Reverse controls used in Leave Management tabs (officers). `days` = subset of a multi-day leave request to approve.

@@ -14,11 +14,11 @@ import { useAuth } from '../context/AuthContext';
 import { useStaffing } from '../context/StaffingContext';
 import { BattalionSelector } from '../components/dashboard/BattalionSelector';
 import { toast } from 'sonner';
-import { Download, FileText, Calendar, Printer, FileSpreadsheet, User, Clock, Truck, Award, Briefcase, FileIcon } from 'lucide-react';
+import { Download, FileText, Calendar, Printer, FileSpreadsheet, User, Clock, Truck, Award, Briefcase, FileIcon, FileHeart } from 'lucide-react';
 import { Label } from '../components/ui/label';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/ui/dropdown-menu';
 import { formatDisplayDate, formatDateRange } from '../utils/dateUtils';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import { useChiefAudio } from '../components/chief/useChiefAudio';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
@@ -1086,6 +1086,7 @@ export const ReportsPage = () => {
             <p className="text-muted-foreground mt-1">
               Generate staffing and overtime reports
             </p>
+            <Link to="/reports/fmla" className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-violet-500/50 bg-violet-500/10 px-3 py-1.5 text-sm hover:bg-violet-500/20" data-testid="open-fmla-report"><FileHeart className="h-4 w-4 text-violet-400" /> FMLA Report (HR)</Link>
           </div>
           
           <BattalionSelector />

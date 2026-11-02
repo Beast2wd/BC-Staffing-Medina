@@ -11,7 +11,7 @@ import { toast } from 'sonner';
 import { formatDisplayDate } from '../../utils/dateUtils';
 import { ChevronUp, ChevronDown } from 'lucide-react';
 
-const SPECIAL_LEAVE = ['bereavement', 'military', 'maternity'];
+const SPECIAL_LEAVE = ['bereavement', 'military', 'maternity', 'training'];
 
 const STAFFING_CATEGORIES = [
   { key: 'minimum_staffing', label: 'Minimum Staffing:', isHeader: true, editable: true, isStationField: true },
@@ -126,10 +126,10 @@ export const StaffingGrid = () => {
         // Only count leave for personnel on the CURRENT shift
         if (person && person.station_id && person.shift === currentShift) {
           const stationId = person.station_id;
-          const leaveType = SPECIAL_LEAVE.includes(leave.leave_type) ? 'scheduled_other' : leave.leave_type;
+          const leaveType = leave.fmla ? 'fmla' : SPECIAL_LEAVE.includes(leave.leave_type) ? 'scheduled_other' : leave.leave_type;
           
           if (!counts[stationId]) {
-            counts[stationId] = { vacation: 0, sick: 0, holiday: 0, scheduled_other: 0 };
+            counts[stationId] = { vacation: 0, sick: 0, holiday: 0, scheduled_other: 0, fmla: 0 };
           }
           counts[stationId][leaveType] = (counts[stationId][leaveType] || 0) + 1;
         }
@@ -174,9 +174,9 @@ export const StaffingGrid = () => {
           // For vacation, sick, holiday - use leave records count if available
           if (cat.leaveType && leaveCounts[station.id]?.[cat.leaveType]) {
             stationData[cat.key] = leaveCounts[station.id][cat.leaveType];
-          } else if (cat.key === 'scheduled_other') {
-            // Manual entry plus approved bereavement / military / maternity leave
-            stationData[cat.key] = (record?.categories?.scheduled_other || 0) + (leaveCounts[station.id]?.scheduled_other || 0);
+          } else if (cat.key === 'scheduled_other' || cat.key === 'fmla') {
+            // Manual entry plus approved special leave (Scheduled Other) / FMLA-designated leave (FMLA)
+            stationData[cat.key] = (record?.categories?.[cat.key] || 0) + (leaveCounts[station.id]?.[cat.key] || 0);
           } else if (cat.key === 'volunteer') {
             // For volunteer - add volunteer assignments count to manual entries
             const manualVolunteer = record?.categories?.volunteer || 0;
