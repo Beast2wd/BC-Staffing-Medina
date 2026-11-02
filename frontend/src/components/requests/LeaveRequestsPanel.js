@@ -39,7 +39,6 @@ const RequestRow = ({ r, api, canDecide, onDone }) => {
           {days.map(d => <DayChip key={d} r={r} d={d} checked={picked.includes(d)} onToggle={() => toggle(d)} editable={pending && canDecide} />)}
           <Link to={`/battalion-chief/leave-calendar?month=${days[0].slice(0, 7)}${r.shift ? `&shift=${r.shift}` : ''}`} className="self-center text-xs underline" data-testid={`request-calendar-link-${r.id}`}>calendar</Link>
         </div>
-        {pending && days.length > 1 && canDecide && <p className="mt-1 text-[11px] text-muted-foreground">Untick a day to approve only part of the request — unticked days are denied.</p>}
         <div className="mt-1.5"><RequestDocuments r={r} api={api} canEdit={canDecide} onDone={onDone} /></div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
