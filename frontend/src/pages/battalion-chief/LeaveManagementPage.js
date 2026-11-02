@@ -283,6 +283,7 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
       fetchLeaveRecords();
       fetchLeaveBalances(); // Refresh balances in real-time
       refreshGlobalLeaveRecords(); // Sync with Daily Worksheet
+      window.dispatchEvent(new Event('leave-records-changed'));
     } catch (error) {
       toast.error('Failed to delete record');
     }
@@ -295,6 +296,7 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
       toast.success(value ? 'Designated FMLA — worksheet updated' : 'FMLA designation removed');
       fetchLeaveRecords();
       refreshGlobalLeaveRecords();
+      window.dispatchEvent(new Event('leave-records-changed'));
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Could not update FMLA');
     }

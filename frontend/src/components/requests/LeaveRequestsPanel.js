@@ -60,6 +60,7 @@ export const LeaveRequestsPanel = ({ leaveType, onChanged }) => {
   const [filter, setFilter] = useState('pending');
   const load = useCallback(() => api.get('/requests', { params: { type: 'leave' } }).then(r => setData(r.data)).catch(() => {}), [api]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { window.addEventListener('leave-records-changed', load); return () => window.removeEventListener('leave-records-changed', load); }, [load]);
   const types = leaveType === 'other' ? ['bereavement', 'military', 'maternity', 'training'] : [leaveType];
   const rows = data.requests.filter(r => types.includes(r.leave_type));
   const counts = { pending: rows.filter(r => r.status === 'pending').length, approved: rows.filter(r => r.status === 'approved').length, denied: rows.filter(r => r.status === 'denied').length, all: rows.length };

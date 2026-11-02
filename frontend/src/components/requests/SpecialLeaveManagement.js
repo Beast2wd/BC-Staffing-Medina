@@ -22,7 +22,7 @@ const SHIFT_CLS = { A: 'bg-red-500/20 text-red-400', B: 'bg-green-500/20 text-gr
 // Special Leave Management: the BC / Admin enters bereavement, military, maternity or training leave for a member (approved on entry).
 export const SpecialLeaveManagement = ({ onChanged }) => {
   const { api, user } = useAuth();
-  const { personnel, stations, fetchLeaveRecords: refreshGlobal } = useStaffing();
+  const { personnel, stations, fetchPersonnel, fetchStations, fetchLeaveRecords: refreshGlobal } = useStaffing();
   const [f, setF] = useState(BLANK);
   const [busy, setBusy] = useState(false);
   const [records, setRecords] = useState([]);
@@ -32,6 +32,7 @@ export const SpecialLeaveManagement = ({ onChanged }) => {
   const people = useMemo(() => [...personnel].filter(p => p.is_active !== false).sort((a, b) => a.name.localeCompare(b.name)), [personnel]);
   const load = useCallback(() => api.get('/leave-records').then(r => setRecords(r.data.filter(x => TYPES.some(([t]) => t === x.leave_type)).sort((a, b) => b.start_date.localeCompare(a.start_date)))).catch(() => {}), [api]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (!personnel.length) fetchPersonnel?.(); if (!stations.length) fetchStations?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch) => { const n = { ...f, ...patch }; if (n.leave_type === 'training') { const h = trainingHours(n.training_start, n.training_end); if (h) n.hours = h; } setF(n); };
   const submit = async (e) => {
     e.preventDefault();
@@ -65,7 +66,7 @@ export const SpecialLeaveManagement = ({ onChanged }) => {
               <div className="min-w-0 space-y-1.5"><Label>Type</Label>
                 <Select value={f.leave_type} onValueChange={(v) => set({ leave_type: v, hours: 24, pay_source: 'unpaid' })}><SelectTrigger data-testid="special-leave-type"><SelectValue /></SelectTrigger>
                   <SelectContent>{TYPES.filter(([t]) => t !== 'training' || canTraining).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent></Select></div>
-              <div className="min-w-0 space-y-1.5"><Label>Hours per day</Label><Input type="number" min="1" step={f.leave_type === 'training' ? 2 : 1} value={f.hours} onChange={e => set({ hours: e.target.value })} data-testid="special-leave-hours" /></div>
+              <div className="min-w-0 space-y-1.5"><Label>Hours per day</Label><Input type="number" min={f.leave_type === 'training' ? 2 : 1} step={f.leave_type === 'training' ? 2 : 1} value={f.hours} onChange={e => set({ hours: e.target.value })} data-testid="special-leave-hours" /></div>
             </div>
             {f.leave_type === 'bereavement' && <div className="grid grid-cols-2 gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3" data-testid="special-bereavement-fields">
               <div className="min-w-0 space-y-1.5"><Label>Relationship</Label><Select value={f.relationship} onValueChange={(v) => set({ relationship: v })}><SelectTrigger data-testid="special-relationship"><SelectValue placeholder="Who passed" /></SelectTrigger><SelectContent>{FAMILY.map(r => <SelectItem key={r} value={r} className="capitalize">{r}</SelectItem>)}</SelectContent></Select></div>
