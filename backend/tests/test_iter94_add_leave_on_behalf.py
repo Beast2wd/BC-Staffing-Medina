@@ -93,3 +93,20 @@ def test_pending_option_and_range_expansion(ctx):
     # member can't do benefit on-behalf, and wrong type rejected
     assert on_behalf(ctx["me"], personnel_id=pid, leave_type="sick", days=shift_days("A", 120, 1)).status_code == 403
     assert on_behalf(admin, personnel_id=pid, leave_type="comp", days=shift_days("A", 120, 1)).status_code == 400
+
+
+def test_member_can_cancel_pending_bc_entry_but_not_approved(ctx):
+    admin, me, pid = ctx["admin"], ctx["me"], ctx["pid"]
+    d = shift_days("A", 150, 1)
+    r = on_behalf(admin, personnel_id=pid, leave_type="sick", days=d, approve=False)
+    assert r.status_code == 200, r.text
+    c = requests.post(f"{API}/api/requests/{r.json()['id']}/cancel", headers=me)
+    assert c.status_code == 200 and c.json()["status"] == "cancelled"
+    # approved BC entry: clear message, not the old "only your own undecided request"
+    r = on_behalf(admin, personnel_id=pid, leave_type="sick", days=shift_days("A", 160, 1))
+    assert r.status_code == 200, r.text
+    c = requests.post(f"{API}/api/requests/{r.json()['id']}/cancel", headers=me)
+    assert c.status_code == 400 and "ask your Battalion Chief" in c.json()["detail"]
+    # someone else's request is still refused
+    other = login("100001", "admin123")
+    assert requests.post(f"{API}/api/requests/{r.json()['id']}/cancel", headers=other).status_code == 400

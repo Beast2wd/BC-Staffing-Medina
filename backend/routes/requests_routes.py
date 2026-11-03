@@ -636,8 +636,12 @@ async def decline_trade(request_id: str, body: Decision, current_user: dict = De
 @router.post("/{request_id}/cancel")
 async def cancel_request(request_id: str, current_user: dict = Depends(get_current_user)):
     r = await load_request(request_id, current_user)
-    if r["requester_user_id"] != current_user["id"] or r["status"] not in ("pending", "pending_coworker"):
-        raise HTTPException(status_code=400, detail="Only your own undecided request can be cancelled")
+    me = await db.personnel.find_one(add_tenant_to_query({"payroll_number": current_user.get("payroll_number")}, current_user), {"_id": 0, "id": 1})
+    mine = r.get("requester_user_id") == current_user["id"] or (bool(me) and me["id"] == r["requester_personnel_id"])  # BC-entered requests have no requester_user_id
+    if not mine:
+        raise HTTPException(status_code=400, detail="Only your own request can be cancelled")
+    if r["status"] not in ("pending", "pending_coworker"):
+        raise HTTPException(status_code=400, detail="This request has already been approved — ask your Battalion Chief to reverse it" if r["status"] == "approved" else "Only a request that is still awaiting a decision can be cancelled")
     await db.member_requests.update_one({"id": request_id}, {"$set": {"status": "cancelled", "decided_at": now_iso()}})
     return public(await db.member_requests.find_one({"id": request_id}))
 
