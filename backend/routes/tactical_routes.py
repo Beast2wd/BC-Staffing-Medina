@@ -637,6 +637,46 @@ async def toggle_agency_request(incident_id: str, key: str, user: dict = Depends
     return await save(inc, user, log)
 
 
+# ---------- ICS expansion positions beside the IC: Operations, Safety, Accountability, PIO / Liaison ----------
+ICS_POSITIONS = {"operations": "Operations", "safety": "Safety Officer", "accountability": "Accountability", "pio": "Public Information / Liaison"}
+
+
+class PositionBody(BaseModel):
+    unit_id: Optional[str] = None   # a unit already on the board
+    name: Optional[str] = None      # or a typed name; both empty → clear the slot
+
+
+@router.post("/incidents/{incident_id}/positions/{key}")
+async def set_ics_position(incident_id: str, key: str, data: PositionBody, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if key not in ICS_POSITIONS:
+        raise HTTPException(status_code=404, detail="Unknown ICS position")
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+    label = ICS_POSITIONS[key]
+    positions = inc.setdefault("ics_positions", {})
+    prev = positions.get(key)
+    name = (data.name or "").strip()
+    unit_id = None
+    if data.unit_id:
+        u = next((x for x in inc.get("units", []) if x["id"] == data.unit_id), None)
+        if not u:
+            raise HTTPException(status_code=404, detail="Unit not found")
+        if u.get("status") == "released":
+            raise HTTPException(status_code=400, detail=f"{ulabel(u)} was released from the incident")
+        name, unit_id = ulabel(u), u["id"]
+    if not name:
+        if not prev:
+            raise HTTPException(status_code=400, detail="Pick a unit or type a name")
+        del positions[key]
+        return await save(inc, user, entry("command", f"{label.upper()} cleared — was {prev['name']}", who(user)))
+    if prev and prev.get("name") == name and prev.get("unit_id") == unit_id:
+        return public(inc)
+    positions[key] = {"name": name, "unit_id": unit_id, "since": now_iso(), "by": who(user)}
+    text = f"{label.upper()} — {prev['name']} to {name}" if prev else f"{label.upper()} — {name} assigned"
+    return await save(inc, user, entry("command", text, who(user)))
+
+
 # ---------- units ----------
 @router.post("/incidents/{incident_id}/units")
 async def add_unit(incident_id: str, data: ManualUnit, user: dict = Depends(require_role(OFFICERS))):

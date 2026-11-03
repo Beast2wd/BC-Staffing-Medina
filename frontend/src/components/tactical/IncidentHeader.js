@@ -8,6 +8,7 @@ const PRIORITIES = ['Rescue', 'Exposure', 'Confine', 'Extinguish', 'Overhaul', '
 const MVC_PRIORITIES = ['Scene Safety', 'Hazard Control', 'Stabilization', 'Patient Access', 'Disentanglement', 'Patient Care', 'Transport']; // extrication phases
 const HAZMAT_PRIORITIES = ['Isolate', 'Identify', 'Protect', 'Contain', 'Decon']; // hazmat operational sequence
 import { AddressInput } from './AddressInput';
+import { IcsPositions } from './IcsPositions';
 import { elapsedSec, fmtElapsed, fmtClock, STRATEGY_STYLE, chime } from './tacticalUtils';
 import { isMvc, isHazmat } from './BenchmarksBar';
 import { useChiefAudio, holdMic } from '../chief/useChiefAudio';
@@ -117,6 +118,7 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
             Board opened by: <span className="text-foreground font-medium">{inc.ic_name}</span> {fmtClock(inc.created_at)}
             {inc.tactical_channel && <> · <Radio className="inline h-3.5 w-3.5" /> {inc.tactical_channel}</>}
           </p>
+          <IcsPositions incident={inc} act={act} disabled={ro} />
         </div>
 
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:gap-3">
