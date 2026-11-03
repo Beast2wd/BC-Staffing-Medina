@@ -1,25 +1,28 @@
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/dropdown-menu';
-import { Shield, ShieldOff, X, Maximize2, Star, Layers, CornerLeftUp } from 'lucide-react';
+import { Shield, ShieldOff, X, Maximize2, Star, Layers, CornerLeftUp, ChevronLeft, ChevronRight, GripVertical } from 'lucide-react';
 import { UnitCard } from './UnitCard';
 import { isChiefUnit, unitLabel } from './tacticalUtils';
 
 // "Place under…" — put this assignment group under a division (one level), or stand alone again.
-export const PlacementMenu = ({ group, allGroups, act, disabled }) => {
+export const PlacementMenu = ({ group, allGroups, act, disabled, onReorder }) => {
   const hasKids = allGroups.some(g => g.parent_id === group.id);
   const isStaging = group.name.toLowerCase() === 'staging';
-  if (isStaging || hasKids) return null;
-  const divisions = allGroups.filter(g => g.id !== group.id && !g.parent_id && g.name.toLowerCase() !== 'staging');
+  if (isStaging) return null;
+  const divisions = hasKids ? [] : allGroups.filter(g => g.id !== group.id && !g.parent_id && g.name.toLowerCase() !== 'staging');
   const parent = allGroups.find(g => g.id === group.parent_id);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" disabled={disabled} className={`rounded p-0.5 ${parent ? 'text-sky-400' : 'text-muted-foreground hover:text-sky-400'}`} title={parent ? `Under ${parent.name} — change` : 'Place under a division'} data-testid={`group-place-${group.id}`}><Layers className="h-3.5 w-3.5" /></button>
+        <button type="button" disabled={disabled} className={`rounded p-0.5 ${parent ? 'text-sky-400' : 'text-muted-foreground hover:text-sky-400'}`} title={parent ? `Under ${parent.name} — arrange` : 'Arrange: move or place under a division'} data-testid={`group-place-${group.id}`}><Layers className="h-3.5 w-3.5" /></button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60" data-testid={`place-menu-${group.id}`}>
-        <DropdownMenuLabel className="font-heading uppercase tracking-wide">Place {group.name} under</DropdownMenuLabel>
+        <DropdownMenuLabel className="font-heading uppercase tracking-wide">Arrange {group.name}</DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <MoveItems id={group.id} onReorder={onReorder} testPrefix={hasKids ? 'div' : 'col'} />
+        {!hasKids && <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground py-1">Place under</DropdownMenuLabel>}
         {divisions.map(d => <DropdownMenuItem key={d.id} disabled={d.id === group.parent_id} onClick={() => act('patch', `/groups/${group.id}`, { parent_id: d.id })} data-testid={`place-under-${group.id}-${d.id}`}><CornerLeftUp className="h-4 w-4 mr-2 text-sky-400" /> {d.name}{d.id === group.parent_id ? <span className="ml-auto text-[10px] uppercase text-muted-foreground">current</span> : ''}</DropdownMenuItem>)}
-        {!divisions.length && <p className="px-2 py-2 text-xs text-muted-foreground">Add a division group first (e.g. Division A), then place assignments under it.</p>}
+        {!hasKids && !divisions.length && <p className="px-2 py-2 text-xs text-muted-foreground">Add a division group first (e.g. Division A), then place assignments under it.</p>}
+        {hasKids && <p className="px-2 py-1 text-xs text-muted-foreground">This division holds other groups — move them out to nest it elsewhere.</p>}
         {parent && <><DropdownMenuSeparator /><DropdownMenuItem onClick={() => act('patch', `/groups/${group.id}`, { clear_parent: true })} data-testid={`place-standalone-${group.id}`}><X className="h-4 w-4 mr-2" /> Stand alone (out of {parent.name})</DropdownMenuItem></>}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -53,14 +56,32 @@ export const OfficerPicker = ({ group, units, allUnits, onOfficer, disabled }) =
   );
 };
 
+// Column reorder controls: ‹ › nudge one slot, grip = drag the column (desktop). Drop onto another column of the same level.
+export const ReorderControls = ({ id, onReorder, testPrefix = 'col' }) => onReorder ? (
+  <span draggable onDragStart={e => { e.dataTransfer.setData('text/column-id', id); e.dataTransfer.effectAllowed = 'move'; }} className="cursor-grab rounded p-0.5 text-muted-foreground hover:text-foreground active:cursor-grabbing" title="Drag to reorder (or use the arrange menu)" data-testid={`${testPrefix}-grip-${id}`}><GripVertical className="h-3.5 w-3.5" /></span>
+) : null;
+// "Move left / right" menu items (iPad-friendly reorder) — rendered inside the arrange menu
+export const MoveItems = ({ id, onReorder, testPrefix = 'col' }) => onReorder ? (
+  <>
+    <DropdownMenuItem onClick={() => onReorder(id, 'left')} data-testid={`${testPrefix}-left-${id}`}><ChevronLeft className="h-4 w-4 mr-2" /> Move left</DropdownMenuItem>
+    <DropdownMenuItem onClick={() => onReorder(id, 'right')} data-testid={`${testPrefix}-right-${id}`}><ChevronRight className="h-4 w-4 mr-2" /> Move right</DropdownMenuItem>
+    <DropdownMenuSeparator />
+  </>
+) : null;
+export const columnDropProps = (id, onReorder) => onReorder ? {
+  onDragOver: (e) => { if (e.dataTransfer.types.includes('text/column-id')) e.preventDefault(); },
+  onDrop: (e) => { const from = e.dataTransfer.getData('text/column-id'); if (from && from !== id) { e.preventDefault(); onReorder(from, id); } },
+} : {};
+
 // One ICS group / division column: drop target + officer + its units. `nested` = rendered inside a DivisionBlock.
-export const GroupColumn = ({ group, units, allUnits, allGroups, onMove, onCommand, onTask, onOfficer, commandUnitId, drag, act, disabled, onFocus, focused, nested = false, title }) => {
+export const GroupColumn = ({ group, units, allUnits, allGroups, onMove, onCommand, onTask, onOfficer, commandUnitId, drag, act, disabled, onFocus, focused, nested = false, title, onReorder }) => {
   const over = drag.isOver(group.id);
   const people = units.reduce((n, u) => n + (u.crew_count || 0), 0);
   const isStaging = group.name.toLowerCase() === 'staging';
   const parent = !nested && allGroups.find(g => g.id === group.parent_id);
+  const canReorder = !disabled && !isStaging && !title ? onReorder : null;
   return (
-    <div {...drag.targetProps(group.id)} data-testid={`group-${group.id}`} data-parent={group.parent_id || ''}
+    <div {...drag.targetProps(group.id)} {...columnDropProps(group.id, canReorder)} data-testid={`group-${group.id}`} data-parent={group.parent_id || ''}
       className={`flex ${nested ? 'w-56' : 'w-64'} shrink-0 flex-col rounded-xl border transition-colors ${over ? 'border-red-500 bg-red-500/10 ring-2 ring-red-500/40' : isStaging ? 'border-amber-500/40 bg-amber-950/10' : nested ? 'border-zinc-800 bg-zinc-900/40' : 'border-zinc-800 bg-zinc-950/40'}`}>
       <div className="flex items-start justify-between gap-2 border-b border-zinc-800 px-3 py-2">
         <div className="min-w-0">
@@ -69,8 +90,9 @@ export const GroupColumn = ({ group, units, allUnits, allGroups, onMove, onComma
           {!isStaging && <OfficerPicker group={group} units={units} allUnits={allUnits} onOfficer={onOfficer} disabled={disabled} />}
         </div>
         <div className="flex items-center gap-1">
-          <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-300 tabular-nums" title="units / personnel" data-testid={`group-count-${group.id}`}>{units.length} · {people}</span>
-          {!disabled && !title && <PlacementMenu group={group} allGroups={allGroups} act={act} disabled={disabled} />}
+          <span className="whitespace-nowrap rounded bg-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-300 tabular-nums" title="units / personnel" data-testid={`group-count-${group.id}`}>{units.length} · {people}</span>
+          <ReorderControls id={group.id} onReorder={canReorder} />
+          {!disabled && !title && <PlacementMenu group={group} allGroups={allGroups} act={act} disabled={disabled} onReorder={canReorder} />}
           {onFocus && !nested && <button type="button" onClick={() => onFocus(focused ? null : group.id)} className={`rounded p-0.5 ${focused ? 'text-sky-400' : 'text-muted-foreground hover:text-sky-400'}`} title={focused ? 'Back to full board' : 'Division supervisor view — only this group'} data-testid={`group-focus-${group.id}`}><Maximize2 className="h-3.5 w-3.5" /></button>}
           {!disabled && !isStaging && !title && units.length === 0 && (
             <button type="button" onClick={() => act('delete', `/groups/${group.id}`)} className="rounded p-0.5 text-muted-foreground hover:text-red-400" title="Remove group" data-testid={`group-remove-${group.id}`}><X className="h-3.5 w-3.5" /></button>

@@ -90,6 +90,16 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
   const visibleGroups = focused ? [focused] : topLevel;
   const colProps = { allUnits: incident.units, allGroups: groups, onMove: move, onCommand: command, onTask: setTask, onOfficer: setOfficer, commandUnitId, drag, act, disabled: ro, onFocus };
   const unitsIn = (g) => incident.units.filter(u => u.group_id === g.id && u.status !== 'released' && u.status !== 'command');
+  // IC rearranges columns: target = 'left' | 'right' | id of a sibling column to take its place (same level only; Staging stays put)
+  const reorder = (fromId, target) => {
+    const from = groups.find(g => g.id === fromId); if (!from) return;
+    const ids = groups.filter(g => (g.parent_id || null) === (from.parent_id || null) && g.name.toLowerCase() !== 'staging').map(g => g.id);
+    const i = ids.indexOf(fromId);
+    const j = target === 'left' ? i - 1 : target === 'right' ? i + 1 : ids.indexOf(target);
+    if (i < 0 || j < 0 || j >= ids.length || i === j) return;
+    ids.splice(i, 1); ids.splice(j, 0, fromId);
+    act('post', '/groups/reorder', { order: ids });
+  };
   const commandCard = commandUnit ? <UnitCard unit={commandUnit} groups={groups} onMove={move} onCommand={command} isCommand compact disabled={ro} transferCandidates={incident.units.filter(u => u.id !== commandUnit.id && u.status !== 'released')} dragProps={drag.tileProps({ personnelId: commandUnit.id, fromStationId: 'command', label: commandUnit.name })} /> : null;
   return (
     <div ref={boardRef} className="space-y-3" data-testid="tactical-board">
@@ -124,8 +134,8 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       <div className="flex gap-3 overflow-x-auto pb-3 items-stretch min-h-[60vh]" data-testid="board-columns">
         <AvailablePanel units={incident.units} groups={groups} onMove={move} onCommand={command} onTask={setTask} commandUnitId={commandUnitId} drag={drag} act={act} disabled={ro} />
         {visibleGroups.map(g => kidsOf(g).length
-          ? <DivisionBlock key={g.id} division={g} children={kidsOf(g)} incident={incident} groups={groups} onMove={move} onCommand={command} onTask={setTask} onOfficer={setOfficer} commandUnitId={commandUnitId} drag={drag} act={act} disabled={ro} onFocus={onFocus} focused={focused?.id === g.id} />
-          : <GroupColumn key={g.id} group={g} units={unitsIn(g)} {...colProps} focused={focused?.id === g.id} />
+          ? <DivisionBlock key={g.id} division={g} children={kidsOf(g)} incident={incident} groups={groups} onMove={move} onCommand={command} onTask={setTask} onOfficer={setOfficer} commandUnitId={commandUnitId} drag={drag} act={act} disabled={ro} onFocus={onFocus} focused={focused?.id === g.id} onReorder={focused ? null : reorder} />
+          : <GroupColumn key={g.id} group={g} units={unitsIn(g)} {...colProps} focused={focused?.id === g.id} onReorder={focused ? null : reorder} />
         )}
         {!ro && !focused && (
           <div className="flex w-56 shrink-0 flex-col justify-start gap-2 rounded-xl border border-dashed border-zinc-700 p-3" data-testid="add-group-column">

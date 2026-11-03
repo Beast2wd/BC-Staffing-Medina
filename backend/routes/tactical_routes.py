@@ -517,6 +517,27 @@ async def add_group(incident_id: str, data: GroupCreate, user: dict = Depends(re
     return await save(inc, user, entry("group", f"Group created: {name}", who(user)))
 
 
+class ReorderBody(BaseModel):
+    order: List[str]  # group ids, siblings only (all top-level, or all children of one division)
+
+
+@router.post("/incidents/{incident_id}/groups/reorder")
+async def reorder_groups(incident_id: str, data: ReorderBody, user: dict = Depends(require_role(OFFICERS))):
+    """IC arranges columns / division blocks. Only the listed siblings are renumbered; everything else keeps its place."""
+    inc = await load_incident(incident_id, user)
+    by_id = {g["id"]: g for g in inc["groups"]}
+    ids = [i for i in data.order if i in by_id]
+    if len(ids) < 2:
+        raise HTTPException(status_code=400, detail="Give at least two groups to reorder")
+    parents = {by_id[i].get("parent_id") for i in ids}
+    if len(parents) > 1:
+        raise HTTPException(status_code=400, detail="Only columns at the same level can be reordered together")
+    slots = sorted(by_id[i].get("order", 0) for i in ids)
+    for slot, i in zip(slots, ids):
+        by_id[i]["order"] = slot
+    return await save(inc, user, entry("group", "Board columns rearranged: " + " · ".join(by_id[i]["name"] for i in ids), who(user)))
+
+
 @router.patch("/incidents/{incident_id}/groups/{group_id}")
 async def patch_group(incident_id: str, group_id: str, data: GroupPatch, user: dict = Depends(require_role(OFFICERS))):
     inc = await load_incident(incident_id, user)

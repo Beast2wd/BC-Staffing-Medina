@@ -67,3 +67,23 @@ def test_agency_requests_steps(inc):
     assert "le_traffic" not in r.json().get("agency_requests", {})
     for k in ("fire_marshal", "red_cross"):
         assert requests.post(f"{API}/api/tactical/incidents/{iid}/requests/{k}/toggle", headers=admin).json()["agency_requests"][k]["step"] == "requested"
+
+
+def test_reorder_columns(inc):
+    admin, iid = inc["admin"], inc["id"]
+    i = requests.get(f"{API}/api/tactical/incidents/{iid}", headers=admin).json()
+    order = sorted(i["groups"], key=lambda g: g["order"])
+    names = [g["name"] for g in order]
+    rit, rehab = next(g for g in order if g["name"] == "RIT"), next(g for g in order if g["name"] == "Rehab")
+    # swap RIT and Rehab only; everything else (incl. Staging first) keeps its slot
+    r = requests.post(f"{API}/api/tactical/incidents/{iid}/groups/reorder", json={"order": [rehab["id"], rit["id"]]}, headers=admin)
+    assert r.status_code == 200, r.text
+    after = [g["name"] for g in sorted(r.json()["groups"], key=lambda g: g["order"])]
+    expect = names[:]; a, b = names.index("RIT"), names.index("Rehab"); expect[a], expect[b] = "Rehab", "RIT"
+    assert after == expect and after[0] == "Staging"
+    assert any("Board columns rearranged" in e["text"] for e in r.json()["timeline"])
+    # cross-level reorder refused
+    attack, div_b = next(g for g in order if g["name"] == "Fire Attack"), next(g for g in order if g["name"] == "Division B")
+    assert requests.patch(f"{API}/api/tactical/incidents/{iid}/groups/{attack['id']}", json={"parent_id": div_b["id"]}, headers=admin).status_code == 200
+    assert requests.post(f"{API}/api/tactical/incidents/{iid}/groups/reorder", json={"order": [attack["id"], rit["id"]]}, headers=admin).status_code == 400
+    assert requests.post(f"{API}/api/tactical/incidents/{iid}/groups/reorder", json={"order": [rit["id"]]}, headers=admin).status_code == 400
