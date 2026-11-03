@@ -1805,3 +1805,7 @@ NOTE: auth changes require integration_expert playbook first.
 - check_no_stacked_leave(who=member name) blocks a BC entry on a day already covered by any leave (approved or pending), and members can't stack on BC entries.
 - Entries show in the approved "requests from members" panel under their type with "entered by X" chip (data-testid entered-by-<id>) + "approved by Y"; record notes say "(entered by X on the member's behalf)". Panel refreshes via 'leave-records-changed' event.
 - 2026-06 fix: cancel_request ownership now matches by requester_personnel_id too (BC-entered requests have requester_user_id=None) — members can cancel a pending BC entry; approved ones get "ask your Battalion Chief to reverse it". Test in test_iter94.
+
+## 2026-06 — Tactical board: divisions over assignments + outside-agency requests (tests/test_iter95 2 passed; UI verified)
+- groups[].parent_id (one level): PATCH /api/tactical/incidents/{id}/groups/{gid} {parent_id} / {clear_parent:true}; staging never nests; deleting a division frees children. UI: PlacementMenu (Layers icon, data-testid group-place-<gid>) on each column; DivisionBlock.js renders a division with its "direct" column + nested assignment columns, collapsible to a summary tile (division-toggle-<gid>); focus view works on a division.
+- agency_requests {le_traffic|fire_marshal|red_cross: {step requested|on_scene, requested_at, on_scene_at, by}} via POST /requests/{key}/toggle (3-step cycle, timeline entries). UI AgencyRequests.js chips under the benchmarks on structure + MVC boards (hidden on brush/hazmat).

@@ -283,6 +283,8 @@ class GroupPatch(BaseModel):
     supervisor_unit_id: Optional[str] = None  # unit becomes the division officer (moves into the group)
     clear_supervisor: bool = False
     channel: Optional[str] = None
+    parent_id: Optional[str] = None   # place this assignment group under a division (one level deep)
+    clear_parent: bool = False        # stand alone again
 
 
 class ManualUnit(BaseModel):
@@ -521,9 +523,25 @@ async def patch_group(incident_id: str, group_id: str, data: GroupPatch, user: d
     g = next((g for g in inc["groups"] if g["id"] == group_id), None)
     if not g:
         raise HTTPException(status_code=404, detail="Group not found")
-    upd = {k: v for k, v in data.model_dump().items() if v is not None and k not in ("supervisor_unit_id", "clear_supervisor")}
+    upd = {k: v for k, v in data.model_dump().items() if v is not None and k not in ("supervisor_unit_id", "clear_supervisor", "parent_id", "clear_parent")}
     log = entry("group", f"{g['name']} supervisor: {upd['supervisor']}", who(user)) if upd.get("supervisor") and upd["supervisor"] != g.get("supervisor") else None
     g.update(upd)
+    if data.clear_parent and g.get("parent_id"):
+        prev = next((x["name"] for x in inc["groups"] if x["id"] == g["parent_id"]), "its division")
+        g["parent_id"] = None
+        log = entry("group", f"{g['name']} now stands alone (was under {prev})", who(user))
+    elif data.parent_id:
+        parent = next((x for x in inc["groups"] if x["id"] == data.parent_id), None)
+        if not parent or parent["id"] == g["id"]:
+            raise HTTPException(status_code=404, detail="Division not found")
+        if parent.get("parent_id"):
+            raise HTTPException(status_code=400, detail=f"{parent['name']} is itself under a division — divisions are one level deep")
+        if any(x.get("parent_id") == g["id"] for x in inc["groups"]):
+            raise HTTPException(status_code=400, detail=f"{g['name']} already has groups under it — move those out first")
+        if parent["name"].lower() == "staging" or g["name"].lower() == "staging":
+            raise HTTPException(status_code=400, detail="Staging can't be placed under a division")
+        g["parent_id"] = parent["id"]
+        log = entry("group", f"{g['name']} placed under {parent['name']}", who(user))
     if data.clear_supervisor:
         prev = g.get("supervisor")
         g["supervisor_unit_id"], g["supervisor"] = None, None
@@ -564,7 +582,38 @@ async def delete_group(incident_id: str, group_id: str, user: dict = Depends(req
             u["group_id"] = staging["id"] if staging else None
             u["status"] = "staging" if staging else "available"
     inc["groups"] = [x for x in inc["groups"] if x["id"] != group_id]
+    for x in inc["groups"]:
+        if x.get("parent_id") == group_id:
+            x["parent_id"] = None
     return await save(inc, user, entry("group", f"Group removed: {g['name']}" + (" — units moved to Staging" if staging else ""), who(user)))
+
+
+# ---------- outside-agency requests (structure / MVC boards): law enforcement traffic control, fire marshal, Red Cross ----------
+AGENCY_REQUESTS = {"le_traffic": "Law Enforcement — Traffic Control", "fire_marshal": "Arson / Fire Marshal", "red_cross": "Red Cross"}
+REQUEST_STEPS = ("requested", "on_scene")
+
+
+@router.post("/incidents/{incident_id}/requests/{key}/toggle")
+async def toggle_agency_request(incident_id: str, key: str, user: dict = Depends(require_role(OFFICERS))):
+    """Tap 1: REQUESTED (stamped). Tap 2: ON SCENE. Tap 3: cleared. Every step hits the timeline."""
+    inc = await load_incident(incident_id, user)
+    if key not in AGENCY_REQUESTS:
+        raise HTTPException(status_code=404, detail="Unknown request")
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+    reqs = inc.setdefault("agency_requests", {})
+    cur = reqs.get(key)
+    label = AGENCY_REQUESTS[key]
+    if not cur:
+        reqs[key] = {"step": "requested", "requested_at": now_iso(), "by": who(user)}
+        log = entry("note", f"REQUESTED — {label}", who(user))
+    elif cur.get("step") == "requested":
+        cur.update({"step": "on_scene", "on_scene_at": now_iso()})
+        log = entry("note", f"ON SCENE — {label}", who(user))
+    else:
+        del reqs[key]
+        log = entry("note", f"Request cleared — {label}", who(user))
+    return await save(inc, user, log)
 
 
 # ---------- units ----------

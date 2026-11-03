@@ -1,10 +1,33 @@
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/dropdown-menu';
-import { Shield, ShieldOff, X, Maximize2, Star } from 'lucide-react';
+import { Shield, ShieldOff, X, Maximize2, Star, Layers, CornerLeftUp } from 'lucide-react';
 import { UnitCard } from './UnitCard';
 import { isChiefUnit, unitLabel } from './tacticalUtils';
 
+// "Place under…" — put this assignment group under a division (one level), or stand alone again.
+export const PlacementMenu = ({ group, allGroups, act, disabled }) => {
+  const hasKids = allGroups.some(g => g.parent_id === group.id);
+  const isStaging = group.name.toLowerCase() === 'staging';
+  if (isStaging || hasKids) return null;
+  const divisions = allGroups.filter(g => g.id !== group.id && !g.parent_id && g.name.toLowerCase() !== 'staging');
+  const parent = allGroups.find(g => g.id === group.parent_id);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" disabled={disabled} className={`rounded p-0.5 ${parent ? 'text-sky-400' : 'text-muted-foreground hover:text-sky-400'}`} title={parent ? `Under ${parent.name} — change` : 'Place under a division'} data-testid={`group-place-${group.id}`}><Layers className="h-3.5 w-3.5" /></button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60" data-testid={`place-menu-${group.id}`}>
+        <DropdownMenuLabel className="font-heading uppercase tracking-wide">Place {group.name} under</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {divisions.map(d => <DropdownMenuItem key={d.id} disabled={d.id === group.parent_id} onClick={() => act('patch', `/groups/${group.id}`, { parent_id: d.id })} data-testid={`place-under-${group.id}-${d.id}`}><CornerLeftUp className="h-4 w-4 mr-2 text-sky-400" /> {d.name}{d.id === group.parent_id ? <span className="ml-auto text-[10px] uppercase text-muted-foreground">current</span> : ''}</DropdownMenuItem>)}
+        {!divisions.length && <p className="px-2 py-2 text-xs text-muted-foreground">Add a division group first (e.g. Division A), then place assignments under it.</p>}
+        {parent && <><DropdownMenuSeparator /><DropdownMenuItem onClick={() => act('patch', `/groups/${group.id}`, { clear_parent: true })} data-testid={`place-standalone-${group.id}`}><X className="h-4 w-4 mr-2" /> Stand alone (out of {parent.name})</DropdownMenuItem></>}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
 // Division officer picker: units working in this group, plus chief officers from anywhere on the board (incl. Available/Staging).
-const OfficerPicker = ({ group, units, allUnits, onOfficer, disabled }) => {
+export const OfficerPicker = ({ group, units, allUnits, onOfficer, disabled }) => {
   const officer = allUnits.find(u => u.id === group.supervisor_unit_id && u.status !== 'released');
   const inGroup = units.filter(u => u.id !== group.supervisor_unit_id);
   const chiefs = allUnits.filter(u => isChiefUnit(u) && u.status !== 'released' && u.group_id !== group.id);
@@ -30,23 +53,26 @@ const OfficerPicker = ({ group, units, allUnits, onOfficer, disabled }) => {
   );
 };
 
-// One ICS group / division column: drop target + officer + its units.
-export const GroupColumn = ({ group, units, allUnits, allGroups, onMove, onCommand, onTask, onOfficer, commandUnitId, drag, act, disabled, onFocus, focused }) => {
+// One ICS group / division column: drop target + officer + its units. `nested` = rendered inside a DivisionBlock.
+export const GroupColumn = ({ group, units, allUnits, allGroups, onMove, onCommand, onTask, onOfficer, commandUnitId, drag, act, disabled, onFocus, focused, nested = false, title }) => {
   const over = drag.isOver(group.id);
   const people = units.reduce((n, u) => n + (u.crew_count || 0), 0);
   const isStaging = group.name.toLowerCase() === 'staging';
+  const parent = !nested && allGroups.find(g => g.id === group.parent_id);
   return (
-    <div {...drag.targetProps(group.id)} data-testid={`group-${group.id}`}
-      className={`flex w-64 shrink-0 flex-col rounded-xl border transition-colors ${over ? 'border-red-500 bg-red-500/10 ring-2 ring-red-500/40' : isStaging ? 'border-amber-500/40 bg-amber-950/10' : 'border-zinc-800 bg-zinc-950/40'}`}>
+    <div {...drag.targetProps(group.id)} data-testid={`group-${group.id}`} data-parent={group.parent_id || ''}
+      className={`flex ${nested ? 'w-56' : 'w-64'} shrink-0 flex-col rounded-xl border transition-colors ${over ? 'border-red-500 bg-red-500/10 ring-2 ring-red-500/40' : isStaging ? 'border-amber-500/40 bg-amber-950/10' : nested ? 'border-zinc-800 bg-zinc-900/40' : 'border-zinc-800 bg-zinc-950/40'}`}>
       <div className="flex items-start justify-between gap-2 border-b border-zinc-800 px-3 py-2">
         <div className="min-w-0">
-          <h3 className="font-heading text-lg uppercase tracking-wide leading-tight break-words" data-testid={`group-name-${group.id}`}>{group.name}</h3>
+          <h3 className={`font-heading ${nested ? 'text-base' : 'text-lg'} uppercase tracking-wide leading-tight break-words`} data-testid={`group-name-${group.id}`}>{title || group.name}</h3>
+          {parent && <p className="text-[10px] uppercase tracking-wider text-sky-400" data-testid={`group-under-${group.id}`}>under {parent.name}</p>}
           {!isStaging && <OfficerPicker group={group} units={units} allUnits={allUnits} onOfficer={onOfficer} disabled={disabled} />}
         </div>
         <div className="flex items-center gap-1">
           <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-300 tabular-nums" title="units / personnel" data-testid={`group-count-${group.id}`}>{units.length} · {people}</span>
-          {onFocus && <button type="button" onClick={() => onFocus(focused ? null : group.id)} className={`rounded p-0.5 ${focused ? 'text-sky-400' : 'text-muted-foreground hover:text-sky-400'}`} title={focused ? 'Back to full board' : 'Division supervisor view — only this group'} data-testid={`group-focus-${group.id}`}><Maximize2 className="h-3.5 w-3.5" /></button>}
-          {!disabled && !isStaging && units.length === 0 && (
+          {!disabled && !title && <PlacementMenu group={group} allGroups={allGroups} act={act} disabled={disabled} />}
+          {onFocus && !nested && <button type="button" onClick={() => onFocus(focused ? null : group.id)} className={`rounded p-0.5 ${focused ? 'text-sky-400' : 'text-muted-foreground hover:text-sky-400'}`} title={focused ? 'Back to full board' : 'Division supervisor view — only this group'} data-testid={`group-focus-${group.id}`}><Maximize2 className="h-3.5 w-3.5" /></button>}
+          {!disabled && !isStaging && !title && units.length === 0 && (
             <button type="button" onClick={() => act('delete', `/groups/${group.id}`)} className="rounded p-0.5 text-muted-foreground hover:text-red-400" title="Remove group" data-testid={`group-remove-${group.id}`}><X className="h-3.5 w-3.5" /></button>
           )}
         </div>

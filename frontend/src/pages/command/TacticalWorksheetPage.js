@@ -10,6 +10,8 @@ import { useIncident } from '../../components/tactical/useIncident';
 import { StartIncidentCard } from '../../components/tactical/StartIncidentCard';
 import { IncidentHeader } from '../../components/tactical/IncidentHeader';
 import { GroupColumn } from '../../components/tactical/GroupColumn';
+import { DivisionBlock } from '../../components/tactical/DivisionBlock';
+import { AgencyRequests } from '../../components/tactical/AgencyRequests';
 import { UnitCard } from '../../components/tactical/UnitCard';
 import { AvailablePanel } from '../../components/tactical/AvailablePanel';
 import { TimelinePanel } from '../../components/tactical/TimelinePanel';
@@ -82,7 +84,12 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
   const addGroup = async () => { const n = newGroup.trim(); if (!n) return; if (await act('post', '/groups', { name: n })) setNewGroup(''); };
   const groups = [...incident.groups].sort((a, b) => a.order - b.order);
   const focused = focusGroup ? groups.find(g => g.id === focusGroup) : null;
-  const visibleGroups = focused ? [focused] : groups;
+  const kidsOf = (g) => groups.filter(x => x.parent_id === g.id);
+  // top-level order: standalone groups and divisions (with their assignment groups nested); focus on a division shows it with its children
+  const topLevel = groups.filter(g => !g.parent_id);
+  const visibleGroups = focused ? [focused] : topLevel;
+  const colProps = { allUnits: incident.units, allGroups: groups, onMove: move, onCommand: command, onTask: setTask, onOfficer: setOfficer, commandUnitId, drag, act, disabled: ro, onFocus };
+  const unitsIn = (g) => incident.units.filter(u => u.group_id === g.id && u.status !== 'released' && u.status !== 'command');
   const commandCard = commandUnit ? <UnitCard unit={commandUnit} groups={groups} onMove={move} onCommand={command} isCommand compact disabled={ro} transferCandidates={incident.units.filter(u => u.id !== commandUnit.id && u.status !== 'released')} dragProps={drag.tileProps({ personnelId: commandUnit.id, fromStationId: 'command', label: commandUnit.name })} /> : null;
   return (
     <div ref={boardRef} className="space-y-3" data-testid="tactical-board">
@@ -104,6 +111,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       {hasWeather(incident) && <WeatherReminder incident={incident} act={act} />}
       <IcsFormsDialog open={icsOpen} onOpenChange={(o) => { setIcsOpen(o); if (!o) setIcsForm(null); }} incident={incident} initialForm={icsForm} />
       <BenchmarksBar incident={incident} act={act} settings={settings} />
+      {!isBrush(incident) && !isHazmat(incident) && <AgencyRequests incident={incident} act={act} />}
       {isHazmat(incident) && <ProductIdPrompt incident={incident} viewOnly={viewOnly} />}
       {isHazmat(incident) && <TerminationPrompt incident={incident} viewOnly={viewOnly} />}
       {isBrush(incident) && <BrushPanel incident={incident} act={act} />}
@@ -115,9 +123,10 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       <RitAlert incident={incident} settings={settings} />
       <div className="flex gap-3 overflow-x-auto pb-3 items-stretch min-h-[60vh]" data-testid="board-columns">
         <AvailablePanel units={incident.units} groups={groups} onMove={move} onCommand={command} onTask={setTask} commandUnitId={commandUnitId} drag={drag} act={act} disabled={ro} />
-        {visibleGroups.map(g => (
-          <GroupColumn key={g.id} group={g} units={incident.units.filter(u => u.group_id === g.id && u.status !== 'released' && u.status !== 'command')} allUnits={incident.units} allGroups={groups} onMove={move} onCommand={command} onTask={setTask} onOfficer={setOfficer} commandUnitId={commandUnitId} drag={drag} act={act} disabled={ro} onFocus={onFocus} focused={focused?.id === g.id} />
-        ))}
+        {visibleGroups.map(g => kidsOf(g).length
+          ? <DivisionBlock key={g.id} division={g} children={kidsOf(g)} incident={incident} groups={groups} onMove={move} onCommand={command} onTask={setTask} onOfficer={setOfficer} commandUnitId={commandUnitId} drag={drag} act={act} disabled={ro} onFocus={onFocus} focused={focused?.id === g.id} />
+          : <GroupColumn key={g.id} group={g} units={unitsIn(g)} {...colProps} focused={focused?.id === g.id} />
+        )}
         {!ro && !focused && (
           <div className="flex w-56 shrink-0 flex-col justify-start gap-2 rounded-xl border border-dashed border-zinc-700 p-3" data-testid="add-group-column">
             <p className="font-heading uppercase tracking-wide text-muted-foreground">New group</p>
