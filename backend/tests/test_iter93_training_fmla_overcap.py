@@ -87,8 +87,9 @@ def test_on_behalf_entry_past_date_and_training_gate(ctx):
     assert r.json()["status"] == "approved" and r.json()["on_behalf"] is True and r.json()["entered_by"] == "Admin User"
     recs = recs_for(admin, pid, past, past)
     assert len(recs) == 1 and recs[0]["leave_type"] == "bereavement" and "on the member's behalf" in recs[0]["notes"]
-    # benefit time is not allowed through this route
-    assert requests.post(f"{API}/api/requests/leave/on-behalf", json={"personnel_id": pid, "leave_type": "sick", "days": shift_days("B", 50, 1), "hours": 24}, headers=admin).status_code == 400
+    # benefit time is now allowed through this route too (+ Add Sick in Leave Management) — approved with audit
+    sk = requests.post(f"{API}/api/requests/leave/on-behalf", json={"personnel_id": pid, "leave_type": "sick", "days": shift_days("B", 50, 1), "hours": 24}, headers=admin)
+    assert sk.status_code == 200 and sk.json()["status"] == "approved" and sk.json()["entered_by"] == "Admin User"
     # training on behalf, with FMLA irrelevant; hours from 2-hr blocks accepted
     d = shift_days("B", 40, 1)
     t = requests.post(f"{API}/api/requests/leave/on-behalf", json={"personnel_id": pid, "leave_type": "training", "days": d, "hours": 6, "training_desc": "EMS CE", "training_start": "13:00", "training_end": "18:30"}, headers=admin)

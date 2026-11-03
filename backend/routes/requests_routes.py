@@ -196,7 +196,7 @@ async def taken_leave_days(pid: str, user: dict, start: str, end: str, exclude_r
     return taken
 
 
-async def check_no_stacked_leave(me: dict, days: List[str], leave_type: str, user: dict, exclude_request_id: Optional[str] = None):
+async def check_no_stacked_leave(me: dict, days: List[str], leave_type: str, user: dict, exclude_request_id: Optional[str] = None, who: str = "your"):
     """A member can't put in vacation, holiday or sick on a day they already have benefit time (approved or awaiting approval)."""
     if not days:
         return
@@ -204,7 +204,8 @@ async def check_no_stacked_leave(me: dict, days: List[str], leave_type: str, use
     clash = [d for d in days if d in taken]
     if clash:
         d = clash[0]
-        raise HTTPException(status_code=400, detail=f"{d} is already covered by your {taken[d]} — you can't put in {leave_type} on top of it" + (f" ({len(clash)} days overlap)" if len(clash) > 1 else ""))
+        owner = "your" if who == "your" else f"{who}'s"
+        raise HTTPException(status_code=400, detail=f"{d} is already covered by {owner} {taken[d]} — {'you' if who == 'your' else who} can't have {leave_type} on top of it" + (f" ({len(clash)} days overlap)" if len(clash) > 1 else ""))
 
 
 @router.get("/work-days")
@@ -802,23 +803,25 @@ async def set_fmla_used(request_id: str, body: FmlaUsedIn, current_user: dict = 
 class OnBehalfIn(LeaveRequestIn):
     personnel_id: str
     fmla: bool = False
+    end_date: Optional[str] = None   # optional: expand days from days[0]..end_date to the member's work days
+    approve: bool = True             # False leaves it pending in the requests panel for a Chief to decide
 
 
 @router.post("/leave/on-behalf")
 async def enter_leave_on_behalf(data: OnBehalfIn, current_user: dict = Depends(get_current_user)):
-    """Special Leave Management: BC / Admin enters bereavement, military, maternity or training leave for a member (approved immediately). Past dates allowed."""
+    """BC / Admin enters leave for a member — benefit time (+ Add Sick / Vacation / Holiday) or special leave (Special Leave Management).
+    Flows through the same request pipeline: no stacking on days already covered, balances, worksheet, calendar, projections, notifications. Past dates allowed."""
     if not can_approve_leave(current_user):
         raise HTTPException(status_code=403, detail="Only a Battalion Chief or Admin can enter leave for a member")
-    if data.leave_type not in SPECIAL_TYPES:
-        raise HTTPException(status_code=400, detail="Use Special Leave Management for bereavement, military, maternity or training; benefit time is entered under its own tab")
+    if data.leave_type not in LEAVE_TYPES:
+        raise HTTPException(status_code=400, detail="leave_type must be vacation, holiday, sick, bereavement, military, maternity or training")
     if data.leave_type == "training" and not can_approve_training(current_user):
         raise HTTPException(status_code=403, detail="Training leave is approved by the Battalion Chief, Assistant Chief or Fire Chief")
     if data.hours <= 0:
         raise HTTPException(status_code=400, detail="Hours must be greater than zero")
     if not data.days:
         raise HTTPException(status_code=400, detail="Pick at least one day")
-    days = sorted(set(data.days))
-    for d in days:
+    for d in list(data.days) + ([data.end_date] if data.end_date else []):
         try:
             date.fromisoformat(d)
         except (TypeError, ValueError):
@@ -826,17 +829,39 @@ async def enter_leave_on_behalf(data: OnBehalfIn, current_user: dict = Depends(g
     me = await db.personnel.find_one(add_tenant_to_query({"id": data.personnel_id}, current_user), {"_id": 0})
     if not me:
         raise HTTPException(status_code=404, detail="Member not found")
+    days = sorted(set(data.days))
+    if data.end_date and data.end_date > days[0]:
+        days = await work_days_between(me, days[0], data.end_date, current_user)
+        if not days:
+            raise HTTPException(status_code=400, detail=f"{me['name']} has no scheduled work days between {data.days[0]} and {data.end_date}")
     await check_leave_days(me, days, current_user)
-    extra = await check_special_leave(me, data, days, current_user)
+    await check_no_stacked_leave(me, days, data.leave_type, current_user, who=me["name"])
+    extra = await check_special_leave(me, data, days, current_user) if data.leave_type in SPECIAL_TYPES else {}
     total = data.hours * len(days)
     doc = add_tenant_to_doc({"id": str(uuid.uuid4()), "type": "leave", "status": "pending", "requester_personnel_id": me["id"], "requester_name": me["name"], "requester_user_id": None,
                              "leave_type": data.leave_type, "days": days, "hours_per_day": data.hours, "start_date": days[0], "end_date": days[-1], "hours": total, "notes": (data.notes or "").strip()[:500], **extra,
                              "fmla_offered": bool(data.fmla_offered) if data.leave_type in FMLA_TYPES else None,
                              "fmla_used": bool(data.fmla) if data.leave_type in FMLA_USED_TYPES else None, "fmla_used_by": current_user["name"] if data.fmla else None,
-                             "on_behalf": True, "entered_by": current_user["name"],
+                             "on_behalf": True, "entered_by": current_user["name"], "entered_at": now_iso(),
                              "created_at": now_iso(), "decided_by": None, "decided_at": None, "decision_note": "", "leave_record_id": None, "leave_record_ids": [], "day_status": {}}, current_user)
     await db.member_requests.insert_one(doc)
+    if not data.approve:
+        await create_notification_for_personnel(me["id"], f"{data.leave_type.capitalize()} leave entered for you", f"{current_user['name']} entered {len(days)} day(s) of {data.leave_type} leave starting {days[0]} — awaiting approval.", "request", "/personnel/leave-request", "Open Leave Request", None, get_tenant_id(current_user))
+        return public(doc)
     return await _approve(doc, f"Entered by {current_user['name']} on the member's behalf", current_user)
+
+
+async def work_days_between(me: dict, start: str, end: str, user: dict) -> List[str]:
+    """Member's scheduled work days in a range: own shift days plus extra days (OT, fill-in, trade)."""
+    from auth import get_shift_for_date
+    extra = await scheduled_work_days(me["id"], user, start, end)
+    out, d, last = [], date.fromisoformat(start), date.fromisoformat(end)
+    while d <= last:
+        s = d.isoformat()
+        if (me.get("shift") and get_shift_for_date(s) == me["shift"]) or s in extra or not me.get("shift"):
+            out.append(s)
+        d += timedelta(days=1)
+    return out
 
 
 @router.get("/fmla-report")

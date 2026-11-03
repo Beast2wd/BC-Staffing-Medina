@@ -254,21 +254,29 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
     
     setLoading(true);
     try {
-      await api.post('/leave-records', {
-        ...formData,
-        end_date: endDate,
-        hours: hours,
-        leave_type: leaveType
+      // Goes through the member-request pipeline: no stacking on covered days, balances, worksheet, calendar, projections,
+      // and it lands in the approved "requests from members" panel noting who entered it and who approved it.
+      if (formData.status === 'denied') { toast.error('Enter it as pending, then deny it from the request card'); return; }
+      const hoursPerDay = hours > 24 ? 24 : hours;
+      await api.post('/requests/leave/on-behalf', {
+        personnel_id: formData.personnel_id,
+        leave_type: leaveType,
+        days: [formData.start_date],
+        end_date: hours > 24 ? endDate : null,
+        hours: hoursPerDay,
+        notes: formData.notes || '',
+        approve: formData.status !== 'pending',
       });
-      toast.success('Leave record created');
+      toast.success(formData.status === 'pending' ? 'Leave entered — awaiting approval in the requests panel' : `${config.title} entered and approved`);
       setShowAddDialog(false);
       fetchLeaveRecords();
       fetchLeaveBalances(); // Refresh balances in real-time
       refreshGlobalLeaveRecords(); // Sync with Daily Worksheet
+      window.dispatchEvent(new Event('leave-records-changed'));
       setFormData({ personnel_id: '', start_date: '', end_date: '', hours: 24, status: 'approved', notes: '' });
       setCustomHours('');
     } catch (error) {
-      toast.error('Failed to create leave record');
+      toast.error(error.response?.data?.detail || 'Failed to create leave record');
     } finally {
       setLoading(false);
     }

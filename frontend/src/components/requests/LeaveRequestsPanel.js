@@ -35,7 +35,7 @@ const RequestRow = ({ r, api, canDecide, onDone }) => {
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-border bg-background/60 p-3" data-testid={`request-row-${r.id}`}>
       <div>
-        <div className="flex flex-wrap items-center gap-2 font-medium">{who(r.requester_rank, r.requester_name)} <StatusBadge status={r.status} /><span className="text-xs font-normal text-muted-foreground">· asked {fmtDate(r.created_at?.slice(0, 10))}{r.decided_by ? ` · ${r.status} by ${r.decided_by}` : ''}</span></div>
+        <div className="flex flex-wrap items-center gap-2 font-medium">{who(r.requester_rank, r.requester_name)} <StatusBadge status={r.status} /><span className="text-xs font-normal text-muted-foreground">{r.on_behalf ? <>· <span className="rounded bg-amber-500/15 px-1 text-amber-300" data-testid={`entered-by-${r.id}`}>entered by {r.entered_by}</span> {fmtDate(r.created_at?.slice(0, 10))}</> : `· asked ${fmtDate(r.created_at?.slice(0, 10))}`}{r.decided_by ? ` · ${r.status} by ${r.decided_by}` : ''}</span></div>
         <p className="text-sm text-muted-foreground">{describe(r)}{r.relationship ? ` · ${r.relationship}, service ${r.service_date}` : ''}{r.orders_note ? ` · orders: ${r.orders_note}` : ''}{r.notes ? ` — “${r.notes}”` : ''}{r.decision_note ? ` · officer: “${r.decision_note}”` : ''}</p>
         {r.military_counter && <p className="mt-0.5" data-testid={`request-military-counter-${r.id}`}><MilitaryCounter m={r.military_counter} compact /></p>}
         <div className="mt-1.5 flex flex-wrap gap-1.5" data-testid={`request-days-${r.id}`}>

@@ -1799,3 +1799,8 @@ NOTE: auth changes require integration_expert playbook first.
 - Military over-cap: LeaveRequestIn.overflow_source (vacation/holiday/unpaid) required when days > remaining; day_pay_sources {date: source} on request; approve passes per-day pay_source; create/delete_leave_record bank logic covers military pay_source; military_counter counts only records with pay_source None/"military".
 - GET /api/requests/fmla-report?start_date&end_date → rows (requests of FMLA_USED_TYPES + unlinked fmla records). UI pages/FmlaReportPage.js at /reports/fmla, link from Reports header, CSV export.
 - Bereavement service_date no longer uses check_dates (past allowed for on-behalf); must be ≥ first leave day − 1.
+
+## 2026-06 — "+ Add Sick / Vacation / Holiday" now goes through the request pipeline (tests/test_iter94 2 passed + iter93 4 passed; UI verified)
+- LeaveManagementPage.handleAddRecord → POST /api/requests/leave/on-behalf (benefit types now allowed; approve=false leaves it pending; end_date expands start..end to the member's work days via work_days_between; 'denied' status blocked with a hint). Raw POST /api/leave-records still exists for internal use by _approve.
+- check_no_stacked_leave(who=member name) blocks a BC entry on a day already covered by any leave (approved or pending), and members can't stack on BC entries.
+- Entries show in the approved "requests from members" panel under their type with "entered by X" chip (data-testid entered-by-<id>) + "approved by Y"; record notes say "(entered by X on the member's behalf)". Panel refreshes via 'leave-records-changed' event.
