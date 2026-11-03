@@ -12,6 +12,7 @@ import { IncidentHeader } from '../../components/tactical/IncidentHeader';
 import { GroupColumn } from '../../components/tactical/GroupColumn';
 import { DivisionBlock } from '../../components/tactical/DivisionBlock';
 import { AgencyRequests } from '../../components/tactical/AgencyRequests';
+import { useColumnDrag } from '../../components/tactical/useColumnDrag';
 import { UnitCard } from '../../components/tactical/UnitCard';
 import { AvailablePanel } from '../../components/tactical/AvailablePanel';
 import { TimelinePanel } from '../../components/tactical/TimelinePanel';
@@ -100,6 +101,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
     ids.splice(i, 1); ids.splice(j, 0, fromId);
     act('post', '/groups/reorder', { order: ids });
   };
+  const colDrag = useColumnDrag(boardRef, !ro && !focused, reorder);
   const commandCard = commandUnit ? <UnitCard unit={commandUnit} groups={groups} onMove={move} onCommand={command} isCommand compact disabled={ro} transferCandidates={incident.units.filter(u => u.id !== commandUnit.id && u.status !== 'released')} dragProps={drag.tileProps({ personnelId: commandUnit.id, fromStationId: 'command', label: commandUnit.name })} /> : null;
   return (
     <div ref={boardRef} className="space-y-3" data-testid="tactical-board">
@@ -134,8 +136,8 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       <div className="flex gap-3 overflow-x-auto pb-3 items-stretch min-h-[60vh]" data-testid="board-columns">
         <AvailablePanel units={incident.units} groups={groups} onMove={move} onCommand={command} onTask={setTask} commandUnitId={commandUnitId} drag={drag} act={act} disabled={ro} />
         {visibleGroups.map(g => kidsOf(g).length
-          ? <DivisionBlock key={g.id} division={g} children={kidsOf(g)} incident={incident} groups={groups} onMove={move} onCommand={command} onTask={setTask} onOfficer={setOfficer} commandUnitId={commandUnitId} drag={drag} act={act} disabled={ro} onFocus={onFocus} focused={focused?.id === g.id} onReorder={focused ? null : reorder} />
-          : <GroupColumn key={g.id} group={g} units={unitsIn(g)} {...colProps} focused={focused?.id === g.id} onReorder={focused ? null : reorder} />
+          ? <DivisionBlock key={g.id} division={g} children={kidsOf(g)} incident={incident} groups={groups} onMove={move} onCommand={command} onTask={setTask} onOfficer={setOfficer} commandUnitId={commandUnitId} drag={drag} act={act} disabled={ro} onFocus={onFocus} focused={focused?.id === g.id} onReorder={focused ? null : reorder} colDrag={colDrag} />
+          : <GroupColumn key={g.id} group={g} units={unitsIn(g)} {...colProps} focused={focused?.id === g.id} onReorder={focused ? null : reorder} colDrag={colDrag} />
         )}
         {!ro && !focused && (
           <div className="flex w-56 shrink-0 flex-col justify-start gap-2 rounded-xl border border-dashed border-zinc-700 p-3" data-testid="add-group-column">
@@ -148,6 +150,9 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       </div>
       {drag.ghost && drag.dragging && (
         <div className="pointer-events-none fixed z-50 rounded-md bg-red-600 px-3 py-1.5 font-heading uppercase text-white shadow-xl" style={{ left: drag.ghost.x + 12, top: drag.ghost.y - 20 }}>{drag.dragging.label}</div>
+      )}
+      {colDrag.ghost && colDrag.dragging && (
+        <div className="pointer-events-none fixed z-50 rounded-md border border-sky-300 bg-sky-600 px-3 py-1.5 font-heading uppercase text-white shadow-xl" style={{ left: colDrag.ghost.x + 12, top: colDrag.ghost.y - 20 }} data-testid="column-drag-ghost">{colDrag.ghost.label} → drop on a column</div>
       )}
       <ParRunner open={parOpen} onOpenChange={setParOpen} incident={incident} act={act} />
       <MaydayDialog open={maydayOpen} onOpenChange={setMaydayOpen} incident={incident} act={act} onDeclared={() => setParOpen(true)} />
