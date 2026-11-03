@@ -7,7 +7,22 @@ import { GripVertical, Users, Clock, ArrowRight, Undo2, LogOut, Star, Wrench, Sh
 import { elapsedSec, unitLabel } from './tacticalUtils';
 
 const useMinuteTick = () => { const [, s] = useState(0); useEffect(() => { const t = setInterval(() => s(n => n + 1), 15000); return () => clearInterval(t); }, []); };
-const TASKS = ['Fire Attack', 'Search', 'Ventilation', 'Water Supply', 'Exposure', 'Overhaul', 'Salvage', 'Utilities', 'RIT', 'Rehab', 'Medical', 'Backup Line'];
+const TASKS = ['Fire Attack', 'Backup Line', 'Primary Search', 'Secondary Search', 'Ventilation', 'Water Supply', 'Exposure Protection', 'Utilities', 'Forcible Entry', 'Salvage', 'Overhaul', 'RIT', 'Rehab', 'Medical'];
+
+// Fireground function picker shown on a unit once it sits in a division — one tap sets what the unit is doing there.
+const FunctionSelect = ({ unit, group, onTask, disabled }) => {
+  const value = unit.task || '';
+  const custom = value && !TASKS.includes(value);
+  return (
+    <select value={custom ? '__custom' : value} disabled={disabled} onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()}
+      onChange={e => { const v = e.target.value; if (v === '__custom') return; onTask(unit, v); }} data-testid={`unit-function-${unit.id}`} title={`Function in ${group.name}`}
+      className={`mt-1 w-full rounded-md border px-2 py-1 text-xs font-semibold uppercase tracking-wide outline-none ${value ? 'border-amber-500/60 bg-amber-500/10 text-amber-200' : 'border-dashed border-zinc-600 bg-zinc-900 text-zinc-400'}`}>
+      <option value="">— function in {group.name} —</option>
+      {TASKS.map(t => <option key={t} value={t}>{t}</option>)}
+      {custom && <option value="__custom">{value}</option>}
+    </select>
+  );
+};
 
 const TaskDialog = ({ unit, groupName, open, onOpenChange, onSave }) => {
   const [task, setTask] = useState(unit.task || '');
@@ -94,7 +109,7 @@ export const UnitCard = ({ unit, groups, onMove, onCommand, isCommand, transferC
                 <span className="inline-flex items-center gap-1 rounded bg-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-300" data-testid={`unit-crew-count-${unit.id}`}><Users className="h-3 w-3" /> {unit.crew_count}</span>
               </div>
               {isOfficer && <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-300" data-testid={`unit-officer-${unit.id}`}>{group.name} officer</p>}
-              {unit.task && onScene && <p className="text-xs text-amber-300 font-semibold flex items-center gap-1" data-testid={`unit-task-${unit.id}`}><Wrench className="h-3 w-3" /> {unit.task}</p>}
+              {!(inDivision && onTask) && unit.task && onScene && <p className="text-xs text-amber-300 font-semibold flex items-center gap-1" data-testid={`unit-task-${unit.id}`}><Wrench className="h-3 w-3" /> {unit.task}</p>}
               {unit.par_missed && <p className="text-[11px] font-semibold text-red-400">MISSED LAST PAR</p>}
               {!compact && (
                 <p className="text-xs text-muted-foreground truncate" title={unit.crew?.map(c => `${c.rank || ''} ${c.name}`.trim()).join(', ')}>
@@ -107,13 +122,14 @@ export const UnitCard = ({ unit, groups, onMove, onCommand, isCommand, transferC
               <span className={`inline-flex items-center gap-1 text-xs tabular-nums ${longHaul ? 'text-amber-400' : 'text-muted-foreground'}`} data-testid={`unit-timer-${unit.id}`}><Clock className="h-3 w-3" /> {Math.floor(inAssignment / 60)}m</span>
             )}
           </div>
+          {inDivision && onTask && <FunctionSelect unit={unit} group={group} onTask={onTask} disabled={disabled} />}
         </div>
         <DropdownMenuContent align="start" className="w-60" data-testid={`unit-menu-${unit.id}`}>
           <DropdownMenuLabel className="font-heading uppercase tracking-wide">{unitLabel(unit)}{unit.station_number ? ` · Sta ${unit.station_number}` : ''}{isCommand ? ' · COMMAND' : group ? ` · ${group.name}` : ''}</DropdownMenuLabel>
           <DropdownMenuSeparator />
           {isCommand ? <CommandMenu unit={unit} onTransfer={() => setTransferOpen(true)} onMove={onMove} /> : (
             <>
-              {inDivision && onTask && <DropdownMenuItem onClick={() => setTaskOpen(true)} data-testid={`task-${unit.id}`}><Wrench className="h-4 w-4 mr-2 text-amber-400" /> {unit.task ? `Task: ${unit.task}` : 'Assign task in ' + group.name}</DropdownMenuItem>}
+              {inDivision && onTask && <DropdownMenuItem onClick={() => setTaskOpen(true)} data-testid={`task-${unit.id}`}><Wrench className="h-4 w-4 mr-2 text-amber-400" /> {unit.task ? `Function: ${unit.task} — edit / custom` : 'Custom function in ' + group.name}</DropdownMenuItem>}
               {inDivision && onOfficer && !isOfficer && <DropdownMenuItem onClick={() => onOfficer(group, unit)} data-testid={`officer-${unit.id}`}><Shield className="h-4 w-4 mr-2 text-sky-400" /> Make {group.name} officer</DropdownMenuItem>}
               {inDivision && onOfficer && isOfficer && <DropdownMenuItem onClick={() => onOfficer(group, null)} data-testid={`officer-clear-${unit.id}`}><ShieldOff className="h-4 w-4 mr-2" /> Step down as {group.name} officer</DropdownMenuItem>}
               {inDivision && (onTask || onOfficer) && <DropdownMenuSeparator />}

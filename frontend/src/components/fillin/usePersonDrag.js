@@ -73,7 +73,7 @@ export const usePersonDrag = (containerRef, enabled, onDrop) => {
     const onStart = (e) => {
       if (e.touches.length !== 1) return;
       const tile = e.target.closest('[data-drag-person]');
-      if (!tile || e.target.closest('button')) return;
+      if (!tile || e.target.closest('button,select,input,[role=combobox]')) return;
       const touch = e.touches[0];
       const drag = readTile(tile);
       s.tile = tile; tile.draggable = false; // touch is handled here — keep iPadOS' native long-press drag from racing us
