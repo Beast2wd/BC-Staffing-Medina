@@ -1930,7 +1930,7 @@ def new_par_run(inc: dict, user: dict) -> dict:
 
 
 @router.post("/incidents/{incident_id}/par/{run_id}/unit/{unit_id}")
-async def par_mark(incident_id: str, run_id: str, unit_id: str, data: ParUnitBody, user: dict = Depends(require_role(OFFICERS))):
+async def par_mark(incident_id: str, run_id: str, unit_id: str, data: ParUnitBody, user: dict = Depends(get_current_user)):
     inc = await load_incident(incident_id, user)
     run = next((r for r in inc.get("par_runs", []) if r["id"] == run_id), None)
     if not run or run.get("completed_at"):
@@ -1940,12 +1940,12 @@ async def par_mark(incident_id: str, run_id: str, unit_id: str, data: ParUnitBod
         raise HTTPException(status_code=404, detail="Unit not in this PAR")
     if data.status not in ("ok", "missed", "pending"):
         raise HTTPException(status_code=400, detail="status must be ok, missed or pending")
-    pu["status"], pu["at"] = data.status, now_iso() if data.status != "pending" else None
+    pu["status"], pu["at"], pu["by"] = data.status, now_iso() if data.status != "pending" else None, who(user)
     return await save(inc, user)
 
 
 @router.post("/incidents/{incident_id}/par/{run_id}/mark-all")
-async def par_mark_all(incident_id: str, run_id: str, data: ParUnitBody, user: dict = Depends(require_role(OFFICERS))):
+async def par_mark_all(incident_id: str, run_id: str, data: ParUnitBody, user: dict = Depends(get_current_user)):
     inc = await load_incident(incident_id, user)
     run = next((r for r in inc.get("par_runs", []) if r["id"] == run_id), None)
     if not run or run.get("completed_at"):
@@ -1959,7 +1959,7 @@ async def par_mark_all(incident_id: str, run_id: str, data: ParUnitBody, user: d
 
 
 @router.post("/incidents/{incident_id}/par/{run_id}/complete")
-async def par_complete(incident_id: str, run_id: str, user: dict = Depends(require_role(OFFICERS))):
+async def par_complete(incident_id: str, run_id: str, user: dict = Depends(get_current_user)):
     inc = await load_incident(incident_id, user)
     run = next((r for r in inc.get("par_runs", []) if r["id"] == run_id), None)
     if not run or run.get("completed_at"):
@@ -1968,7 +1968,7 @@ async def par_complete(incident_id: str, run_id: str, user: dict = Depends(requi
         if x["status"] == "pending":
             x["status"] = "missed"
     missed = [x["name"] for x in run["units"] if x["status"] == "missed"]
-    run["completed_at"], run["result"] = now_iso(), ("missed" if missed else "complete")
+    run["completed_at"], run["result"], run["completed_by"] = now_iso(), ("missed" if missed else "complete"), who(user)
     run["missed"] = missed
     for u in inc.get("units", []):
         u["par_missed"] = u["id"] in {x["unit_id"] for x in run["units"] if x["status"] == "missed"}

@@ -37,8 +37,12 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
   const parAnchor = lastPar && (!inc.started_at || lastPar > inc.started_at) ? lastPar : inc.started_at;
   const sincePar = parAnchor ? elapsedSec(parAnchor) : null;
   const parOpen = (inc.par_runs || []).some(r => !r.completed_at);
+  const openRun = (inc.par_runs || []).find(r => !r.completed_at) || null;
+  const parOk = openRun ? openRun.units.filter(u => u.status === 'ok').length : 0;
+  const parMissed = openRun ? openRun.units.filter(u => u.status === 'missed').length : 0;
   const lastRun = (inc.par_runs || []).filter(r => r.completed_at).slice(-1)[0];
   const [editing, setEditing] = useState(false);
+  const [tapOut, setTapOut] = useState(false);
   const [draft, setDraft] = useState({ address: inc.address || '', latitude: inc.latitude ?? null, longitude: inc.longitude ?? null, ic_name: inc.ic_name || '', tactical_channel: inc.tactical_channel || '' });
   const chimed = useRef(null);
   const parOff = !!inc.par_reminders_off;
@@ -79,7 +83,7 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
   const numbered = mvc || hazmat;
 
   return (
-    <div className={`rounded-xl border p-4 space-y-3 ${closed ? 'border-zinc-700 bg-zinc-900/60' : parDue ? 'border-fuchsia-500 bg-fuchsia-950/30 animate-pulse' : 'border-red-500/40 bg-card'}`} data-testid="incident-header">
+    <div className={`rounded-xl border p-4 space-y-3 ${closed ? 'border-zinc-700 bg-zinc-900/60' : parMissed ? 'border-red-500 bg-red-950/40 animate-pulse' : parDue ? 'border-fuchsia-500 bg-fuchsia-950/30 animate-pulse' : 'border-red-500/40 bg-card'}`} data-testid="incident-header" data-par-missed={parMissed}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 max-w-full">
           <div className="flex flex-wrap items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground">
@@ -126,8 +130,10 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
             <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{closed ? 'Total time' : inc.started_at ? 'Elapsed' : 'Timer not started'}</p>
             <p className={`font-heading text-4xl tabular-nums leading-none ${closed ? 'text-zinc-300' : 'text-amber-400'}`} data-testid="incident-elapsed">{inc.started_at ? fmtElapsed(sec) : '--:--'}</p>
             {!closed && parOff && <p className="text-[11px] text-amber-300" data-testid="par-countdown-off">PAR prompts off</p>}
-            {!closed && !parOff && nextParIn != null && <p className="text-[11px] text-muted-foreground" data-testid="par-countdown">PAR in {fmtElapsed(nextParIn)}</p>}
+            {!closed && openRun && <p className={`text-[11px] font-semibold tabular-nums ${parMissed ? 'text-red-300' : 'text-fuchsia-300'}`} data-testid="par-live-progress">PAR {parOk}/{openRun.units.length} accounted{parMissed ? ` · ${parMissed} missing` : ''}</p>}
+            {!closed && !parOff && !openRun && nextParIn != null && <p className="text-[11px] text-muted-foreground" data-testid="par-countdown">PAR in {fmtElapsed(nextParIn)}</p>}
           </div>
+          {ro && !closed && parOpen && <Button onClick={onRunPar} className="h-12 font-heading uppercase tracking-wider bg-fuchsia-700 hover:bg-fuchsia-600" data-testid="par-join-btn"><ClipboardCheck className="h-4 w-4 mr-2" /> PAR in progress — help</Button>}
           {!ro && (
             <Button variant="outline" size="icon" className="h-12 w-12" onClick={() => act('post', '/timer/start')} title={inc.started_at ? 'Restart incident timer' : 'Start incident timer'} data-testid="timer-start-btn">
               {inc.started_at ? <RotateCcw className="h-5 w-5" /> : <Play className="h-5 w-5" />}
@@ -137,7 +143,7 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
           {!ro && <Button onClick={onRunPar} className={`h-12 font-heading uppercase tracking-wider ${parDue ? 'bg-fuchsia-600 hover:bg-fuchsia-500' : 'bg-zinc-800 hover:bg-fuchsia-700 border border-fuchsia-500/50'}`} data-testid="run-par-btn"><ClipboardCheck className="h-4 w-4 mr-2" /> {parOpen ? 'PAR in progress' : parDue ? 'PAR DUE' : 'PAR'}</Button>}
           {!ro && !inc.mayday?.active && <Button onClick={onMayday} className="h-11 sm:h-12 px-3 sm:px-4 bg-red-600 hover:bg-red-500 font-heading uppercase tracking-widest shadow-lg shadow-red-900/40" data-testid="mayday-btn"><Siren className="h-5 w-5 mr-2" /> Mayday</Button>}
           {!ro && (
-            <Button onClick={() => act('post', '/tap-out')} disabled={tappedOut} title={tappedOut ? `Tapped out at ${fmtClock(inc.tapped_out_at)}` : 'Fire / emergency stopped — crews stay on scene, clock keeps running'} className={`h-11 sm:h-12 px-3 sm:px-4 font-heading uppercase tracking-wider border ${tappedOut ? 'bg-emerald-800/60 border-emerald-500/60 text-emerald-100 disabled:opacity-100' : 'bg-zinc-800 hover:bg-emerald-700 border-emerald-500/50'}`} data-testid="tap-out-btn"><FlameKindling className="h-4 w-4 mr-2" /> {tappedOut ? 'Tapped out' : 'Tap Out'}</Button>
+            <Button onClick={() => setTapOut(true)} disabled={tappedOut} title={tappedOut ? `Tapped out at ${fmtClock(inc.tapped_out_at)}` : 'Fire / emergency stopped — crews stay on scene, clock keeps running'} className={`h-11 sm:h-12 px-3 sm:px-4 font-heading uppercase tracking-wider border ${tappedOut ? 'bg-emerald-800/60 border-emerald-500/60 text-emerald-100 disabled:opacity-100' : 'bg-zinc-800 hover:bg-emerald-700 border-emerald-500/50'}`} data-testid="tap-out-btn"><FlameKindling className="h-4 w-4 mr-2" /> {tappedOut ? 'Tapped out' : 'Tap Out'}</Button>
           )}
           {!ro ? (
             <Button onClick={() => setTerminate(true)} className="h-11 sm:h-12 px-3 sm:px-4 bg-zinc-800 hover:bg-red-700 border border-red-500/50 font-heading uppercase tracking-wider" data-testid="terminate-btn"><PhoneOff className="h-4 w-4 mr-2" /> <span className="sm:hidden">Terminate</span><span className="hidden sm:inline">Terminate Command</span></Button>
@@ -181,6 +187,19 @@ export const IncidentHeader = ({ incident: inc, act, onOpenSettings, onRunPar, o
         ))}
         {inc.priority_focus && <span className="text-[11px] text-amber-300 ml-1" data-testid="priority-current">Current: {inc.priority_focus}</span>}
       </div>
+
+      <AlertDialog open={tapOut} onOpenChange={setTapOut}>
+        <AlertDialogContent data-testid="tap-out-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>You are about to tap out this incident</AlertDialogTitle>
+            <AlertDialogDescription>Tap Out marks the fire / emergency as stopped at {fmtElapsed(sec)}. Crews stay on scene, the incident clock keeps running and the board stays open. Terminate Command is still a separate step.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="tap-out-cancel">Not yet</AlertDialogCancel>
+            <AlertDialogAction onClick={() => act('post', '/tap-out')} className="bg-emerald-700 hover:bg-emerald-600" data-testid="tap-out-confirm"><FlameKindling className="h-4 w-4 mr-2" /> Tap Out</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={terminate} onOpenChange={setTerminate}>
         <AlertDialogContent data-testid="terminate-dialog">

@@ -36,7 +36,7 @@ import { WeatherReminder } from '../../components/tactical/WeatherReminder';
 import { WeatherBlock } from '../../components/tactical/WeatherBlock';
 import { IcsFormsDialog } from '../../components/tactical/IcsFormsDialog';
 import { deleteWithUndo } from '../../utils/undoDelete';
-import { ParRunner } from '../../components/tactical/ParRunner';
+import { ParRunner, ParResultAnnouncer } from '../../components/tactical/ParRunner';
 import { MaydayDialog, MaydayBanner } from '../../components/tactical/MaydayPanel';
 import { Plus, ArrowLeft, Flame, History, FileText, Lock, Eye } from 'lucide-react';
 import '../../tactical-daylight.css';
@@ -156,7 +156,8 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       {colDrag.ghost && colDrag.dragging && (
         <div className="pointer-events-none fixed z-50 rounded-md border border-sky-300 bg-sky-600 px-3 py-1.5 font-heading uppercase text-white shadow-xl" style={{ left: colDrag.ghost.x + 12, top: colDrag.ghost.y - 20 }} data-testid="column-drag-ghost">{colDrag.ghost.label} → drop on a column</div>
       )}
-      <ParRunner open={parOpen} onOpenChange={setParOpen} incident={incident} act={act} />
+      <ParRunner open={parOpen} onOpenChange={setParOpen} incident={incident} act={act} viewOnly={viewOnly} />
+      {!viewOnly && <ParResultAnnouncer incident={incident} />}
       <MaydayDialog open={maydayOpen} onOpenChange={setMaydayOpen} incident={incident} act={act} onDeclared={() => setParOpen(true)} />
       <BoardSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} settings={settings} onSettingsSaved={onSettingsSaved} incident={incident} act={act} />
       <LockDialog open={lockOpen} onOpenChange={setLockOpen} incident={incident} act={act} />
@@ -174,7 +175,12 @@ export default function TacticalWorksheetPage() {
   const focusGroup = params.get('focus');
   const setFocus = useCallback((gid) => { const p = new URLSearchParams(params); if (gid) p.set('focus', gid); else p.delete('focus'); setParams(p, { replace: true }); }, [params, setParams]);
   const { incident, loading, busy, act: boardAct, reload } = useIncident(incidentId);
-  const act = useCallback(async (...args) => { if (viewOnly) { toast.message('View only', { description: 'Lieutenants and above run the board — you are watching it live.' }); return false; } return boardAct(...args); }, [viewOnly, boardAct]);
+  // Watchers may still work an open PAR (accountability officer on their own device); everything else stays IC-only.
+  const parRunning = (incident?.par_runs || []).some(r => !r.completed_at);
+  const act = useCallback(async (...args) => {
+    if (viewOnly && !(parRunning && String(args[1] || '').startsWith('/par/') && args[1] !== '/par/start')) { toast.message('View only', { description: 'Lieutenants and above run the board — you are watching it live.' }); return false; }
+    return boardAct(...args);
+  }, [viewOnly, parRunning, boardAct]);
   // Chief™ voice orders update the board out-of-band → refresh right away
   useEffect(() => { const h = () => reload(); window.addEventListener('tactical-updated', h); return () => window.removeEventListener('tactical-updated', h); }, [reload]);
   const clearPanel = useCallback(() => { const p = new URLSearchParams(params); p.delete('open'); setParams(p, { replace: true }); }, [params, setParams]);
