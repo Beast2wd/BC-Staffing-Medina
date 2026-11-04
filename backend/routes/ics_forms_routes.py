@@ -112,7 +112,31 @@ def prefill(inc: dict, fields: dict, user: dict) -> dict:
             out[f] = inc.get("date") or now.date().isoformat()
         elif "prepared by" in low and "name" in low:
             out[f] = user.get("name") or ""
+    return {**out, **org_fields(inc, fields)}
+
+
+# ICS 201 box 9 (Current Organization) ← board command staff. Accountability has no 201 box, so it goes in the box-9 notes field.
+ORG_FIELDS = {"Operations Section Chief_2": "operations", "Safety Officer": "safety", "Public Information Officer": "pio", "Liaison Officer": "pio"}
+
+
+def org_fields(inc: dict, fields: dict) -> dict:
+    pos = inc.get("ics_positions") or {}
+    out = {}
+    ic = (inc.get("command_unit") or {}).get("name") or inc.get("ic_name")
+    if ic and "Incident Commanders" in fields:
+        out["Incident Commanders"] = ic
+    for f, key in ORG_FIELDS.items():
+        if f in fields and pos.get(key, {}).get("name"):
+            out[f] = pos[key]["name"]
+    notes = next((f for f in fields if f.startswith("9 Current Organization")), None)
+    if notes and pos.get("accountability", {}).get("name"):
+        out[notes] = f"Accountability: {pos['accountability']['name']}"
     return out
+
+
+def with_board_staff(inc: dict, values: dict, fields: dict) -> dict:
+    """Saved form values win; blank org boxes are filled live from the board so a late Operations / Safety assignment still prints."""
+    return {**{k: v for k, v in org_fields(inc, fields).items() if not values.get(k)}, **values}
 
 
 @router.get("/incidents/{incident_id}/ics-forms")
@@ -136,9 +160,9 @@ async def get_form_values(incident_id: str, code: str, user: dict = Depends(requ
     if inc.get("locked"):
         raise HTTPException(status_code=423, detail="Worksheet is locked — ICS forms can't be opened until it is unlocked")
     doc = await db.tactical_ics_forms.find_one(add_tenant_to_query({"incident_id": incident_id, "code": code}, user), {"_id": 0})
-    if doc:
-        return doc
     fields = PdfReader(str(await form_path(code))).get_fields() or {}
+    if doc:
+        return {**doc, "values": with_board_staff(inc, doc.get("values") or {}, fields)}
     return {"incident_id": incident_id, "code": code, "values": prefill(inc, fields, user), "prefilled": True}
 
 
@@ -172,7 +196,8 @@ async def filled_pdf(incident_id: str, code: str, user: dict = Depends(require_r
     inc = await load_incident(incident_id, user)
     doc = await db.tactical_ics_forms.find_one(add_tenant_to_query({"incident_id": incident_id, "code": code}, user), {"_id": 0})
     reader = PdfReader(str(await form_path(code)))
-    values = (doc or {}).get("values") or prefill(inc, reader.get_fields() or {}, user)
+    fields = reader.get_fields() or {}
+    values = with_board_staff(inc, (doc or {}).get("values") or {}, fields) if doc else prefill(inc, fields, user)
     buf = build_filled(reader, values, (doc or {}).get("attachments"), (doc or {}).get("map_attachment_id"))
     fname = f"ICS-{code}-{inc.get('number', incident_id)}.pdf"
     return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{fname}"'})

@@ -25,7 +25,7 @@ const NameEntry = ({ label, initial, onSave, onCancel }) => {
   );
 };
 
-const Slot = ({ posKey, label, value, units, disabled, act }) => {
+export const PositionSlot = ({ posKey, label, value, units, disabled, act }) => {
   const [typing, setTyping] = useState(false);
   const filled = !!value;
   const set = (body) => act('post', `/positions/${posKey}`, body);
@@ -64,7 +64,7 @@ export const IcsPositions = ({ incident, act, disabled }) => {
   const positions = incident.ics_positions || {};
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-testid="ics-positions">
-      {ICS_POSITIONS.map(([key, label]) => <Slot key={key} posKey={key} label={label} value={positions[key]} units={units} disabled={disabled} act={act} />)}
+      {ICS_POSITIONS.map(([key, label]) => <PositionSlot key={key} posKey={key} label={label} value={positions[key]} units={units} disabled={disabled} act={act} />)}
     </div>
   );
 };

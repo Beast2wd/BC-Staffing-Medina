@@ -37,12 +37,25 @@ def clock(iso):
         return ""
 
 
+POSITION_LABELS = (("operations", "Ops"), ("safety", "Safety"), ("accountability", "Accountability"), ("pio", "PIO/Liaison"))
+
+
+def positions_line(inc: dict) -> str:
+    """ICS expansion staff beside the IC (Operations / Safety / Accountability / PIO-Liaison) — only the filled slots."""
+    pos = inc.get("ics_positions") or {}
+    parts = [f"{label}: <b>{pos[k]['name']}</b> {clock(pos[k].get('since'))}" for k, label in POSITION_LABELS if pos.get(k, {}).get("name")]
+    return " · ".join(parts)
+
+
 def ic_line(inc: dict) -> str:
     """Current Incident Commander = the unit holding command (transfers tracked on the board); the board opener is shown separately."""
     cu = inc.get("command_unit") or {}
     if cu.get("name"):
-        return f"IC: <b>{cu['name']}</b>" + (f" (command since {clock(cu.get('since'))})" if cu.get("since") else "") + f" · Opened by {inc.get('ic_name') or '—'} {clock(inc.get('created_at'))}"
-    return f"IC: <b>{inc.get('ic_name') or '—'}</b> · Board opened {clock(inc.get('created_at'))}"
+        line = f"IC: <b>{cu['name']}</b>" + (f" (command since {clock(cu.get('since'))})" if cu.get("since") else "") + f" · Opened by {inc.get('ic_name') or '—'} {clock(inc.get('created_at'))}"
+    else:
+        line = f"IC: <b>{inc.get('ic_name') or '—'}</b> · Board opened {clock(inc.get('created_at'))}"
+    staff = positions_line(inc)
+    return line + (f"<br/>{staff}" if staff else "")
 
 
 def box(label, value, w):

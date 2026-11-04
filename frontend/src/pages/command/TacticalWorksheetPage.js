@@ -12,6 +12,7 @@ import { IncidentHeader } from '../../components/tactical/IncidentHeader';
 import { GroupColumn } from '../../components/tactical/GroupColumn';
 import { DivisionBlock } from '../../components/tactical/DivisionBlock';
 import { AgencyRequests } from '../../components/tactical/AgencyRequests';
+import { SafetyOfficerPrompt } from '../../components/tactical/SafetyOfficerPrompt';
 import { useColumnDrag } from '../../components/tactical/useColumnDrag';
 import { UnitCard } from '../../components/tactical/UnitCard';
 import { AvailablePanel } from '../../components/tactical/AvailablePanel';
@@ -112,6 +113,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
         </div>
       )}
       <MaydayBanner incident={incident} act={act} onRunPar={() => setParOpen(true)} />
+      <SafetyOfficerPrompt incident={incident} act={act} disabled={ro} />
       <IncidentHeader incident={incident} act={act} onOpenSettings={() => setSettingsOpen(true)} onRunPar={() => setParOpen(true)} onMayday={() => setMaydayOpen(true)} onLock={() => setLockOpen(true)} commandCard={commandCard} viewOnly={viewOnly}
         rowExtra={<div className="flex items-center gap-2">
           {isBrush(incident) && <Button size="sm" onClick={() => setIrpgOpen(true)} className="h-10 gap-2 bg-zinc-900 hover:bg-zinc-800 border border-orange-500/60 text-orange-200 font-heading uppercase tracking-wider" data-testid="irpg-btn"><img src="/irpg-icon.png" alt="" className="h-7 w-7" data-testid="irpg-icon" /> IRPG</Button>}
