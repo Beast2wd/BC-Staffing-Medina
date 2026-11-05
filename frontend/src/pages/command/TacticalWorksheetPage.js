@@ -13,6 +13,7 @@ import { GroupColumn } from '../../components/tactical/GroupColumn';
 import { DivisionBlock } from '../../components/tactical/DivisionBlock';
 import { AgencyRequests } from '../../components/tactical/AgencyRequests';
 import { SafetyOfficerPrompt } from '../../components/tactical/SafetyOfficerPrompt';
+import { DivisionParNudge } from '../../components/tactical/DivisionParNudge';
 import { useColumnDrag } from '../../components/tactical/useColumnDrag';
 import { UnitCard } from '../../components/tactical/UnitCard';
 import { AvailablePanel } from '../../components/tactical/AvailablePanel';
@@ -112,6 +113,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
           <Button size="sm" variant="outline" onClick={() => onFocus(null)} data-testid="focus-exit-btn">Full board</Button>
         </div>
       )}
+      {focused && <DivisionParNudge incident={incident} focused={focused} onAnswer={() => setParOpen(true)} />}
       <MaydayBanner incident={incident} act={act} onRunPar={() => setParOpen(true)} />
       <SafetyOfficerPrompt incident={incident} act={act} disabled={ro} />
       <IncidentHeader incident={incident} act={act} onOpenSettings={() => setSettingsOpen(true)} onRunPar={() => setParOpen(true)} onMayday={() => setMaydayOpen(true)} onLock={() => setLockOpen(true)} commandCard={commandCard} viewOnly={viewOnly}
