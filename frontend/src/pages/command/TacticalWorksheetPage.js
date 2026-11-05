@@ -156,7 +156,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       {colDrag.ghost && colDrag.dragging && (
         <div className="pointer-events-none fixed z-50 rounded-md border border-sky-300 bg-sky-600 px-3 py-1.5 font-heading uppercase text-white shadow-xl" style={{ left: colDrag.ghost.x + 12, top: colDrag.ghost.y - 20 }} data-testid="column-drag-ghost">{colDrag.ghost.label} → drop on a column</div>
       )}
-      <ParRunner open={parOpen} onOpenChange={setParOpen} incident={incident} act={act} viewOnly={viewOnly} />
+      <ParRunner open={parOpen} onOpenChange={setParOpen} incident={incident} act={act} viewOnly={viewOnly} focusGroup={focusGroup} />
       {!viewOnly && <ParResultAnnouncer incident={incident} />}
       <MaydayDialog open={maydayOpen} onOpenChange={setMaydayOpen} incident={incident} act={act} onDeclared={() => setParOpen(true)} />
       <BoardSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} settings={settings} onSettingsSaved={onSettingsSaved} incident={incident} act={act} />

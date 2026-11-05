@@ -1923,10 +1923,35 @@ async def par_start(incident_id: str, user: dict = Depends(require_role(OFFICERS
 def new_par_run(inc: dict, user: dict) -> dict:
     gname = {g["id"]: g["name"] for g in inc.get("groups", [])}
     gname[None] = None
+    parent = {g["id"]: g.get("parent_id") for g in inc.get("groups", [])}
     run = {"id": str(uuid.uuid4()), "started_at": now_iso(), "started_by": who(user), "completed_at": None, "result": None,
-           "units": [{"unit_id": u["id"], "name": ulabel(u), "group": "Command" if u.get("status") == "command" else gname.get(u.get("group_id")), "crew_count": u.get("crew_count", 0), "status": "pending", "at": None} for u in on_scene(inc)]}
+           "units": [{"unit_id": u["id"], "name": ulabel(u), "group": "Command" if u.get("status") == "command" else gname.get(u.get("group_id")),
+                      "group_id": None if u.get("status") == "command" else u.get("group_id"), "division_id": parent.get(u.get("group_id")),
+                      "crew_count": u.get("crew_count", 0), "status": "pending", "at": None} for u in on_scene(inc)]}
     inc.setdefault("par_runs", []).append(run)
     return run
+
+
+@router.post("/incidents/{incident_id}/par/{run_id}/group/{group_id}")
+async def par_mark_group(incident_id: str, run_id: str, group_id: str, data: ParUnitBody, user: dict = Depends(get_current_user)):
+    """Division / group officer answers PAR for just their own companies (the division's direct units plus its nested assignment groups)."""
+    inc = await load_incident(incident_id, user)
+    run = next((r for r in inc.get("par_runs", []) if r["id"] == run_id), None)
+    if not run or run.get("completed_at"):
+        raise HTTPException(status_code=404, detail="No open PAR run")
+    g = next((x for x in inc.get("groups", []) if x["id"] == group_id), None)
+    if not g:
+        raise HTTPException(status_code=404, detail="Group not found")
+    if data.status not in ("ok", "pending"):
+        raise HTTPException(status_code=400, detail="status must be ok or pending")
+    units = [x for x in run["units"] if x.get("group_id") == group_id or x.get("division_id") == group_id]
+    if not units:
+        raise HTTPException(status_code=400, detail=f"No companies in {g['name']} on this PAR")
+    ts = now_iso() if data.status == "ok" else None
+    for x in units:
+        x["status"], x["at"], x["by"] = data.status, ts, who(user)
+    text = f"PAR — {g['name']}: {len(units)}/{len(units)} accounted" if data.status == "ok" else f"PAR — {g['name']}: reset to pending"
+    return await save(inc, user, entry("par", text, who(user)))
 
 
 @router.post("/incidents/{incident_id}/par/{run_id}/unit/{unit_id}")

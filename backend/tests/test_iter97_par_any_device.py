@@ -56,3 +56,31 @@ def test_firefighter_cannot_start_but_can_run_open_par(ctx):
     assert any(e["type"] == "par" and e["by"] == "TEST_Accountability FF" and "PAR COMPLETE" in e["text"] for e in r.json()["timeline"])
     # no open run → nothing to mark
     assert requests.post(f"{API}/api/tactical/incidents/{iid}/par/{run['id']}/unit/{uid}", json={"status": "ok"}, headers=ff).status_code == 404
+
+
+def test_division_officer_answers_for_own_companies(ctx):
+    admin, ff, iid = ctx["admin"], ctx["ff"], ctx["iid"]
+    inc = requests.get(f"{API}/api/tactical/incidents/{iid}", headers=admin).json()
+    gid = {g["name"]: g["id"] for g in inc["groups"]}
+    div_a, div_b, search = gid["Division A"], gid["Division B"], gid["Search & Rescue"]
+    requests.patch(f"{API}/api/tactical/incidents/{iid}/groups/{search}", json={"parent_id": div_a}, headers=admin)  # nest S&R under Division A
+    units = {}
+    for name, grp in (("Engine 1", div_a), ("Truck 1", search), ("Engine 2", div_b)):
+        i = requests.post(f"{API}/api/tactical/incidents/{iid}/units", json={"name": name, "crew_count": 3}, headers=admin).json()
+        units[name] = next(u["id"] for u in i["units"] if u["name"] == name)
+        requests.post(f"{API}/api/tactical/incidents/{iid}/units/{units[name]}/assign", json={"group_id": grp}, headers=admin)
+    i = requests.post(f"{API}/api/tactical/incidents/{iid}/par/start", headers=admin).json()
+    run = next(r for r in i["par_runs"] if not r["completed_at"])
+    pu = {x["name"]: x for x in run["units"]}
+    assert pu["Engine 1"]["group_id"] == div_a and pu["Engine 1"]["division_id"] is None
+    assert pu["Truck 1"]["group_id"] == search and pu["Truck 1"]["division_id"] == div_a
+    # Division A officer (a firefighter on their own device) answers for Division A → Engine 1 + nested Truck 1 only
+    r = requests.post(f"{API}/api/tactical/incidents/{iid}/par/{run['id']}/group/{div_a}", json={"status": "ok"}, headers=ff)
+    assert r.status_code == 200, r.text
+    st = {x["name"]: x["status"] for x in next(rr for rr in r.json()["par_runs"] if rr["id"] == run["id"])["units"]}
+    assert st["Engine 1"] == "ok" and st["Truck 1"] == "ok" and st["Engine 2"] == "pending" and st["Engine 9"] == "pending"
+    assert any(e["type"] == "par" and e["text"] == "PAR — Division A: 2/2 accounted" and e["by"] == "TEST_Accountability FF" for e in r.json()["timeline"])
+    assert requests.post(f"{API}/api/tactical/incidents/{iid}/par/{run['id']}/group/{gid['Division C']}", json={"status": "ok"}, headers=ff).status_code == 400
+    assert requests.post(f"{API}/api/tactical/incidents/{iid}/par/{run['id']}/group/nope", json={"status": "ok"}, headers=ff).status_code == 404
+    r = requests.post(f"{API}/api/tactical/incidents/{iid}/par/{run['id']}/complete", headers=admin)
+    assert sorted(next(rr for rr in r.json()["par_runs"] if rr["id"] == run["id"])["missed"]) == ["Engine 2", "Engine 9"]
