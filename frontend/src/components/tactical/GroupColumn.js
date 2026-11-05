@@ -1,5 +1,6 @@
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/dropdown-menu';
 import { Shield, ShieldOff, X, Maximize2, Star, Layers, CornerLeftUp, ChevronLeft, ChevronRight } from 'lucide-react';
+import { DivisionQr } from './DivisionQr';
 import { UnitCard } from './UnitCard';
 import { isChiefUnit, unitLabel } from './tacticalUtils';
 
@@ -67,7 +68,7 @@ export const MoveItems = ({ id, onReorder, testPrefix = 'col' }) => onReorder ? 
 ) : null;
 
 // One ICS group / division column: drop target + officer + its units. `nested` = rendered inside a DivisionBlock.
-export const GroupColumn = ({ group, units, allUnits, allGroups, onMove, onCommand, onTask, onOfficer, commandUnitId, drag, act, disabled, onFocus, focused, nested = false, title, onReorder, colDrag }) => {
+export const GroupColumn = ({ group, units, allUnits, allGroups, onMove, onCommand, onTask, onOfficer, commandUnitId, drag, act, disabled, onFocus, focused, nested = false, title, onReorder, colDrag, incidentId }) => {
   const over = drag.isOver(group.id);
   const people = units.reduce((n, u) => n + (u.crew_count || 0), 0);
   const isStaging = group.name.toLowerCase() === 'staging';
@@ -93,6 +94,7 @@ export const GroupColumn = ({ group, units, allUnits, allGroups, onMove, onComma
         <div className="flex items-center gap-1">
           <span className="whitespace-nowrap rounded bg-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-300 tabular-nums" title="units / personnel" data-testid={`group-count-${group.id}`}>{units.length} · {people}</span>
           {!disabled && !title && <PlacementMenu group={group} allGroups={allGroups} act={act} disabled={disabled} onReorder={canReorder} />}
+          {onFocus && !nested && incidentId && <DivisionQr incidentId={incidentId} group={group} />}
           {onFocus && !nested && <button type="button" onClick={() => onFocus(focused ? null : group.id)} className={`rounded p-0.5 ${focused ? 'text-sky-400' : 'text-muted-foreground hover:text-sky-400'}`} title={focused ? 'Back to full board' : 'Division supervisor view — only this group'} data-testid={`group-focus-${group.id}`}><Maximize2 className="h-3.5 w-3.5" /></button>}
           {!disabled && !isStaging && !title && units.length === 0 && (
             <button type="button" onClick={() => act('delete', `/groups/${group.id}`)} className="rounded p-0.5 text-muted-foreground hover:text-red-400" title="Remove group" data-testid={`group-remove-${group.id}`}><X className="h-3.5 w-3.5" /></button>

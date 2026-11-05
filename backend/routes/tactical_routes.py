@@ -321,6 +321,24 @@ async def list_incidents(status: Optional[str] = None, limit: int = 50, user: di
     return [summarize(d) for d in docs]
 
 
+@router.get("/my-division")
+async def my_division(user: dict = Depends(get_current_user)):
+    """Where this member should land: the active board + division whose officer unit they're riding (division officer auto-landing)."""
+    if not user.get("payroll_number"):
+        return None
+    me = await db.personnel.find_one(add_tenant_to_query({"payroll_number": user["payroll_number"]}, user), {"_id": 0, "id": 1})
+    if not me:
+        return None
+    docs = await db.tactical_incidents.find(add_tenant_to_query({"status": "active"}, user), {"_id": 0, "id": 1, "address": 1, "number": 1, "groups": 1, "units": 1}).sort("created_at", -1).to_list(50)
+    for inc in docs:
+        units = {u["id"]: u for u in inc.get("units", []) if u.get("status") != "released"}
+        for g in inc.get("groups", []):
+            u = units.get(g.get("supervisor_unit_id"))
+            if u and any(c.get("id") == me["id"] for c in u.get("crew", [])):
+                return {"incident_id": inc["id"], "number": inc.get("number"), "address": inc.get("address"), "group_id": g["id"], "group_name": g["name"], "unit": ulabel(u)}
+    return None
+
+
 @router.post("/incidents")
 async def create_incident(data: IncidentCreate, user: dict = Depends(require_role(OFFICERS))):
     tenant_id = get_tenant_id(user)

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useBranding } from '../context/BrandingContext';
 import { Button } from '../components/ui/button';
@@ -26,6 +26,7 @@ export const LoginPage = () => {
   const { login, tenant, tenantLoading } = useAuth();
   const { logoUrl: brandingLogo, loginBackgroundUrl, tenantName, primaryColor } = useBranding();
   const navigate = useNavigate();
+  const location = useLocation();
   
   const subdomain = getSubdomain();
   const isSubdomainContext = subdomain !== null;
@@ -68,8 +69,10 @@ export const LoginPage = () => {
     
     if (result.success) {
       toast.success('Login successful');
-      // Redirect based on user role
-      if (result.user?.is_super_admin) {
+      const from = location.state?.from;  // deep link (e.g. a scanned Division QR) → land where they were headed
+      if (from && from.startsWith('/') && !from.startsWith('/login')) {
+        navigate(from, { replace: true });
+      } else if (result.user?.is_super_admin) {
         // Super Admins go to landing page to access tenant switcher
         navigate('/');
       } else if (result.user?.role === 'volunteer') {

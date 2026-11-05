@@ -91,7 +91,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
   // top-level order: standalone groups and divisions (with their assignment groups nested); focus on a division shows it with its children
   const topLevel = groups.filter(g => !g.parent_id);
   const visibleGroups = focused ? [focused] : topLevel;
-  const colProps = { allUnits: incident.units, allGroups: groups, onMove: move, onCommand: command, onTask: setTask, onOfficer: setOfficer, commandUnitId, drag, act, disabled: ro, onFocus };
+  const colProps = { allUnits: incident.units, allGroups: groups, onMove: move, onCommand: command, onTask: setTask, onOfficer: setOfficer, commandUnitId, drag, act, disabled: ro, onFocus, incidentId: incident.id };
   const unitsIn = (g) => incident.units.filter(u => u.group_id === g.id && u.status !== 'released' && u.status !== 'command');
   // IC rearranges columns: target = 'left' | 'right' | id of a sibling column to take its place (same level only; Staging stays put)
   const reorder = (fromId, target) => {
@@ -199,6 +199,17 @@ export default function TacticalWorksheetPage() {
   }, [api]);
   useEffect(() => { api.get('/tactical/settings').then(r => setSettings(r.data)).catch(() => {}); }, [api]);
   useEffect(() => { if (!incidentId) loadLists(); }, [incidentId, loadLists]);
+  // Division officer auto-landing: riding the officer unit of a division on an active board → open that division's view straight away (once per visit)
+  const landed = useRef(false);
+  useEffect(() => {
+    if (incidentId || landed.current) return;
+    landed.current = true;
+    api.get('/tactical/my-division').then(r => {
+      if (!r.data) return;
+      setParams({ id: r.data.incident_id, focus: r.data.group_id }, { replace: true });
+      toast.message(`${r.data.group_name} view`, { description: `You're the ${r.data.group_name} officer (${r.data.unit}) on #${r.data.number} — tap "Full board" to see everything.` });
+    }).catch(() => {});
+  }, [incidentId, api, setParams]);
 
   const start = async (form) => {
     setStarting(true);

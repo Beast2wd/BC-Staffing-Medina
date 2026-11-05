@@ -1,5 +1,5 @@
 import "@/App.css";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { StaffingProvider } from "./context/StaffingContext";
@@ -73,9 +73,16 @@ import LeaveBalanceDashboard from "./pages/battalion-chief/LeaveBalanceDashboard
 // Voice Feedback
 import { VoiceFeedbackDashboard } from "./pages/VoiceFeedbackDashboard";
 
+// Already signed in on /login: honour a deep link (e.g. a scanned Division QR) saved by ProtectedRoute, else the dashboard
+const AfterLoginRedirect = () => {
+  const from = useLocation().state?.from;
+  return <Navigate to={from && from.startsWith('/') && !from.startsWith('/login') ? from : '/dashboard'} replace />;
+};
+
 // Protected Route Component
 const ProtectedRoute = ({ children, adminOnly = false }) => {
   const { user, loading } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -86,7 +93,7 @@ const ProtectedRoute = ({ children, adminOnly = false }) => {
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   }
 
   if (adminOnly && user.role !== 'admin') {
@@ -146,7 +153,7 @@ const AppContent = () => {
           <Route path="/login" element={
             !user ? <LoginPage /> :
             shouldSuperAdminSeeLanding ? <Navigate to="/" replace /> :
-            <Navigate to="/dashboard" replace />
+            <AfterLoginRedirect />
           } />
           
           {/* Client Portal Login - for tenant users */}

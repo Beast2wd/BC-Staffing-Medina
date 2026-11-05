@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight, Maximize2, Layers } from 'lucide-react';
 import { GroupColumn, OfficerPicker, PlacementMenu } from './GroupColumn';
+import { DivisionQr } from './DivisionQr';
 
 // A division with assignment groups placed under it. Expanded: its own "direct" column + one column per assignment.
 // Collapsed (for a crowded board): a single tile summarising every assignment; tap a chip to expand.
@@ -26,6 +27,7 @@ export const DivisionBlock = ({ division, children, incident, groups, onMove, on
         <div className="flex items-center gap-1">
           <span className="whitespace-nowrap rounded bg-sky-500/20 px-1.5 py-0.5 text-[11px] text-sky-100 tabular-nums" title="units / personnel in this division" data-testid={`division-count-${division.id}`}>{totalUnits} · {totalPeople}</span>
           {!disabled && <PlacementMenu group={division} allGroups={groups} act={act} disabled={disabled} onReorder={canReorder} />}
+          {onFocus && <DivisionQr incidentId={incident.id} group={division} />}
           {onFocus && <button type="button" onClick={() => onFocus(focused ? null : division.id)} className={`rounded p-0.5 ${focused ? 'text-sky-400' : 'text-muted-foreground hover:text-sky-400'}`} title={focused ? 'Back to full board' : 'Division supervisor view'} data-testid={`group-focus-${division.id}`}><Maximize2 className="h-3.5 w-3.5" /></button>}
           <button type="button" onClick={() => setOpen(o => !o)} className="rounded p-0.5 text-muted-foreground hover:text-sky-300" title={open ? 'Collapse division' : 'Expand division'} data-testid={`division-toggle-${division.id}`}>{open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</button>
         </div>
