@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { Input } from '../ui/input';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
-import { AlertTriangle, CheckSquare, Square, CloudSun, Plus, Flame, ChevronDown, ChevronUp, ClipboardList, CloudDownload, Loader2 } from 'lucide-react';
+import { AlertTriangle, CheckSquare, Square, CloudSun, Plus, Flame, ChevronDown, ChevronUp, ClipboardList, CloudDownload, Loader2, Map } from 'lucide-react';
 import { fmtClock } from './tacticalUtils';
 import { PrintWorksheet } from './PrintWorksheet';
+import { WildlandMap } from './WildlandMap';
 
 export const BRUSH_CHECKLIST = [
   ['iap', 'IAP communicated'], ['staging', 'Staging area established'], ['preplans', 'Pre-plans / IRPG used'], ['weather', 'Weather updates to all personnel'],
@@ -111,7 +112,7 @@ export const Block = ({ title, icon: Icon, children, testid, defaultOpen = true,
 };
 
 // Brush / grass fire additions under the benchmarks: IC watch-outs, wildland checklist, weather log, fire-danger reference, briefing notes.
-export const BrushPanel = ({ incident, act }) => {
+export const BrushPanel = ({ incident, act, viewOnly = false }) => {
   const brush = incident.brush || { checklist: {}, weather_log: [], briefing: {} };
   const closed = incident.status !== 'active';
   return (
@@ -121,6 +122,7 @@ export const BrushPanel = ({ incident, act }) => {
         {WATCH_OUTS.map((w, i) => <span key={w} className="rounded-md bg-red-900/50 px-2 py-0.5 text-xs text-red-100"><span className="font-semibold mr-1">{i + 1}.</span>{w}</span>)}
         <span className="ml-auto"><PrintWorksheet incident={incident} kind="brush" /></span>
       </div>
+      <Block title="Live map — crews, perimeters, LCES" icon={Map} testid="brush-map-block"><WildlandMap incident={incident} act={act} viewOnly={viewOnly} /></Block>
       <div className="grid gap-2 lg:grid-cols-2">
         <Block title="Wildland checklist" icon={ClipboardList} testid="brush-checklist-block"><Checklist brush={brush} act={act} closed={closed} /></Block>
         <Block title="Weather log" icon={CloudSun} testid="brush-weather-block"><WeatherLog brush={brush} act={act} closed={closed} /></Block>

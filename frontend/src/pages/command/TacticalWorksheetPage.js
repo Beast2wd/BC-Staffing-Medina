@@ -131,7 +131,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       {!isBrush(incident) && !isHazmat(incident) && <AgencyRequests incident={incident} act={act} />}
       {isHazmat(incident) && <ProductIdPrompt incident={incident} viewOnly={viewOnly} />}
       {isHazmat(incident) && <TerminationPrompt incident={incident} viewOnly={viewOnly} />}
-      {isBrush(incident) && <BrushPanel incident={incident} act={act} />}
+      {isBrush(incident) && <BrushPanel incident={incident} act={act} viewOnly={viewOnly} />}
       {isHazmat(incident) && <HazmatPanel incident={incident} act={act} onRole={onRole} />}
       {isMvc(incident) && <MvcPanel incident={incident} act={act} />}
       {!isBrush(incident) && !isHazmat(incident) && <WeatherBlock incident={incident} act={act} />}

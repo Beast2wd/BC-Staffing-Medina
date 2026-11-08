@@ -331,3 +331,19 @@ input[type="week"]::-webkit-calendar-picker-indicator {
 .ics-pdf .annotationLayer textarea { resize: none; padding-top: 2px; }
 .ics-pdf .annotationLayer input[type="checkbox"], .ics-pdf .annotationLayer input[type="radio"] { -webkit-appearance: auto; appearance: auto; padding: 0; }
 .ics-pdf .annotationLayer input:focus, .ics-pdf .annotationLayer textarea:focus { outline: 2px solid #f97316; outline-offset: -1px; background-color: rgba(255, 170, 0, 0.18); }
+
+/* Wildland live map — crew dots, LCES markers, popups */
+.bc-crew-dot { display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: auto; cursor: pointer; }
+.bc-crew-dot .dot { width: 14px; height: 14px; border-radius: 9999px; border: 2px solid #111; box-shadow: 0 0 0 2px rgba(255,255,255,.75); }
+.bc-crew-dot .lbl, .bc-map-marker .lbl { font: 600 10px/1 var(--font-heading, inherit); letter-spacing: .04em; text-transform: uppercase; color: #fff; background: rgba(0,0,0,.72); padding: 2px 5px; border-radius: 4px; white-space: nowrap; }
+.bc-map-marker { display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; }
+.bc-map-marker .pin { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 4px; border-radius: 9999px 9999px 9999px 2px; background: var(--c); color: #111; font: 800 11px/1 sans-serif; border: 2px solid #111; box-shadow: 0 1px 4px rgba(0,0,0,.6); }
+.maplibregl-popup-content { background: #18181b; color: #fafafa; border: 1px solid #3f3f46; border-radius: 8px; padding: 8px 10px; font-size: 12px; }
+.maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: #18181b; }
+.maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: #18181b; }
+.maplibregl-popup-close-button { color: #a1a1aa; font-size: 16px; padding: 0 6px; }
+.bc-popup b { display: block; margin-bottom: 2px; }
+.bc-popup-del { margin-top: 6px; border: 1px solid #ef4444; color: #fca5a5; background: transparent; border-radius: 4px; padding: 2px 8px; font-size: 11px; cursor: pointer; }
+.maplibregl-ctrl-group { background: #18181b; border: 1px solid #3f3f46; }
+.maplibregl-ctrl-group button + button { border-top: 1px solid #3f3f46; }
+.maplibregl-ctrl button .maplibregl-ctrl-icon { filter: invert(1); }

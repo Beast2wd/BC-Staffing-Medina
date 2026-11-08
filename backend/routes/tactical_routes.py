@@ -522,6 +522,7 @@ async def delete_incident(incident_id: str, user: dict = Depends(require_role(OF
         raise HTTPException(status_code=423, detail="This worksheet is locked — unlock it on the board before deleting")
     await db.tactical_incidents.delete_one(add_tenant_to_query({"id": incident_id}, user))
     await db.tactical_ics_forms.delete_many(add_tenant_to_query({"incident_id": incident_id}, user))
+    await db.tactical_locations.delete_many(add_tenant_to_query({"incident_id": incident_id}, user))
     try:
         await manager.broadcast({"type": "tactical_update", "incident_id": incident_id, "status": "deleted", "by": who(user), "event": "deleted"}, tenant_id=get_tenant_id(user))
     except Exception as e:
