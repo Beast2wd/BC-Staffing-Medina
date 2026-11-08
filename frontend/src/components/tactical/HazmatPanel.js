@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Input } from '../ui/input';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
-import { Biohazard, Radar, Shield, Wrench, Radio, DoorOpen, CloudSun, ListOrdered, CheckSquare, Square, Phone, LogOut, Trash2, HeartPulse, AlertTriangle, Wind, Droplets, Gauge } from 'lucide-react';
+import { Biohazard, Radar, Shield, Wrench, Radio, DoorOpen, CloudSun, ListOrdered, CheckSquare, Square, Phone, LogOut, Trash2, HeartPulse, AlertTriangle, Wind, Droplets, Gauge, Users } from 'lucide-react';
+import { HazmatOrg } from './HazmatOrg';
 import { toast } from 'sonner';
 import { fmtClock, chime } from './tacticalUtils';
 import { WeatherLog, Block } from './BrushPanel';
@@ -289,7 +290,7 @@ const DeconAlarm = ({ h, act, closed }) => {
 };
 
 // Hazmat additions under the benchmarks: material & risk, zones, PPE, tactics/decon, comms & notifications, entry log w/ air clock, weather/wind, Eight-Step reference.
-export const HazmatPanel = ({ incident, act }) => {
+export const HazmatPanel = ({ incident, act, onRole }) => {
   const h = incident.hazmat || { material: {}, zones: {}, ppe: {}, tactics: { checks: {} }, comms: { notifications: {} }, entries: [], weather_log: [] };
   const closed = incident.status !== 'active';
   const lvl = HAZMAT_LEVELS.find(([k]) => k === h.material?.level);
@@ -305,6 +306,7 @@ export const HazmatPanel = ({ incident, act }) => {
         <span className="ml-auto text-muted-foreground">Approach upwind / uphill · isolate & deny entry · identify before committing</span>
         <PrintWorksheet incident={incident} kind="hazmat" />
       </div>
+      <Block title="Hazmat Group organization — positions & checklists" icon={Users} tone="text-yellow-400" testid="hz-org-block"><HazmatOrg incident={incident} h={h} act={act} closed={closed} onRole={onRole} /></Block>
       <div className="grid gap-2 lg:grid-cols-2">
         <Block title="Material ID & risk" icon={Biohazard} tone="text-yellow-400" testid="hz-material-block"><Material h={h} act={act} closed={closed} /></Block>
         <Block title="Control zones & protective actions" icon={Radar} tone="text-yellow-400" testid="hz-zones-block"><Zones h={h} act={act} closed={closed} /></Block>

@@ -16,7 +16,7 @@ from models import UserRole
 from tenant_utils import add_tenant_to_query, get_tenant_id
 from websocket_manager import manager
 from services import erg_service, niosh_service, pubchem_service
-from services.hazmat_worksheet import build_hazmat_worksheet
+from services.hazmat_worksheet import build_hazmat_worksheet, HAZMAT_POSITIONS
 from services.brush_worksheet import build_brush_worksheet
 from services.structure_worksheet import build_structure_worksheet
 from services.mvc_worksheet import build_mvc_worksheet
@@ -59,7 +59,7 @@ def new_hazmat_state() -> dict:
 def new_mvc_state() -> dict:
     return {"vehicles": [], "patients": [], "hazards": {}, "hazard_override": None, "override_log": [], "blocking": {}, "lz": {}}
 DEFAULT_SETTINGS = {"par_interval_min": 30, "default_template": "standard", "custom_groups": [], "rit_clock_enabled": True, "rit_clock_min": 15, "rit_callouts_enabled": True,
-                    "benchmark_order": {}}  # board kind -> [benchmark keys] in the department's preferred order
+                    "benchmark_order": {}, "hazmat_checklists": {}}  # board kind -> [benchmark keys] in the department's preferred order; hazmat position -> custom checklist
 STRATEGIES = {"offensive", "defensive", "transitional"}
 
 
@@ -161,6 +161,7 @@ class SettingsUpdate(BaseModel):
     rit_clock_min: Optional[int] = None
     rit_callouts_enabled: Optional[bool] = None
     benchmark_order: Optional[Dict[str, List[str]]] = None
+    hazmat_checklists: Optional[Dict[str, List[str]]] = None  # position key -> items (empty list = use default)
 
 
 @router.get("/settings")
@@ -177,6 +178,10 @@ async def write_settings(data: SettingsUpdate, user: dict = Depends(require_role
         raise HTTPException(status_code=400, detail="Unknown template")
     if "rit_clock_min" in upd and not 5 <= upd["rit_clock_min"] <= 60:
         raise HTTPException(status_code=400, detail="RIT air clock must be 5–60 minutes")
+    if "hazmat_checklists" in upd:
+        if any(k not in HAZMAT_POSITIONS for k in upd["hazmat_checklists"]):
+            raise HTTPException(status_code=400, detail="Unknown hazmat position")
+        upd["hazmat_checklists"] = {k: [s.strip()[:200] for s in v if s and s.strip()][:30] for k, v in upd["hazmat_checklists"].items()}
     if "benchmark_order" in upd:
         for kind, keys in upd["benchmark_order"].items():
             if kind not in BENCH_BY_KIND:
@@ -669,10 +674,13 @@ async def set_ics_position(incident_id: str, key: str, data: PositionBody, user:
     inc = await load_incident(incident_id, user)
     if key not in ICS_POSITIONS:
         raise HTTPException(status_code=404, detail="Unknown ICS position")
+    return await assign_position(inc, inc.setdefault("ics_positions", {}), key, ICS_POSITIONS[key], data, user)
+
+
+async def assign_position(inc: dict, positions: dict, key: str, label: str, data: PositionBody, user: dict, prefix: str = ""):
+    """Shared by ICS command staff and Hazmat Group positions: unit on the board or a typed name; {} clears; every change is a timeline entry."""
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
-    label = ICS_POSITIONS[key]
-    positions = inc.setdefault("ics_positions", {})
     prev = positions.get(key)
     name = (data.name or "").strip()
     unit_id = None
@@ -687,12 +695,79 @@ async def set_ics_position(incident_id: str, key: str, data: PositionBody, user:
         if not prev:
             raise HTTPException(status_code=400, detail="Pick a unit or type a name")
         del positions[key]
-        return await save(inc, user, entry("command", f"{label.upper()} cleared — was {prev['name']}", who(user)))
+        return await save(inc, user, entry("command", f"{prefix}{label.upper()} cleared — was {prev['name']}", who(user)))
     if prev and prev.get("name") == name and prev.get("unit_id") == unit_id:
         return public(inc)
     positions[key] = {"name": name, "unit_id": unit_id, "since": now_iso(), "by": who(user)}
-    text = f"{label.upper()} — {prev['name']} to {name}" if prev else f"{label.upper()} — {name} assigned"
+    text = f"{prefix}{label.upper()} — {prev['name']} to {name}" if prev else f"{prefix}{label.upper()} — {name} assigned"
     return await save(inc, user, entry("command", text, who(user)))
+
+
+# ---------- Hazmat Group organization (FOG-style positions + per-position checklists; wording is ours, Admin-editable) ----------
+DEFAULT_HAZMAT_CHECKLISTS = {
+    "hmgs": ["Report to IC — confirm objectives, strategy (offensive / defensive) and hazmat tactical channel", "Confirm zones, upwind command post and entry point with Access Control",
+             "Assign Entry, Backup, Decon, Research and Hazmat Safety; brief each leader", "Approve product ID, hazard/risk assessment and PPE level before any entry",
+             "Verify decon corridor is set and staffed before Entry crosses the hot line", "Hold entry briefing: objectives, time limits, air, emergency signals, abort criteria",
+             "Track entry / backup air clocks and decon status; call PAR with IC", "Coordinate notifications (CHEMTREC, state, EPA, facility) through IC",
+             "Terminate: turnover, debrief, exposure records, documentation"],
+    "entry": ["Receive briefing: objectives, product, PPE level, time limit, abort signals", "Team size minimum two; names, air start and time in on the Entry Log",
+              "Pre-entry vitals recorded and cleared by Medical", "Tools, meters and radios checked; backup team suited and ready", "Confirm decon corridor ready before crossing the hot line",
+              "Work the objective; report progress and readings every 5 minutes", "Leave hot zone at alarm or time limit — never run the air down", "Enter decon; post-entry vitals; report findings to HMGS and Research"],
+    "backup": ["Same PPE level as Entry, suited and on air-ready at the hot line", "Know Entry's objective, route and emergency signals", "Monitor Entry's radio traffic and air clock",
+               "Rescue tools staged (drag devices, spare bottle, EMS at decon)", "Rotate to Entry only on HMGS order; a new Backup must be in place first"],
+    "decon": ["Set the corridor in the warm zone: hot line → gross → technical → PPE doff → medical", "Decon staffed and in PPE one level below Entry (minimum)",
+              "Decon solution / water supply and runoff containment in place", "Emergency decon ready before the first entry", "Stamp each member through decon; hold anyone over the decon clock",
+              "Bag and tag contaminated PPE, tools and evidence", "Decon team decons last; document everything used"],
+    "research": ["Confirm product ID from two sources (placard / UN, papers, labels, meters)", "Pull NIOSH, ERG and SDS; flash point, LEL, IDLH, vapor density, reactivity",
+                 "Set ERG isolation / protective-action distances with current wind", "Recommend PPE level and air time to HMGS", "Advise on meter action levels and decon solution",
+                 "Monitor weather changes and re-run the plume if wind shifts", "Record exposure data for every member who entered"],
+    "hmso": ["Review the entry plan — stop any entry that is not safe", "Verify PPE, air, vitals and decon before each entry", "Walk the zones: hot line marked, warm/cold boundaries, egress clear",
+             "Monitor heat stress, air clocks and rehab holds", "Authority to call ABORT / evacuation — confirm signals with all teams", "Report safety concerns to HMGS and IC"],
+    "access": ["Single entry / exit point on the hot line, upwind, marked", "Log every person in and out: name, time, air, assignment", "Check PPE and briefing status before letting anyone in",
+               "No one enters without Backup and Decon ready", "Count on every PAR; report to HMGS", "Keep media, bystanders and non-essential responders out of the warm zone"],
+}
+
+
+def effective_hazmat_checklists(settings: dict) -> dict:
+    custom = settings.get("hazmat_checklists") or {}
+    return {k: (custom.get(k) or DEFAULT_HAZMAT_CHECKLISTS[k]) for k in HAZMAT_POSITIONS}
+
+
+@router.get("/hazmat/checklists")
+async def hazmat_checklists(user: dict = Depends(get_current_user)):
+    return {"positions": HAZMAT_POSITIONS, "checklists": effective_hazmat_checklists(await get_settings(get_tenant_id(user))), "defaults": DEFAULT_HAZMAT_CHECKLISTS}
+
+
+@router.post("/incidents/{incident_id}/hazmat/positions/{key}")
+async def set_hazmat_position(incident_id: str, key: str, data: PositionBody, user: dict = Depends(require_role(OFFICERS))):
+    inc = await load_incident(incident_id, user)
+    if key not in HAZMAT_POSITIONS:
+        raise HTTPException(status_code=404, detail="Unknown hazmat position")
+    h = hazmat_state(inc)
+    return await assign_position(inc, h.setdefault("positions", {}), key, HAZMAT_POSITIONS[key], data, user, prefix="HAZMAT ")
+
+
+class CheckBody(BaseModel):
+    done: bool = True
+
+
+@router.post("/incidents/{incident_id}/hazmat/checks/{key}/{idx}")
+async def hazmat_check(incident_id: str, key: str, idx: int, data: CheckBody, user: dict = Depends(get_current_user)):
+    """Position checklist tick — the member holding the position may be a firefighter, so any signed-in user on an active board."""
+    inc = await load_incident(incident_id, user)
+    if key not in HAZMAT_POSITIONS:
+        raise HTTPException(status_code=404, detail="Unknown hazmat position")
+    if inc.get("status") != "active":
+        raise HTTPException(status_code=400, detail="Incident is closed")
+    items = effective_hazmat_checklists(await get_settings(get_tenant_id(user)))[key]
+    if not 0 <= idx < len(items):
+        raise HTTPException(status_code=404, detail="Checklist item not found")
+    checks = hazmat_state(inc).setdefault("checks", {}).setdefault(key, {})
+    if data.done:
+        checks[str(idx)] = {"at": now_iso(), "by": who(user)}
+        return await save(inc, user, entry("hazmat", f"{HAZMAT_POSITIONS[key]}: ✓ {items[idx]}", who(user)))
+    checks.pop(str(idx), None)
+    return await save(inc, user)
 
 
 # ---------- units ----------

@@ -14,6 +14,7 @@ import { DivisionBlock } from '../../components/tactical/DivisionBlock';
 import { AgencyRequests } from '../../components/tactical/AgencyRequests';
 import { SafetyOfficerPrompt } from '../../components/tactical/SafetyOfficerPrompt';
 import { DivisionParNudge } from '../../components/tactical/DivisionParNudge';
+import { HazmatRoleView } from '../../components/tactical/HazmatRoleView';
 import { useColumnDrag } from '../../components/tactical/useColumnDrag';
 import { UnitCard } from '../../components/tactical/UnitCard';
 import { AvailablePanel } from '../../components/tactical/AvailablePanel';
@@ -51,7 +52,7 @@ const IncidentList = ({ title, icon: Icon, items, onOpen, onDelete, testid }) =>
   </div>
 ) : null;
 
-const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPanelHandled, focusGroup, onFocus, viewOnly = false }) => {
+const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPanelHandled, focusGroup, onFocus, viewOnly = false, onRole }) => {
   const boardRef = useRef(null);
   const closed = incident.status === 'closed';
   const ro = closed || viewOnly;  // hide edit affordances for terminated boards and live viewers
@@ -131,7 +132,7 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
       {isHazmat(incident) && <ProductIdPrompt incident={incident} viewOnly={viewOnly} />}
       {isHazmat(incident) && <TerminationPrompt incident={incident} viewOnly={viewOnly} />}
       {isBrush(incident) && <BrushPanel incident={incident} act={act} />}
-      {isHazmat(incident) && <HazmatPanel incident={incident} act={act} />}
+      {isHazmat(incident) && <HazmatPanel incident={incident} act={act} onRole={onRole} />}
       {isMvc(incident) && <MvcPanel incident={incident} act={act} />}
       {!isBrush(incident) && !isHazmat(incident) && <WeatherBlock incident={incident} act={act} />}
       {boardKind(incident) && <PriorityPrompt incident={incident} act={act} />}
@@ -180,9 +181,14 @@ export default function TacticalWorksheetPage() {
   // Watchers may still work an open PAR (accountability officer on their own device); everything else stays IC-only.
   const parRunning = (incident?.par_runs || []).some(r => !r.completed_at);
   const act = useCallback(async (...args) => {
-    if (viewOnly && !(parRunning && String(args[1] || '').startsWith('/par/') && args[1] !== '/par/start')) { toast.message('View only', { description: 'Lieutenants and above run the board — you are watching it live.' }); return false; }
+    const path = String(args[1] || '');
+    const parOk = parRunning && path.startsWith('/par/') && path !== '/par/start';
+    const checkOk = path.startsWith('/hazmat/checks/');  // a Hazmat Group position holder (any rank) works their own checklist
+    if (viewOnly && !parOk && !checkOk) { toast.message('View only', { description: 'Lieutenants and above run the board — you are watching it live.' }); return false; }
     return boardAct(...args);
   }, [viewOnly, parRunning, boardAct]);
+  const roleKey = params.get('role');
+  const setRole = useCallback((key) => { const p = new URLSearchParams(params); if (key) p.set('role', key); else p.delete('role'); setParams(p, { replace: true }); }, [params, setParams]);
   // Chief™ voice orders update the board out-of-band → refresh right away
   useEffect(() => { const h = () => reload(); window.addEventListener('tactical-updated', h); return () => window.removeEventListener('tactical-updated', h); }, [reload]);
   const clearPanel = useCallback(() => { const p = new URLSearchParams(params); p.delete('open'); setParams(p, { replace: true }); }, [params, setParams]);
@@ -241,7 +247,9 @@ export default function TacticalWorksheetPage() {
 
         {incidentId ? (
           loading || !incident ? <p className="text-muted-foreground" data-testid="board-loading">Loading board…</p>
-            : <Board incident={incident} act={act} busy={busy} settings={settings} onSettingsSaved={setSettings} openPanel={openPanel} onPanelHandled={clearPanel} focusGroup={focusGroup} onFocus={setFocus} viewOnly={viewOnly} />
+            : (roleKey && isHazmat(incident))
+              ? <HazmatRoleView incident={incident} roleKey={roleKey} act={act} onExit={() => setRole(null)} />
+              : <Board incident={incident} act={act} busy={busy} settings={settings} onSettingsSaved={setSettings} openPanel={openPanel} onPanelHandled={clearPanel} focusGroup={focusGroup} onFocus={setFocus} viewOnly={viewOnly} onRole={setRole} />
         ) : (
           <div className="grid gap-6 lg:grid-cols-[minmax(0,560px)_1fr]">
             {viewOnly ? (

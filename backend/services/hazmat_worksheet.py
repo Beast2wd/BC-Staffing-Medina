@@ -8,6 +8,10 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import inch
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+# Hazmat Group organization — FOG-style positions (shared with the API; wording is ours)
+HAZMAT_POSITIONS = {"hmgs": "Hazmat Group Supervisor", "entry": "Entry Team Leader", "backup": "Backup Team", "decon": "Decon Leader",
+                    "research": "Research / Science", "hmso": "Hazmat Safety Officer", "access": "Access Control"}
+
 ZONES = [("hot", "Hot zone (exclusion)"), ("warm", "Warm zone (decon corridor)"), ("cold", "Cold zone (support)")]
 PPE = [("A", "Level A — vapor-protective + SCBA"), ("B", "Level B — splash-protective + SCBA"), ("C", "Level C — splash + APR"), ("D", "Level D — work uniform / turnouts")]
 TACTICS = [("dike", "Diking / damming / diversion"), ("vapor", "Vapor suppression"), ("remote", "Remote valve shut-off"), ("absorb", "Absorption / containment"),
@@ -187,6 +191,18 @@ def build_hazmat_worksheet(inc: dict, tz_min: int = 0, erg: dict | None = None) 
             f"<font color='{'#6b7280' if r.get('released_at') else '#b91c1c'}'>{r['name']}</font> ({r.get('reason') or 'IC hold'}; held {clock(r.get('at'))} by {r.get('by', '')}" + (f"; released {clock(r['released_at'])}" if r.get("released_at") else "; STILL HELD") + ")" for r in holds), B)]],
             colWidths=[W], style=GRID))
     el.append(Spacer(1, 3))
+    # Hazmat Group organization (FOG-style positions) — who holds each position and checklist progress
+    pos = h.get("positions") or {}
+    chk = h.get("checks") or {}
+    if pos or any(chk.values()):
+        cells = []
+        for k, lbl in HAZMAT_POSITIONS.items():
+            p, done = pos.get(k), len(chk.get(k) or {})
+            holder = f"{p['name']} {clock(p.get('since'))}" if p else "<font color='#6b7280'>— unfilled —</font>"
+            cells.append(Paragraph(f"<b>{lbl}</b><br/>{holder}" + (f"<br/><font color='#15803d'>{done} checklist items done</font>" if done else ""), B))
+        el.append(Table([[head("HAZMAT GROUP — POSITIONS (FOG)", W)]] + [cells[:4], cells[4:] + [""] * (4 - len(cells[4:]))], colWidths=[W / 4] * 4,
+                        style=TableStyle([("SPAN", (0, 0), (-1, 0)), ("GRID", (0, 1), (-1, -1), 0.4, colors.HexColor("#9ca3af")), ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 2)])))
+        el.append(Spacer(1, 3))
     # benchmarks + weather
     term = h.get("termination") or {}
     term_row = [[Paragraph("<b>Termination:</b> " + " &nbsp; ".join(("<font name='ZapfDingbats' color='#15803d'>4</font> " if term.get(k) else "<font name='ZapfDingbats' color='#6b7280'>o</font> ") + lbl for k, lbl in TERMINATION), S), ""]]

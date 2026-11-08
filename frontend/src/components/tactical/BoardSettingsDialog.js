@@ -5,6 +5,8 @@ import { Button } from '../ui/button';
 import { Label } from '../ui/label';
 import { Switch } from '../ui/switch';
 import { BenchmarkOrderEditor } from './BenchmarkOrderEditor';
+import { HazmatChecklistEditor } from './HazmatChecklistEditor';
+import { useHazmatChecklists } from './HazmatChecklist';
 import { BENCH_BY_KIND, orderBench } from './BenchmarksBar';
 
 // Every board kind, every key — the server validates complete lists.
@@ -22,12 +24,14 @@ export const BoardSettingsDialog = ({ open, onOpenChange, settings, onSettingsSa
   const [tpl, setTpl] = useState(settings?.default_template || 'standard');
   const [rit, setRit] = useState({ enabled: settings?.rit_clock_enabled !== false, min: settings?.rit_clock_min || 15, callouts: settings?.rit_callouts_enabled !== false });
   const [order, setOrder] = useState(settings?.benchmark_order || {});
+  const [hzLists, setHzLists] = useState(settings?.hazmat_checklists || {});
+  const { defaults: hzDefaults } = useHazmatChecklists();
   const [incPar, setIncPar] = useState(incident?.par_interval_min || 30);
-  useEffect(() => { setPar(settings?.par_interval_min || 30); setTpl(settings?.default_template || 'standard'); setRit({ enabled: settings?.rit_clock_enabled !== false, min: settings?.rit_clock_min || 15, callouts: settings?.rit_callouts_enabled !== false }); setOrder(settings?.benchmark_order || {}); }, [settings]);
+  useEffect(() => { setPar(settings?.par_interval_min || 30); setTpl(settings?.default_template || 'standard'); setRit({ enabled: settings?.rit_clock_enabled !== false, min: settings?.rit_clock_min || 15, callouts: settings?.rit_callouts_enabled !== false }); setOrder(settings?.benchmark_order || {}); setHzLists(settings?.hazmat_checklists || {}); }, [settings]);
   useEffect(() => { setIncPar(incident?.par_interval_min || 30); }, [incident]);
 
   const saveDept = async () => {
-    try { const r = await api.put('/tactical/settings', { par_interval_min: par, default_template: tpl, rit_clock_enabled: rit.enabled, rit_clock_min: rit.min, rit_callouts_enabled: rit.callouts, benchmark_order: fullOrder(order) }); onSettingsSaved?.(r.data); toast.success('Department board defaults saved'); }
+    try { const r = await api.put('/tactical/settings', { par_interval_min: par, default_template: tpl, rit_clock_enabled: rit.enabled, rit_clock_min: rit.min, rit_callouts_enabled: rit.callouts, benchmark_order: fullOrder(order), hazmat_checklists: hzLists }); onSettingsSaved?.(r.data); window.dispatchEvent(new Event('hazmat-checklists-changed')); toast.success('Department board defaults saved'); }
     catch (e) { toast.error(e?.response?.data?.detail || 'Could not save settings'); }
   };
   const saveIncident = async () => { if (await act('patch', '', { par_interval_min: incPar })) toast.success(`PAR every ${incPar} min for this incident`); };
@@ -80,6 +84,9 @@ export const BoardSettingsDialog = ({ open, onOpenChange, settings, onSettingsSa
           </div>
           <div className="border-t border-input pt-3">
             <BenchmarkOrderEditor order={order} onChange={setOrder} disabled={!canEditDept} />
+          </div>
+          <div className="border-t border-input pt-3">
+            <HazmatChecklistEditor value={hzLists} defaults={hzDefaults} onChange={setHzLists} disabled={!canEditDept} />
           </div>
           {canEditDept ? <Button size="sm" variant="outline" onClick={saveDept} data-testid="dept-settings-save">Save department defaults</Button>
             : <p className="text-xs text-muted-foreground">Battalion Chiefs and admins can change department defaults.</p>}

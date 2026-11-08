@@ -25,10 +25,10 @@ const NameEntry = ({ label, initial, onSave, onCancel }) => {
   );
 };
 
-export const PositionSlot = ({ posKey, label, value, units, disabled, act }) => {
+export const PositionSlot = ({ posKey, label, value, units, disabled, act, basePath = '/positions' }) => {
   const [typing, setTyping] = useState(false);
   const filled = !!value;
-  const set = (body) => act('post', `/positions/${posKey}`, body);
+  const set = (body) => act('post', `${basePath}/${posKey}`, body);
   if (typing) return <NameEntry label={label} initial={value?.unit_id ? '' : value?.name} onSave={async (name) => { await set({ name }); setTyping(false); }} onCancel={() => setTyping(false)} />;
   return (
     <DropdownMenu>
