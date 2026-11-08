@@ -10,7 +10,7 @@ PDF_PATH = Path(__file__).resolve().parent.parent / "cache" / "niosh_npg_2005-14
 PDF_URL = "https://web.archive.org/web/2024id_/https://www.cdc.gov/niosh/docs/2005-149/pdfs/2005-149.pdf"
 FIELDS = ("name", "page", "cas", "un", "erg_guide", "idlh", "flp", "vp", "sp_gr", "rgasd", "ip", "uel", "lel", "bp", "fire_class", "description")
 # ERG / shipping-name qualifiers that never appear in NIOSH names
-QUALIFIERS = r"\b(anhydrous|aqueous|solutions?|compressed|dissolved|liquefied|refrigerated|liquid|solid|stabilized|inhibited|mixtures?|molten|flakes?|dry|wet|technical|crude|fuming|concentrated|dilute|with|more|less|than|or|n\.o\.s\.?|in|by|mass|volume|not|over|%|[0-9.]+%?)\b"
+QUALIFIERS = r"\b(anhydrous|aqueous|solutions?|compressed|dissolved|liquefied|refrigerated|liquid|solid|stabilized|inhibited|mixtures?|molten|flakes?|dry|wet|technical|crude|fuming|concentrated|dilute|gas|gases|gaseous|vapou?rs?|fumes?|with|more|less|than|or|n\.o\.s\.?|in|by|mass|volume|not|over|%|[0-9.]+%?)\b"
 
 
 def _norm(s: str) -> str:
@@ -52,7 +52,9 @@ def find(un: str = None, name: str = None) -> dict | None:
             return public(scored[0])
         return None  # several chemicals share this UN and the name doesn't pick one — don't guess
     if core and len(core) >= 4:
-        hits = [e for e in ENTRIES if any(n == core or n.startswith(core + " ") or re.search(r"\b" + re.escape(core) + r"\b", n) for n in _names(e))]
+        def names_sans_parens(e):  # "Graphite (natural)" must not match "natural gas"
+            return [_norm(re.sub(r"\([^)]*\)", "", e["name"]))] + [_norm(s) for s in e.get("synonyms", [])]
+        hits = [e for e in ENTRIES if any(n == core or n.startswith(core + " ") or re.search(r"\b" + re.escape(core) + r"\b", n) for n in names_sans_parens(e))]
         if len(hits) == 1:
             return public(hits[0])
         if hits:  # prefer the plain isomer-free name ("Xylene" family → first alphabetical of o-/m-/p- is arbitrary; take exact-word match on the main name)

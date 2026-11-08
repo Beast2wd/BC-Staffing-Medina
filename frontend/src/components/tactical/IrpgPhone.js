@@ -36,8 +36,8 @@ const resolveJump = (target) => {
 export const IrpgPhone = (props) => <PocketGuidePhone guide={IRPG_GUIDE} resolve={resolveJump} {...props} />;
 
 // iPhone-style pocket guide viewer shared by the IRPG (brush) and the NIOSH Pocket Guide (hazmat).
-// target: a number (PDF page), a jump label, or search words.
-export const PocketGuidePhone = ({ open, onOpenChange, target, guide, resolve = resolveJump }) => {
+// target: a number (PDF page), a jump label, or search words. badge: {label, page} chip for the identified product (hazmat boards).
+export const PocketGuidePhone = ({ open, onOpenChange, target, guide, resolve = resolveJump, badge = null }) => {
   const { api } = useAuth();
   const ac = ACCENT[guide.accent] || ACCENT.orange;
   const T = guide.key;
@@ -65,16 +65,23 @@ export const PocketGuidePhone = ({ open, onOpenChange, target, guide, resolve = 
     const term = raw.trim().toLowerCase();
     if (term.length < 2) { setHits(null); return; }
     const idx = await buildIndex();
-    const found = idx.filter(p => p.text.toLowerCase().includes(term)).slice(0, 40).map(p => { const i = p.text.toLowerCase().indexOf(term); return { page: p.page, snippet: p.text.slice(Math.max(0, i - 40), i + 60) }; });
-    setHits(found);
-    if (found.length) setPage(found[0].page); // land on the first hit right away (voice flow)
+    const chemStart = (guide.jumps || []).find(([l]) => l === 'Chemicals')?.[1] || 1;
+    const found = idx.filter(p => p.text.toLowerCase().includes(term)).map(p => { const i = p.text.toLowerCase().indexOf(term); return { page: p.page, snippet: p.text.slice(Math.max(0, i - 40), i + 60), header: p.text.trim().toLowerCase().startsWith(term), body: p.page >= chemStart }; });
+    found.sort((a, b) => (b.header - a.header) || (b.body - a.body) || (a.page - b.page));  // chemical title pages first, then the chemical section, then front matter
+    setHits(found.slice(0, 40));
+    if (found.length) setPage(found[0].page); // land on the best hit right away (voice flow)
   };
   // Apply a voice/caller target once the document is ready
   useEffect(() => {
-    if (!open || !target || !pages) return;
-    const r = typeof target === 'number' ? { page: target } : resolve(target);
-    if (!r) return;
-    if (r.page) { setHits(null); go(r.page); } else { setQ(r.search); runSearch(r.search); }
+    if (!open || !target) return;
+    if (typeof target === 'number') { setHits(null); setPage(target); return; }  // land straight on the identified product's page, even before the PDF finishes loading
+    if (!pages) return;
+    let live = true;
+    Promise.resolve(resolve(target)).then((r) => {
+      if (!live || !r) return;
+      if (r.page) { setHits(null); go(r.page); } else { setQ(r.search); runSearch(r.search); }
+    });
+    return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, target, pages]);
   const search = (e) => { e?.preventDefault(); runSearch(q); };
@@ -111,6 +118,7 @@ export const PocketGuidePhone = ({ open, onOpenChange, target, guide, resolve = 
               </div>
             </div>
             <div className="flex gap-1.5 overflow-x-auto px-3 pb-2" data-testid={`${T}-jumps`}>
+              {badge && <button key="badge" type="button" onClick={() => { setHits(null); go(badge.page); }} className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-heading uppercase tracking-wide ${page === badge.page ? ac.chip : `${ac.text} border-current/60 hover:bg-white/5`}`} data-testid={`${T}-product-chip`}>★ {badge.label} · p.{badge.page}</button>}
               {guide.jumps.map(([label, p]) => <button key={label} type="button" onClick={() => { setHits(null); go(p); }} className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-heading uppercase tracking-wide ${page === p ? ac.chip : 'border-zinc-700 text-zinc-300 hover:border-zinc-500'}`} data-testid={`${T}-jump-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}>{label}</button>)}
             </div>
             <form onSubmit={search} className="flex items-center gap-1.5 px-3 pb-2" data-testid={`${T}-search-form`}>

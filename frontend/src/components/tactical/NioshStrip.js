@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Flame } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { PocketGuidePhone } from './IrpgPhone';
@@ -6,10 +6,16 @@ import { PocketGuidePhone } from './IrpgPhone';
 export const NIOSH_GUIDE = { key: 'niosh', title: 'NIOSH Pocket Guide', sub: 'NIOSH · 2005-149', api: '/tactical/niosh/guide.pdf', icon: null, accent: 'yellow',
   jumps: [['Chemicals', 31], ['Respirators', 20], ['Symptoms', 26], ['First Aid', 28], ['PPE codes', 18]], description: 'NIOSH Pocket Guide to Chemical Hazards, page by page. Swipe or use the arrows.' };
 
-const resolveNiosh = (target) => {
+// Voice / typed targets: "page 89" → page; otherwise ask the NIOSH matcher ("chlorine gas", "UN1017", "anhydrous ammonia") and fall back to a text search.
+const makeResolveNiosh = (api) => async (target) => {
   const t = (target || '').trim();
   if (!t) return null;
   const n = t.match(/^(?:page\s*)?(\d{1,3})$/); if (n) return { page: parseInt(n[1], 10) };
+  const un = t.match(/^(?:un\s*)?(\d{4})$/i);
+  try {
+    const r = await api.get('/tactical/niosh', { params: un ? { un: un[1] } : { q: t } });
+    if (r.data?.entry?.page) return { page: r.data.entry.page };
+  } catch { /* fall through to text search */ }
   return { search: t };
 };
 
@@ -40,7 +46,8 @@ export const NioshStrip = ({ h }) => {
     if (h.niosh || (!un && !product)) { setFallback(null); return; }
     api.get('/tactical/niosh', { params: { un: un || undefined, q: product || undefined } }).then(r => setFallback(r.data.entry)).catch(() => setFallback(null));
   }, [api, h.niosh, un, product]);
-  const phone = <PocketGuidePhone open={open} onOpenChange={(o) => { setOpen(o); if (!o) setVoiceTarget(''); }} guide={NIOSH_GUIDE} resolve={resolveNiosh} target={voiceTarget || (inGuide ? entry.page : (product || un).replace(/\s*·.*$/, ''))} />;
+  const resolveNiosh = useMemo(() => makeResolveNiosh(api), [api]);
+  const phone = <PocketGuidePhone open={open} onOpenChange={(o) => { setOpen(o); if (!o) setVoiceTarget(''); }} guide={NIOSH_GUIDE} resolve={resolveNiosh} badge={inGuide ? { label: entry.name, page: entry.page } : null} target={voiceTarget || (inGuide ? entry.page : (product || un).replace(/\s*·.*$/, ''))} />;
   if (!product && !un) return open ? phone : null;
   const lel = entry && val(entry.lel), uel = entry && val(entry.uel);
   const flam = lel && lel !== 'NA';
