@@ -70,9 +70,17 @@ export const useLocationShare = (incidentId, active) => {
       if (prev && distM(prev, p) < MIN_MOVE_M && now - prev.t < HEARTBEAT_MS) return;
       lastSent.current = { ...p, t: now };
       if (await send(p) === 'stop') stop(false);
-    }, (err) => { setStatus(err.code === 1 ? 'denied' : 'queued'); if (err.code === 1) { toast.error('Location permission denied', { description: 'Allow location for this site in your phone settings, then try again.' }); stop(false); } },
+    }, (err) => { setStatus(err.code === 1 ? 'denied' : 'queued'); if (err.code === 1) { toast.error('Location permission denied', { description: deniedHelp(), duration: 20000 }); stop(false); } },
     { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
   }, [send, stop]);
+
+  function deniedHelp() {
+    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (!ios) return 'Allow location for this site in your browser settings, then try again.';
+    const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+    if (standalone) return 'iPhone/iPad: Settings → Privacy & Security → Location Services → ON, then find this app in the list and set it to "While Using the App". Reopen the app and tap Share again.';
+    return 'iPhone/iPad: Settings → Privacy & Security → Location Services → ON, and set "Safari Websites" to "While Using the App" (not Never). Then in Safari tap AA → Website Settings → Location → Allow, reload and tap Share again. Private Browsing tabs always deny location.';
+  }
 
   useEffect(() => { if (!active && sharing) stop(true); }, [active, sharing, stop]);
   useEffect(() => { const on = () => sharing && flush(); window.addEventListener('online', on); return () => window.removeEventListener('online', on); }, [sharing, flush]);
