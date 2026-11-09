@@ -25,6 +25,7 @@ export const WildlandMap = ({ incident, act, viewOnly }) => {
   const [base, setBase] = useState('topo');
   const [show, setShow] = useState({ perims: true, hotspots: true, trails: true });
   const [placing, setPlacing] = useState(null);
+  const [ridingAs, setRidingAs] = useState('auto');
   const [locs, setLocs] = useState([]);
   const [feeds, setFeeds] = useState({ perims: null, hotspots: null });
   const active = incident.status === 'active';
@@ -121,6 +122,14 @@ export const WildlandMap = ({ incident, act, viewOnly }) => {
         <OfflineTiles incidentId={incident.id} center={center} />
         <span className="ml-auto flex items-center gap-2">
           {wind && <span className="inline-flex items-center gap-1 rounded-md border border-sky-500/50 bg-sky-950/40 px-2 py-1 text-xs text-sky-200" data-testid="map-wind" title="Arrow shows where the wind is blowing to"><Wind className="h-3.5 w-3.5" /><span style={{ display: 'inline-block', transform: `rotate(${wind.to}deg)` }}>↑</span> {wind.text}</span>}
+          {active && (
+            <select value={ridingAs} onChange={(e) => { setRidingAs(e.target.value); share.setUnit(e.target.value === 'auto' ? undefined : e.target.value === 'me' ? '' : e.target.value); }} title="What my dot is labelled" data-testid="map-riding-as"
+              className="h-8 rounded-md border border-zinc-700 bg-zinc-900 px-2 text-xs text-foreground">
+              <option value="auto">Riding as: today's rig</option>
+              {(incident.units || []).filter(u => u.status !== 'released').map(u => <option key={u.id} value={u.id}>{u.agency ? `${u.agency} ` : ''}{u.name}</option>)}
+              <option value="me">Just my name</option>
+            </select>
+          )}
           {active && (share.sharing
             ? <Button size="sm" onClick={share.stop} className="h-8 bg-emerald-700 hover:bg-emerald-600" data-testid="map-share-stop" data-status={share.status}><span className="mr-2 inline-block h-2 w-2 animate-pulse rounded-full bg-white" /> Sharing{share.status === 'queued' ? ` · ${share.queued} queued` : share.status === 'locating' ? ' · locating…' : ''} <X className="ml-2 h-3.5 w-3.5" /></Button>
             : <Button size="sm" variant="outline" onClick={share.start} className="h-8 border-emerald-500/60 text-emerald-300 hover:bg-emerald-500/10" data-testid="map-share-start"><MapPin className="h-3.5 w-3.5 mr-1" /> Share my location</Button>)}

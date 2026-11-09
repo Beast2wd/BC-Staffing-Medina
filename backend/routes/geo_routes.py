@@ -68,6 +68,7 @@ class Ping(BaseModel):
     heading: Optional[float] = None
     speed: Optional[float] = None
     at: Optional[str] = None  # client timestamp (offline queue replays keep their original time)
+    unit_id: Optional[str] = None  # "riding as" override: a unit on the board, or "" for just my name
 
 
 def crew_unit(inc: dict, user: dict, personnel_id: Optional[str]):
@@ -103,8 +104,13 @@ async def post_location(incident_id: str, p: Ping, user: dict = Depends(get_curr
     point = {"lat": p.lat, "lng": p.lng, "accuracy": p.accuracy, "heading": p.heading, "speed": p.speed, "at": p.at or now_iso()}
     q = add_tenant_to_query({"incident_id": incident_id, "user_id": user["id"]}, user)
     doc = await db.tactical_locations.find_one(q, {"_id": 0}) or {**q, "trail": []}
+    if p.unit_id is not None:  # explicit choice wins over roster lookup ("" = show my name only)
+        picked = next((u for u in inc.get("units", []) if u["id"] == p.unit_id and u.get("status") != "released"), None)
+        unit = {"id": picked["id"], "name": f"{picked.get('agency') + ' ' if picked.get('agency') else ''}{picked['name']}", "group_id": picked.get("group_id")} if picked else None
+    else:
+        unit = crew_unit(inc, user, (me or {}).get("id")) if not doc.get("unit_pinned") else doc.get("unit")
     trail = (doc.get("trail") or []) + [{"lat": p.lat, "lng": p.lng, "at": point["at"]}]
-    doc.update({"name": who(user), "unit": crew_unit(inc, user, (me or {}).get("id")), "last": point, "trail": trail[-TRAIL_MAX:], "sharing": True, "updated_at": now_iso()})
+    doc.update({"name": who(user), "unit": unit, "unit_pinned": doc.get("unit_pinned", False) or p.unit_id is not None, "last": point, "trail": trail[-TRAIL_MAX:], "sharing": True, "updated_at": now_iso()})
     await db.tactical_locations.update_one(q, {"$set": doc}, upsert=True)
     out = loc_public(doc)
     await push(inc, user, {"type": "tactical_location", "location": out})

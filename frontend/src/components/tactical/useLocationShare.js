@@ -23,6 +23,8 @@ export const useLocationShare = (incidentId, active) => {
   const lastSent = useRef(null);
   const wakeRef = useRef(null);
   const flushing = useRef(false);
+  const unitRef = useRef(undefined);  // undefined = let the roster decide; '' = name only; else a unit id
+  const withUnit = (p) => (unitRef.current === undefined ? p : { ...p, unit_id: unitRef.current });
 
   const flush = useCallback(async () => {
     if (flushing.current) return;
@@ -38,7 +40,7 @@ export const useLocationShare = (incidentId, active) => {
   }, [api, incidentId]);
 
   const send = useCallback(async (ping) => {
-    try { await api.post(`/tactical/incidents/${incidentId}/locations`, ping); setStatus('live'); if (localStorage.getItem(QUEUE_KEY(incidentId))) flush(); }
+    try { await api.post(`/tactical/incidents/${incidentId}/locations`, withUnit(ping)); setStatus('live'); if (localStorage.getItem(QUEUE_KEY(incidentId))) flush(); }
     catch (e) {
       if (e?.response?.status === 400) { toast.message('Location sharing stopped', { description: e.response.data?.detail }); return 'stop'; }
       const q = JSON.parse(localStorage.getItem(QUEUE_KEY(incidentId)) || '[]'); q.push(ping);
@@ -77,5 +79,12 @@ export const useLocationShare = (incidentId, active) => {
   useEffect(() => { const re = () => { if (sharing && document.visibilityState === 'visible' && !wakeRef.current) navigator.wakeLock?.request('screen').then(l => { wakeRef.current = l; }).catch(() => {}); }; document.addEventListener('visibilitychange', re); return () => document.removeEventListener('visibilitychange', re); }, [sharing]);
   useEffect(() => () => { if (watchRef.current != null) navigator.geolocation.clearWatch(watchRef.current); wakeRef.current?.release?.(); }, []);
 
-  return { sharing, status, queued, start, stop: () => stop(true) };
+  // "Riding as" — relabel my dot now and for every following ping
+  const setUnit = useCallback((unitId) => {
+    unitRef.current = unitId;
+    const p = lastSent.current;
+    if (sharing && p) send({ lat: p.lat, lng: p.lng, accuracy: p.accuracy, heading: p.heading, speed: p.speed, at: p.at });
+  }, [sharing, send]);
+
+  return { sharing, status, queued, start, stop: () => stop(true), setUnit };
 };

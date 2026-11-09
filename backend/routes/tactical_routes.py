@@ -237,8 +237,14 @@ async def worksheet_units(date: str, user: dict) -> List[dict]:
                 elif pid in vols:
                     crew.append({"id": pid, "name": vols[pid]["name"], "rank": "Vol.", "position": a.get("position_assignments", {}).get(pid)})
             crew.sort(key=lambda c: str(c.get("position") or "Z"))
-            if not seated and idx == 0:
-                crew, crew_source = station_roster(s["id"]), "roster"
+            if not seated:
+                # No riding assignments today: chiefs ride the station's Battalion / command vehicle, everyone else the primary rig
+                chief_rig = next((r for r in rigs if re.match(r"\s*(battalion|bc\b|chief|command|car\b)", r, re.I)), None)
+                is_chief = lambda c: bool(re.search(r"chief", str(c.get("rank") or ""), re.I))  # noqa: E731
+                if chief_rig and rig == chief_rig:
+                    crew, crew_source = [c for c in station_roster(s["id"]) if is_chief(c)], "roster"
+                elif idx == 0:
+                    crew, crew_source = [c for c in station_roster(s["id"]) if not (chief_rig and is_chief(c))], "roster"
             units.append({
                 "id": str(uuid.uuid4()), "name": rig, "station_id": s["id"], "station_number": s.get("station_number"),
                 "battalion": battalions.get(s.get("battalion_id")), "crew": crew, "crew_count": len(crew), "crew_source": crew_source,
