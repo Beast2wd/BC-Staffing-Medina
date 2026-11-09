@@ -37,7 +37,8 @@ export const useIncident = (incidentId) => {
       setIncident(r.data);
       return r.data;
     } catch (e) {
-      toast.error(e?.response?.data?.detail || 'Board update failed');
+      const offline = !navigator.onLine || !e?.response || e.response.status === 503;
+      toast.error(offline ? 'No signal — change not saved' : (e?.response?.data?.detail || 'Board update failed'), offline ? { description: 'The board is read-only until coverage returns. Redo the change then.' } : undefined);
       return null;
     } finally { busyRef.current = false; setBusy(false); }
   }, [api, incidentId]);

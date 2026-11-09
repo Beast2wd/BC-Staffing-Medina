@@ -85,6 +85,7 @@ export const AuthProvider = ({ children }) => {
 
   const logout = useCallback(() => {
     localStorage.removeItem('token');
+    localStorage.removeItem('bc360-user');
     setToken(null);
     setUser(null);
     setMustChangePassword(false);
@@ -101,9 +102,12 @@ export const AuthProvider = ({ children }) => {
         headers: { Authorization: `Bearer ${token}` }
       });
       setUser(response.data);
+      localStorage.setItem('bc360-user', JSON.stringify(response.data));
       setMustChangePassword(response.data.must_change_password || false);
     } catch (error) {
-      logout();
+      // Only a rejected token logs you out; no network (offline on the fireground) keeps the last known session
+      if (error?.response?.status === 401 || error?.response?.status === 403) logout();
+      else { try { const cached = JSON.parse(localStorage.getItem('bc360-user') || 'null'); if (cached) setUser(cached); } catch { /* ignore */ } }
     } finally {
       setLoading(false);
     }

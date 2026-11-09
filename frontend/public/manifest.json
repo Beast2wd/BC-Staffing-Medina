@@ -1,0 +1,14 @@
+{
+  "name": "BC Staffing 360 — Command",
+  "short_name": "BC Staffing",
+  "description": "Fire/EMS staffing, leave and incident command boards",
+  "start_url": "/command/tactical",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
+  "icons": [
+    { "src": "/medina-logo.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

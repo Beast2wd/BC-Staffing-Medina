@@ -9,3 +9,8 @@ root.render(
     <App />
   </React.StrictMode>,
 );
+
+// Offline shell: Command boards keep opening with no signal once visited online (see public/sw.js)
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
