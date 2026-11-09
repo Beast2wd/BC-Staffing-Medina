@@ -21,6 +21,7 @@ from services.brush_worksheet import build_brush_worksheet
 from services.structure_worksheet import build_structure_worksheet
 from services.mvc_worksheet import build_mvc_worksheet
 from services.vehicle_rescue import lookup_vehicle_rescue, cached_sheet
+from services.seat_reconcile import reconcile_open_seats
 
 router = APIRouter(prefix="/tactical", tags=["tactical"])
 
@@ -201,6 +202,7 @@ async def worksheet_units(date: str, user: dict) -> List[dict]:
     stations.sort(key=lambda s: str(s.get("station_number", "")).zfill(4))
     battalions = {b["id"]: b.get("name") for b in await db.battalions.find(scope, {"_id": 0, "id": 1, "name": 1}).to_list(200)}
     assigns = await db.apparatus_assignments.find({**scope, "date": date}, {"_id": 0}).to_list(2000)
+    assigns = await reconcile_open_seats(date, scope, assigns)
     pids = {p for a in assigns for p in a.get("personnel_ids", []) if not p.startswith("pt-")}
     people = {p["id"]: p for p in await db.personnel.find({**scope, "id": {"$in": list(pids)}}, {"_id": 0, "id": 1, "name": 1, "rank": 1}).to_list(5000)}
     vols = {v["id"]: v for v in await db.volunteers.find({**scope, "id": {"$in": list(pids)}}, {"_id": 0, "id": 1, "name": 1}).to_list(2000)}

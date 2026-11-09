@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Navbar } from '../../components/layout/Navbar';
+import { OpenSeatChip } from '../../components/dashboard/OpenSeatChip';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { Button } from '../../components/ui/button';
@@ -19,8 +20,13 @@ import { useDayTrades, offLabel, markTradedOff } from '../../hooks/useDayTrades'
 import { sortByRank } from '../../utils/rankSort';
 
 export const ApparatusPage = () => {
-  const { api, canEdit } = useAuth();
+  const { api, canEdit, user, isAdmin, isBattalionChief } = useAuth();
   const { stations, personnel, fetchAllData, selectedDate, setSelectedDate, selectedBattalion, currentShift, currentShiftDay, goToToday, isToday } = useStaffing();
+  // Lt / Capt may only change seats at their own station; BC and Admin anywhere
+  const myStationIds = useMemo(() => new Set([user?.station_id, personnel.find(p => p.payroll_number === user?.payroll_number)?.station_id].filter(Boolean)), [user, personnel]);
+  const unrestricted = isAdmin || isBattalionChief || !!user?._is_super_admin;
+  const canEditStation = (stationId) => canEdit && (unrestricted || myStationIds.has(stationId));
+  const editableStations = unrestricted ? stations : stations.filter(s => myStationIds.has(s.id));
   const dayTrades = useDayTrades(api, selectedDate);
   const shiftBadgeClass = { A: 'bg-red-500 text-white border-red-500', B: 'bg-green-500 text-white border-green-500', C: 'bg-blue-500 text-white border-blue-500' }[currentShift] || '';
   const [assignments, setAssignments] = useState([]);
@@ -277,6 +283,31 @@ export const ApparatusPage = () => {
     }
   };
 
+  const seatCovering = async (assignment, seat) => {
+    try {
+      const positions = { ...(assignment.position_assignments || {}) };
+      if (seat.position) positions[seat.covering_personnel_id] = seat.position;
+      await api.put(`/apparatus-assignments/${assignment.id}`, {
+        personnel_ids: [...(assignment.personnel_ids || []), seat.covering_personnel_id],
+        position_assignments: positions
+      });
+      toast.success(`${seat.covering_name} seated on ${assignment.apparatus_name}`);
+      fetchAssignments();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to seat the covering member');
+    }
+  };
+
+  const clearOpenSeat = async (assignment, seat) => {
+    try {
+      await api.delete(`/apparatus-assignments/${assignment.id}/open-seats/${seat.personnel_id}`);
+      toast.success(`${assignment.apparatus_name} running without a fill-in for ${seat.name}`);
+      fetchAssignments();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to clear the open seat');
+    }
+  };
+
   const handleRemoveAllPersonnel = async () => {
     if (!removeAssignment) return;
     
@@ -491,7 +522,8 @@ export const ApparatusPage = () => {
             <p className="text-xs text-muted-foreground mt-1" data-testid="carry-over-hint">
               {currentShiftDay === 1
                 ? 'Riding assignments made today carry over to Day 2 of this tour automatically.'
-                : 'Showing Day 1 assignments carried over — move personnel as needed; edits here stay on Day 2 only.'}
+                : 'Showing Day 1 assignments carried over — edits here stay on Day 2 only.'}
+              {' '}Members on approved leave or a trade drop off the rig and the seat is flagged “Needs fill” until an officer seats someone or marks staffing OK.
             </p>
           </div>
           
@@ -516,7 +548,7 @@ export const ApparatusPage = () => {
                           <SelectValue placeholder="Select Station" />
                         </SelectTrigger>
                         <SelectContent>
-                          {stations.map(station => (
+                          {editableStations.map(station => (
                             <SelectItem key={station.id} value={station.id}>
                               Station {station.station_number}
                             </SelectItem>
@@ -648,6 +680,7 @@ export const ApparatusPage = () => {
                   const crew = getStationPersonnel(station.id).filter(p => !p.isTradedOff);
                   const below = station.minimum_staffing && crew.length < station.minimum_staffing;
                   const assignedCount = new Set(stationAssignments.flatMap(a => a.personnel_ids || [])).size;
+                  const openSeatCount = stationAssignments.reduce((n, a) => n + (a.open_seats || []).length, 0);
                   const collapsed = tableCollapsed.has(station.id) && !tableQuery.trim();
                   
                   // Create a map of apparatus to their assignments
@@ -664,6 +697,11 @@ export const ApparatusPage = () => {
                           <span className={`h-2 w-2 rounded-full ${below ? 'bg-red-500' : crew.length ? 'bg-emerald-500' : 'bg-muted-foreground/40'}`} />
                           <span className="font-semibold">Station {station.station_number}</span>
                           <span className="text-xs text-muted-foreground">{stationApparatus.length} apparatus · {assignedCount}/{crew.length} seated</span>
+                          {openSeatCount > 0 && (
+                            <Badge className="text-[10px] bg-amber-500 text-white border-amber-500 hover:bg-amber-500" data-testid={`station-open-seats-${station.id}`}>
+                              {openSeatCount} seat{openSeatCount > 1 ? 's' : ''} to fill
+                            </Badge>
+                          )}
                           <Badge variant="outline" className={`ml-auto text-xs ${below ? 'border-red-500 text-red-500' : ''}`}>{crew.length} / {station.minimum_staffing || '—'}</Badge>
                         </div>
                       </TableCell>
@@ -680,7 +718,7 @@ export const ApparatusPage = () => {
                         <TableCell className="text-xs text-muted-foreground pl-8">{idx === 0 ? '' : ''}</TableCell>
                         <TableCell>{app}</TableCell>
                         <TableCell>
-                          {assignment && assignment.personnel_ids && assignment.personnel_ids.length > 0 ? (
+                          {assignment && ((assignment.personnel_ids || []).length > 0 || (assignment.open_seats || []).length > 0) ? (
                             <div className="flex flex-wrap gap-1">
                               {getPersonnelWithPosition(assignment).map(p => {
                                 const isVol = p.name.startsWith('Vol.');
@@ -703,6 +741,9 @@ export const ApparatusPage = () => {
                                   </span>
                                 );
                               })}
+                              {(assignment.open_seats || []).map(seat => (
+                                <OpenSeatChip key={`open-${seat.personnel_id}`} assignment={assignment} seat={seat} canEdit={canEditStation(station.id)} onSeatCovering={seatCovering} onClear={clearOpenSeat} />
+                              ))}
                             </div>
                           ) : (
                             <span className="text-muted-foreground italic">Not assigned</span>
@@ -710,6 +751,7 @@ export const ApparatusPage = () => {
                         </TableCell>
                         {canEdit && (
                           <TableCell>
+                            {canEditStation(station.id) && (
                             <div className="flex gap-1">
                               <Button 
                                 variant="ghost" 
@@ -733,6 +775,7 @@ export const ApparatusPage = () => {
                                 </Button>
                               )}
                             </div>
+                            )}
                           </TableCell>
                         )}
                       </TableRow>

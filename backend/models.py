@@ -288,6 +288,7 @@ class ApparatusAssignment(BaseModel):
     position_assignments: dict = {}  # personnel_id -> riding_position (A, B, C, D)
     personnel_names: dict = {}  # personnel_id -> display name (enriched by API)
     carried_from: Optional[str] = None  # Day-1 assignment id this Day-2 record mirrors (None once edited independently)
+    open_seats: List[dict] = []  # members who dropped off (leave / trade) — seat flagged to fill until seated or cleared
 
 
 class ApparatusAssignmentCreate(BaseModel):

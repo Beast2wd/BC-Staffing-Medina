@@ -17,6 +17,22 @@ from auth import get_current_user, require_role, get_shift_for_date
 from websocket_manager import manager
 from routes.user_notifications_routes import create_notification_for_personnel
 from tenant_utils import get_tenant_id, add_tenant_to_query, add_tenant_to_doc
+from services.seat_reconcile import reconcile_open_seats
+
+OFFICERS = [UserRole.ADMIN, UserRole.BATTALION_CHIEF, UserRole.CAPTAIN, UserRole.LIEUTENANT]
+
+
+async def assert_station_access(user: dict, station_id: str):
+    """Lt / Capt may only change riding assignments at their own station; BC and Admin anywhere."""
+    if user.get("_is_super_admin") or user.get("role") in (UserRole.ADMIN, UserRole.BATTALION_CHIEF):
+        return
+    mine = {user.get("station_id")} if user.get("station_id") else set()
+    if user.get("payroll_number"):
+        me = await db.personnel.find_one(add_tenant_to_query({"payroll_number": user["payroll_number"]}, user), {"_id": 0, "station_id": 1})
+        if me and me.get("station_id"):
+            mine.add(me["station_id"])
+    if station_id not in mine:
+        raise HTTPException(status_code=403, detail="Company officers can only change riding assignments at their own station")
 
 router = APIRouter(tags=["Staffing"])
 
@@ -193,6 +209,8 @@ async def get_apparatus_assignments(
         query["station_id"] = station_id
     
     assignments = await db.apparatus_assignments.find(query, {"_id": 0}).to_list(500)
+    if date:
+        assignments = await reconcile_open_seats(date, add_tenant_to_query({}, current_user), assignments)
     
     tenant_id = get_tenant_id(current_user)
     
@@ -309,8 +327,9 @@ async def carry_over_to_day2(doc: dict, current_user: dict):
 async def create_apparatus_assignment(
     data: ApparatusAssignmentCreate,
     background_tasks: BackgroundTasks,
-    current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.BATTALION_CHIEF, UserRole.CAPTAIN, UserRole.LIEUTENANT]))
+    current_user: dict = Depends(require_role(OFFICERS))
 ):
+    await assert_station_access(current_user, data.station_id)
     assignment_id = str(uuid.uuid4())
     assignment_doc = {"id": assignment_id, **data.model_dump()}
     assignment_doc = add_tenant_to_doc(assignment_doc, current_user)
@@ -338,7 +357,7 @@ async def update_apparatus_assignment(
     assignment_id: str,
     data: ApparatusAssignmentUpdate,
     background_tasks: BackgroundTasks,
-    current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.BATTALION_CHIEF, UserRole.CAPTAIN, UserRole.LIEUTENANT]))
+    current_user: dict = Depends(require_role(OFFICERS))
 ):
     query = {"id": assignment_id}
     query = add_tenant_to_query(query, current_user)
@@ -351,8 +370,13 @@ async def update_apparatus_assignment(
     
     # Get existing for broadcast context
     existing = await db.apparatus_assignments.find_one(query, {"_id": 0})
-    if existing and existing.get("carried_from"):
+    if not existing:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    await assert_station_access(current_user, existing["station_id"])
+    if existing.get("carried_from"):
         update_data["carried_from"] = None  # Day 2 edited directly: detach from Day 1
+    if "personnel_ids" in update_data and existing.get("open_seats"):
+        update_data["open_seats"] = [s for s in existing["open_seats"] if s["personnel_id"] not in update_data["personnel_ids"]]
     
     result = await db.apparatus_assignments.find_one_and_update(
         query,
@@ -415,13 +439,16 @@ async def update_apparatus_assignment(
 async def delete_apparatus_assignment(
     assignment_id: str,
     background_tasks: BackgroundTasks,
-    current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.BATTALION_CHIEF]))
+    current_user: dict = Depends(require_role(OFFICERS))
 ):
     query = {"id": assignment_id}
     query = add_tenant_to_query(query, current_user)
     
     # Get existing for broadcast context
     existing = await db.apparatus_assignments.find_one(query, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    await assert_station_access(current_user, existing["station_id"])
     
     result = await db.apparatus_assignments.delete_one(query)
     if result.deleted_count == 0:
@@ -452,6 +479,31 @@ async def delete_apparatus_assignment(
         )
     
     return {"message": "Assignment deleted"}
+
+
+@router.delete("/apparatus-assignments/{assignment_id}/open-seats/{personnel_id}")
+async def clear_open_seat(
+    assignment_id: str,
+    personnel_id: str,
+    background_tasks: BackgroundTasks,
+    current_user: dict = Depends(require_role(OFFICERS))
+):
+    """Officer accepts running the rig short: drop the 'needs fill' flag for that seat."""
+    query = add_tenant_to_query({"id": assignment_id}, current_user)
+    existing = await db.apparatus_assignments.find_one(query, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    await assert_station_access(current_user, existing["station_id"])
+    seats = [s for s in (existing.get("open_seats") or []) if s["personnel_id"] != personnel_id]
+    if len(seats) == len(existing.get("open_seats") or []):
+        raise HTTPException(status_code=404, detail="Open seat not found")
+    await db.apparatus_assignments.update_one(query, {"$set": {"open_seats": seats}})
+    background_tasks.add_task(
+        manager.broadcast_apparatus_update, "updated",
+        {"id": assignment_id, "apparatus_name": existing.get("apparatus_name"), "station_id": existing.get("station_id"), "modified_by": current_user.get("name")},
+        existing.get("date"), existing.get("station_id"), get_tenant_id(current_user), current_user.get("name")
+    )
+    return {"ok": True, "open_seats": seats}
 
 
 # ===================== REMARKS ROUTES =====================
