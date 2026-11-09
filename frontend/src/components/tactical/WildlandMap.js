@@ -8,6 +8,8 @@ import { useWebSocket } from '../../contexts/WebSocketContext';
 import { fmtClock } from './tacticalUtils';
 import { useLocationShare } from './useLocationShare';
 import { BASEMAPS, DIVISION_COLORS, MARKERS, crewEl, ensureOverlays, maplibregl, markerEl, parseWind, popupHtml, styleFor } from './mapLayers';
+import { installTileProtocol } from './tileCache';
+import { OfflineTiles } from './OfflineTiles';
 
 const Tog = ({ on, onClick, children, testid, title }) => (
   <button type="button" onClick={onClick} title={title} data-testid={testid} data-on={on ? '1' : '0'} className={`inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs transition-colors ${on ? 'border-orange-400 bg-orange-500/20 text-orange-100' : 'border-zinc-700 text-muted-foreground hover:border-zinc-500'}`}>{children}</button>
@@ -34,6 +36,7 @@ export const WildlandMap = ({ incident, act, viewOnly }) => {
   // --- map boot ---
   useEffect(() => {
     if (!box.current || map.current) return;
+    installTileProtocol();
     const m = new maplibregl.Map({ container: box.current, style: styleFor('topo'), center: center || [-98.5, 39.8], zoom: center ? 13 : 4, attributionControl: { compact: true } });
     m.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'top-right');
     m.addControl(new maplibregl.ScaleControl({ unit: 'imperial' }));
@@ -115,6 +118,7 @@ export const WildlandMap = ({ incident, act, viewOnly }) => {
         <span className="mx-1 h-5 w-px bg-zinc-700" />
         <Tog onClick={recenter} testid="map-recenter" title="Center on the incident"><Crosshair className="h-3.5 w-3.5" /> Incident</Tog>
         <Tog onClick={fitAll} testid="map-fit-crews" title="Fit every crew on screen"><LocateFixed className="h-3.5 w-3.5" /> Crews</Tog>
+        <OfflineTiles incidentId={incident.id} center={center} />
         <span className="ml-auto flex items-center gap-2">
           {wind && <span className="inline-flex items-center gap-1 rounded-md border border-sky-500/50 bg-sky-950/40 px-2 py-1 text-xs text-sky-200" data-testid="map-wind" title="Arrow shows where the wind is blowing to"><Wind className="h-3.5 w-3.5" /><span style={{ display: 'inline-block', transform: `rotate(${wind.to}deg)` }}>↑</span> {wind.text}</span>}
           {active && (share.sharing

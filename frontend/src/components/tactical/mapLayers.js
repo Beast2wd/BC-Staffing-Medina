@@ -15,7 +15,7 @@ export const DIVISION_COLORS = ['#f97316', '#38bdf8', '#a78bfa', '#4ade80', '#f4
 
 export const styleFor = (key) => ({
   version: 8,
-  sources: { base: { type: 'raster', tiles: BASEMAPS[key].tiles, tileSize: 256, attribution: BASEMAPS[key].attribution, maxzoom: 16 } },
+  sources: { base: { type: 'raster', tiles: BASEMAPS[key].tiles.map(t => `cached://${t}`), tileSize: 256, attribution: BASEMAPS[key].attribution, maxzoom: 16 } },
   layers: [{ id: 'base', type: 'raster', source: 'base' }],
 });
 
