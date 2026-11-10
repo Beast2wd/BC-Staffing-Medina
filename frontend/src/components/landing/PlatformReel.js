@@ -13,8 +13,8 @@ export const PlatformReel = () => {
           <p className="text-sm font-semibold uppercase tracking-[0.2em] text-red-500 mb-3" data-testid="reel-eyebrow">Beyond the staffing worksheet</p>
           <h3 className="text-3xl sm:text-4xl font-bold text-white mb-4" data-testid="reel-title">{SPOT.title}</h3>
           <p className="text-lg text-slate-400" data-testid="reel-copy">
-            In addition to the daily staffing worksheet, leave and shift trades, BC Staffing 360 puts a live command board on every tablet —
-            units, assignments, benchmarks and PAR tracked from first-due to overhaul, so Command always knows where every crew is.
+            In addition to the daily staffing worksheet, leave and shift trades, BC Staffing 360 puts a live command board on every tablet.
+            Tracking units, assignments, benchmarks and Personnel Accountability Reports from first due to overhaul, so command always knows where every crew is.
           </p>
         </div>
 
