@@ -36,7 +36,7 @@ def test_checklists_endpoint_and_positions(ctx):
     assert r.status_code == 200, r.text
     h = r.json()["hazmat"]
     assert h["positions"]["hmgs"]["name"] == "Hazmat 1" and h["positions"]["hmgs"]["unit_id"] == u["id"]
-    assert any(e["text"] == "HAZMAT HAZMAT GROUP SUPERVISOR — Hazmat 1 assigned" for e in r.json()["timeline"])
+    assert any(e["text"].startswith("HAZMAT HAZMAT GROUP SUPERVISOR — Hazmat 1 assigned") for e in r.json()["timeline"])
     r = requests.post(f"{API}/api/tactical/incidents/{iid}/hazmat/positions/entry", json={"name": "Capt Perez"}, headers=admin)
     assert r.json()["hazmat"]["positions"]["entry"]["name"] == "Capt Perez"
     assert requests.post(f"{API}/api/tactical/incidents/{iid}/hazmat/positions/bogus", json={"name": "x"}, headers=admin).status_code == 404

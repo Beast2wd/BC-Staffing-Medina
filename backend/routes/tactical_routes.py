@@ -686,8 +686,9 @@ async def set_ics_position(incident_id: str, key: str, data: PositionBody, user:
     return await assign_position(inc, inc.setdefault("ics_positions", {}), key, ICS_POSITIONS[key], data, user)
 
 
-async def assign_position(inc: dict, positions: dict, key: str, label: str, data: PositionBody, user: dict, prefix: str = ""):
-    """Shared by ICS command staff and Hazmat Group positions: unit on the board or a typed name; {} clears; every change is a timeline entry."""
+async def assign_position(inc: dict, positions: dict, key: str, label: str, data: PositionBody, user: dict, prefix: str = "", mirror=None):
+    """Shared by ICS command staff and Hazmat Group positions: unit on the board or a typed name; {} clears; every change is a timeline entry.
+    `mirror(inc, name, unit_id)` lets the caller reflect the holder elsewhere (hazmat → column officer); called with (None, None) on clear."""
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
     prev = positions.get(key)
@@ -704,12 +705,14 @@ async def assign_position(inc: dict, positions: dict, key: str, label: str, data
         if not prev:
             raise HTTPException(status_code=400, detail="Pick a unit or type a name")
         del positions[key]
-        return await save(inc, user, entry("command", f"{prefix}{label.upper()} cleared — was {prev['name']}", who(user)))
+        extra = mirror(inc, None, None) if mirror else ""
+        return await save(inc, user, entry("command", f"{prefix}{label.upper()} cleared — was {prev['name']}{extra or ''}", who(user)))
     if prev and prev.get("name") == name and prev.get("unit_id") == unit_id:
         return public(inc)
     positions[key] = {"name": name, "unit_id": unit_id, "since": now_iso(), "by": who(user)}
     text = f"{prefix}{label.upper()} — {prev['name']} to {name}" if prev else f"{prefix}{label.upper()} — {name} assigned"
-    return await save(inc, user, entry("command", text, who(user)))
+    extra = mirror(inc, name, unit_id) if mirror else ""
+    return await save(inc, user, entry("command", text + (extra or ""), who(user)))
 
 
 # ---------- Hazmat Group organization (FOG-style positions + per-position checklists; wording is ours, Admin-editable) ----------
@@ -753,7 +756,56 @@ async def set_hazmat_position(incident_id: str, key: str, data: PositionBody, us
     if key not in HAZMAT_POSITIONS:
         raise HTTPException(status_code=404, detail="Unknown hazmat position")
     h = hazmat_state(inc)
-    return await assign_position(inc, h.setdefault("positions", {}), key, HAZMAT_POSITIONS[key], data, user, prefix="HAZMAT ")
+    positions = h.setdefault("positions", {})
+    col = hazmat_column(inc, key)
+    prev_holder = dict(positions.get(key) or {})
+
+    def holds_column(p: dict) -> bool:
+        return bool(p) and ((p.get("unit_id") and col.get("supervisor_unit_id") == p["unit_id"]) or (not p.get("unit_id") and col.get("supervisor") == p.get("name")))
+
+    def mirror(inc_, name, unit_id):
+        if not col:
+            return ""
+        if name is None:  # position cleared → drop the column officer only if that holder still sits there
+            if holds_column(prev_holder):
+                col["supervisor_unit_id"], col["supervisor"] = None, None
+                return f"; {col['name']} officer cleared"
+            return ""
+        if key == "entry" and holds_column(positions.get("hmgs") or {}):
+            return ""  # the Group Supervisor keeps the Hazmat Group column; Entry Leader works under them
+        set_column_officer(inc_, col, name, unit_id)
+        return f"; {col['name']} officer"
+
+    return await assign_position(inc, positions, key, HAZMAT_POSITIONS[key], data, user, prefix="HAZMAT ", mirror=mirror)
+
+
+HAZMAT_COLUMN_KEYWORDS = {"hmgs": ("hazmat group", "entry"), "entry": ("entry", "hazmat group"), "backup": ("backup", "rit"), "decon": ("decon",),
+                          "research": ("research", "monitoring", "science"), "access": ("access", "isolation")}
+
+
+def hazmat_column(inc: dict, key: str) -> Optional[dict]:
+    """Board column a Hazmat Group position runs (Decon Leader → Decon column …); Hazmat Safety has no column."""
+    for kw in HAZMAT_COLUMN_KEYWORDS.get(key, ()):
+        g = next((g for g in inc.get("groups", []) if kw in g["name"].lower()), None)
+        if g:
+            return g
+    return None
+
+
+def set_column_officer(inc: dict, g: dict, name: str, unit_id: Optional[str]):
+    """Same rules as Set officer on the column: a board unit moves into the column (chief units stay put); a typed name is shown as-is."""
+    ts = now_iso()
+    if unit_id:
+        u = next(x for x in inc["units"] if x["id"] == unit_id)
+        if u.get("group_id") != g["id"] and not is_chief_unit(u):
+            if u.get("status") == "command":
+                inc["command_unit"] = None
+            clear_officer(inc, u["id"])
+            u.update(group_id=g["id"], status="assigned", assigned_at=ts, arrived_at=u.get("arrived_at") or ts)
+        for other in inc["groups"]:
+            if other.get("supervisor_unit_id") == unit_id and other["id"] != g["id"]:
+                other["supervisor_unit_id"], other["supervisor"] = None, None
+    g["supervisor_unit_id"], g["supervisor"], g["supervisor_since"] = unit_id, name, ts
 
 
 class CheckBody(BaseModel):
