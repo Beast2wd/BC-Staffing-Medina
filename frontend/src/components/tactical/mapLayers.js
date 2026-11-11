@@ -60,4 +60,12 @@ export const markerEl = (m) => {
 };
 
 export const popupHtml = (title, rows) => `<div class="bc-popup"><b>${title}</b>${rows.filter(Boolean).map(r => `<div>${r}</div>`).join('')}</div>`;
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+export const headingTo = ([lng1, lat1], [lng2, lat2]) => {
+  const toRad = (d) => d * Math.PI / 180, dLat = toRad(lat2 - lat1), dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  const mi = 3958.8 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const brg = (Math.atan2(Math.sin(dLng) * Math.cos(toRad(lat2)), Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) - Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLng)) * 180 / Math.PI + 360) % 360;
+  return { mi: mi < 10 ? Math.round(mi * 10) / 10 : Math.round(mi), dir: COMPASS[Math.round(brg / 45) % 8] };
+};
 export { maplibregl };

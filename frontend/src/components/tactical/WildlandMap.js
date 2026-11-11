@@ -7,7 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useWebSocket } from '../../contexts/WebSocketContext';
 import { fmtClock } from './tacticalUtils';
 import { useLocationShare } from './useLocationShare';
-import { BASEMAPS, DIVISION_COLORS, MARKERS, crewEl, ensureOverlays, maplibregl, markerEl, parseWind, popupHtml, styleFor } from './mapLayers';
+import { BASEMAPS, DIVISION_COLORS, MARKERS, crewEl, ensureOverlays, headingTo, maplibregl, markerEl, parseWind, popupHtml, styleFor } from './mapLayers';
 import { installTileProtocol } from './tileCache';
 import { OfflineTiles } from './OfflineTiles';
 
@@ -107,6 +107,30 @@ export const WildlandMap = ({ incident, act, viewOnly }) => {
   const fitAll = () => { const m = map.current; const pts = locs.filter(l => l.sharing !== false).map(l => [l.last.lng, l.last.lat]); if (!m || !pts.length) return; const b = pts.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0])); if (center) b.extend(center); m.fitBounds(b, { padding: 60, maxZoom: 15 }); };
   const live = locs.filter(l => l.sharing !== false && !l.stale).length, stale = locs.filter(l => l.sharing !== false && l.stale).length;
 
+  const heatFeats = feeds.hotspots?.features || [];
+  const nearestHeat = center && heatFeats.length ? heatFeats.map(f => headingTo(center, f.geometry.coordinates)).sort((a, b) => a.mi - b.mi)[0] : null;
+  const fitHeat = () => {
+    const m = map.current; if (!m || !heatFeats.length) return;
+    setShow(s => ({ ...s, hotspots: true }));
+    const b = new maplibregl.LngLatBounds(); if (center) b.extend(center); heatFeats.forEach(f => b.extend(f.geometry.coordinates));
+    m.fitBounds(b, { padding: 60, maxZoom: 13, duration: 800 });
+  };
+  useEffect(() => {
+    const m = map.current; if (!ready || !m) return;
+    const onClick = (e) => {
+      const f = e.features?.[0]; if (!f) return;
+      const p = f.properties, [lng, lat] = f.geometry.coordinates;
+      const d = center ? headingTo(center, [lng, lat]) : null;
+      const hhmm = String(p.time || '').padStart(4, '0');
+      new maplibregl.Popup({ closeButton: false, maxWidth: '240px' }).setLngLat([lng, lat])
+        .setHTML(`<div style="font:12px/1.4 system-ui;color:#111"><b>Satellite heat detection</b><br/>${p.satellite || 'VIIRS'} · ${p.date || ''} ${hhmm.slice(0, 2)}:${hhmm.slice(2)} UTC<br/>Fire power ${Number(p.frp || 0).toFixed(1)} MW · confidence ${p.confidence || '—'}${d ? `<br/>${d.mi} mi ${d.dir} of the incident` : ''}</div>`)
+        .addTo(m);
+    };
+    const enter = () => { m.getCanvas().style.cursor = 'pointer'; }, leave = () => { m.getCanvas().style.cursor = ''; };
+    m.on('click', 'hotspots', onClick); m.on('mouseenter', 'hotspots', enter); m.on('mouseleave', 'hotspots', leave);
+    return () => { m.off('click', 'hotspots', onClick); m.off('mouseenter', 'hotspots', enter); m.off('mouseleave', 'hotspots', leave); };
+  }, [ready, center]);
+
   return (
     <div className="space-y-2" data-testid="wildland-map">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -114,7 +138,8 @@ export const WildlandMap = ({ incident, act, viewOnly }) => {
         <Tog on={base === 'imagery'} onClick={() => swapBase('imagery')} testid="map-base-imagery" title="USGS aerial imagery"><Satellite className="h-3.5 w-3.5" /> {BASEMAPS.imagery.label}</Tog>
         <span className="mx-1 h-5 w-px bg-zinc-700" />
         <Tog on={show.perims} onClick={() => setShow(s => ({ ...s, perims: !s.perims }))} testid="map-layer-perims" title="NIFC current fire perimeters"><Flame className="h-3.5 w-3.5" /> Perimeters{feeds.perims ? ` (${feeds.perims.features.length})` : ''}</Tog>
-        <Tog on={show.hotspots} onClick={() => setShow(s => ({ ...s, hotspots: !s.hotspots }))} testid="map-layer-hotspots" title="NASA FIRMS VIIRS heat detections, last 24 h">🛰 Heat{feeds.hotspots?.available === false ? ' (key needed)' : feeds.hotspots ? ` (${feeds.hotspots.features.length})` : ''}</Tog>
+        <Tog on={show.hotspots} onClick={() => setShow(s => ({ ...s, hotspots: !s.hotspots }))} testid="map-layer-hotspots" title="NASA FIRMS VIIRS heat detections within 75 mi, last 24 h">🛰 Heat{feeds.hotspots?.available === false ? ' (key needed)' : feeds.hotspots ? ` (${feeds.hotspots.features.length}${nearestHeat ? ` · nearest ${nearestHeat.mi} mi ${nearestHeat.dir}` : ''})` : ''}</Tog>
+        {feeds.hotspots?.features?.length > 0 && <Tog onClick={fitHeat} testid="map-fit-heat" title="Zoom out so every heat detection is on screen"><Flame className="h-3.5 w-3.5" /> Zoom to heat</Tog>}
         <Tog on={show.trails} onClick={() => setShow(s => ({ ...s, trails: !s.trails }))} testid="map-layer-trails"><Navigation className="h-3.5 w-3.5" /> Trails</Tog>
         <span className="mx-1 h-5 w-px bg-zinc-700" />
         <Tog onClick={recenter} testid="map-recenter" title="Center on the incident"><Crosshair className="h-3.5 w-3.5" /> Incident</Tog>
@@ -160,7 +185,7 @@ export const WildlandMap = ({ incident, act, viewOnly }) => {
           </div>
         )}
       </div>
-      <p className="text-[11px] text-muted-foreground">Sharing works while this page is open on the phone (screen stays awake). Pings queue without signal and send when coverage returns. Dots turn gray after 2 minutes without a ping.</p>
+      <p className="text-[11px] text-muted-foreground">Sharing works while this page is open on the phone (screen stays awake). Pings queue without signal and send when coverage returns. Dots turn gray after 2 minutes without a ping. Heat = satellite detections within 75 mi of the incident (24 h) — zoom out or tap “Zoom to heat” to see them.</p>
     </div>
   );
 };
