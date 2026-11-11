@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/ui/button';
-import { Shield, Users, Calendar, BarChart3, Clock, Bell, ArrowRight, ChevronRight, Building2, LogOut, Settings } from 'lucide-react';
+import { Shield, Users, Calendar, BarChart3, Clock, Bell, ArrowRight, ChevronRight, Building2, LogOut, Settings, ClipboardList } from 'lucide-react';
 import TenantSwitcher from '../components/dev/TenantSwitcher';
 import { clearManualSubdomain } from '../utils/tenantUtils';
 import VideoIntro from '../components/VideoIntro';
@@ -114,6 +114,11 @@ export const LandingPage = () => {
       icon: <Users className="h-8 w-8" />,
       title: "Staffing Management",
       description: "Track personnel assignments, shifts, and station coverage with real-time updates."
+    },
+    {
+      icon: <ClipboardList className="h-8 w-8" />,
+      title: "Command Tactical Worksheets",
+      description: "Digital, real-time, state-of-the-art command tactical worksheets for structure fire, hazmat, wildland and vehicle rescue — with PAR and ICS forms on every tablet."
     },
     {
       icon: <Clock className="h-8 w-8" />,
