@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useBranding } from '../../context/BrandingContext';
+import { useFeatures, featureForPath } from '../../context/FeaturesContext';
 import { Button } from '../ui/button';
 import {
   DropdownMenu,
@@ -67,6 +68,8 @@ const NavLink = ({ to, children, active, disabled, primaryColor }) => (
 
 export const Navbar = () => {
   const { user, logout, isAdmin, isFirefighter, isVolunteer, isPartTime, isEngineer, isViewOnly, isSuperAdmin, tenant, api } = useAuth();
+  const { has } = useFeatures();
+  const on = (path) => has(featureForPath(path));
   const [userStation, setUserStation] = useState(null);
 
   useEffect(() => {
@@ -146,80 +149,104 @@ export const Navbar = () => {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="w-56">
+                {on('/battalion-chief/apparatus') && (
                 <DropdownMenuItem asChild>
                   <Link to="/battalion-chief/apparatus" className="flex items-center gap-2" data-testid="nav-apparatus">
                     <Truck className="h-4 w-4" /> Apparatus Assignments
                   </Link>
                 </DropdownMenuItem>
+                )}
                 <DropdownMenuItem asChild>
                   <Link to="/battalion-chief/leave" className="flex items-center gap-2" data-testid="nav-leave-management">
                     <Calendar className="h-4 w-4" /> Leave Management
                   </Link>
                 </DropdownMenuItem>
                 {/* Deployments Submenu - moved from Personnel */}
+                {on('/personnel/deployment-tracker') && (
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger className="flex items-center gap-2">
                     <Plane className="h-4 w-4" /> Deployments
                   </DropdownMenuSubTrigger>
                   <DropdownMenuPortal>
                     <DropdownMenuSubContent className="w-48">
+                      {on('/personnel/deployment-tracker/roster') && (
                       <DropdownMenuItem asChild>
                         <Link to="/personnel/deployment-tracker/roster" className="flex items-center gap-2" data-testid="nav-deploy-roster">
                           <Users className="h-4 w-4" /> TIFMAS & EMTF Roster
                         </Link>
                       </DropdownMenuItem>
+                      )}
+                      {on('/personnel/deployment-tracker/tifmas-rank') && (
                       <DropdownMenuItem asChild>
                         <Link to="/personnel/deployment-tracker/tifmas-rank" className="flex items-center gap-2" data-testid="nav-tifmas-rank">
                           <Flame className="h-4 w-4 text-orange-500" /> TIFMAS
                         </Link>
                       </DropdownMenuItem>
+                      )}
+                      {on('/personnel/deployment-tracker/emtf-rank') && (
                       <DropdownMenuItem asChild>
                         <Link to="/personnel/deployment-tracker/emtf-rank" className="flex items-center gap-2" data-testid="nav-emtf-rank">
                           <Ambulance className="h-4 w-4 text-blue-500" /> EMTF
                         </Link>
                       </DropdownMenuItem>
+                      )}
                       <DropdownMenuSeparator />
+                      {on('/personnel/deployment-tracker/tifmas-log') && (
                       <DropdownMenuItem asChild>
                         <Link to="/personnel/deployment-tracker/tifmas-log" className="flex items-center gap-2" data-testid="nav-tifmas-log">
                           <Flame className="h-4 w-4 text-orange-500" /> TIFMAS Deployment Log
                         </Link>
                       </DropdownMenuItem>
+                      )}
+                      {on('/personnel/deployment-tracker/emtf-log') && (
                       <DropdownMenuItem asChild>
                         <Link to="/personnel/deployment-tracker/emtf-log" className="flex items-center gap-2" data-testid="nav-emtf-log">
                           <Ambulance className="h-4 w-4 text-blue-500" /> EMTF Deployment Log
                         </Link>
                       </DropdownMenuItem>
+                      )}
                       <DropdownMenuSeparator />
+                      {on('/personnel/deployment-tracker/history') && (
                       <DropdownMenuItem asChild>
                         <Link to="/personnel/deployment-tracker/history" className="flex items-center gap-2" data-testid="nav-deploy-history">
                           <History className="h-4 w-4" /> Deployment History
                         </Link>
                       </DropdownMenuItem>
+                      )}
                     </DropdownMenuSubContent>
                   </DropdownMenuPortal>
                 </DropdownMenuSub>
+                )}
                 <DropdownMenuSeparator />
+                {on('/battalion-chief/overtime') && (
                 <DropdownMenuItem asChild>
                   <Link to="/battalion-chief/overtime" className="flex items-center gap-2" data-testid="nav-overtime">
                     <Clock className="h-4 w-4" /> Overtime Availability
                   </Link>
                 </DropdownMenuItem>
+                )}
+                {on('/battalion-chief/part-time') && (
                 <DropdownMenuItem asChild>
                   <Link to="/battalion-chief/part-time" className="flex items-center gap-2" data-testid="nav-part-time-bc">
                     <Clock className="h-4 w-4" /> Part-Time Availability
                   </Link>
                 </DropdownMenuItem>
+                )}
+                {on('/battalion-chief/volunteer') && (
                 <DropdownMenuItem asChild>
                   <Link to="/battalion-chief/volunteer" className="flex items-center gap-2" data-testid="nav-volunteer">
                     <Hand className="h-4 w-4" /> Volunteer Scheduled
                   </Link>
                 </DropdownMenuItem>
+                )}
                 <DropdownMenuSeparator />
+                {on('/battalion-chief/leave-calendar') && (
                 <DropdownMenuItem asChild>
                   <Link to="/battalion-chief/leave-calendar" className="flex items-center gap-2" data-testid="nav-leave-calendar">
                     <Calendar className="h-4 w-4" /> Leave Calendar
                   </Link>
                 </DropdownMenuItem>
+                )}
                 <DropdownMenuItem asChild>
                   <Link to="/battalion-chief/leave-balances" className="flex items-center gap-2" data-testid="nav-leave-balances">
                     <TrendingUp className="h-4 w-4" /> Leave Balances
@@ -247,26 +274,32 @@ export const Navbar = () => {
                     <ClipboardList className="h-4 w-4" /> Day of Staffing
                   </Link>
                 </DropdownMenuItem>
+                {on('/deputy-chief/fill-ins') && (
                 <DropdownMenuItem asChild>
                   <Link to="/deputy-chief/fill-ins" className="flex items-center gap-2" data-testid="nav-fill-ins">
                     <ArrowRightLeft className="h-4 w-4" /> Fill-Ins / Details
                   </Link>
                 </DropdownMenuItem>
+                )}
+                {on('/deputy-chief/calendar-view') && (
                 <DropdownMenuItem asChild>
                   <Link to="/deputy-chief/calendar-view" className="flex items-center gap-2" data-testid="nav-calendar-view">
                     <Calendar className="h-4 w-4" /> Calendar View
                   </Link>
                 </DropdownMenuItem>
+                )}
                 <DropdownMenuItem asChild>
                   <Link to="/deputy-chief/all-battalions" className="flex items-center gap-2" data-testid="nav-all-battalions">
                     <Building2 className="h-4 w-4" /> All Battalions
                   </Link>
                 </DropdownMenuItem>
+                {on('/deputy-chief/tour-projections') && (
                 <DropdownMenuItem asChild>
                   <Link to="/deputy-chief/tour-projections" className="flex items-center gap-2" data-testid="nav-tour-projections">
                     <CalendarRange className="h-4 w-4" /> Tour Projections
                   </Link>
                 </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -283,52 +316,64 @@ export const Navbar = () => {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-56">
-              {!isVolunteer && (
+              {!isVolunteer && on('/overtime') && (
                 <DropdownMenuItem asChild>
                   <Link to="/overtime" className="flex items-center gap-2" data-testid="nav-overtime-personnel">
                     <Clock className="h-4 w-4" /> Overtime
                   </Link>
                 </DropdownMenuItem>
               )}
+              {on('/part-time') && (
               <DropdownMenuItem asChild>
                 <Link to="/part-time" className="flex items-center gap-2" data-testid="nav-part-time-personnel">
                   <Clock className="h-4 w-4" /> Part-Time
                 </Link>
               </DropdownMenuItem>
+              )}
+              {on('/volunteer') && (
               <DropdownMenuItem asChild>
                 <Link to="/volunteer" className="flex items-center gap-2" data-testid="nav-volunteer-personnel">
                   <Hand className="h-4 w-4" /> Volunteer
                 </Link>
               </DropdownMenuItem>
+              )}
               <DropdownMenuItem asChild>
                 <Link to="/personnel/leave-request" className="flex items-center gap-2" data-testid="nav-leave-request">
                   <CalendarRange className="h-4 w-4" /> Leave Request
                 </Link>
               </DropdownMenuItem>
+              {on('/personnel/shift-trade') && (
               <DropdownMenuItem asChild>
                 <Link to="/personnel/shift-trade" className="flex items-center gap-2" data-testid="nav-shift-trade">
                   <ArrowRightLeft className="h-4 w-4" /> Shift Trade
                 </Link>
               </DropdownMenuItem>
+              )}
+              {on('/personnel/ics-forms') && (
               <DropdownMenuItem asChild>
                 <Link to="/personnel/ics-forms" className="flex items-center gap-2" data-testid="nav-ics-forms">
                   <FileText className="h-4 w-4" /> ICS Forms
                 </Link>
               </DropdownMenuItem>
+              )}
+              {on('/personnel/my-ics-forms') && (
               <DropdownMenuItem asChild>
                 <Link to="/personnel/my-ics-forms" className="flex items-center gap-2" data-testid="nav-my-ics-forms">
                   <FileText className="h-4 w-4" /> My ICS Forms
                 </Link>
               </DropdownMenuItem>
+              )}
+              {on('/personnel/shared-ics-forms') && (
               <DropdownMenuItem asChild>
                 <Link to="/personnel/shared-ics-forms" className="flex items-center gap-2" data-testid="nav-shared-ics-forms">
                   <FileText className="h-4 w-4" /> Shared ICS Forms
                 </Link>
               </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
 
-          {canAccessFullMenu && (
+          {canAccessFullMenu && on('/reports') && (
             <NavLink to="/reports" active={isActive('/reports')} primaryColor={primaryColor}>
               Reports
             </NavLink>
@@ -362,27 +407,33 @@ export const Navbar = () => {
                     <Users className="h-4 w-4" /> User Management
                   </Link>
                 </DropdownMenuItem>
+                {on('/tools/part-time') && (
                 <DropdownMenuItem asChild>
                   <Link to="/tools/part-time" className="flex items-center gap-2" data-testid="nav-part-time-mgmt">
                     <Clock className="h-4 w-4" /> Part-Time Management
                   </Link>
                 </DropdownMenuItem>
+                )}
+                {on('/tools/volunteers') && (
                 <DropdownMenuItem asChild>
                   <Link to="/tools/volunteers" className="flex items-center gap-2" data-testid="nav-volunteer-mgmt">
                     <UserPlus className="h-4 w-4" /> Volunteer Management
                   </Link>
                 </DropdownMenuItem>
+                )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
                   <Link to="/tools/branding" className="flex items-center gap-2" data-testid="nav-branding">
                     <Palette className="h-4 w-4" /> Branding Settings
                   </Link>
                 </DropdownMenuItem>
+                {on('/voice-feedback') && (
                 <DropdownMenuItem asChild>
                   <Link to="/voice-feedback" className="flex items-center gap-2" data-testid="nav-voice-feedback">
                     <Mic className="h-4 w-4" /> Voice Feedback
                   </Link>
                 </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -507,44 +558,66 @@ export const Navbar = () => {
             {canAccessFullMenu && (
               <>
                 <div className="px-4 py-2 text-xs font-bold uppercase text-muted-foreground mt-2 border-t pt-3">Battalion Chief</div>
+                {on('/battalion-chief/apparatus') && (
                 <Link to="/battalion-chief/apparatus" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <Truck className="h-4 w-4 inline mr-2" /> Apparatus Assignments
                 </Link>
+                )}
                 <Link to="/battalion-chief/leave" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-leave-management" onClick={() => setMobileMenuOpen(false)}>
                   <Calendar className="h-4 w-4 inline mr-2" /> Leave Management
                 </Link>
                 {/* Deployments sub-section under BC */}
                 <div className="pl-4 py-1 text-xs text-muted-foreground">Deployments</div>
+                {on('/personnel/deployment-tracker/roster') && (
                 <Link to="/personnel/deployment-tracker/roster" className="px-4 py-2 hover:bg-muted rounded-md pl-8" onClick={() => setMobileMenuOpen(false)}>
                   <Users className="h-4 w-4 inline mr-2" /> TIFMAS & EMTF Roster
                 </Link>
+                )}
+                {on('/personnel/deployment-tracker/tifmas-rank') && (
                 <Link to="/personnel/deployment-tracker/tifmas-rank" className="px-4 py-2 hover:bg-muted rounded-md pl-8" onClick={() => setMobileMenuOpen(false)}>
                   <Flame className="h-4 w-4 inline mr-2 text-orange-500" /> TIFMAS
                 </Link>
+                )}
+                {on('/personnel/deployment-tracker/emtf-rank') && (
                 <Link to="/personnel/deployment-tracker/emtf-rank" className="px-4 py-2 hover:bg-muted rounded-md pl-8" onClick={() => setMobileMenuOpen(false)}>
                   <Ambulance className="h-4 w-4 inline mr-2 text-blue-500" /> EMTF
                 </Link>
+                )}
+                {on('/personnel/deployment-tracker/tifmas-log') && (
                 <Link to="/personnel/deployment-tracker/tifmas-log" className="px-4 py-2 hover:bg-muted rounded-md pl-8" onClick={() => setMobileMenuOpen(false)}>
                   <Flame className="h-4 w-4 inline mr-2 text-orange-500" /> TIFMAS Deployment Log
                 </Link>
+                )}
+                {on('/personnel/deployment-tracker/emtf-log') && (
                 <Link to="/personnel/deployment-tracker/emtf-log" className="px-4 py-2 hover:bg-muted rounded-md pl-8" onClick={() => setMobileMenuOpen(false)}>
                   <Ambulance className="h-4 w-4 inline mr-2 text-blue-500" /> EMTF Deployment Log
                 </Link>
+                )}
+                {on('/personnel/deployment-tracker/history') && (
                 <Link to="/personnel/deployment-tracker/history" className="px-4 py-2 hover:bg-muted rounded-md pl-8" onClick={() => setMobileMenuOpen(false)}>
                   <History className="h-4 w-4 inline mr-2" /> Deployment History
                 </Link>
+                )}
+                {on('/battalion-chief/overtime') && (
                 <Link to="/battalion-chief/overtime" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <Clock className="h-4 w-4 inline mr-2" /> Overtime Availability
                 </Link>
+                )}
+                {on('/battalion-chief/part-time') && (
                 <Link to="/battalion-chief/part-time" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <UserPlus className="h-4 w-4 inline mr-2" /> Part-Time Availability
                 </Link>
+                )}
+                {on('/battalion-chief/volunteer') && (
                 <Link to="/battalion-chief/volunteer" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <Hand className="h-4 w-4 inline mr-2" /> Volunteer Scheduled
                 </Link>
+                )}
+                {on('/battalion-chief/leave-calendar') && (
                 <Link to="/battalion-chief/leave-calendar" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <Calendar className="h-4 w-4 inline mr-2" /> Leave Calendar
                 </Link>
+                )}
                 <Link to="/battalion-chief/leave-balances" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <TrendingUp className="h-4 w-4 inline mr-2" /> Leave Balances
                 </Link>
@@ -558,58 +631,78 @@ export const Navbar = () => {
                 <Link to="/deputy-chief/day-of-staffing" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <ClipboardList className="h-4 w-4 inline mr-2" /> Day of Staffing
                 </Link>
+                {on('/deputy-chief/fill-ins') && (
                 <Link to="/deputy-chief/fill-ins" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-fill-ins" onClick={() => setMobileMenuOpen(false)}>
                   <ArrowRightLeft className="h-4 w-4 inline mr-2" /> Fill-Ins / Details
                 </Link>
+                )}
+                {on('/deputy-chief/calendar-view') && (
                 <Link to="/deputy-chief/calendar-view" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <Calendar className="h-4 w-4 inline mr-2" /> Calendar View
                 </Link>
+                )}
                 <Link to="/deputy-chief/all-battalions" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <Building2 className="h-4 w-4 inline mr-2" /> All Battalions
                 </Link>
+                {on('/deputy-chief/tour-projections') && (
                 <Link to="/deputy-chief/tour-projections" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <CalendarRange className="h-4 w-4 inline mr-2" /> Tour Projections
                 </Link>
+                )}
               </>
             )}
             
             {/* Personnel Section */}
             <div className="px-4 py-2 text-xs font-bold uppercase text-muted-foreground mt-2 border-t pt-3">Personnel</div>
-            {!isVolunteer && (
+            {!isVolunteer && on('/overtime') && (
               <Link to="/overtime" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-overtime" onClick={() => setMobileMenuOpen(false)}>
                 <Clock className="h-4 w-4 inline mr-2" /> Overtime
               </Link>
             )}
+            {on('/part-time') && (
             <Link to="/part-time" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-part-time" onClick={() => setMobileMenuOpen(false)}>
               <Clock className="h-4 w-4 inline mr-2" /> Part-Time
             </Link>
+            )}
+            {on('/volunteer') && (
             <Link to="/volunteer" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-volunteer" onClick={() => setMobileMenuOpen(false)}>
               <Hand className="h-4 w-4 inline mr-2" /> Volunteer
             </Link>
+            )}
 
             <Link to="/personnel/leave-request" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-leave-request" onClick={() => setMobileMenuOpen(false)}>
               <CalendarRange className="h-4 w-4 inline mr-2" /> Leave Request
             </Link>
+            {on('/personnel/shift-trade') && (
             <Link to="/personnel/shift-trade" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-shift-trade" onClick={() => setMobileMenuOpen(false)}>
               <ArrowRightLeft className="h-4 w-4 inline mr-2" /> Shift Trade
             </Link>
+            )}
+            {on('/personnel/ics-forms') && (
             <Link to="/personnel/ics-forms" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-ics-forms" onClick={() => setMobileMenuOpen(false)}>
               <FileText className="h-4 w-4 inline mr-2" /> ICS Forms
             </Link>
+            )}
+            {on('/personnel/my-ics-forms') && (
             <Link to="/personnel/my-ics-forms" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-my-ics-forms" onClick={() => setMobileMenuOpen(false)}>
               <FileText className="h-4 w-4 inline mr-2" /> My ICS Forms
             </Link>
+            )}
+            {on('/personnel/shared-ics-forms') && (
             <Link to="/personnel/shared-ics-forms" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-shared-ics-forms" onClick={() => setMobileMenuOpen(false)}>
               <FileText className="h-4 w-4 inline mr-2" /> Shared ICS Forms
             </Link>
+            )}
             
             {/* Reports */}
             {canAccessFullMenu && (
               <>
                 <div className="px-4 py-2 text-xs font-bold uppercase text-muted-foreground mt-2 border-t pt-3">Reports & Logs</div>
+                {on('/reports') && (
                 <Link to="/reports" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <FileText className="h-4 w-4 inline mr-2" /> Reports
                 </Link>
+                )}
                 <Link to="/change-log" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <History className="h-4 w-4 inline mr-2" /> Change Log
                 </Link>
@@ -629,18 +722,24 @@ export const Navbar = () => {
                 <Link to="/tools/users" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <Users className="h-4 w-4 inline mr-2" /> User Management
                 </Link>
+                {on('/tools/part-time') && (
                 <Link to="/tools/part-time" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <UserPlus className="h-4 w-4 inline mr-2" /> Part-Time Management
                 </Link>
+                )}
+                {on('/tools/volunteers') && (
                 <Link to="/tools/volunteers" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <Hand className="h-4 w-4 inline mr-2" /> Volunteer Management
                 </Link>
+                )}
                 <Link to="/tools/branding" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <Palette className="h-4 w-4 inline mr-2" /> Branding Settings
                 </Link>
+                {on('/voice-feedback') && (
                 <Link to="/voice-feedback" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <Mic className="h-4 w-4 inline mr-2" /> Voice Feedback
                 </Link>
+                )}
               </>
             )}
             

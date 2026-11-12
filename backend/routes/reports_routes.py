@@ -11,9 +11,10 @@ import os
 from database import db
 from models import UserRole
 from auth import get_current_user, require_role, get_shift_for_date
+from features import feature_gate
 from tenant_utils import get_tenant_id, add_tenant_to_query, add_tenant_to_doc
 
-router = APIRouter(prefix="/reports", tags=["Reports"])
+router = APIRouter(prefix="/reports", tags=["Reports"], dependencies=[Depends(feature_gate("reports"))])
 
 
 @router.get("/daily-summary")

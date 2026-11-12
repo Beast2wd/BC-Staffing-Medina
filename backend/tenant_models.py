@@ -2,7 +2,7 @@
 Multi-tenant SaaS Configuration and Utilities
 """
 from pydantic import BaseModel, Field, ConfigDict
-from typing import Optional, List
+from typing import Optional, List, Dict
 from datetime import datetime, timezone
 from enum import Enum
 import uuid
@@ -59,6 +59,8 @@ class TenantSettings(BaseModel):
         "Lieutenant", "Engineer", "Firefighter", "Firefighter/Paramedic", "Firefighter/EMT"
     ]
     apparatus_types: List[str] = ["Engine", "Medic", "Ladder", "Rescue", "Battalion Chief", "Brush", "Tanker"]
+    # Feature switches (see features.FEATURE_CATALOG); missing keys default to ON
+    features: Dict[str, bool] = {}
 
 
 class TenantBrandingUpdate(BaseModel):

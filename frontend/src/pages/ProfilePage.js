@@ -11,6 +11,7 @@ import { BenefitTime } from '../components/profile/BenefitTime';
 import { AssignmentCard, ServiceCard, UpcomingCard, OvertimeCard } from '../components/profile/ProfileCards';
 import { LeaveRequestDialog, TradeRequestDialog } from '../components/profile/RequestDialogs';
 import { MyRequests } from '../components/profile/MyRequests';
+import { useFeatures } from '../context/FeaturesContext';
 
 const Section = ({ icon: Icon, title, children, testid, action }) => (
   <Card data-testid={testid}><CardHeader className="pb-3"><CardTitle className="flex flex-wrap items-center justify-between gap-2 font-heading text-base uppercase tracking-wide md:text-lg"><span className="flex items-center gap-2"><Icon className="h-5 w-5 text-primary" />{title}</span>{action}</CardTitle></CardHeader><CardContent>{children}</CardContent></Card>
@@ -18,6 +19,7 @@ const Section = ({ icon: Icon, title, children, testid, action }) => (
 
 export const ProfilePage = () => {
   const { api } = useAuth();
+  const { has } = useFeatures();
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState(null);
   const [dialog, setDialog] = useState(null);
@@ -52,14 +54,14 @@ export const ProfilePage = () => {
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" onClick={downloadPdf} data-testid="profile-download-pdf"><FileDown className="mr-2 h-4 w-4" /> Download PDF summary</Button>
               {linked && <Button onClick={() => { setEditLeave(null); setDialog('leave'); }} data-testid="profile-request-leave"><CalendarPlus className="mr-2 h-4 w-4" /> Request time off</Button>}
-              {linked && <Button variant="secondary" onClick={() => { setEditTrade(null); setDialog('trade'); }} data-testid="profile-request-trade"><ArrowRightLeft className="mr-2 h-4 w-4" /> Request shift trade</Button>}
+              {linked && has('shift_trades') && <Button variant="secondary" onClick={() => { setEditTrade(null); setDialog('trade'); }} data-testid="profile-request-trade"><ArrowRightLeft className="mr-2 h-4 w-4" /> Request shift trade</Button>}
             </div>
             <MyRequests profile={profile} api={api} reload={load} onEdit={openEdit} onEditLeave={openEditLeave} />
             <Section icon={Palmtree} title="Benefit time" testid="profile-section-benefit" action={linked && <Button size="sm" variant="outline" onClick={() => { setEditLeave(null); setDialog('leave'); }} data-testid="benefit-request-leave"><CalendarPlus className="mr-1 h-4 w-4" /> Request time off</Button>}><BenefitTime balances={profile.balances} /></Section>
             <div className="grid gap-5 lg:grid-cols-2">
               <Section icon={Truck} title="Assignment" testid="profile-section-assignment"><AssignmentCard assignment={profile.assignment} /></Section>
               <Section icon={Award} title="Service" testid="profile-section-service"><ServiceCard service={profile.service} /></Section>
-              <Section icon={CalendarClock} title="Upcoming" testid="profile-section-upcoming" action={linked && <Button size="sm" variant="outline" onClick={() => { setEditTrade(null); setDialog('trade'); }} data-testid="upcoming-request-trade"><ArrowRightLeft className="mr-1 h-4 w-4" /> Trade a shift</Button>}><UpcomingCard upcoming={profile.upcoming} onReopenTrade={openEdit} /></Section>
+              <Section icon={CalendarClock} title="Upcoming" testid="profile-section-upcoming" action={linked && has('shift_trades') && <Button size="sm" variant="outline" onClick={() => { setEditTrade(null); setDialog('trade'); }} data-testid="upcoming-request-trade"><ArrowRightLeft className="mr-1 h-4 w-4" /> Trade a shift</Button>}><UpcomingCard upcoming={profile.upcoming} onReopenTrade={openEdit} /></Section>
               <Section icon={Clock} title="Overtime" testid="profile-section-overtime"><OvertimeCard overtime={profile.overtime} /></Section>
               {profile.payback && <Section icon={Scale} title="Trade payback" testid="profile-section-payback"><PaybackCard payback={profile.payback} /></Section>}
             </div>

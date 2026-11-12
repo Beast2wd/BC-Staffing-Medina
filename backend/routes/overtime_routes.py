@@ -13,6 +13,7 @@ from models import (
     LeaveRecord, LeaveRecordCreate
 )
 from auth import get_current_user, require_role
+from features import feature_gate
 from websocket_manager import manager
 from services.min_staffing_service import check_min_staffing
 from routes.user_notifications_routes import create_notification_for_personnel
@@ -94,7 +95,7 @@ async def get_overtime_records(
     return records
 
 
-@router.post("/overtime", response_model=OvertimeRecord)
+@router.post("/overtime", response_model=OvertimeRecord, dependencies=[Depends(feature_gate("overtime"))])
 async def create_overtime_record(
     data: OvertimeRecordCreate,
     background_tasks: BackgroundTasks,
@@ -189,7 +190,7 @@ async def remove_duplicate_overtime(
     return {"removed": len(to_delete), "groups_affected": sum(1 for g in groups.values() if len(g) > 1)}
 
 
-@router.put("/overtime/{record_id}", response_model=OvertimeRecord)
+@router.put("/overtime/{record_id}", response_model=OvertimeRecord, dependencies=[Depends(feature_gate("overtime"))])
 async def update_overtime_record(
     record_id: str,
     data: OvertimeRecordCreate,
@@ -372,7 +373,7 @@ class RecordFmlaIn(BaseModel):
     fmla: bool
 
 
-@router.put("/leave-records/{record_id}/fmla")
+@router.put("/leave-records/{record_id}/fmla", dependencies=[Depends(feature_gate("fmla"))])
 async def set_leave_record_fmla(record_id: str, body: RecordFmlaIn, current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.BATTALION_CHIEF, UserRole.CAPTAIN, UserRole.LIEUTENANT]))):
     """FMLA? on a leave record (sick / vacation / holiday / maternity): moves it to FMLA (-) on the worksheet, out of the max-off count. Live and retroactive."""
     rec = await db.leave_records.find_one(add_tenant_to_query({"id": record_id}, current_user), {"_id": 0})

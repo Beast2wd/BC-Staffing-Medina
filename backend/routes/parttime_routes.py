@@ -12,9 +12,10 @@ from models import (
     PartTimeAvailability, PartTimeAvailabilityCreate, PartTimeAvailabilityUpdate
 )
 from auth import get_current_user, require_role, hash_password
+from features import feature_gate
 from tenant_utils import get_tenant_id, add_tenant_to_query, add_tenant_to_doc
 
-router = APIRouter(tags=["Part-Time"])
+router = APIRouter(tags=["Part-Time"], dependencies=[Depends(feature_gate("part_time", writes_only=True))])
 
 
 # ===================== PART-TIME EMPLOYEE ROUTES =====================

@@ -2,14 +2,16 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Checkbox } from '../ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
+import { useFeatures } from '../../context/FeaturesContext';
 
 const PAY = [['sick', 'Sick time'], ['vacation', 'Vacation time'], ['holiday', 'Holiday time'], ['unpaid', 'Unpaid leave']];
 export const paySourceLabel = (v) => (PAY.find(([k]) => k === v) || [])[1] || v;
 
 // Sick / maternity: "FMLA offered to member" — member ticks while pending, officer any time before denial.
 export const FmlaToggle = ({ r, api, canEdit, onDone }) => {
+  const { has } = useFeatures();
   const [busy, setBusy] = useState(false);
-  if (r.type !== 'leave' || !['sick', 'maternity'].includes(r.leave_type) || ['denied', 'cancelled'].includes(r.status)) return null;
+  if (!has('fmla') || r.type !== 'leave' || !['sick', 'maternity'].includes(r.leave_type) || ['denied', 'cancelled'].includes(r.status)) return null;
   const change = async (v) => {
     setBusy(true);
     try { await api.post(`/requests/${r.id}/fmla`, { fmla_offered: !!v }); toast.success(v ? 'Marked: FMLA offered' : 'FMLA mark removed'); onDone?.(); }
@@ -25,8 +27,9 @@ export const FmlaToggle = ({ r, api, canEdit, onDone }) => {
 
 // Officer-only "FMLA?" on sick / vacation / holiday / maternity: moves the member to FMLA (-) on the worksheet (live, retroactive) and out of the max-off count.
 export const FmlaUsedToggle = ({ r, api, canEdit, onDone }) => {
+  const { has } = useFeatures();
   const [busy, setBusy] = useState(false);
-  if (r.type !== 'leave' || !['sick', 'vacation', 'holiday', 'maternity'].includes(r.leave_type) || !['pending', 'approved'].includes(r.status)) return null;
+  if (!has('fmla') || r.type !== 'leave' || !['sick', 'vacation', 'holiday', 'maternity'].includes(r.leave_type) || !['pending', 'approved'].includes(r.status)) return null;
   const change = async (v) => {
     setBusy(true);
     try { await api.post(`/requests/${r.id}/fmla-used`, { fmla: !!v }); toast.success(v ? 'Designated FMLA — worksheet updated' : 'FMLA designation removed'); onDone?.(); }

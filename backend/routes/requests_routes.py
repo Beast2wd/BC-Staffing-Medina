@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from auth import get_current_user, require_role
+from features import feature_gate, feature_on, require_feature
 from database import db
 from models import UserRole, LeaveRecordCreate
 from routes.overtime_routes import create_leave_record, delete_leave_record
@@ -323,10 +324,16 @@ async def check_pay_source_balance(pid: str, src: str, hours: float, user: dict)
         raise HTTPException(status_code=400, detail=f"Not enough {src} time: {balance:g} hrs available, {hours:g} hrs needed. Pick vacation or holiday time, or unpaid leave.")
 
 
+LEAVE_FEATURE = {"bereavement": "bereavement", "military": "military", "maternity": "maternity", "training": "training_leave"}
+
+
 @router.post("/leave")
 async def request_leave(data: LeaveRequestIn, current_user: dict = Depends(get_current_user)):
     if data.leave_type not in LEAVE_TYPES:
         raise HTTPException(status_code=400, detail="leave_type must be vacation, holiday, sick, bereavement, military, maternity or training")
+    await require_feature(current_user, LEAVE_FEATURE.get(data.leave_type))
+    if getattr(data, "fmla_offered", None) and not await feature_on(current_user, "fmla"):
+        data.fmla_offered = False
     if data.hours <= 0:
         raise HTTPException(status_code=400, detail="Hours must be greater than zero")
     if data.days:
@@ -387,7 +394,7 @@ def fmt_payback(d: Optional[str]) -> str:
 
 
 @router.post("/trade")
-async def request_trade(data: TradeRequestIn, current_user: dict = Depends(get_current_user)):
+async def request_trade(data: TradeRequestIn, current_user: dict = Depends(feature_gate("shift_trades"))):
     me = await my_person(current_user)
     partner = await validated_trade(data, me, current_user)
     doc = add_tenant_to_doc({"id": str(uuid.uuid4()), "type": "trade", "status": "pending_coworker", "requester_personnel_id": me["id"], "requester_name": me["name"], "requester_rank": me.get("rank") or "", "requester_user_id": current_user["id"],
@@ -767,7 +774,7 @@ class FmlaIn(BaseModel):
 
 
 @router.post("/{request_id}/fmla")
-async def set_fmla_offered(request_id: str, body: FmlaIn, current_user: dict = Depends(get_current_user)):
+async def set_fmla_offered(request_id: str, body: FmlaIn, current_user: dict = Depends(feature_gate("fmla"))):
     """Sick / maternity: record that FMLA options were offered. Member while pending; officer any time before denial."""
     r = await load_request(request_id, current_user)
     if r["type"] != "leave" or r.get("leave_type") not in FMLA_TYPES:
@@ -788,7 +795,7 @@ class FmlaUsedIn(BaseModel):
 
 
 @router.post("/{request_id}/fmla-used")
-async def set_fmla_used(request_id: str, body: FmlaUsedIn, current_user: dict = Depends(get_current_user)):
+async def set_fmla_used(request_id: str, body: FmlaUsedIn, current_user: dict = Depends(feature_gate("fmla"))):
     """Officer designates approved sick / vacation / holiday / maternity leave as FMLA → worksheet counts it under FMLA (-), not max-off. Live and retroactive."""
     if not can_approve_leave(current_user):
         raise HTTPException(status_code=403, detail="Only a Battalion Chief or Admin can designate FMLA")
@@ -819,6 +826,9 @@ async def enter_leave_on_behalf(data: OnBehalfIn, current_user: dict = Depends(g
         raise HTTPException(status_code=403, detail="Only a Battalion Chief or Admin can enter leave for a member")
     if data.leave_type not in LEAVE_TYPES:
         raise HTTPException(status_code=400, detail="leave_type must be vacation, holiday, sick, bereavement, military, maternity or training")
+    await require_feature(current_user, LEAVE_FEATURE.get(data.leave_type))
+    if getattr(data, "fmla_offered", None) and not await feature_on(current_user, "fmla"):
+        data.fmla_offered = False
     if data.leave_type == "training" and not can_approve_training(current_user):
         raise HTTPException(status_code=403, detail="Training leave is approved by the Battalion Chief, Assistant Chief or Fire Chief")
     if data.hours <= 0:
@@ -868,7 +878,7 @@ async def work_days_between(me: dict, start: str, end: str, user: dict) -> List[
     return out
 
 
-@router.get("/fmla-report")
+@router.get("/fmla-report", dependencies=[Depends(feature_gate("fmla"))])
 async def fmla_report(start_date: Optional[str] = None, end_date: Optional[str] = None, current_user: dict = Depends(require_role(OFFICERS))):
     """HR view: every sick / vacation / holiday / maternity request with FMLA offered / FMLA designated, plus BC-entered records flagged FMLA."""
     q = {"type": "leave", "leave_type": {"$in": list(FMLA_USED_TYPES)}, "status": {"$ne": "cancelled"}}

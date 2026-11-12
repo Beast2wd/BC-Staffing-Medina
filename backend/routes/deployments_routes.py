@@ -12,10 +12,11 @@ from models import (
     TIFMASDeployRequest, EMTFDeployRequest, DeploymentApparatus, DeploymentApparatusCreate
 )
 from auth import get_current_user, require_role, RANK_ORDER, get_last_name, sort_by_rank_and_name
+from features import feature_gate
 from tenant_utils import get_tenant_id, add_tenant_to_query, add_tenant_to_doc
 from services.webhook_service import webhook_service
 
-router = APIRouter(tags=["Deployments"])
+router = APIRouter(tags=["Deployments"], dependencies=[Depends(feature_gate("deployments", writes_only=True))])
 
 
 # ===================== DEPLOYMENT ROUTES =====================

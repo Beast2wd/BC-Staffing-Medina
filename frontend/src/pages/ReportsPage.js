@@ -26,11 +26,13 @@ import { Badge } from '../components/ui/badge';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
+import { useFeatures } from '../context/FeaturesContext';
 
 const LOGO_URL = '/medina-logo.png';
 
 export const ReportsPage = () => {
   const { api, user, tenant } = useAuth();
+  const { has } = useFeatures();
   const { selectedBattalion, battalions, fetchBattalions, personnel } = useStaffing();
   const [reportType, setReportType] = useState('daily');
   const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
@@ -1086,7 +1088,7 @@ export const ReportsPage = () => {
             <p className="text-muted-foreground mt-1">
               Generate staffing and overtime reports
             </p>
-            <Link to="/reports/fmla" className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-violet-500/50 bg-violet-500/10 px-3 py-1.5 text-sm hover:bg-violet-500/20" data-testid="open-fmla-report"><FileHeart className="h-4 w-4 text-violet-400" /> FMLA Report (HR)</Link>
+            {has('fmla') && <Link to="/reports/fmla" className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-violet-500/50 bg-violet-500/10 px-3 py-1.5 text-sm hover:bg-violet-500/20" data-testid="open-fmla-report"><FileHeart className="h-4 w-4 text-violet-400" /> FMLA Report (HR)</Link>}
           </div>
           
           <BattalionSelector />

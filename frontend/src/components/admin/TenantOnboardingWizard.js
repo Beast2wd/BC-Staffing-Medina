@@ -45,16 +45,19 @@ import {
   Eye,
   PartyPopper,
   Key,
-  ExternalLink
+  ExternalLink,
+  SlidersHorizontal
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
+import { FeatureSwitches } from './TenantFeatures';
 
 const STEPS = [
   { id: 'basic', title: 'Basic Info', icon: FileText },
   { id: 'template', title: 'Starting Point', icon: Copy },
   { id: 'structure', title: 'Structure', icon: Building },
+  { id: 'features', title: 'Features', icon: SlidersHorizontal },
   { id: 'review', title: 'Review', icon: CheckCircle2 },
   { id: 'success', title: 'Complete', icon: PartyPopper },
 ];
@@ -88,7 +91,12 @@ const TenantOnboardingWizard = ({ isOpen, onClose, onSuccess, existingTenants = 
     stations: [],
     apparatus_types: ['Engine', 'Medic', 'Ladder', 'Rescue'],
     ranks: [],
+
+    // Feature switches
+    preset: 'career',
+    features: {},
   });
+  const [featureCatalog, setFeatureCatalog] = useState({ catalog: [], presets: {} });
 
   // Fetch templates on mount
   useEffect(() => {
@@ -106,6 +114,10 @@ const TenantOnboardingWizard = ({ isOpen, onClose, onSuccess, existingTenants = 
 
   const fetchTemplates = async () => {
     try {
+      api.get('/tenants/features/catalog').then(r => {
+        setFeatureCatalog(r.data);
+        setFormData(prev => ({ ...prev, features: { ...r.data.presets.career.features } }));
+      }).catch(() => {});
       const response = await api.get('/tenants/templates');
       setTemplates(response.data.templates);
       setDefaults(response.data.defaults);
@@ -195,7 +207,9 @@ const TenantOnboardingWizard = ({ isOpen, onClose, onSuccess, existingTenants = 
         battalions: formData.battalions,
         stations: formData.stations,
         apparatus_types: formData.apparatus_types,
-        ranks: formData.ranks
+        ranks: formData.ranks,
+        preset: formData.preset,
+        features: formData.features
       });
       
       // Store created tenant data and move to success step
@@ -673,7 +687,16 @@ const TenantOnboardingWizard = ({ isOpen, onClose, onSuccess, existingTenants = 
           </div>
         );
 
-      case 3: // Review
+      case 3: // Features
+        return (
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">Pick a department preset, then fine-tune. Only a super admin can change these later.</p>
+            <FeatureSwitches catalog={featureCatalog.catalog} presets={featureCatalog.presets} value={formData.features}
+              onChange={(v) => setFormData(prev => ({ ...prev, features: v, preset: Object.entries(featureCatalog.presets).find(([, p]) => JSON.stringify(p.features) === JSON.stringify(v))?.[0] || 'custom' }))} idPrefix="onboard-feat" />
+          </div>
+        );
+
+      case 4: // Review
         return (
           <div className="space-y-4">
             <div className="p-4 bg-muted rounded-lg">
@@ -744,6 +767,14 @@ const TenantOnboardingWizard = ({ isOpen, onClose, onSuccess, existingTenants = 
               </div>
             )}
 
+            <div>
+              <h4 className="font-medium mb-2">Features switched off</h4>
+              <div className="flex flex-wrap gap-2" data-testid="review-features-off">
+                {featureCatalog.catalog.filter(c => formData.features[c.key] === false).map(c => <Badge key={c.key} variant="destructive">{c.label}</Badge>)}
+                {featureCatalog.catalog.every(c => formData.features[c.key] !== false) && <span className="text-sm text-muted-foreground">None — everything on</span>}
+              </div>
+            </div>
+
             <div className="p-3 bg-yellow-500/10 border border-yellow-500/20 rounded-lg">
               <p className="text-sm">
                 <strong>Admin Credentials:</strong> The admin user will be created with payroll number <code className="bg-muted px-1 rounded">{formData.admin_payroll}</code> and temporary password <code className="bg-muted px-1 rounded">changeme123</code>. They will be required to change their password on first login.
@@ -752,7 +783,7 @@ const TenantOnboardingWizard = ({ isOpen, onClose, onSuccess, existingTenants = 
           </div>
         );
 
-      case 4: // Success
+      case 5: // Success
         return (
           <div className="space-y-6 text-center py-4">
             <div className="flex justify-center">

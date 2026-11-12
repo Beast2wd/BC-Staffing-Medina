@@ -13,11 +13,12 @@ from pydantic import BaseModel
 from pypdf import PdfReader, PdfWriter
 
 from auth import require_role
+from features import feature_gate
 from models import UserRole
 from database import db
 from tenant_utils import add_tenant_to_query
 
-router = APIRouter(prefix="/tactical", tags=["ics-forms"])
+router = APIRouter(prefix="/tactical", tags=["ics-forms"], dependencies=[Depends(feature_gate("ics_forms", writes_only=True))])
 OFFICERS = [UserRole.ADMIN, UserRole.BATTALION_CHIEF, UserRole.CAPTAIN, UserRole.LIEUTENANT]
 BASE = "https://training.fema.gov/EMIWeb/IS/ICSResource/assets/ICS%20Forms//"
 CACHE = Path(__file__).resolve().parent.parent / "cache" / "ics"

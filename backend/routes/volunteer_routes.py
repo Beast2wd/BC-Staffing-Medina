@@ -12,10 +12,11 @@ from models import (
     Volunteer, VolunteerCreate, VolunteerUpdate
 )
 from auth import get_current_user, require_role, hash_password
+from features import feature_gate
 from websocket_manager import manager
 from tenant_utils import get_tenant_id, add_tenant_to_query, add_tenant_to_doc
 
-router = APIRouter(tags=["Volunteers"])
+router = APIRouter(tags=["Volunteers"], dependencies=[Depends(feature_gate("volunteers", writes_only=True))])
 
 
 # ===================== VOLUNTEER RECORDS ROUTES =====================

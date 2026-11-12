@@ -6,13 +6,14 @@ import uuid
 from database import db
 from models import UserRole, FillIn, FillInCreate, FillInReroute, FillInReturn, FillInMovement
 from auth import get_current_user, require_role, get_shift_for_date
+from features import feature_gate
 from websocket_manager import manager
 from tenant_utils import get_tenant_id, add_tenant_to_query, add_tenant_to_doc
 from services.webhook_service import webhook_service
 from services.min_staffing_service import check_min_staffing
 from routes.user_notifications_routes import create_notification_for_personnel
 
-router = APIRouter(tags=["Fill-Ins"])
+router = APIRouter(tags=["Fill-Ins"], dependencies=[Depends(feature_gate("fill_ins", writes_only=True))])
 
 OFFICER_ROLES = [UserRole.ADMIN, UserRole.BATTALION_CHIEF, UserRole.CAPTAIN, UserRole.LIEUTENANT]
 

@@ -19,13 +19,14 @@ load_dotenv()
 
 from database import db
 from auth import require_role, get_current_user, get_shift_for_date
+from features import feature_gate
 from models import UserRole
 from tenant_utils import add_tenant_to_query, get_tenant_id
 from routes.fillin_routes import dept_now
 from routes.ics_forms_routes import ICS_FORMS
 from routes.tactical_routes import HAZMAT_TACTIC_LABEL, HAZMAT_NOTIFY, HAZMAT_ZONES, HAZMAT_TERMINATION, MVC_HAZARD_LABEL, BRUSH_CHECK_LABEL
 
-router = APIRouter(prefix="/voice-command", tags=["Voice Command"])
+router = APIRouter(prefix="/voice-command", tags=["Voice Command"], dependencies=[Depends(feature_gate("chief_voice"))])
 
 OFFICER_ROLES = [UserRole.ADMIN, UserRole.BATTALION_CHIEF, UserRole.CAPTAIN, UserRole.LIEUTENANT]
 REASONS = ["Minimum staffing", "Cover vacancy", "Deployment backfill", "Training", "Apparatus out of service", "Other"]

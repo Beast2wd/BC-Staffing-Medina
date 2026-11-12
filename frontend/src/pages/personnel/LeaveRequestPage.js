@@ -5,7 +5,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/ca
 import { Button } from '../../components/ui/button';
 import { useAuth } from '../../context/AuthContext';
 import { BenefitTime } from '../../components/profile/BenefitTime';
-import { LeaveRequestDialog } from '../../components/profile/RequestDialogs';
+import { LeaveRequestDialog, LEAVE_TYPE_FEATURE } from '../../components/profile/RequestDialogs';
+import { useFeatures } from '../../context/FeaturesContext';
 import { MyRequests } from '../../components/profile/MyRequests';
 import { ShiftLegend } from '../../components/requests/ShiftDayPicker';
 import { fmtDate } from '../../components/requests/RequestBits';
@@ -13,6 +14,7 @@ import { fmtDate } from '../../components/requests/RequestBits';
 // Personnel › Leave Request: balances, shift-colored request picker and the member's pending/decided requests.
 export default function LeaveRequestPage() {
   const { api } = useAuth();
+  const { has } = useFeatures();
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState(null);
   const [dialog, setDialog] = useState(null);
@@ -46,7 +48,7 @@ export default function LeaveRequestPage() {
               <h2 className="mb-2 font-heading text-base uppercase tracking-wide text-amber-300 md:text-lg">Special Leave</h2>
               <p className="mb-2 text-xs text-muted-foreground">Bereavement, military, maternity and training — not counted toward max off per shift.</p>
               <div className="flex flex-wrap gap-2">
-                {['bereavement', 'military', 'maternity', 'training'].filter(t => t !== 'military' || profile?.service?.is_military).map(t => <Button key={t} variant="outline" className="capitalize" onClick={() => { setEditLeave(null); setDialog(t); }} data-testid={`leave-request-${t}-btn`}><CalendarPlus className="mr-2 h-4 w-4" /> Request {t}</Button>)}
+                {['bereavement', 'military', 'maternity', 'training'].filter(t => has(LEAVE_TYPE_FEATURE[t])).filter(t => t !== 'military' || profile?.service?.is_military).map(t => <Button key={t} variant="outline" className="capitalize" onClick={() => { setEditLeave(null); setDialog(t); }} data-testid={`leave-request-${t}-btn`}><CalendarPlus className="mr-2 h-4 w-4" /> Request {t}</Button>)}
               </div>
             </section>
           </div>}

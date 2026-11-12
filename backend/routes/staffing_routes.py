@@ -14,6 +14,7 @@ from models import (
     RemarkEntry
 )
 from auth import get_current_user, require_role, get_shift_for_date
+from features import feature_gate, feature_on, require_feature
 from websocket_manager import manager
 from routes.user_notifications_routes import create_notification_for_personnel
 from tenant_utils import get_tenant_id, add_tenant_to_query, add_tenant_to_doc
@@ -329,6 +330,7 @@ async def create_apparatus_assignment(
     background_tasks: BackgroundTasks,
     current_user: dict = Depends(require_role(OFFICERS))
 ):
+    await require_feature(current_user, "apparatus_assignments")
     await assert_station_access(current_user, data.station_id)
     assignment_id = str(uuid.uuid4())
     assignment_doc = {"id": assignment_id, **data.model_dump()}

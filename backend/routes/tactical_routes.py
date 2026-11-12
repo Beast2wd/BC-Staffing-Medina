@@ -12,6 +12,7 @@ import uuid
 
 from database import db
 from auth import require_role, get_current_user, get_shift_for_date, hash_password, verify_password
+from features import feature_gate, feature_on, require_feature
 from models import UserRole
 from tenant_utils import add_tenant_to_query, get_tenant_id
 from websocket_manager import manager
@@ -352,6 +353,9 @@ async def my_division(user: dict = Depends(get_current_user)):
     return None
 
 
+BOARD_FEATURE = {"structure": "tactical_structure", "hazmat": "tactical_hazmat", "brush": "tactical_wildland", "mvc": "tactical_vehicle_rescue"}
+
+
 @router.post("/incidents")
 async def create_incident(data: IncidentCreate, user: dict = Depends(require_role(OFFICERS))):
     tenant_id = get_tenant_id(user)
@@ -360,6 +364,8 @@ async def create_incident(data: IncidentCreate, user: dict = Depends(require_rol
     sync_type = {"mvc": ("MVC / Extrication", is_mvc), "hazmat": ("Hazmat", is_hazmat), "brush": ("Brush / Grass Fire", is_brush)}.get(data.template)
     if sync_type and not sync_type[1]({"incident_type": data.incident_type}):
         data.incident_type = sync_type[0]
+    kind = "mvc" if is_mvc({"incident_type": data.incident_type}) else "hazmat" if is_hazmat({"incident_type": data.incident_type}) else "brush" if is_brush({"incident_type": data.incident_type}) else "structure"
+    await require_feature(user, BOARD_FEATURE[kind])
     names = TEMPLATES.get(data.template) or (settings.get("custom_groups") if data.template == "custom" else None) or TEMPLATES["standard"]
     if data.template == "standard" and any(w in data.incident_type.lower() for w in BRUSH_TYPES):
         names = TEMPLATES["brush"]  # brush/grass boards get flank-based divisions

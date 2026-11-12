@@ -6,12 +6,16 @@ import { Input } from '../ui/input';
 import { Button } from '../ui/button';
 import { useStaffing } from '../../context/StaffingContext';
 import { useAuth } from '../../context/AuthContext';
+import { useFeatures } from '../../context/FeaturesContext';
 import { Badge } from '../ui/badge';
 import { toast } from 'sonner';
 import { formatDisplayDate } from '../../utils/dateUtils';
 import { ChevronUp, ChevronDown } from 'lucide-react';
 
 const SPECIAL_LEAVE = ['bereavement', 'military', 'maternity', 'training'];
+
+// Rows that disappear when the department has the matching feature switched off
+const ROW_FEATURE = { fmla: 'fmla', part_time: 'part_time', volunteer: 'volunteers', overtime: 'overtime' };
 
 const STAFFING_CATEGORIES = [
   { key: 'minimum_staffing', label: 'Minimum Staffing:', isHeader: true, editable: true, isStationField: true },
@@ -50,6 +54,7 @@ export const StaffingGrid = () => {
     fetchStations
   } = useStaffing();
   const { api, canEdit } = useAuth();
+  const { has } = useFeatures();
   const selectedBattalionNumber = battalions?.find(b => b.id === selectedBattalion)?.battalion_number;
   const [editingCell, setEditingCell] = useState(null);
   const [editValue, setEditValue] = useState('');
@@ -373,7 +378,7 @@ export const StaffingGrid = () => {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {STAFFING_CATEGORIES.map((category, idx) => (
+              {STAFFING_CATEGORIES.filter(c => has(ROW_FEATURE[c.key])).map((category, idx) => (
                 <TableRow 
                   key={category.key}
                   className={`

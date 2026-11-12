@@ -3,6 +3,8 @@ import { ClipboardPlus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
+import { useFeatures } from '../../context/FeaturesContext';
+import { LEAVE_TYPE_FEATURE } from '../profile/RequestDialogs';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -22,6 +24,8 @@ const SHIFT_CLS = { A: 'bg-red-500/20 text-red-400', B: 'bg-green-500/20 text-gr
 // Special Leave Management: the BC / Admin enters bereavement, military, maternity or training leave for a member (approved on entry).
 export const SpecialLeaveManagement = ({ onChanged }) => {
   const { api, user } = useAuth();
+  const { has } = useFeatures();
+  const types = TYPES.filter(([k]) => has(LEAVE_TYPE_FEATURE[k]));
   const { personnel, stations, fetchPersonnel, fetchStations, fetchLeaveRecords: refreshGlobal } = useStaffing();
   const [f, setF] = useState(BLANK);
   const [busy, setBusy] = useState(false);
@@ -65,7 +69,7 @@ export const SpecialLeaveManagement = ({ onChanged }) => {
                   <SelectContent className="max-h-72">{people.map(p => <SelectItem key={p.id} value={p.id} data-testid={`special-leave-member-${p.id}`}>{p.rank ? `${p.rank} ` : ''}{p.name}{p.shift ? ` · ${p.shift} Shift` : ''}{stationNo(p.station_id) ? ` · Sta ${stationNo(p.station_id)}` : ''}{p.is_military ? ' · Military' : ''}</SelectItem>)}</SelectContent></Select></div>
               <div className="min-w-0 space-y-1.5"><Label>Type</Label>
                 <Select value={f.leave_type} onValueChange={(v) => set({ leave_type: v, hours: 24, pay_source: 'unpaid' })}><SelectTrigger data-testid="special-leave-type"><SelectValue /></SelectTrigger>
-                  <SelectContent>{TYPES.filter(([t]) => t !== 'training' || canTraining).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent></Select></div>
+                  <SelectContent>{types.filter(([t]) => t !== 'training' || canTraining).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent></Select></div>
               <div className="min-w-0 space-y-1.5"><Label>Hours per day</Label><Input type="number" min={f.leave_type === 'training' ? 2 : 1} step={f.leave_type === 'training' ? 2 : 1} value={f.hours} onChange={e => set({ hours: e.target.value })} data-testid="special-leave-hours" /></div>
             </div>
             {f.leave_type === 'bereavement' && <div className="grid grid-cols-2 gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3" data-testid="special-bereavement-fields">

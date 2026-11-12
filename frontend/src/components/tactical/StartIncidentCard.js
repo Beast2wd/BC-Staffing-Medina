@@ -4,11 +4,15 @@ import { Label } from '../ui/label';
 import { Switch } from '../ui/switch';
 import { Flame, Play } from 'lucide-react';
 import { AddressInput } from './AddressInput';
+import { useFeatures } from '../../context/FeaturesContext';
+
+const TEMPLATE_FEATURE = { standard: 'tactical_structure', brush: 'tactical_wildland', hazmat: 'tactical_hazmat', mvc: 'tactical_vehicle_rescue' };
 
 const TYPES = ['Structure Fire', 'Commercial Fire', 'Vehicle Fire', 'Brush / Grass Fire', 'MVC / Extrication', 'Hazmat', 'Technical Rescue', 'Medical', 'Alarm Investigation', 'Other'];
 
 // "Tones drop" card: everything optional except the template — the IC can fill details in later.
 export const StartIncidentCard = ({ templates, defaultTemplate, onStart, starting }) => {
+  const { has } = useFeatures();
   const [form, setForm] = useState({ address: '', latitude: null, longitude: null, incident_type: 'Structure Fire', alarm_level: 1, template: defaultTemplate || 'standard', start_timer: true });
   const set = (k, v) => setForm(f => {
     if (k === 'template') { // picking a type-specific layout makes the incident that type (an MVC layout is never a "Structure Fire")
@@ -53,7 +57,7 @@ export const StartIncidentCard = ({ templates, defaultTemplate, onStart, startin
         <div className="space-y-1.5 sm:col-span-2">
           <Label>Board layout</Label>
           <div className="grid gap-2 sm:grid-cols-3" data-testid="incident-template-picker">
-            {Object.entries(templates || {}).map(([key, groups]) => (
+            {Object.entries(templates || {}).filter(([key]) => has(TEMPLATE_FEATURE[key])).map(([key, groups]) => (
               <button key={key} type="button" onClick={() => set('template', key)} data-testid={`template-${key}`}
                 className={`rounded-md border p-3 text-left transition-colors ${form.template === key ? 'border-red-500 bg-red-500/10' : 'border-input hover:bg-muted'}`}>
                 <p className="font-heading uppercase tracking-wide">{{ minimal: 'Minimal', standard: 'Standard structure fire', brush: 'Brush / grass fire', hazmat: 'Hazmat', mvc: 'MVC / Extrication' }[key] || key}</p>

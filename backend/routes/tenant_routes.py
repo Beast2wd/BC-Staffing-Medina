@@ -2,7 +2,7 @@
 Tenant Management Routes (Super Admin Only)
 """
 from fastapi import APIRouter, HTTPException, Depends
-from typing import List, Optional
+from typing import List, Optional, Dict
 from datetime import datetime, timezone
 from pydantic import BaseModel
 import uuid
@@ -13,6 +13,7 @@ from tenant_models import (
     TenantBrandingUpdate
 )
 from auth import get_current_user, require_super_admin, hash_password
+from features import FEATURE_CATALOG, FEATURE_KEYS, PRESETS, effective_features, preset_features
 from tenant_templates import (
     TEMPLATES, DEFAULT_SHIFTS, DEFAULT_RANKS, DEFAULT_APPARATUS_TYPES,
     get_template, get_all_templates
@@ -59,6 +60,50 @@ class TenantOnboardingRequest(BaseModel):
     stations: Optional[List[StationConfig]] = None
     apparatus_types: Optional[List[str]] = None
     ranks: Optional[List[str]] = None
+    # Feature switches: preset (career / combination / volunteer) and/or explicit overrides
+    preset: Optional[str] = "career"
+    features: Optional[Dict[str, bool]] = None
+
+
+class FeaturesBody(BaseModel):
+    features: Dict[str, bool]
+
+
+@router.get("/features/catalog")
+async def features_catalog(current_user: dict = Depends(require_super_admin())):
+    """Feature switches + department presets (super admin)."""
+    return {"catalog": [{"key": k, "label": l, "group": g, "description": d} for k, l, g, d in FEATURE_CATALOG],
+            "presets": {k: {**v, "features": preset_features(k)} for k, v in PRESETS.items()}}
+
+
+@router.get("/features")
+async def my_features(current_user: dict = Depends(get_current_user)):
+    """Effective feature switches for the caller's department (all ON for a super admin outside a tenant)."""
+    tid = current_user.get("_tenant_id") or current_user.get("tenant_id")
+    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0, "settings.features": 1}) if tid else None
+    return {"features": effective_features(tenant), "catalog": [{"key": k, "label": l, "group": g} for k, l, g, _ in FEATURE_CATALOG]}
+
+
+@router.get("/{tenant_id}/features")
+async def get_tenant_features(tenant_id: str, current_user: dict = Depends(require_super_admin())):
+    tenant = await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "settings.features": 1})
+    if not tenant:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    return {"features": effective_features(tenant)}
+
+
+@router.put("/{tenant_id}/features")
+async def set_tenant_features(tenant_id: str, body: FeaturesBody, current_user: dict = Depends(require_super_admin())):
+    """Super admin flips a department's switches. Unknown keys are rejected; data is never deleted, only hidden/blocked."""
+    bad = [k for k in body.features if k not in FEATURE_KEYS]
+    if bad:
+        raise HTTPException(status_code=400, detail=f"Unknown feature(s): {', '.join(bad)}")
+    tenant = await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "settings.features": 1})
+    if not tenant:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    merged = {**effective_features(tenant), **{k: bool(v) for k, v in body.features.items()}}
+    await db.tenants.update_one({"id": tenant_id}, {"$set": {"settings.features": merged, "updated_at": datetime.now(timezone.utc).isoformat()}})
+    return {"features": merged}
 
 
 @router.get("", response_model=List[TenantResponse])
@@ -574,7 +619,8 @@ async def onboard_tenant(data: TenantOnboardingRequest, current_user: dict = Dep
         "settings": TenantSettings(
             shifts=shifts,
             ranks=ranks,
-            apparatus_types=data.apparatus_types or [a["name"] for a in DEFAULT_APPARATUS_TYPES]
+            apparatus_types=data.apparatus_types or [a["name"] for a in DEFAULT_APPARATUS_TYPES],
+            features={**preset_features(data.preset), **{k: bool(v) for k, v in (data.features or {}).items() if k in FEATURE_KEYS}}
         ).model_dump(),
         "admin_email": data.admin_email,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -672,6 +718,10 @@ async def update_tenant(
     # Convert settings to dict if present
     if "settings" in update_data and update_data["settings"]:
         update_data["settings"] = update_data["settings"].model_dump()
+        if not update_data["settings"].get("features"):  # keep switches unless explicitly sent
+            update_data["settings"].pop("features", None)
+            cur = await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "settings.features": 1})
+            update_data["settings"]["features"] = ((cur or {}).get("settings") or {}).get("features") or {}
     
     update_data["updated_at"] = datetime.now(timezone.utc).isoformat()
     

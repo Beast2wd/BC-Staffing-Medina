@@ -9,6 +9,7 @@ import { TimezoneProvider } from "./context/TimezoneContext";
 import { WebSocketProvider } from "./contexts/WebSocketContext";
 import { MinStaffingAlertListener } from "./components/layout/MinStaffingAlertListener";
 import { ChiefLauncher } from "./components/chief/ChiefLauncher";
+import { FeaturesProvider, Feature, FeatureGuard } from "./context/FeaturesContext";
 import { SettingsProvider } from "./contexts/SettingsContext";
 import { ChangePasswordModal } from "./components/auth/ChangePasswordModal";
 import ImpersonationBanner from "./components/layout/ImpersonationBanner";
@@ -128,12 +129,14 @@ const AppContent = () => {
   const shouldSuperAdminSeeLanding = user?.is_super_admin && !hasTenantContext();
 
   return (
+    <FeaturesProvider>
     <StaffingProvider>
       <WebSocketProvider>
-        <MinStaffingAlertListener />
-        {user && !mustChangePassword && <ChiefLauncher />}
+        <Feature k="min_staffing_alerts"><MinStaffingAlertListener /></Feature>
+        {user && !mustChangePassword && <Feature k="chief_voice"><ChiefLauncher /></Feature>}
         {/* Impersonation Banner - shows when super admin is viewing/impersonating a tenant */}
         <ImpersonationBanner />
+        {user && <FeatureGuard />}
         
         {/* Force password change modal - blocks all navigation until password is changed */}
         {user && mustChangePassword && (
@@ -354,6 +357,7 @@ const AppContent = () => {
         </Routes>
       </WebSocketProvider>
     </StaffingProvider>
+    </FeaturesProvider>
   );
 };
 

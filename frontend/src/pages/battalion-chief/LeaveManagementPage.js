@@ -21,9 +21,11 @@ import { useShiftModifiers, ShiftLegend } from '../../components/requests/ShiftD
 import { Progress } from '../../components/ui/progress';
 import { format, addDays, subDays } from 'date-fns';
 import { formatDisplayDate } from '../../utils/dateUtils';
+import { useFeatures } from '../../context/FeaturesContext';
 
 export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = null }) => {
   const { api, canEdit } = useAuth();
+  const { has } = useFeatures();
   const { personnel, fetchAllData, selectedBattalion, getShiftForDate, fetchLeaveRecords: refreshGlobalLeaveRecords } = useStaffing();
   const shiftMods = useShiftModifiers();
   const [leaveRecords, setLeaveRecords] = useState([]);
@@ -1007,7 +1009,7 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
                   <TableHead>Date</TableHead>
                   <TableHead>Hours</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead>FMLA?</TableHead>
+                  {has('fmla') && <TableHead>FMLA?</TableHead>}
                   <TableHead>Notes</TableHead>
                   {canEdit && <TableHead className="w-20">Actions</TableHead>}
                 </TableRow>
@@ -1049,12 +1051,12 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
                           </Badge>
                         </TableCell>
                         <TableCell>{getStatusBadge(record.status)}</TableCell>
-                        <TableCell>
+                        {has('fmla') && <TableCell>
                           <label className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${record.fmla ? 'border-violet-500/60 bg-violet-500/10' : 'border-border'}`} data-testid={`leave-fmla-${record.id}`} data-checked={record.fmla ? 'true' : 'false'}>
                             <Checkbox checked={!!record.fmla} disabled={!canEdit} onCheckedChange={(v) => handleFmla(record, v)} className="h-3.5 w-3.5" data-testid={`leave-fmla-checkbox-${record.id}`} />
                             {record.fmla ? 'FMLA' : 'FMLA?'}
                           </label>
-                        </TableCell>
+                        </TableCell>}
                         <TableCell className="max-w-[200px] truncate">{record.notes || '-'}</TableCell>
                         {canEdit && (
                           <TableCell>
