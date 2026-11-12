@@ -894,7 +894,7 @@ const TenantOnboardingWizard = ({ isOpen, onClose, onSuccess, existingTenants = 
 
   return (
     <Dialog open={isOpen} onOpenChange={handleClose}>
-      <DialogContent className="max-w-3xl">
+      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto" data-testid="tenant-onboarding-dialog">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Building2 className="h-5 w-5" />

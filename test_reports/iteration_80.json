@@ -1,0 +1,45 @@
+{
+  "summary": "Iter 104 feature-switch testing. Backend: 9/9 pass (4 existing test_iter103 + 5 new test_iter104_feature_switches_ext: 21-key catalog order, 3 presets with full maps, PUT merge + GET tenant/own persistence, 404 unknown tenant, 400 unknown key, non-super-admin TEST_ admin gets 403 on PUT and catalog (TEST user created and permanently deleted afterwards), overtime/apparatus/vehicle-rescue gates, FMLA cycle). Frontend: super-admin features dialog (21 switches, presets, Volunteer -> 11/21 with the exact 10 keys off, save toast, reopen persists); with the Volunteer preset + tactical_hazmat OFF: no FMLA (-) row on the worksheet, no FMLA? column in Leave Management, no open-fmla-report link on Reports, /reports/fmla and /personnel/shift-trade redirect to /dashboard with ONE toast, deployment-tracker routes redirect, BC menu has no Deployments/Overtime/Part-Time, Personnel menu has no Overtime/Part-Time/Shift Trade, Deputy Chief has no Fill-Ins, the template picker has no template-hazmat. After restoring, everything comes back (regression passes). Onboarding wizard Features step + Review 'Features switched off' badges work. FOUND AND FIXED a blocking wizard bug: the dialog was 1472px tall with no scroll, so Next/Back were off-screen on 1080p. All 21 switches restored to true; no tenant was created.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/requests/leave/on-behalf", "issue": "With fmla OFF, only fmla_offered is stripped (lines 830-831). The OnBehalfIn.fmla flag is NOT stripped, so a BC can still create leave with fmla_used=True (and an FMLA-designated leave record) while FMLA tracking is off. Also strip data.fmla when feature_on(user,'fmla') is false."},
+      {"endpoint": "POST /api/tactical/incidents", "issue": "The board gate is driven by incident_type. Correct on the backend, but it means the UI incident-type select (which still offers 'Hazmat' / 'Brush' when those boards are off) leads to a 403 toast. See frontend item."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "TenantOnboardingWizard DialogContent", "issue": "FIXED BY TESTER: on the Features step the dialog grew to 1472px (top -196px) with overflow visible and no scroll, so the stepper, Next and Back buttons could not be reached at 1920x1080. Added max-h-[90vh] overflow-y-auto + data-testid=tenant-onboarding-dialog. Verified: the dialog now scrolls and Next is clickable.", "selector": "[role='dialog']", "priority": "HIGH"},
+      {"component": "StartIncidentCard incident type <select>", "issue": "With tactical_hazmat (or tactical_wildland / vehicle_rescue) OFF, the template-hazmat button is hidden, but the Incident type dropdown still lists 'Hazmat' / 'Brush / Grass Fire' / 'MVC / Extrication'. Picking one with the Standard layout gets a 403 from the backend. Filter the incident types by the board feature as well.", "selector": "[data-testid='incident-template-picker'] + incident type select", "priority": "MEDIUM"},
+      {"component": "SpecialLeaveManagement", "issue": "The maternity 'FMLA?' checkbox (data-testid special-fmla-checkbox) and the per-record maternity FMLA checkbox (line ~115) are not wrapped in has('fmla'). With fmla off and maternity on they still show; the record checkbox then gets a 403 toast and the form checkbox silently sets fmla (see the backend minor item).", "selector": "[data-testid='special-fmla-checkbox']", "priority": "MEDIUM"},
+      {"component": "StaffingGrid totals / RemarksPanel", "issue": "With fmla OFF the FMLA (-) row is hidden, but existing fmla-designated leave is still bucketed as 'fmla' (line 134) and added to the total (line 211). The visible rows then do not add up to the total. RemarksPanel also still renders the 'FMLA' remarks section (remarks-fmla). When fmla is off, fall back to the record's leave_type bucket.", "selector": "StaffingGrid", "priority": "LOW"},
+      {"component": "ProfilePage Overtime card", "issue": "The Overtime section on /profile still shows with overtime OFF.", "selector": "/profile", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Tenant features dialog / onboarding Features step", "issues": ["OFF switch tracks are very low contrast on the dark background (almost invisible)", "ON switches are red while the 'on' card border/background is emerald, which reads inconsistently (red usually means off/danger)", "Review-request testid mismatch: the button is features-btn-medina (built from the subdomain), not features-btn-medina-county", "Wizard Next/Back/Create buttons have no data-testid"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter103_feature_switches.py", "/app/backend/tests/test_iter104_feature_switches_ext.py", "/app/test_reports/pytest/pytest_iter104.xml"],
+  "action_items": [
+    "Strip OnBehalfIn.fmla (fmla_used) in /requests/leave/on-behalf when the fmla feature is off",
+    "Gate the SpecialLeaveManagement FMLA checkboxes with has('fmla')",
+    "Filter the StartIncidentCard incident-type options by tactical_hazmat / tactical_wildland / tactical_vehicle_rescue",
+    "StaffingGrid: when fmla is off, count fmla-flagged leave under its leave_type and hide the RemarksPanel FMLA section",
+    "Hide the Profile Overtime card when overtime is off (optional)",
+    "Improve the contrast of the OFF switch track in FeatureSwitches; consider green for ON",
+    "Add data-testids to the wizard Next/Back/Create buttons"
+  ],
+  "critical_code_review_comments": [
+    "FeaturesContext: has() returns true before features load (features={}), so gated links flash briefly for a tenant with features off. Acceptable but worth noting.",
+    "featureForPath('/reports/fmla') resolves only to 'fmla' (longest match), so with reports OFF and fmla ON, /reports/fmla is still reachable. The fmla-report API lives in requests_routes, so it is not blocked by the reports gate either. Decide whether reports should also guard it.",
+    "The onboarding wizard detects the preset with JSON.stringify equality. This depends on key order; it works today because both sides come from the same catalog order.",
+    "TenantOnboardingWizard.js is >990 lines and should be split (the Features/Review steps are good candidates)."
+  ],
+  "updated_files": ["/app/frontend/src/components/admin/TenantOnboardingWizard.js (DialogContent max-h-[90vh] overflow-y-auto + data-testid)", "/app/backend/tests/test_iter104_feature_switches_ext.py (new)"],
+  "success_rate": {"backend": "100% (9/9)", "frontend": "~92% (all requested hide/redirect/regression checks pass; wizard scroll bug fixed; 4 minor gating gaps)"},
+  "seed_data_creation": "None persisted. One TEST_ FeatureAdmin user (role admin) was created for the non-super-admin 403 test and permanently deleted in a finally block. No tenants were created (the tenant list is still ['medina']). All 21 switches for tenant-medina-county are verified true at the end.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The Super admin features button testid is features-btn-medina (the subdomain is 'medina'). After login, 100001 lands on '/' (super admin portal); navigate to /dashboard etc. directly. Admin 100001 has NO linked personnel record, so the member leave-request dialog (sick FMLA checkbox, 7 leave types) and the Profile 'Request shift trade' button could NOT be exercised. These need a linked user (Aj Castillo 123456, password unknown) or a TEST_ user linked to a TEST_ personnel record. Run both feature test files with -p no:xdist because they mutate the same tenant switches. NOTE: db.tactical_incidents is EMPTY; the '800 Madrid Street' incident mentioned by E1 does not exist in the DB. It was not deleted by this run (every incident POST here was 403-blocked)."
+}
