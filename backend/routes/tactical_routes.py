@@ -764,6 +764,16 @@ async def set_hazmat_position(incident_id: str, key: str, data: PositionBody, us
         return bool(p) and ((p.get("unit_id") and col.get("supervisor_unit_id") == p["unit_id"]) or (not p.get("unit_id") and col.get("supervisor") == p.get("name")))
 
     def mirror(inc_, name, unit_id):
+        if key == "hmso":  # Hazmat Safety fills the ICS Safety Officer slot beside Operations
+            ics = inc_.setdefault("ics_positions", {})
+            cur = ics.get("safety") or {}
+            if name is None:
+                if cur and cur.get("name") == prev_holder.get("name"):
+                    del ics["safety"]
+                    return "; ICS Safety Officer cleared"
+                return ""
+            ics["safety"] = {"name": name, "unit_id": unit_id, "since": now_iso(), "by": who(user)}
+            return "; ICS Safety Officer"
         if not col:
             return ""
         if name is None:  # position cleared → drop the column officer only if that holder still sits there

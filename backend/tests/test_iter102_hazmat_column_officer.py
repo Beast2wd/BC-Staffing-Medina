@@ -67,3 +67,8 @@ def test_hmgs_keeps_entry_column_over_entry_leader_and_safety_has_no_column(ctx)
     r = requests.post(f"{API}/api/tactical/incidents/{iid}/hazmat/positions/hmso", json={"name": "Lt Diaz"}, headers=admin)
     after = {g["id"]: (g.get("supervisor"), g.get("supervisor_unit_id")) for g in r.json()["groups"]}
     assert before == after
+    # …but it fills the ICS Safety Officer slot beside Operations
+    assert r.json()["ics_positions"]["safety"]["name"] == "Lt Diaz"
+    assert any(e["text"] == "HAZMAT HAZMAT SAFETY OFFICER — Lt Diaz assigned; ICS Safety Officer" for e in r.json()["timeline"])
+    r = requests.post(f"{API}/api/tactical/incidents/{iid}/hazmat/positions/hmso", json={}, headers=admin)
+    assert "safety" not in r.json().get("ics_positions", {})
