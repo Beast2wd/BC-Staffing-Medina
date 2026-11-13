@@ -99,6 +99,9 @@ async def set_leave_types(tenant_id: str, body: LeaveTypesBody, current_user: di
         out.append({"key": key, "label": label, "annual_hours": float(t.annual_hours or 0), "allow_negative": bool(t.allow_negative)})
         if key not in existing:
             await db.personnel.update_many({"tenant_id": tenant_id, f"{key}_current_balance": {"$exists": False}}, {"$set": {f"{key}_current_balance": float(t.annual_hours or 0)}})
+    removed = [k for k in existing if k not in seen]
+    if removed:
+        await db.personnel.update_many({"tenant_id": tenant_id}, {"$unset": {f"{k}_current_balance": "" for k in removed}})
     await db.tenants.update_one({"id": tenant_id}, {"$set": {"settings.custom_leave_types": out, "updated_at": datetime.now(timezone.utc).isoformat()}})
     return {"custom_leave_types": out}
 

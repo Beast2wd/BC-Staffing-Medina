@@ -455,6 +455,9 @@ async def create_leave_record(
                 personnel_query,
                 {"$set": {balance_field: round(new_balance, 2)}}
             )
+            deducted = round(current_balance - new_balance, 2)
+            record_doc["deducted_hours"] = deducted
+            await db.leave_records.update_one({"id": record_doc["id"]}, {"$set": {"deducted_hours": deducted}})
     
     return LeaveRecord(**record_doc)
 
@@ -544,7 +547,8 @@ async def delete_leave_record(
         personnel = await db.personnel.find_one(personnel_query)
         if personnel:
             current_balance = personnel.get(balance_field, 0)
-            new_balance = current_balance + hours_used
+            credit = record.get("deducted_hours") if record.get("deducted_hours") is not None else hours_used
+            new_balance = current_balance + credit
             
             # Respect rollover caps when crediting back
             # Get tenant settings for caps

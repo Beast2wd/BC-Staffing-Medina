@@ -56,13 +56,18 @@ def test_custom_leave_type_lifecycle(admin):
     r2 = requests.post(f"{API}/api/leave-records", json={"personnel_id": AJ, "leave_type": "custom_kelly_day", "start_date": "2027-03-08", "end_date": "2027-03-08", "hours": 48, "status": "approved", "notes": "TEST_ kelly"}, headers=admin)
     assert r2.status_code == 200
     assert requests.get(f"{API}/api/personnel/{AJ}", headers=admin).json()["custom_balances"]["custom_kelly_day"] == 0
-    # delete restores
+    # delete credits back only what was actually deducted (24 of the 48 requested), then the first record's 24
+    assert r2.json()["deducted_hours"] == 24
     assert requests.delete(f"{API}/api/leave-records/{r2.json()['id']}", headers=admin).status_code == 200
-    assert requests.get(f"{API}/api/personnel/{AJ}", headers=admin).json()["custom_balances"]["custom_kelly_day"] == 48
+    assert requests.get(f"{API}/api/personnel/{AJ}", headers=admin).json()["custom_balances"]["custom_kelly_day"] == 24
     assert requests.delete(f"{API}/api/leave-records/{rid}", headers=admin).status_code == 200
+    assert requests.get(f"{API}/api/personnel/{AJ}", headers=admin).json()["custom_balances"]["custom_kelly_day"] == 48
     # unknown custom type is rejected as a request
     r = requests.post(f"{API}/api/requests/leave/on-behalf", json={"personnel_id": AJ, "leave_type": "custom_nope", "days": ["2027-03-02"], "hours": 24}, headers=admin)
     assert r.status_code == 400
     # existing key survives a rename
     r = requests.put(f"{API}/api/tenants/{TID}/leave-types", json={"types": [{"key": "custom_kelly_day", "label": "Kelly Days", "annual_hours": 48}]}, headers=admin)
     assert r.json()["custom_leave_types"][0]["key"] == "custom_kelly_day" and r.json()["custom_leave_types"][0]["label"] == "Kelly Days"
+    # removing the type clears members' balances for it
+    requests.put(f"{API}/api/tenants/{TID}/leave-types", json={"types": []}, headers=admin)
+    assert "custom_kelly_day" not in requests.get(f"{API}/api/personnel/{AJ}", headers=admin).json().get("custom_balances", {})

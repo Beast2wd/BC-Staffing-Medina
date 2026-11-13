@@ -1,0 +1,43 @@
+{
+  "summary": "Tested iter105 (benefit-time switches + custom leave types) and iter106 (station display boards) end to end: backend spot checks plus frontend flows. Station displays all pass: nav, links, codes, announcements, TV claim without login, staying signed in after reload, rotate, revoke with sign-out on poll, and the tactical incident banner. The super-admin custom leave type editor and the holiday switch work on the Profile page, the worksheet and the leave request dialog. Found 1 backend bug: balances get inflated when a floored leave record is deleted, and this already left Aj Castillo's record modified. Found 1 frontend bug: the Leave Request page still shows 'Request Holiday' when holiday is switched off. Everything is restored at the end.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "DELETE /api/leave-records/{id} (routes/overtime_routes.py delete_leave_record ~L531-570)", "issue": "Delete credits back the full record.hours, not the hours actually deducted. If create floored the balance at 0 (custom bank with allow_negative=false, or sick per P-021), the restore inflates the balance. Reproduced: Kelly Day 48 -> +24h record=24 -> +48h record=0 (floored, only 24 deducted) -> delete 2nd =48 -> delete 1st =72, expected 48. This is why test_iter105_leave_types.py::test_custom_leave_type_lifecycle FAILS on a re-run: it asserts 48 and gets 72.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "PUT /api/tenants/{id}/leave-types", "issue": "Removing a custom type leaves personnel '<key>_current_balance' in place, so GET personnel still shows custom_balances. Re-creating the same label does not re-seed, because seeding uses $exists:false, so the old (possibly inflated) balance comes back."},
+      {"endpoint": "POST /api/display/claim", "issue": "No rate limiting or lockout on a public, unauthenticated endpoint. The code is '<station>-XXXX' (4 chars, prefix is known), so it can be brute-forced. The code can also be re-claimed any number of times until it is rotated."},
+      {"endpoint": "POST /api/display/claim", "issue": "The station in the URL is not checked. A sta-10 code entered at /display/15 shows the Station 10 board and stores its token under bc360-display-15."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "LeaveRequestPage (pages/personnel/LeaveRequestPage.js L44)", "issue": "The Benefit Leave buttons are hard-coded to ['vacation','holiday','sick'] and are not filtered by has(LEAVE_TYPE_FEATURE)/bankOptions. With leave_holiday OFF, 'Request Holiday' still shows; it opens the dialog with initialType 'holiday', which is not in the options, and the backend returns 403. There is also no 'Request Kelly Day' button for custom types; they can only be picked from the dialog's type select.", "selector": "[data-testid='leave-request-holiday-btn']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "StationDisplaysPage", "issues": ["The 'Not set up' badge has no data-testid; display-status-<id> only renders when linked."]},
+      {"screen": "Daily Worksheet staffing grid", "issues": ["HOLIDAY (-) row sits above FMLA while VACATION/SICK/custom rows sit below it, so the benefit rows are not grouped together (cosmetic)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter107_leave_restore.py", "/app/backend/tests/test_iter105_leave_types.py", "/app/backend/tests/test_iter106_station_display.py", "/app/test_reports/pytest/iter81.xml"],
+  "action_items": [
+    "Fix delete_leave_record: store the hours actually deducted on the leave record at create time (e.g. record.deducted_hours) and credit back only that amount. Applies to custom banks and to sick.",
+    "Data repair: Aj Castillo (b6846340-...) has custom_kelly_day_current_balance=72.0, left over from repeated iter105 test runs combined with the bug above. Unset it, or reset it when a custom type is removed.",
+    "When a custom leave type is removed, $unset '<key>_current_balance' on personnel, or re-seed on re-create.",
+    "LeaveRequestPage: filter the benefit buttons by the tenant's switches and add buttons for custom leave types.",
+    "Consider rate limiting /api/display/claim and checking that the code's station matches the URL's station.",
+    "Optional: add a data-testid to the 'Not set up' badge."
+  ],
+  "critical_code_review_comments": [
+    "overtime_routes.py delete restore is not symmetric with the floored deduction in create_leave_record (~L438-449).",
+    "Public display endpoints (claim/board) have no throttling."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter107_leave_restore.py"],
+  "success_rate": {"backend": "90% (iter106 passes; iter105 lifecycle fails on re-run because of the restore bug; new iter107 test fails as expected)", "frontend": "95% (all requested flows pass; 1 button-filter bug)"},
+  "seed_data_creation": "Temporary TEST_ Kelly Tester (personnel + user 990105) to test Profile and the leave dialog, because admin 100001 is not linked to a personnel record. Both deleted. Also created and deleted: a TEST_ Banner Test incident, a TEST_ announcement and sta-10 display links. Final state: all 25 feature switches ON, custom_leave_types [], only the sta-15 link remains, no announcements, no TEST_ incidents.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Admin 100001 has no personnel link, so to test Profile / Leave Request create a TEST_ personnel (POST /api/personnel); a user is auto-created, then set its password with POST /api/users/{id}/reset-password {new_password, force_change:false}. The super-admin features button is features-btn-medina (subdomain), not features-btn-medina-county. After login, admin lands on '/', so go to /dashboard before using the nav menus. In browser scripts use page.context.request for API calls (urllib gets a 403). TV page polling picks up a revoke within about 20 s.",
+  "rca of the issue": "delete_leave_record reads record.hours and adds it to the current balance. create_leave_record floors no-negative banks at 0 but does not record how much was actually deducted, so any record that overdraws the bank restores more than it took. Repro: tests/test_iter107_leave_restore.py."
+}

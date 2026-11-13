@@ -143,7 +143,7 @@ const ClaimScreen = ({ station, onClaimed }) => {
   const submit = async (e) => {
     e.preventDefault(); setBusy(true); setErr('');
     try {
-      const r = await axios.post(`${API}/display/claim`, { code });
+      const r = await axios.post(`${API}/display/claim`, { code, station });
       onClaimed(r.data.token);
     } catch (ex) { setErr(ex.response?.data?.detail || 'Could not connect'); }
     finally { setBusy(false); }

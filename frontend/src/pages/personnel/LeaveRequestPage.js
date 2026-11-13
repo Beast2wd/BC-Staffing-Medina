@@ -14,7 +14,7 @@ import { fmtDate } from '../../components/requests/RequestBits';
 // Personnel › Leave Request: balances, shift-colored request picker and the member's pending/decided requests.
 export default function LeaveRequestPage() {
   const { api } = useAuth();
-  const { has } = useFeatures();
+  const { has, bankOptions } = useFeatures();
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState(null);
   const [dialog, setDialog] = useState(null);
@@ -41,7 +41,7 @@ export default function LeaveRequestPage() {
               <h2 className="mb-2 font-heading text-base uppercase tracking-wide text-emerald-300 md:text-lg">Benefit Leave</h2>
               <p className="mb-2 text-xs text-muted-foreground">Uses your vacation, holiday or sick balance.</p>
               <div className="flex flex-wrap gap-2">
-                {['vacation', 'holiday', 'sick'].map(t => <Button key={t} variant={t === 'vacation' ? 'default' : 'outline'} className="capitalize" onClick={() => { setEditLeave(null); setDialog(t); }} data-testid={`leave-request-${t}-btn`}><CalendarPlus className="mr-2 h-4 w-4" /> Request {t}</Button>)}
+                {bankOptions.map((o, i) => <Button key={o.value} variant={i === 0 ? 'default' : 'outline'} onClick={() => { setEditLeave(null); setDialog(o.value); }} data-testid={`leave-request-${o.value}-btn`}><CalendarPlus className="mr-2 h-4 w-4" /> Request {o.label}</Button>)}
               </div>
             </section>
             <section className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3" data-testid="special-leave-section">

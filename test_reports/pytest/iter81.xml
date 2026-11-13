@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="3" time="5.001" timestamp="2026-11-13T04:08:11.775062+00:00" hostname="agent-env-eee1baaf-b5e9-4ef3-93aa-667de9c69ff8"><testcase classname="tests.test_iter107_leave_restore" name="test_floored_record_delete_restores_actual_deduction" time="1.852"><failure message="AssertionError: balance inflated: delete credits full record hours instead of hours actually deducted&#10;assert 72.0 == 48.0&#10; +  where 72.0 = &lt;function test_floored_record_delete_restores_actual_deduction.&lt;locals&gt;.&lt;lambda&gt; at 0xff6055f39760&gt;()">ctx = ({'Authorization': 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoiZDA0ZjVhZjItOTY2Zi00YzM2LTlhNTAtOGZiYT...I6dHJ1ZSwiZXhwIjoxNzk0ODAyMDkyfQ.4YzSdsHOToUh1WQOTdIcg7KBrYqoFE9ids5DMfx6Qp0'}, '2fcad6ac-4323-460b-881a-3df232d2e707')
+
+    def test_floored_record_delete_restores_actual_deduction(ctx):
+        h, pid = ctx
+        bal = lambda: requests.get(f"{API}/api/personnel/{pid}", headers=h).json()["custom_balances"].get("custom_kelly_day", 48)
+        start = bal()
+        mk = lambda d, hrs: requests.post(f"{API}/api/leave-records", json={"personnel_id": pid, "leave_type": "custom_kelly_day", "start_date": d, "end_date": d, "hours": hrs, "status": "approved", "notes": "TEST_ restore"}, headers=h).json()["id"]
+        r1 = mk("2027-03-02", 24)
+        r2 = mk("2027-03-08", 48)  # only 24 can actually be deducted (floors at 0)
+        requests.delete(f"{API}/api/leave-records/{r2}", headers=h)
+        requests.delete(f"{API}/api/leave-records/{r1}", headers=h)
+&gt;       assert bal() == start, "balance inflated: delete credits full record hours instead of hours actually deducted"
+E       AssertionError: balance inflated: delete credits full record hours instead of hours actually deducted
+E       assert 72.0 == 48.0
+E        +  where 72.0 = &lt;function test_floored_record_delete_restores_actual_deduction.&lt;locals&gt;.&lt;lambda&gt; at 0xff6055f39760&gt;()
+
+tests/test_iter107_leave_restore.py:34: AssertionError</failure></testcase><testcase classname="tests.test_iter106_station_display" name="test_link_claim_board_and_revoke" time="1.486" /><testcase classname="tests.test_iter106_station_display" name="test_announcements_and_incident_banner" time="1.588" /></testsuite></testsuites>

@@ -42,6 +42,10 @@ class AnnouncementIn(BaseModel):
 
 class ClaimIn(BaseModel):
     code: str
+    station: Optional[str] = None  # station number from the TV's URL; must match the code's station
+
+
+_claim_attempts: dict = {}  # code prefix -> [count, window_start]
 
 
 # ---------- officer side ----------
@@ -112,9 +116,17 @@ async def delete_announcement(ann_id: str, current_user: dict = Depends(require_
 async def claim(data: ClaimIn):
     """TV enters the station access code once and receives the long-lived display token."""
     code = data.code.strip().upper().replace(" ", "")
+    prefix = code.split("-")[0]
+    cnt, start = _claim_attempts.get(prefix, [0, datetime.now(timezone.utc)])
+    if datetime.now(timezone.utc) - start > timedelta(minutes=15):
+        cnt, start = 0, datetime.now(timezone.utc)
+    if cnt >= 10:
+        raise HTTPException(status_code=429, detail="Too many attempts for this station. Wait 15 minutes or rotate the code.")
     link = await db.display_links.find_one({"code": code}, {"_id": 0})
-    if not link:
-        raise HTTPException(status_code=404, detail="That access code isn't valid. Ask your Battalion Chief for the current code.")
+    if not link or (data.station and str(data.station) != str(link["station_number"])):
+        _claim_attempts[prefix] = [cnt + 1, start]
+        raise HTTPException(status_code=404, detail="That access code isn't valid for this station. Ask your Battalion Chief for the current code.")
+    _claim_attempts.pop(prefix, None)
     await db.display_links.update_one({"id": link["id"]}, {"$inc": {"claimed": 1}, "$set": {"last_claimed_at": now_iso()}})
     return {"token": link["token"], "station_number": link["station_number"], "station_id": link["station_id"]}
 
