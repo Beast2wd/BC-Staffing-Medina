@@ -35,6 +35,7 @@ export const FeatureSwitches = ({ catalog, presets, value, onChange, idPrefix = 
                 <span className="min-w-0">
                   <span className="block text-sm font-medium">{c.label}</span>
                   {c.description && <span className="block text-xs text-muted-foreground leading-snug">{c.description}</span>}
+                  {c.key === 'station_display' && <span className="block text-[11px] text-emerald-600 dark:text-emerald-400 mt-1">Once available, the department Admin can turn this on/off in Tools → Admin Settings.</span>}
                 </span>
               </label>
             ))}

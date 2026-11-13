@@ -81,7 +81,20 @@ def preset_features(preset: Optional[str]) -> Dict[str, bool]:
     return {k: k not in off for k in FEATURE_KEYS}
 
 
+# Switches the department Admin may turn on/off themselves (Tools → Admin Settings) once the super admin has made them available
+ADMIN_TOGGLEABLE = ("station_display",)
+
+
 def effective_features(tenant: Optional[dict]) -> Dict[str, bool]:
+    """Super-admin switch AND (for admin-toggleable keys) the department's own toggle."""
+    settings = (tenant or {}).get("settings") or {}
+    stored = settings.get("features") or {}
+    admin = settings.get("admin_toggles") or {}
+    return {k: bool(stored.get(k, True)) and (k not in ADMIN_TOGGLEABLE or bool(admin.get(k, True))) for k in FEATURE_KEYS}
+
+
+def available_features(tenant: Optional[dict]) -> Dict[str, bool]:
+    """Super-admin switch only — what the department is allowed to use."""
     stored = ((tenant or {}).get("settings") or {}).get("features") or {}
     return {k: bool(stored.get(k, True)) for k in FEATURE_KEYS}
 
@@ -89,7 +102,7 @@ def effective_features(tenant: Optional[dict]) -> Dict[str, bool]:
 async def tenant_features(tenant_id: Optional[str]) -> Dict[str, bool]:
     if not tenant_id:
         return {k: True for k in FEATURE_KEYS}
-    tenant = await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "settings.features": 1})
+    tenant = await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "settings.features": 1, "settings.admin_toggles": 1})
     return effective_features(tenant)
 
 

@@ -13,7 +13,8 @@ from tenant_models import (
     TenantBrandingUpdate
 )
 from auth import get_current_user, require_super_admin, hash_password
-from features import FEATURE_CATALOG, FEATURE_KEYS, PRESETS, effective_features, preset_features, custom_leave_types, slug_key, BUILTIN_BANKS
+from models import UserRole
+from features import FEATURE_CATALOG, FEATURE_KEYS, PRESETS, ADMIN_TOGGLEABLE, effective_features, available_features, preset_features, custom_leave_types, slug_key, BUILTIN_BANKS
 from tenant_templates import (
     TEMPLATES, DEFAULT_SHIFTS, DEFAULT_RANKS, DEFAULT_APPARATUS_TYPES,
     get_template, get_all_templates
@@ -117,8 +118,35 @@ async def features_catalog(current_user: dict = Depends(require_super_admin())):
 async def my_features(current_user: dict = Depends(get_current_user)):
     """Effective feature switches for the caller's department (all ON for a super admin outside a tenant)."""
     tid = current_user.get("_tenant_id") or current_user.get("tenant_id")
-    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0, "settings.features": 1}) if tid else None
-    return {"features": effective_features(tenant), "catalog": [{"key": k, "label": l, "group": g} for k, l, g, _ in FEATURE_CATALOG], "custom_leave_types": await custom_leave_types(tid)}
+    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0, "settings.features": 1, "settings.admin_toggles": 1}) if tid else None
+    avail = available_features(tenant)
+    toggles = ((tenant or {}).get("settings") or {}).get("admin_toggles") or {}
+    return {"features": effective_features(tenant), "catalog": [{"key": k, "label": l, "group": g} for k, l, g, _ in FEATURE_CATALOG], "custom_leave_types": await custom_leave_types(tid),
+            "admin_toggles": [{"key": k, "label": next(f[1] for f in FEATURE_CATALOG if f[0] == k), "available": avail[k], "enabled": bool(toggles.get(k, True))} for k in ADMIN_TOGGLEABLE]}
+
+
+class AdminTogglesBody(BaseModel):
+    toggles: Dict[str, bool]
+
+
+@router.put("/settings/admin-toggles")
+async def set_admin_toggles(body: AdminTogglesBody, current_user: dict = Depends(get_current_user)):
+    """Department Admin turns an admin-toggleable feature (e.g. Station Display Boards) on/off — only if the super admin has made it available."""
+    if current_user.get("role") != UserRole.ADMIN and not current_user.get("_is_super_admin"):
+        raise HTTPException(status_code=403, detail="Only a department Admin can change these settings")
+    tid = current_user.get("_tenant_id") or current_user.get("tenant_id")
+    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0, "settings.features": 1, "settings.admin_toggles": 1})
+    if not tenant:
+        raise HTTPException(status_code=404, detail="Department not found")
+    avail = available_features(tenant)
+    for k, v in body.toggles.items():
+        if k not in ADMIN_TOGGLEABLE:
+            raise HTTPException(status_code=400, detail=f"'{k}' cannot be changed here")
+        if v and not avail[k]:
+            raise HTTPException(status_code=403, detail=f"{next(f[1] for f in FEATURE_CATALOG if f[0] == k)} has not been made available to your department")
+    merged = {**((tenant.get("settings") or {}).get("admin_toggles") or {}), **{k: bool(v) for k, v in body.toggles.items()}}
+    await db.tenants.update_one({"id": tid}, {"$set": {"settings.admin_toggles": merged}})
+    return {"admin_toggles": merged}
 
 
 @router.get("/{tenant_id}/features")

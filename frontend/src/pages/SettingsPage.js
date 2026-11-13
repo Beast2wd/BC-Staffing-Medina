@@ -11,14 +11,26 @@ import { useSettings } from '../contexts/SettingsContext';
 import { useAuth } from '../context/AuthContext';
 import { useWebSocket } from '../contexts/WebSocketContext';
 import { toast } from 'sonner';
-import { Settings, Bell, RotateCcw, Wifi, WifiOff, Volume2, VolumeX, AlertTriangle, Mic } from 'lucide-react';
+import { Settings, Bell, RotateCcw, Wifi, WifiOff, Volume2, VolumeX, AlertTriangle, Mic, Tv } from 'lucide-react';
+import { useFeatures } from '../context/FeaturesContext';
 import { playTones } from '../utils/audioContext';
 
 export const SettingsPage = () => {
   const { settings, updateSetting, resetSettings } = useSettings();
   const { isConnected } = useWebSocket();
-  const { api } = useAuth();
+  const { api, isAdmin } = useAuth();
+  const { adminToggles, reload: reloadFeatures } = useFeatures();
   const [prefs, setPrefs] = useState(null);
+
+  const handleAdminToggle = async (key, label, checked) => {
+    try {
+      await api.put('/tenants/settings/admin-toggles', { toggles: { [key]: checked } });
+      await reloadFeatures();
+      toast.success(checked ? `${label} turned on for your department` : `${label} turned off for your department`);
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to update');
+    }
+  };
 
   useEffect(() => { api.get('/users/me/preferences').then(r => setPrefs(r.data)).catch(() => setPrefs(null)); }, [api]);
 
@@ -243,6 +255,31 @@ export const SettingsPage = () => {
                     </Select>
                   </div>
                 )}
+              </CardContent>
+            </Card>
+          )}
+
+          {isAdmin && adminToggles.length > 0 && (
+            <Card data-testid="department-features-card">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Tv className="h-5 w-5 text-red-500" />
+                  Department Features
+                </CardTitle>
+                <CardDescription>Features your department can switch on or off itself. Anything not listed here is managed for you by BC Staffing 360.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {adminToggles.map(t => (
+                  <div key={t.key} className="flex items-center justify-between" data-testid={`dept-feature-${t.key}`}>
+                    <div className="space-y-0.5">
+                      <Label htmlFor={`dept-toggle-${t.key}`} className="text-base">{t.label}</Label>
+                      <p className="text-sm text-muted-foreground">
+                        {t.available ? 'Station TV screens with today\'s riders, open seats, weather, announcements and live incident banners.' : 'Not available on your plan yet — ask BC Staffing 360 to enable it.'}
+                      </p>
+                    </div>
+                    <Switch id={`dept-toggle-${t.key}`} checked={t.available && t.enabled} disabled={!t.available} onCheckedChange={(v) => handleAdminToggle(t.key, t.label, v)} data-testid={`dept-feature-toggle-${t.key}`} />
+                  </div>
+                ))}
               </CardContent>
             </Card>
           )}

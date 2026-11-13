@@ -33,6 +33,7 @@ export const FeaturesProvider = ({ children }) => {
   const { user, api } = useAuth();
   const [features, setFeatures] = useState({});
   const [customLeaveTypes, setCustomLeaveTypes] = useState([]);
+  const [adminToggles, setAdminToggles] = useState([]);
   const [loaded, setLoaded] = useState(false);
 
   const reload = useCallback(async () => {
@@ -41,6 +42,7 @@ export const FeaturesProvider = ({ children }) => {
       const r = await api.get('/tenants/features');
       setFeatures(r.data.features || {});
       setCustomLeaveTypes(r.data.custom_leave_types || []);
+      setAdminToggles(r.data.admin_toggles || []);
     } catch { /* offline or no tenant: treat everything as on */ }
     setLoaded(true);
   }, [user, api]);
@@ -48,13 +50,13 @@ export const FeaturesProvider = ({ children }) => {
   useEffect(() => { reload(); }, [reload]);
 
   const value = useMemo(() => ({
-    features, loaded, reload, customLeaveTypes,
+    features, loaded, reload, customLeaveTypes, adminToggles,
     has: (key) => !key || features[key] !== false,
     // Display name for any leave type key, including department-defined banks
     leaveLabel: (t) => customLeaveTypes.find(c => c.key === t)?.label || BUILTIN_LABELS[t] || (t ? t.charAt(0).toUpperCase() + t.slice(1) : ''),
     // Benefit banks a member can request: built-ins that are switched on + custom types
     bankOptions: [...['vacation', 'holiday', 'sick'].filter(k => features[BANK_FEATURE[k]] !== false).map(k => ({ value: k, label: BUILTIN_LABELS[k] })), ...customLeaveTypes.map(c => ({ value: c.key, label: c.label, custom: true }))],
-  }), [features, loaded, reload, customLeaveTypes]);
+  }), [features, loaded, reload, customLeaveTypes, adminToggles]);
 
   return <FeaturesContext.Provider value={value}>{children}</FeaturesContext.Provider>;
 };
