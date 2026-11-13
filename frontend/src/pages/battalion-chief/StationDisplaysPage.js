@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import { Tv, KeyRound, Trash2, Megaphone, ExternalLink, RotateCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
+import { QRCodeSVG } from 'qrcode.react';
 
 // BC / Admin: one display link per station (code shown once per rotation) + announcements that appear on the TVs.
 export const StationDisplaysPage = () => {
@@ -106,7 +107,15 @@ export const StationDisplaysPage = () => {
                         <h3 className="font-heading text-xl">Station {s.station_number}</h3>
                         {link ? <Badge variant="secondary" data-testid={`display-status-${s.id}`}>Linked · {link.claimed || 0} TV{link.claimed === 1 ? '' : 's'} connected</Badge> : <Badge variant="outline">Not set up</Badge>}
                       </div>
-                      <a href={url} target="_blank" rel="noreferrer" className="text-sm text-primary inline-flex items-center gap-1 break-all" data-testid={`display-url-${s.id}`}>{url} <ExternalLink className="h-3.5 w-3.5" /></a>
+                      <div className="flex items-start gap-3">
+                        <div className="rounded-lg bg-white p-1.5 shrink-0" title="Scan on the TV device (or an iPad to mirror) to open this station's display" data-testid={`display-qr-${s.id}`}>
+                          <QRCodeSVG value={url} size={88} level="M" />
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                          <a href={url} target="_blank" rel="noreferrer" className="text-sm text-primary inline-flex items-center gap-1 break-all" data-testid={`display-url-${s.id}`}>{url} <ExternalLink className="h-3.5 w-3.5" /></a>
+                          <p className="text-xs text-muted-foreground">Scan with the TV device's camera, or with an iPad and mirror it to the TV (Roku / Apple TV via AirPlay). Then enter the access code below.</p>
+                        </div>
+                      </div>
                       {fresh[s.id] ? (
                         <p className="rounded-lg bg-emerald-500/10 border border-emerald-500/40 px-3 py-2 font-heading text-2xl tracking-[0.25em] text-center" data-testid={`display-code-${s.id}`}>{fresh[s.id]}</p>
                       ) : link ? <p className="text-xs text-muted-foreground">Access code is only shown when generated. Rotate to get a new one; TVs already connected stay on.</p> : null}
