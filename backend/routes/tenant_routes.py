@@ -13,7 +13,7 @@ from tenant_models import (
     TenantBrandingUpdate
 )
 from auth import get_current_user, require_super_admin, hash_password
-from features import FEATURE_CATALOG, FEATURE_KEYS, PRESETS, effective_features, preset_features
+from features import FEATURE_CATALOG, FEATURE_KEYS, PRESETS, effective_features, preset_features, custom_leave_types, slug_key, BUILTIN_BANKS
 from tenant_templates import (
     TEMPLATES, DEFAULT_SHIFTS, DEFAULT_RANKS, DEFAULT_APPARATUS_TYPES,
     get_template, get_all_templates
@@ -69,6 +69,40 @@ class FeaturesBody(BaseModel):
     features: Dict[str, bool]
 
 
+class LeaveTypeIn(BaseModel):
+    key: Optional[str] = None
+    label: str
+    annual_hours: float = 0
+    allow_negative: bool = False
+
+
+class LeaveTypesBody(BaseModel):
+    types: List[LeaveTypeIn]
+
+
+@router.put("/{tenant_id}/leave-types")
+async def set_leave_types(tenant_id: str, body: LeaveTypesBody, current_user: dict = Depends(require_super_admin())):
+    """Super admin defines custom benefit banks (e.g. Kelly Day, Comp Time). New banks seed every member's balance with annual_hours; removed banks keep their records."""
+    tenant = await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "settings.custom_leave_types": 1})
+    if not tenant:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    existing = {c["key"]: c for c in ((tenant.get("settings") or {}).get("custom_leave_types") or [])}
+    out, seen = [], set()
+    for t in body.types:
+        label = t.label.strip()[:40]
+        if not label:
+            raise HTTPException(status_code=400, detail="Every leave type needs a name")
+        key = t.key if t.key in existing else slug_key(label)
+        if not key or key in seen or key.replace("custom_", "") in BUILTIN_BANKS + ("fmla", "bereavement", "military", "maternity", "training"):
+            raise HTTPException(status_code=400, detail=f"'{label}' is not a usable leave type name")
+        seen.add(key)
+        out.append({"key": key, "label": label, "annual_hours": float(t.annual_hours or 0), "allow_negative": bool(t.allow_negative)})
+        if key not in existing:
+            await db.personnel.update_many({"tenant_id": tenant_id, f"{key}_current_balance": {"$exists": False}}, {"$set": {f"{key}_current_balance": float(t.annual_hours or 0)}})
+    await db.tenants.update_one({"id": tenant_id}, {"$set": {"settings.custom_leave_types": out, "updated_at": datetime.now(timezone.utc).isoformat()}})
+    return {"custom_leave_types": out}
+
+
 @router.get("/features/catalog")
 async def features_catalog(current_user: dict = Depends(require_super_admin())):
     """Feature switches + department presets (super admin)."""
@@ -81,7 +115,7 @@ async def my_features(current_user: dict = Depends(get_current_user)):
     """Effective feature switches for the caller's department (all ON for a super admin outside a tenant)."""
     tid = current_user.get("_tenant_id") or current_user.get("tenant_id")
     tenant = await db.tenants.find_one({"id": tid}, {"_id": 0, "settings.features": 1}) if tid else None
-    return {"features": effective_features(tenant), "catalog": [{"key": k, "label": l, "group": g} for k, l, g, _ in FEATURE_CATALOG]}
+    return {"features": effective_features(tenant), "catalog": [{"key": k, "label": l, "group": g} for k, l, g, _ in FEATURE_CATALOG], "custom_leave_types": await custom_leave_types(tid)}
 
 
 @router.get("/{tenant_id}/features")
@@ -89,7 +123,7 @@ async def get_tenant_features(tenant_id: str, current_user: dict = Depends(requi
     tenant = await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "settings.features": 1})
     if not tenant:
         raise HTTPException(status_code=404, detail="Tenant not found")
-    return {"features": effective_features(tenant)}
+    return {"features": effective_features(tenant), "custom_leave_types": await custom_leave_types(tenant_id)}
 
 
 @router.put("/{tenant_id}/features")

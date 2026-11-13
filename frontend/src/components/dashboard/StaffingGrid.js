@@ -15,7 +15,7 @@ import { ChevronUp, ChevronDown } from 'lucide-react';
 const SPECIAL_LEAVE = ['bereavement', 'military', 'maternity', 'training'];
 
 // Rows that disappear when the department has the matching feature switched off
-const ROW_FEATURE = { fmla: 'fmla', part_time: 'part_time', volunteer: 'volunteers', overtime: 'overtime' };
+const ROW_FEATURE = { fmla: 'fmla', part_time: 'part_time', volunteer: 'volunteers', overtime: 'overtime', vacation: 'leave_vacation', holiday: 'leave_holiday', sick: 'leave_sick' };
 
 const STAFFING_CATEGORIES = [
   { key: 'minimum_staffing', label: 'Minimum Staffing:', isHeader: true, editable: true, isStationField: true },
@@ -54,7 +54,13 @@ export const StaffingGrid = () => {
     fetchStations
   } = useStaffing();
   const { api, canEdit } = useAuth();
-  const { has } = useFeatures();
+  const { has, customLeaveTypes } = useFeatures();
+  const categories = useMemo(() => {
+    const base = STAFFING_CATEGORIES.filter(c => has(ROW_FEATURE[c.key]));
+    const i = base.findIndex(c => c.key === 'sick') + 1 || base.findIndex(c => c.key === 'injured_on_duty');
+    const custom = customLeaveTypes.map(c => ({ key: c.key, label: `${c.label.toUpperCase()} (-)`, className: 'text-red-500', editable: false, leaveType: c.key }));
+    return [...base.slice(0, i), ...custom, ...base.slice(i)];
+  }, [has, customLeaveTypes]);
   const selectedBattalionNumber = battalions?.find(b => b.id === selectedBattalion)?.battalion_number;
   const [editingCell, setEditingCell] = useState(null);
   const [editValue, setEditValue] = useState('');
@@ -150,7 +156,7 @@ export const StaffingGrid = () => {
     const totals = {};
 
     // Initialize totals
-    STAFFING_CATEGORIES.forEach(cat => {
+    categories.forEach(cat => {
       totals[cat.key] = 0;
     });
 
@@ -173,7 +179,7 @@ export const StaffingGrid = () => {
       stationData._recordId = record?.id;
 
       // Get categories from record or default to 0
-      STAFFING_CATEGORIES.forEach(cat => {
+      categories.forEach(cat => {
         if (cat.key !== 'minimum_staffing' && cat.key !== 'personnel_assigned' && 
             cat.key !== 'total_on_duty' && cat.key !== 'variance') {
           // For vacation, sick, holiday - use leave records count if available
@@ -226,7 +232,7 @@ export const StaffingGrid = () => {
     });
 
     return { data, totals };
-  }, [stations, staffingRecords, personnel, currentShift, leaveCounts, volunteerCounts, partTimeCounts]);
+  }, [stations, staffingRecords, personnel, currentShift, leaveCounts, volunteerCounts, partTimeCounts, categories]);
 
   const [fillInDialog, setFillInDialog] = useState({ open: false, preset: null });
   const FILL_IN_KEYS = ['in_battalion_fill_in_minus', 'in_battalion_fill_in_plus', 'out_of_battalion_fill_in_minus', 'out_of_battalion_fill_in_plus'];
@@ -378,7 +384,7 @@ export const StaffingGrid = () => {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {STAFFING_CATEGORIES.filter(c => has(ROW_FEATURE[c.key])).map((category, idx) => (
+              {categories.map((category, idx) => (
                 <TableRow 
                   key={category.key}
                   className={`

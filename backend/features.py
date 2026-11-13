@@ -1,5 +1,6 @@
 """Per-tenant feature catalog. Every switch defaults ON; tenants store overrides in settings.features {key: bool}. Super admin only."""
-from typing import Dict, Optional
+import re
+from typing import Dict, List, Optional
 
 from fastapi import Depends, HTTPException, Request
 
@@ -9,6 +10,9 @@ from database import db
 # (key, label, group, description)
 FEATURE_CATALOG = [
     # Leave & trades
+    ("leave_vacation", "Vacation time", "leave", "Vacation bank: requests, balances, worksheet VACATION (-) row."),
+    ("leave_holiday", "Holiday time", "leave", "Holiday bank: requests, balances, accrual, worksheet HOLIDAY (-) row."),
+    ("leave_sick", "Sick time", "leave", "Sick bank: requests, balances, worksheet SICK (-) row. Sick never goes negative."),
     ("fmla", "FMLA tracking", "leave", "FMLA-offered checkbox, FMLA designation on records, FMLA (-) worksheet bucket and the HR FMLA report."),
     ("military", "Military leave", "leave", "Military-member flag, 15 paid workdays per fiscal year, over-cap pay source."),
     ("bereavement", "Bereavement leave", "leave", "District-paid bereavement with relationship and supporting note."),
@@ -32,6 +36,7 @@ FEATURE_CATALOG = [
     ("ics_forms", "ICS forms", "command", "Fill, save and share FEMA ICS forms."),
     ("chief_voice", "Chief voice assistant", "command", "Voice commands, spoken announcements and Chief Q&A."),
     # Admin
+    ("station_display", "Station display boards", "admin", "TV screen per station: today's riders, open seats, who's off, weather, announcements and live incident banners."),
     ("reports", "Reports & analytics", "admin", "Reports hub, exports and analytics."),
 ]
 FEATURE_KEYS = [f[0] for f in FEATURE_CATALOG]
@@ -42,6 +47,33 @@ PRESETS = {
     "volunteer": {"label": "Volunteer department", "description": "Volunteer roster and command boards; no FMLA, benefit-leave extras, overtime, part-time, trades or deployments.",
                   "off": ["fmla", "military", "maternity", "training_leave", "shift_trades", "overtime", "part_time", "deployments", "fill_ins", "min_staffing_alerts"]},
 }
+
+
+BUILTIN_BANKS = ("vacation", "holiday", "sick")
+BANK_FEATURE = {"vacation": "leave_vacation", "holiday": "leave_holiday", "sick": "leave_sick"}
+
+
+def slug_key(label: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")[:24]
+    return f"custom_{s}" if s else ""
+
+
+async def custom_leave_types(tenant_id: Optional[str]) -> List[dict]:
+    """Department-defined benefit banks: [{key, label, annual_hours, allow_negative}] — each has its own <key>_current_balance on personnel."""
+    if not tenant_id:
+        return []
+    t = await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "settings.custom_leave_types": 1})
+    return list(((t or {}).get("settings") or {}).get("custom_leave_types") or [])
+
+
+async def bank_types(user: dict) -> Dict[str, dict]:
+    """Enabled benefit banks for the caller's tenant: built-ins that are switched on + custom types."""
+    tid = user.get("_tenant_id") or user.get("tenant_id")
+    feats = await tenant_features(tid)
+    out = {k: {"key": k, "label": k.title(), "allow_negative": k != "sick", "builtin": True} for k in BUILTIN_BANKS if feats.get(BANK_FEATURE[k], True)}
+    for c in await custom_leave_types(tid):
+        out[c["key"]] = {**c, "builtin": False}
+    return out
 
 
 def preset_features(preset: Optional[str]) -> Dict[str, bool]:

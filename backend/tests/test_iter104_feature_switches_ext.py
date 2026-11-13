@@ -1,4 +1,4 @@
-"""Iter104: extended feature-switch tests — 21-key catalog, persistence, non-super-admin 403, more gates; always restores all switches ON."""
+"""Iter104: extended feature-switch tests — 24-key catalog, persistence, non-super-admin 403, more gates; always restores all switches ON."""
 import os
 import uuid
 
@@ -8,7 +8,7 @@ import requests
 API = os.environ.get("REACT_APP_BACKEND_URL", "").rstrip("/") or open("/app/frontend/.env").read().split("REACT_APP_BACKEND_URL=")[1].splitlines()[0].strip().rstrip("/")
 TID = "tenant-medina-county"
 AJ = "b6846340-e112-43d9-a2be-c2ac43d41aae"
-KEYS = ["fmla", "military", "bereavement", "maternity", "training_leave", "shift_trades", "leave_calendar", "apparatus_assignments",
+KEYS = ["leave_vacation", "leave_holiday", "leave_sick", "fmla", "military", "bereavement", "maternity", "training_leave", "shift_trades", "leave_calendar", "apparatus_assignments",
         "fill_ins", "overtime", "part_time", "volunteers", "deployments", "min_staffing_alerts", "tactical_structure", "tactical_hazmat",
         "tactical_wildland", "tactical_vehicle_rescue", "ics_forms", "chief_voice", "reports"]
 
@@ -33,7 +33,7 @@ def put(admin, **kw):
     return r.json()["features"]
 
 
-# Catalog: exactly 21 keys + 3 presets with full maps
+# Catalog: exactly 24 keys + 3 presets with full maps
 def test_catalog_21_keys_and_presets(admin):
     c = requests.get(f"{API}/api/tenants/features/catalog", headers=admin).json()
     assert [x["key"] for x in c["catalog"]] == KEYS

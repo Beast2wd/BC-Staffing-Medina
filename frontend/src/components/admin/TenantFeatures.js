@@ -5,7 +5,9 @@ import { Switch } from '../ui/switch';
 import { Badge } from '../ui/badge';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
-import { Loader2, SlidersHorizontal } from 'lucide-react';
+import { Loader2, SlidersHorizontal, Plus, Trash2 } from 'lucide-react';
+import { Input } from '../ui/input';
+import { Checkbox } from '../ui/checkbox';
 
 export const GROUP_LABELS = { leave: 'Leave & trades', staffing: 'Staffing', command: 'Command boards', admin: 'Administration' };
 
@@ -43,12 +45,36 @@ export const FeatureSwitches = ({ catalog, presets, value, onChange, idPrefix = 
   );
 };
 
+// Super admin: department-defined benefit banks (Kelly Day, Comp Time …), each with its own balance per member.
+export const LeaveTypesEditor = ({ types, onChange, idPrefix = 'leave-type' }) => {
+  const update = (i, patch) => onChange(types.map((t, j) => (j === i ? { ...t, ...patch } : t)));
+  return (
+    <div className="space-y-2" data-testid={`${idPrefix}-editor`}>
+      <div className="flex items-center justify-between">
+        <h4 className="font-heading text-xs uppercase tracking-wider text-muted-foreground">Custom leave types (own balance)</h4>
+        <Button type="button" size="sm" variant="outline" onClick={() => onChange([...types, { label: '', annual_hours: 0, allow_negative: false }])} data-testid={`${idPrefix}-add`}><Plus className="h-3.5 w-3.5 mr-1" /> Add type</Button>
+      </div>
+      {types.length === 0 && <p className="text-xs text-muted-foreground">None — members only see Vacation / Holiday / Sick (and the special leave types switched on above).</p>}
+      {types.map((t, i) => (
+        <div key={t.key || `new-${i}`} className="grid grid-cols-[1fr_7rem_auto_auto] items-center gap-2 rounded-lg border p-2" data-testid={`${idPrefix}-row-${t.key || i}`}>
+          <Input value={t.label} placeholder="e.g. Kelly Day" onChange={(e) => update(i, { label: e.target.value })} data-testid={`${idPrefix}-label-${t.key || i}`} />
+          <Input type="number" min="0" step="1" value={t.annual_hours} title="Hours each member starts with per year" onChange={(e) => update(i, { annual_hours: Number(e.target.value) })} data-testid={`${idPrefix}-hours-${t.key || i}`} />
+          <label className="flex items-center gap-1.5 text-xs whitespace-nowrap"><Checkbox checked={!!t.allow_negative} onCheckedChange={(v) => update(i, { allow_negative: !!v })} data-testid={`${idPrefix}-negative-${t.key || i}`} /> may go negative</label>
+          <Button type="button" size="icon" variant="ghost" className="h-8 w-8 text-red-500" onClick={() => onChange(types.filter((_, j) => j !== i))} title="Remove (existing records keep their history)" data-testid={`${idPrefix}-remove-${t.key || i}`}><Trash2 className="h-4 w-4" /></Button>
+        </div>
+      ))}
+      <p className="text-[11px] text-muted-foreground">Hours / yr seeds every member's balance when the type is created. Requests, approvals and the worksheet treat it like vacation time.</p>
+    </div>
+  );
+};
+
 // Super admin: flip an existing department's switches.
 export const TenantFeaturesDialog = ({ tenant, open, onClose }) => {
   const { api } = useAuth();
   const [catalog, setCatalog] = useState([]);
   const [presets, setPresets] = useState({});
   const [value, setValue] = useState({});
+  const [leaveTypes, setLeaveTypes] = useState([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -56,7 +82,7 @@ export const TenantFeaturesDialog = ({ tenant, open, onClose }) => {
     if (!open || !tenant) return;
     setLoading(true);
     Promise.all([api.get('/tenants/features/catalog'), api.get(`/tenants/${tenant.id}/features`)])
-      .then(([c, f]) => { setCatalog(c.data.catalog); setPresets(c.data.presets); setValue(f.data.features); })
+      .then(([c, f]) => { setCatalog(c.data.catalog); setPresets(c.data.presets); setValue(f.data.features); setLeaveTypes(f.data.custom_leave_types || []); })
       .catch(() => toast.error('Could not load feature switches'))
       .finally(() => setLoading(false));
   }, [open, tenant, api]);
@@ -65,6 +91,7 @@ export const TenantFeaturesDialog = ({ tenant, open, onClose }) => {
     setSaving(true);
     try {
       await api.put(`/tenants/${tenant.id}/features`, { features: value });
+      await api.put(`/tenants/${tenant.id}/leave-types`, { types: leaveTypes.filter(t => t.label.trim()) });
       toast.success(`${tenant.name}: feature switches saved`);
       onClose();
     } catch (e) {
@@ -82,7 +109,10 @@ export const TenantFeaturesDialog = ({ tenant, open, onClose }) => {
           <DialogDescription>Switch modules on or off for this department. Nothing is deleted — switched-off features are hidden and their actions blocked until turned back on.</DialogDescription>
         </DialogHeader>
         {loading ? <div className="flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin" /></div>
-          : <FeatureSwitches catalog={catalog} presets={presets} value={value} onChange={setValue} idPrefix="tenant-feat" />}
+          : <>
+            <FeatureSwitches catalog={catalog} presets={presets} value={value} onChange={setValue} idPrefix="tenant-feat" />
+            <div className="mt-6 border-t pt-4"><LeaveTypesEditor types={leaveTypes} onChange={setLeaveTypes} idPrefix="tenant-leave-type" /></div>
+          </>}
         <div className="flex justify-end gap-2 pt-2">
           <Button variant="outline" onClick={onClose} data-testid="tenant-features-cancel">Cancel</Button>
           <Button onClick={save} disabled={saving || loading} data-testid="tenant-features-save">{saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save switches</Button>

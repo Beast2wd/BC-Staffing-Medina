@@ -3,11 +3,15 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAuth } from './AuthContext';
 
-const FeaturesContext = createContext({ features: {}, has: () => true, loaded: false, reload: () => {} });
+const FeaturesContext = createContext({ features: {}, has: () => true, loaded: false, reload: () => {}, customLeaveTypes: [], leaveLabel: (t) => t });
+
+const BUILTIN_LABELS = { vacation: 'Vacation', holiday: 'Holiday', sick: 'Sick', bereavement: 'Bereavement', military: 'Military', maternity: 'Maternity', training: 'Training', fmla: 'FMLA' };
+export const BANK_FEATURE = { vacation: 'leave_vacation', holiday: 'leave_holiday', sick: 'leave_sick' };
 
 // Route → feature switch; anything not listed is core and always on.
 export const ROUTE_FEATURES = {
   '/battalion-chief/apparatus': 'apparatus_assignments',
+  '/battalion-chief/displays': 'station_display',
   '/personnel/deployment-tracker': 'deployments',
   '/battalion-chief/overtime': 'overtime', '/overtime': 'overtime',
   '/battalion-chief/part-time': 'part_time', '/part-time': 'part_time', '/tools/part-time': 'part_time',
@@ -28,6 +32,7 @@ export const featureForPath = (path) => {
 export const FeaturesProvider = ({ children }) => {
   const { user, api } = useAuth();
   const [features, setFeatures] = useState({});
+  const [customLeaveTypes, setCustomLeaveTypes] = useState([]);
   const [loaded, setLoaded] = useState(false);
 
   const reload = useCallback(async () => {
@@ -35,6 +40,7 @@ export const FeaturesProvider = ({ children }) => {
     try {
       const r = await api.get('/tenants/features');
       setFeatures(r.data.features || {});
+      setCustomLeaveTypes(r.data.custom_leave_types || []);
     } catch { /* offline or no tenant: treat everything as on */ }
     setLoaded(true);
   }, [user, api]);
@@ -42,9 +48,13 @@ export const FeaturesProvider = ({ children }) => {
   useEffect(() => { reload(); }, [reload]);
 
   const value = useMemo(() => ({
-    features, loaded, reload,
+    features, loaded, reload, customLeaveTypes,
     has: (key) => !key || features[key] !== false,
-  }), [features, loaded, reload]);
+    // Display name for any leave type key, including department-defined banks
+    leaveLabel: (t) => customLeaveTypes.find(c => c.key === t)?.label || BUILTIN_LABELS[t] || (t ? t.charAt(0).toUpperCase() + t.slice(1) : ''),
+    // Benefit banks a member can request: built-ins that are switched on + custom types
+    bankOptions: [...['vacation', 'holiday', 'sick'].filter(k => features[BANK_FEATURE[k]] !== false).map(k => ({ value: k, label: BUILTIN_LABELS[k] })), ...customLeaveTypes.map(c => ({ value: c.key, label: c.label, custom: true }))],
+  }), [features, loaded, reload, customLeaveTypes]);
 
   return <FeaturesContext.Provider value={value}>{children}</FeaturesContext.Provider>;
 };

@@ -13,7 +13,7 @@ from models import (
     LeaveRecord, LeaveRecordCreate
 )
 from auth import get_current_user, require_role
-from features import feature_gate
+from features import feature_gate, bank_types
 from websocket_manager import manager
 from services.min_staffing_service import check_min_staffing
 from routes.user_notifications_routes import create_notification_for_personnel
@@ -432,8 +432,10 @@ async def create_leave_record(
     leave_type = data.pay_source if data.leave_type in ("maternity", "military") else data.leave_type
     hours_used = data.hours if data.hours else 24  # Default to 24 hours if not specified
     
-    if leave_type in ("vacation", "holiday", "sick") and data.personnel_id:
+    banks = await bank_types(current_user)
+    if (leave_type in ("vacation", "holiday", "sick") or leave_type in banks) and data.personnel_id:
         balance_field = f"{leave_type}_current_balance"
+        no_negative = leave_type == "sick" or (leave_type in banks and not banks[leave_type].get("allow_negative", False) and not banks[leave_type].get("builtin"))
         
         # Get current balance to check if sick can go negative (with tenant isolation)
         personnel_query = {"id": data.personnel_id}
@@ -444,8 +446,8 @@ async def create_leave_record(
             current_balance = personnel.get(balance_field, 0)
             new_balance = current_balance - hours_used
             
-            # Sick time cannot go negative per P-021
-            if leave_type == "sick" and new_balance < 0:
+            # Sick time cannot go negative per P-021 (custom banks follow their own allow_negative)
+            if no_negative and new_balance < 0:
                 # Still create the record but don't let balance go below 0
                 new_balance = 0
             
@@ -531,7 +533,7 @@ async def delete_leave_record(
     hours_used = record.get("hours", 24)  # Default to 24 if not specified
     personnel_id = record.get("personnel_id")
     
-    if leave_type in ("vacation", "holiday", "sick") and personnel_id:
+    if (leave_type in ("vacation", "holiday", "sick") or str(leave_type).startswith("custom_")) and personnel_id:
         balance_field = f"{leave_type}_current_balance"
         
         # Get current balance with tenant isolation

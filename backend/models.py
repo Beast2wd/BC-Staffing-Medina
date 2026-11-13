@@ -1,8 +1,8 @@
 """
 Pydantic models for the Medina County BC Staffing application
 """
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List, Optional
+from pydantic import BaseModel, Field, ConfigDict, model_validator
+from typing import List, Optional, Dict
 import uuid
 from datetime import datetime, timezone
 
@@ -128,6 +128,16 @@ class PersonnelBase(BaseModel):
     holiday_last_accrual_date: Optional[str] = None
     holiday_hire_date: Optional[str] = None  # Deprecated: use hire_date instead
     holiday_personnel_type: str = "shift"  # Deprecated: use personnel_type instead
+    custom_balances: Dict[str, float] = {}  # department-defined banks: {custom_<key>: hours}, stored as <key>_current_balance
+
+    @model_validator(mode="before")
+    @classmethod
+    def _collect_custom_balances(cls, data):
+        if isinstance(data, dict):
+            found = {k[:-len("_current_balance")]: v for k, v in data.items() if k.startswith("custom_") and k.endswith("_current_balance") and v is not None}
+            if found:
+                data = {**data, "custom_balances": {**found, **(data.get("custom_balances") or {})}}
+        return data
 
 
 class PersonnelCreate(BaseModel):

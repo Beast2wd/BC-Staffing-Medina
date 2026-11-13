@@ -23,6 +23,8 @@ import { MedinaCountyLoginPage } from "./pages/MedinaCountyLoginPage";
 import { PlatformSettingsPage } from "./pages/PlatformSettingsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ApparatusPage } from "./pages/battalion-chief/ApparatusPage";
+import { StationDisplaysPage } from "./pages/battalion-chief/StationDisplaysPage";
+import StationDisplayPage from "./pages/StationDisplayPage";
 import { LeaveHubPage } from "./pages/battalion-chief/LeaveHubPage";
 import { OvertimePage } from "./pages/battalion-chief/OvertimePage";
 import { FillInsPage } from "./pages/battalion-chief/FillInsPage";
@@ -190,6 +192,10 @@ const AppContent = () => {
           <Route path="/battalion-chief/apparatus" element={
             <ProtectedRoute><ApparatusPage /></ProtectedRoute>
           } />
+          <Route path="/battalion-chief/displays" element={
+            <ProtectedRoute><StationDisplaysPage /></ProtectedRoute>
+          } />
+          <Route path="/display/:station" element={<StationDisplayPage />} />
           <Route path="/battalion-chief/fill-ins" element={<Navigate to="/deputy-chief/fill-ins" replace />} />
           <Route path="/battalion-chief/leave" element={
             <ProtectedRoute><LeaveHubPage /></ProtectedRoute>

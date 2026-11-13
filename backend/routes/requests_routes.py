@@ -10,7 +10,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from auth import get_current_user, require_role
-from features import feature_gate, feature_on, require_feature
+from features import feature_gate, feature_on, require_feature, bank_types
 from database import db
 from models import UserRole, LeaveRecordCreate
 from routes.overtime_routes import create_leave_record, delete_leave_record
@@ -324,14 +324,23 @@ async def check_pay_source_balance(pid: str, src: str, hours: float, user: dict)
         raise HTTPException(status_code=400, detail=f"Not enough {src} time: {balance:g} hrs available, {hours:g} hrs needed. Pick vacation or holiday time, or unpaid leave.")
 
 
-LEAVE_FEATURE = {"bereavement": "bereavement", "military": "military", "maternity": "maternity", "training": "training_leave"}
+LEAVE_FEATURE = {"bereavement": "bereavement", "military": "military", "maternity": "maternity", "training": "training_leave",
+                 "vacation": "leave_vacation", "holiday": "leave_holiday", "sick": "leave_sick"}
+
+
+async def check_leave_type(leave_type: str, user: dict):
+    """Built-in types must be switched on for the department; custom banks must exist for it."""
+    if leave_type in LEAVE_TYPES:
+        await require_feature(user, LEAVE_FEATURE.get(leave_type))
+        return
+    banks = await bank_types(user)
+    if leave_type not in banks:
+        raise HTTPException(status_code=400, detail="leave_type must be vacation, holiday, sick, bereavement, military, maternity, training or one of your department's leave types")
 
 
 @router.post("/leave")
 async def request_leave(data: LeaveRequestIn, current_user: dict = Depends(get_current_user)):
-    if data.leave_type not in LEAVE_TYPES:
-        raise HTTPException(status_code=400, detail="leave_type must be vacation, holiday, sick, bereavement, military, maternity or training")
-    await require_feature(current_user, LEAVE_FEATURE.get(data.leave_type))
+    await check_leave_type(data.leave_type, current_user)
     if getattr(data, "fmla_offered", None) and not await feature_on(current_user, "fmla"):
         data.fmla_offered = False
     if data.hours <= 0:
@@ -824,9 +833,7 @@ async def enter_leave_on_behalf(data: OnBehalfIn, current_user: dict = Depends(g
     Flows through the same request pipeline: no stacking on days already covered, balances, worksheet, calendar, projections, notifications. Past dates allowed."""
     if not can_approve_leave(current_user):
         raise HTTPException(status_code=403, detail="Only a Battalion Chief or Admin can enter leave for a member")
-    if data.leave_type not in LEAVE_TYPES:
-        raise HTTPException(status_code=400, detail="leave_type must be vacation, holiday, sick, bereavement, military, maternity or training")
-    await require_feature(current_user, LEAVE_FEATURE.get(data.leave_type))
+    await check_leave_type(data.leave_type, current_user)
     if getattr(data, "fmla_offered", None) and not await feature_on(current_user, "fmla"):
         data.fmla_offered = False
     if data.leave_type == "training" and not can_approve_training(current_user):

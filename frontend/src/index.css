@@ -347,3 +347,9 @@ input[type="week"]::-webkit-calendar-picker-indicator {
 .maplibregl-ctrl-group { background: #18181b; border: 1px solid #3f3f46; }
 .maplibregl-ctrl-group button + button { border-top: 1px solid #3f3f46; }
 .maplibregl-ctrl button .maplibregl-ctrl-icon { filter: invert(1); }
+
+/* Station TV display board */
+.display-root { min-height: 100vh; display: flex; flex-direction: column; background: #07090f; color: #f1f5f9; cursor: none; }
+.display-root::before { content: ''; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at top left, rgba(185,28,28,.12), transparent 55%); }
+.display-incident { background: #b91c1c; color: #fff; animation: display-incident-pulse 2.4s ease-in-out infinite; }
+@keyframes display-incident-pulse { 0%,100% { background: #b91c1c; } 50% { background: #dc2626; } }

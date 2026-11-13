@@ -12,7 +12,7 @@ import { Checkbox } from '../ui/checkbox';
 import { fmtDate } from '../requests/RequestBits';
 import { useFeatures } from '../../context/FeaturesContext';
 
-export const LEAVE_TYPE_FEATURE = { bereavement: 'bereavement', military: 'military', maternity: 'maternity', training: 'training_leave' };
+export const LEAVE_TYPE_FEATURE = { bereavement: 'bereavement', military: 'military', maternity: 'maternity', training: 'training_leave', vacation: 'leave_vacation', holiday: 'leave_holiday', sick: 'leave_sick' };
 import { MilitaryCounter } from './BenefitTime';
 
 export const LEAVE_TYPE_OPTIONS = [
@@ -35,7 +35,8 @@ const FAMILY = ['spouse', 'parent', 'grandparent', 'child', 'grandchild', 'sibli
 export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShift, initialType = 'vacation', initial = null }) => {
   const blank = { leave_type: initialType, days: [], hours: 24, notes: '', relationship: '', service_date: '', orders_note: '', pay_source: 'sick', fmla_offered: false, overflow_source: '', training_desc: '', training_start: '', training_end: '' };
   const [f, setF] = useState(blank);
-  const { has } = useFeatures();
+  const { has, bankOptions } = useFeatures();
+  const typeOptions = [...bankOptions, ...LEAVE_TYPE_OPTIONS.filter(o => SPECIAL_TYPES.includes(o.value))];
   const special = SPECIAL_TYPES.includes(f.leave_type);
   const fmla = has('fmla') && ['sick', 'maternity'].includes(f.leave_type);
   const [busy, setBusy] = useState(false);
@@ -82,7 +83,7 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShi
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5"><Label>Type</Label>
               <Select value={f.leave_type} onValueChange={(v) => setF({ ...f, leave_type: v })} disabled={editing}><SelectTrigger data-testid="leave-request-type"><SelectValue /></SelectTrigger>
-                <SelectContent>{LEAVE_TYPE_OPTIONS.filter(o => has(LEAVE_TYPE_FEATURE[o.value])).filter(o => o.value !== 'military' || balances?.military || f.leave_type === 'military').map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent></Select>
+                <SelectContent>{typeOptions.filter(o => has(LEAVE_TYPE_FEATURE[o.value])).filter(o => o.value !== 'military' || balances?.military || f.leave_type === 'military').map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent></Select>
               {!special && remaining != null && <p className="text-xs text-muted-foreground" data-testid="leave-request-remaining">{remaining} {f.leave_type} shifts remaining this year</p>}
               {special && <p className="text-xs text-muted-foreground" data-testid="leave-request-special-note">{f.leave_type === 'maternity' ? 'Paid from the bank you choose below (or unpaid) — never counts toward max off per shift.' : f.leave_type === 'training' ? 'Department-paid training while on duty — hours in 2-hour blocks (editable). Approved by your BC, Assistant Chief or Fire Chief.' : 'District-paid leave — no benefit time is deducted.'}</p>}
             </div>

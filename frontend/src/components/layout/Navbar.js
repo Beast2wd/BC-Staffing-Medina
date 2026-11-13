@@ -40,7 +40,7 @@ import {
   Shield,
   Palette,
   TrendingUp,
-  Mic, ArrowRightLeft, Building2, CalendarRange, UserCircle } from 'lucide-react';
+  Mic, ArrowRightLeft, Building2, CalendarRange, UserCircle, Tv } from 'lucide-react';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { NotificationBell } from './NotificationBell';
 
@@ -153,6 +153,13 @@ export const Navbar = () => {
                 <DropdownMenuItem asChild>
                   <Link to="/battalion-chief/apparatus" className="flex items-center gap-2" data-testid="nav-apparatus">
                     <Truck className="h-4 w-4" /> Apparatus Assignments
+                  </Link>
+                </DropdownMenuItem>
+                )}
+                {on('/battalion-chief/displays') && (
+                <DropdownMenuItem asChild>
+                  <Link to="/battalion-chief/displays" className="flex items-center gap-2" data-testid="nav-displays">
+                    <Tv className="h-4 w-4" /> Station Display Boards
                   </Link>
                 </DropdownMenuItem>
                 )}
@@ -561,6 +568,11 @@ export const Navbar = () => {
                 {on('/battalion-chief/apparatus') && (
                 <Link to="/battalion-chief/apparatus" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <Truck className="h-4 w-4 inline mr-2" /> Apparatus Assignments
+                </Link>
+                )}
+                {on('/battalion-chief/displays') && (
+                <Link to="/battalion-chief/displays" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-displays" onClick={() => setMobileMenuOpen(false)}>
+                  <Tv className="h-4 w-4 inline mr-2" /> Station Display Boards
                 </Link>
                 )}
                 <Link to="/battalion-chief/leave" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-leave-management" onClick={() => setMobileMenuOpen(false)}>
