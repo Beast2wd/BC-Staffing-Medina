@@ -69,34 +69,56 @@ const EntryRow = ({ e, canWrite, onSave, onDelete, onResolve }) => {
   );
 };
 
-const PrintDialog = ({ open, onClose, stationId, date, api }) => {
+const PrintDialog = ({ open, onClose, stationId, stationNumber, date, api }) => {
   const [mode, setMode] = useState('day');
   const [start, setStart] = useState(date);
   const [end, setEnd] = useState(date);
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState(null); // { url, name } when the browser blocked a new tab (iPad PWA)
   useEffect(() => { setStart(date); setEnd(date); }, [date]);
+  useEffect(() => { if (!open) { setPreview(null); } }, [open]);
   const print = async () => {
+    // Open the tab synchronously inside the tap — Safari blocks window.open after an await
+    const win = window.open('', '_blank');
+    setBusy(true);
     try {
       const params = mode === 'day' ? { station_id: stationId, start: date } : { station_id: stationId, start, end };
       const r = await api.get('/station-log/pdf', { params, responseType: 'blob' });
-      window.open(URL.createObjectURL(new Blob([r.data], { type: 'application/pdf' })), '_blank');
-      onClose();
-    } catch (e) { toast.error(e.response?.data?.detail || 'Could not build the PDF'); }
+      const url = URL.createObjectURL(new Blob([r.data], { type: 'application/pdf' }));
+      const name = `station-${stationNumber || ''}-log-${mode === 'day' ? date : `${start}_${end}`}.pdf`;
+      if (win && !win.closed) { win.location.href = url; onClose(); }
+      else setPreview({ url, name });
+    } catch (e) {
+      if (win) win.close();
+      const detail = e.response?.data instanceof Blob ? JSON.parse(await e.response.data.text()).detail : e.response?.data?.detail;
+      toast.error(detail || 'Could not build the PDF');
+    } finally { setBusy(false); }
   };
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-md" data-testid="log-print-dialog">
+      <DialogContent className={preview ? 'max-w-3xl' : 'max-w-md'} data-testid="log-print-dialog">
         <DialogHeader><DialogTitle className="flex items-center gap-2"><Printer className="h-5 w-5" /> Print station log</DialogTitle></DialogHeader>
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={() => setMode('day')} className={`rounded-lg border p-3 text-left text-sm ${mode === 'day' ? 'border-primary bg-primary/5' : ''}`} data-testid="log-print-day"><span className="block font-medium">This shift day</span><span className="text-xs text-muted-foreground">{formatDisplayDateWithDay(date)}</span></button>
-          <button type="button" onClick={() => setMode('range')} className={`rounded-lg border p-3 text-left text-sm ${mode === 'range' ? 'border-primary bg-primary/5' : ''}`} data-testid="log-print-range"><span className="block font-medium">Date range</span><span className="text-xs text-muted-foreground">One page per day with entries</span></button>
-        </div>
-        {mode === 'range' && (
-          <div className="grid grid-cols-2 gap-2">
-            <Input type="date" value={start} onChange={(e) => setStart(e.target.value)} data-testid="log-print-start" />
-            <Input type="date" value={end} onChange={(e) => setEnd(e.target.value)} data-testid="log-print-end" />
+        {preview ? (
+          <div className="space-y-3" data-testid="log-print-preview">
+            <iframe title="Station log PDF" src={preview.url} className="h-[65vh] w-full rounded-md border bg-white" />
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" onClick={() => setPreview(null)}>Back</Button>
+              <Button asChild data-testid="log-print-download"><a href={preview.url} download={preview.name} target="_blank" rel="noreferrer"><Printer className="mr-2 h-4 w-4" /> Download / Share</a></Button>
+            </div>
           </div>
-        )}
-        <div className="flex justify-end gap-2"><Button variant="outline" onClick={onClose}>Cancel</Button><Button onClick={print} data-testid="log-print-go"><Printer className="mr-2 h-4 w-4" /> Open PDF</Button></div>
+        ) : (<>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => setMode('day')} className={`rounded-lg border p-3 text-left text-sm ${mode === 'day' ? 'border-primary bg-primary/5' : ''}`} data-testid="log-print-day"><span className="block font-medium">This shift day</span><span className="text-xs text-muted-foreground">{formatDisplayDateWithDay(date)}</span></button>
+            <button type="button" onClick={() => setMode('range')} className={`rounded-lg border p-3 text-left text-sm ${mode === 'range' ? 'border-primary bg-primary/5' : ''}`} data-testid="log-print-range"><span className="block font-medium">Date range</span><span className="text-xs text-muted-foreground">One page per day with entries</span></button>
+          </div>
+          {mode === 'range' && (
+            <div className="grid grid-cols-2 gap-2">
+              <Input type="date" value={start} onChange={(e) => setStart(e.target.value)} data-testid="log-print-start" />
+              <Input type="date" value={end} onChange={(e) => setEnd(e.target.value)} data-testid="log-print-end" />
+            </div>
+          )}
+          <div className="flex justify-end gap-2"><Button variant="outline" onClick={onClose}>Cancel</Button><Button onClick={print} disabled={busy} data-testid="log-print-go">{busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />} Open PDF</Button></div>
+        </>)}
       </DialogContent>
     </Dialog>
   );
@@ -210,7 +232,7 @@ export default function StationLogPage() {
           </Card>
         )}
       </main>
-      <PrintDialog open={printOpen} onClose={() => setPrintOpen(false)} stationId={stationId} date={selectedDate} api={api} />
+      <PrintDialog open={printOpen} onClose={() => setPrintOpen(false)} stationId={stationId} stationNumber={station?.station_number} date={selectedDate} api={api} />
     </div>
   );
 }
