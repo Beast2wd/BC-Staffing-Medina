@@ -1,4 +1,4 @@
-"""Iter108: Daily Station Log — officer access, CRUD, equipment roll-forward, PDF, feature switches."""
+"""Iter108: Daily Officer Log — officer access, CRUD, equipment roll-forward, PDF, feature switches."""
 import os
 
 import pytest

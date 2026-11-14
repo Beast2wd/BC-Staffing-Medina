@@ -1,4 +1,4 @@
-"""Daily Station Log: per-station, per-shift-day timestamped entries (events, visitors, equipment …) with roll-forward of open equipment items and a printable PDF."""
+"""Daily Officer Log: per-station, per-shift-day timestamped entries (events, visitors, equipment …) with roll-forward of open equipment items and a printable PDF."""
 import io
 import uuid
 from datetime import datetime, timezone, timedelta
@@ -44,7 +44,7 @@ async def officer_access(user: dict) -> dict:
 async def assert_can_write(user: dict, station_id: str) -> dict:
     acc = await officer_access(user)
     if not acc["can_view"]:
-        raise HTTPException(status_code=403, detail="Only officers can write in the station log")
+        raise HTTPException(status_code=403, detail="Only officers can write in the officer log")
     if not acc["all_stations"] and station_id not in acc["station_ids"]:
         raise HTTPException(status_code=403, detail="You can only write in your own station's log")
     return acc
@@ -251,7 +251,7 @@ async def station_log_pdf(station_id: str, start: str, end: Optional[str] = None
     for i, day in enumerate(shown):
         info = get_tour_info(day, tid)
         nice = datetime.strptime(day, "%Y-%m-%d").strftime("%A, %B %d, %Y")
-        story.append(_p(f"{(tenant or {}).get('name') or 'BC Staffing 360'} — DAILY STATION LOG", 13, True, colors.HexColor("#b91c1c")))
+        story.append(_p(f"{(tenant or {}).get('name') or 'BC Staffing 360'} — DAILY OFFICER LOG", 13, True, colors.HexColor("#b91c1c")))
         story.append(_p(f"Station {station.get('station_number')}{(' · ' + station['name']) if station.get('name') else ''} · {nice} · {info['shift']} Shift" + (f" · Day {info['day']} of {info['length']}" if info["length"] > 1 else ""), 10, True))
         authors = sorted({e.get("author") for e in by_day.get(day, []) if e.get("author")})
         story.append(_p(f"Entries by: {', '.join(authors) if authors else '—'}", 8, color=colors.HexColor("#475569")))

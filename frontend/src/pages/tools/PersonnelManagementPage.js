@@ -561,7 +561,7 @@ const PersonnelFormDialog = memo(({
             <div className="flex items-start justify-between gap-3 rounded-md border border-border bg-muted/30 p-3" data-testid="ride-officer-row">
               <div>
                 <Label className="text-xs font-medium">Approved to ride officer</Label>
-                <p className="text-[10px] text-muted-foreground">Firefighters cleared to act as company officer get the OFFICER tab (Apparatus Assignments, Daily Station Log) for their station.</p>
+                <p className="text-[10px] text-muted-foreground">Firefighters cleared to act as company officer get the OFFICER tab (Apparatus Assignments, Daily Officer Log) for their station.</p>
               </div>
               <Switch checked={canRideOfficer} onCheckedChange={setCanRideOfficer} data-testid="ride-officer-switch" />
             </div>

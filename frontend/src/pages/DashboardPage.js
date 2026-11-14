@@ -139,7 +139,7 @@ export const DashboardPage = () => {
         <Feature k="station_log">
           <div className="mt-4 flex justify-end">
             <Link to="/officer/station-log" className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted" data-testid="dashboard-station-log-link">
-              <BookOpen className="h-4 w-4 text-red-500" /> Open station log for {formatDisplayDateWithDay(selectedDate)}
+              <BookOpen className="h-4 w-4 text-red-500" /> Open officer log for {formatDisplayDateWithDay(selectedDate)}
             </Link>
           </div>
         </Feature>

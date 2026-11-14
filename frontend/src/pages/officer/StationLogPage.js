@@ -85,7 +85,7 @@ const PrintDialog = ({ open, onClose, stationId, stationNumber, date, api }) => 
       const params = mode === 'day' ? { station_id: stationId, start: date } : { station_id: stationId, start, end };
       const r = await api.get('/station-log/pdf', { params, responseType: 'blob' });
       const url = URL.createObjectURL(new Blob([r.data], { type: 'application/pdf' }));
-      const name = `station-${stationNumber || ''}-log-${mode === 'day' ? date : `${start}_${end}`}.pdf`;
+      const name = `officer-log-station-${stationNumber || ""}-${mode === 'day' ? date : `${start}_${end}`}.pdf`;
       if (win && !win.closed) { win.location.href = url; onClose(); }
       else setPreview({ url, name });
     } catch (e) {
@@ -97,10 +97,10 @@ const PrintDialog = ({ open, onClose, stationId, stationNumber, date, api }) => 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className={preview ? 'max-w-3xl' : 'max-w-md'} data-testid="log-print-dialog">
-        <DialogHeader><DialogTitle className="flex items-center gap-2"><Printer className="h-5 w-5" /> Print station log</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle className="flex items-center gap-2"><Printer className="h-5 w-5" /> Print officer log</DialogTitle></DialogHeader>
         {preview ? (
           <div className="space-y-3" data-testid="log-print-preview">
-            <iframe title="Station log PDF" src={preview.url} className="h-[65vh] w-full rounded-md border bg-white" />
+            <iframe title="Officer log PDF" src={preview.url} className="h-[65vh] w-full rounded-md border bg-white" />
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="outline" onClick={() => setPreview(null)}>Back</Button>
               <Button asChild data-testid="log-print-download"><a href={preview.url} download={preview.name} target="_blank" rel="noreferrer"><Printer className="mr-2 h-4 w-4" /> Download / Share</a></Button>
@@ -138,7 +138,7 @@ export default function StationLogPage() {
     api.get('/station-log/access').then(r => {
       setAccess(r.data);
       if (!stationId && r.data.stations[0]) setStationId(r.data.stations[0].id);
-    }).catch(() => toast.error('Could not load station log access'));
+    }).catch(() => toast.error('Could not load officer log access'));
   }, [api]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (stationId) sessionStorage.setItem('station_log_station', stationId); }, [stationId]);
 
@@ -172,7 +172,7 @@ export default function StationLogPage() {
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-5" data-testid="station-log-page">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="font-heading text-3xl font-bold uppercase tracking-wider flex items-center gap-2"><BookOpen className="h-7 w-7 text-red-500" /> Daily Station Log</h1>
+            <h1 className="font-heading text-3xl font-bold uppercase tracking-wider flex items-center gap-2"><BookOpen className="h-7 w-7 text-red-500" /> Daily Officer Log</h1>
             <p className="text-sm text-muted-foreground mt-1" data-testid="station-log-subtitle">
               {formatDisplayDateWithDay(selectedDate)}{data && <> · <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${shiftBadgeClass(data.shift)}`}>{data.shift} Shift</span>{data.tour_length > 1 && ` · Day ${data.tour_day} of ${data.tour_length}`}</>}
             </p>
@@ -192,7 +192,7 @@ export default function StationLogPage() {
           </div>
         </div>
 
-        {access && !access.can_view && <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">The station log is for chiefs, company officers, engineers and members approved to ride officer.</CardContent></Card>}
+        {access && !access.can_view && <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">The officer log is for chiefs, company officers, engineers and members approved to ride officer.</CardContent></Card>}
 
         {data?.carry_forward && data.open_items.length > 0 && (
           <Card className="border-amber-500/40 bg-amber-500/5" data-testid="station-log-open-items">

@@ -38,8 +38,8 @@ FEATURE_CATALOG = [
     ("chief_voice", "Chief voice assistant", "command", "Voice commands, spoken announcements and Chief Q&A."),
     # Admin
     ("station_display", "Station display boards", "admin", "TV screen per station: today's riders, open seats, who's off, weather, announcements and live incident banners."),
-    ("station_log", "Daily Station Log (Officer tab)", "admin", "Per-station shift logbook: timestamped events, visitors, equipment, training and maintenance entries with a printable PDF. Shows the OFFICER tab to chiefs, Lt/Capt, Engineers and members approved to ride officer."),
-    ("station_log_carry", "Station Log: open equipment items roll forward", "admin", "Unresolved equipment notes carry to the next shift's log until an officer marks them resolved."),
+    ("station_log", "Daily Officer Log (Officer tab)", "admin", "Per-station officer logbook: timestamped events, visitors, equipment, training and maintenance entries with a printable PDF. Shows the OFFICER tab to chiefs, Lt/Capt, Engineers and members approved to ride officer."),
+    ("station_log_carry", "Officer Log: open equipment items roll forward", "admin", "Unresolved equipment notes carry to the next shift's log until an officer marks them resolved."),
     ("reports", "Reports & analytics", "admin", "Reports hub, exports and analytics."),
 ]
 FEATURE_KEYS = [f[0] for f in FEATURE_CATALOG]

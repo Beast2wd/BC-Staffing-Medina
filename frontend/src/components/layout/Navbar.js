@@ -163,7 +163,7 @@ export const Navbar = () => {
                 {on('/officer/station-log') && (
                 <DropdownMenuItem asChild>
                   <Link to="/officer/station-log" className="flex items-center gap-2" data-testid="nav-station-log">
-                    <BookOpen className="h-4 w-4" /> Daily Station Log
+                    <BookOpen className="h-4 w-4" /> Daily Officer Log
                   </Link>
                 </DropdownMenuItem>
                 )}
@@ -600,7 +600,7 @@ export const Navbar = () => {
                 )}
                 {on('/officer/station-log') && (
                 <Link to="/officer/station-log" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-station-log" onClick={() => setMobileMenuOpen(false)}>
-                  <BookOpen className="h-4 w-4 inline mr-2" /> Daily Station Log
+                  <BookOpen className="h-4 w-4 inline mr-2" /> Daily Officer Log
                 </Link>
                 )}
               </>
