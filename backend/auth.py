@@ -141,21 +141,7 @@ async def get_tenant_from_subdomain(request: Request) -> Optional[str]:
     return None
 
 
-def get_shift_for_date(date_str: str) -> str:
-    """Calculate which shift (A, B, or C) is working on a given date
-    Shift rotation: 48 hours on, 96 hours off (2 days on, 4 days off)
-    Reference: C shift on 3/24/2026 and 3/25/2026
-    """
-    reference_date = datetime(2026, 3, 24)
-    target_date = datetime.strptime(date_str, "%Y-%m-%d")
-    days_diff = (target_date - reference_date).days
-    
-    # Pattern repeats every 6 days: C,C,A,A,B,B,C,C,A,A,B,B...
-    normalized_day = days_diff % 6
-    
-    if normalized_day < 2:
-        return "C"
-    elif normalized_day < 4:
-        return "A"
-    else:
-        return "B"
+def get_shift_for_date(date_str: str, tenant_id: Optional[str] = None) -> str:
+    """Which shift works a date under the tenant's configured rotation (default 48/96, C on 2026-03-24)."""
+    from shift_schedule import get_shift_for_date as _shift
+    return _shift(date_str, tenant_id)

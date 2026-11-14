@@ -99,6 +99,12 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
+@app.on_event("startup")
+async def load_shift_schedules():
+    from shift_schedule import load_cache
+    await load_cache()
+
+
 @app.on_event("shutdown")
 async def shutdown_event():
     await shutdown_db_client()

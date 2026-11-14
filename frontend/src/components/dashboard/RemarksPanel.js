@@ -9,9 +9,9 @@ import { toast } from 'sonner';
 import { Edit2, Save, X, ArrowRightLeft, Flag } from 'lucide-react';
 import { formatDisplayDate } from '../../utils/dateUtils';
 import { useDayTrades } from '../../hooks/useDayTrades';
+import { shiftSoftClass } from '../../utils/shiftSchedule';
 
 const SPECIAL_LEAVE = ['bereavement', 'military', 'maternity', 'training'];
-const SHIFT_BADGE = { A: 'bg-red-500/20 text-red-500', B: 'bg-green-500/20 text-green-500', C: 'bg-blue-500/20 text-blue-500' };
 
 const REMARK_TABS = [
   { id: 'remarks', label: 'Remarks/Notes' },
@@ -253,7 +253,7 @@ export const RemarksPanel = () => {
                           {x.type === 'training'
                             ? <span className="text-muted-foreground">is out for <span className="text-foreground">training{x.training ? ` — ${x.training[1]}` : ''}</span>{x.training ? <> · left station <b className="text-foreground">{x.training[2]}</b>, back on duty <b className="text-foreground">{x.training[3]}</b></> : ''} under Scheduled Other ({x.hours} hrs)</span>
                             : <span className="text-muted-foreground">is off on <span className="capitalize text-foreground">{x.type} leave</span>{x.paySource && x.paySource !== 'unpaid' && x.paySource !== 'military' ? ` (${x.paySource} time)` : x.paySource === 'unpaid' ? ' (unpaid)' : ''} under Scheduled Other ({x.hours} hrs)</span>}
-                          {x.shift && <span className={`px-1.5 py-0.5 rounded text-[10px] ${SHIFT_BADGE[x.shift] || 'bg-muted'}`}>{x.shift} Shift</span>}
+                          {x.shift && <span className={`px-1.5 py-0.5 rounded text-[10px] ${shiftSoftClass(x.shift)}`}>{x.shift} Shift</span>}
                           {x.station && <span className="text-xs text-muted-foreground">• Station {x.station}</span>}
                         </div>
                       ))}
@@ -268,7 +268,7 @@ export const RemarksPanel = () => {
                           <Flag className="h-3.5 w-3.5 text-violet-400" />
                           <span className="font-medium">{x.name}</span>
                           <span className="text-muted-foreground">is using <span className="text-foreground">FMLA</span> (<span className="capitalize">{x.type} leave</span>{x.paySource && x.paySource !== 'unpaid' ? `, ${x.paySource} time` : ''}) — counted under FMLA (−), not {x.type === 'maternity' ? 'Scheduled Other' : `${x.type[0].toUpperCase()}${x.type.slice(1)} (−)`} ({x.hours} hrs)</span>
-                          {x.shift && <span className={`px-1.5 py-0.5 rounded text-[10px] ${SHIFT_BADGE[x.shift] || 'bg-muted'}`}>{x.shift} Shift</span>}
+                          {x.shift && <span className={`px-1.5 py-0.5 rounded text-[10px] ${shiftSoftClass(x.shift)}`}>{x.shift} Shift</span>}
                           {x.station && <span className="text-xs text-muted-foreground">• Station {x.station}</span>}
                         </div>
                       ))}

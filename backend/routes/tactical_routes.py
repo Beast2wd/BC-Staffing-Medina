@@ -209,7 +209,7 @@ async def worksheet_units(date: str, user: dict) -> List[dict]:
     vols = {v["id"]: v for v in await db.volunteers.find({**scope, "id": {"$in": list(pids)}}, {"_id": 0, "id": 1, "name": 1}).to_list(2000)}
     by_rig = {(a["station_id"], a["apparatus_name"]): a for a in assigns}
     # Stations with no riding assignments today still get names: on-duty roster (minus leave/moved out, plus fill-ins/OT) on the primary rig.
-    shift = get_shift_for_date(date)
+    shift = get_shift_for_date(date, scope.get("tenant_id"))
     roster = await db.personnel.find({**scope, "is_active": {"$ne": False}, "shift": shift}, {"_id": 0, "id": 1, "name": 1, "rank": 1, "station_id": 1}).to_list(10000)
     active = {**scope, "start_date": {"$lte": date}, "end_date": {"$gte": date}}
     on_leave = {l["personnel_id"] for l in await db.leave_records.find({**active, "status": {"$ne": "denied"}}, {"_id": 0, "personnel_id": 1}).to_list(5000)}
@@ -383,7 +383,7 @@ async def create_incident(data: IncidentCreate, user: dict = Depends(require_rol
         "address": data.address.strip(), "latitude": data.latitude, "longitude": data.longitude, "incident_type": data.incident_type, "alarm_level": data.alarm_level,
         "ic_name": data.ic_name or by, "ic_user_id": user.get("id"), "status": "active", "strategy": None,
         "command_post": None, "tactical_channel": None, "par_interval_min": settings["par_interval_min"],
-        "created_at": ts, "started_at": ts if data.start_timer else None, "ended_at": None, "shift": get_shift_for_date(data.date),
+        "created_at": ts, "started_at": ts if data.start_timer else None, "ended_at": None, "shift": get_shift_for_date(data.date, tenant_id),
         "groups": [{"id": str(uuid.uuid4()), "name": n, "supervisor": None, "channel": None, "order": i} for i, n in enumerate(names)],
         "units": await worksheet_units(data.date, user),
         "timeline": [entry("board", f"Command board opened by {by}" + (f" — {data.address.strip()}" if data.address.strip() else ""), by)],

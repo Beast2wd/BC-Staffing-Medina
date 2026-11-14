@@ -7,10 +7,12 @@ import { Input } from '../../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
+import { useTimezone } from '../../context/TimezoneContext';
 import { BattalionSelector } from '../../components/dashboard/BattalionSelector';
 import { toast } from 'sonner';
 import { ChevronLeft, ChevronRight, Clock, Check, X, Calendar, TrendingUp, UserMinus, RefreshCw } from 'lucide-react';
 import { Badge } from '../../components/ui/badge';
+import { shiftSoftClass } from '../../utils/shiftSchedule';
 import { formatDisplayDate } from '../../utils/dateUtils';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/dialog';
 import { Label } from '../../components/ui/label';
@@ -24,6 +26,7 @@ import {
 export const PartTimeBCPage = () => {
   const { api } = useAuth();
   const { selectedDate, setSelectedDate, selectedBattalion, stations, fetchStations } = useStaffing();
+  const { shifts } = useTimezone();
   const [availabilityRecords, setAvailabilityRecords] = useState([]);
   const [partTimeEmployees, setPartTimeEmployees] = useState([]);
   const [employeeStats, setEmployeeStats] = useState({});
@@ -188,13 +191,8 @@ export const PartTimeBCPage = () => {
   };
 
   const getShiftBadge = (shift) => {
-    const colors = {
-      'A': 'bg-red-500/20 text-red-500 border-red-500',
-      'B': 'bg-green-500/20 text-green-500 border-green-500',
-      'C': 'bg-blue-500/20 text-blue-500 border-blue-500'
-    };
     return (
-      <Badge variant="outline" className={colors[shift] || ''}>
+      <Badge variant="outline" className={shiftSoftClass(shift)}>
         {shift} Shift
       </Badge>
     );
@@ -651,9 +649,7 @@ export const PartTimeBCPage = () => {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="keep">Keep current shift ({reassignDialog.record.shift})</SelectItem>
-                      <SelectItem value="A">A Shift</SelectItem>
-                      <SelectItem value="B">B Shift</SelectItem>
-                      <SelectItem value="C">C Shift</SelectItem>
+                      {shifts.map(s => <SelectItem key={s} value={s}>{s} Shift</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </div>

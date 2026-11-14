@@ -3,9 +3,11 @@ Tenant Management Routes (Super Admin Only)
 """
 from fastapi import APIRouter, HTTPException, Depends
 from typing import List, Optional, Dict
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pydantic import BaseModel
 import uuid
+import re
+import shift_schedule
 
 from database import db
 from tenant_models import (
@@ -57,6 +59,10 @@ class TenantOnboardingRequest(BaseModel):
     
     # Custom Configuration (overrides template if provided)
     shifts: Optional[List[str]] = None
+    shift_preset: Optional[str] = None          # 48_96 / 24_48 / 24_72 / kelly / 24_24_24_120 / custom
+    shift_cycle: Optional[List[str]] = None     # custom cycle letters, one per day
+    shift_anchor_date: Optional[str] = None     # Day 1 of shift_anchor_shift's tour
+    shift_anchor_shift: Optional[str] = None
     battalions: Optional[List[BattalionConfig]] = None
     stations: Optional[List[StationConfig]] = None
     apparatus_types: Optional[List[str]] = None
@@ -169,6 +175,111 @@ async def set_tenant_features(tenant_id: str, body: FeaturesBody, current_user: 
     merged = {**effective_features(tenant), **{k: bool(v) for k, v in body.features.items()}}
     await db.tenants.update_one({"id": tenant_id}, {"$set": {"settings.features": merged, "updated_at": datetime.now(timezone.utc).isoformat()}})
     return {"features": merged}
+
+
+class ShiftPatternIn(BaseModel):
+    preset: str = "48_96"
+    cycle: Optional[List[str]] = None       # required for preset "custom"
+    anchor_date: Optional[str] = None       # Day 1 of anchor_shift's tour (defaults to effective_from / today)
+    anchor_shift: Optional[str] = None
+    apply_mode: str = "now"                 # now | from_date
+    effective_from: Optional[str] = None
+
+
+class PaydaysIn(BaseModel):
+    enabled: bool = False
+    frequency: str = "biweekly"
+    reference_date: Optional[str] = None
+
+
+class ShiftScheduleBody(BaseModel):
+    pattern: Optional[ShiftPatternIn] = None
+    carry_over_24hr: Optional[bool] = None
+    colors: Optional[Dict[str, str]] = None
+    paydays: Optional[PaydaysIn] = None
+
+
+def _valid_date(s: Optional[str], label: str) -> Optional[str]:
+    if s is None:
+        return None
+    try:
+        datetime.strptime(s, "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"{label} must be YYYY-MM-DD")
+    return s
+
+
+def _schedule_payload(settings: dict) -> dict:
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    sch = shift_schedule.schedule_of(settings)
+    return {"schedule": sch, "today": shift_schedule.tour_info(settings, today),
+            "preview": [{"date": d, **shift_schedule.tour_info(settings, d), "payday": shift_schedule.is_payday(settings, d)}
+                        for d in ((datetime.now(timezone.utc) + timedelta(days=i)).strftime("%Y-%m-%d") for i in range(14))]}
+
+
+@router.get("/shift-schedule/presets")
+async def shift_schedule_presets(current_user: dict = Depends(require_super_admin())):
+    return {"presets": shift_schedule.PRESETS, "default_colors": shift_schedule.DEFAULT_COLORS, "payday_frequencies": list(shift_schedule.PAYDAY_FREQUENCIES)}
+
+
+@router.get("/{tenant_id}/shift-schedule")
+async def get_tenant_shift_schedule(tenant_id: str, current_user: dict = Depends(require_super_admin())):
+    tenant = await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "settings": 1})
+    if not tenant:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    return _schedule_payload(tenant.get("settings") or {})
+
+
+@router.put("/{tenant_id}/shift-schedule")
+async def set_tenant_shift_schedule(tenant_id: str, body: ShiftScheduleBody, current_user: dict = Depends(require_super_admin())):
+    """Super admin sets a department's rotation (preset or custom cycle), applied now or from a date, plus shift colors, paydays and 24-hr carry-over."""
+    tenant = await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "settings": 1})
+    if not tenant:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    settings = tenant.get("settings") or {}
+    sch = shift_schedule.schedule_of(settings)
+    update: Dict = {"updated_at": datetime.now(timezone.utc).isoformat()}
+    if body.pattern:
+        p = body.pattern
+        if p.preset not in shift_schedule.PRESETS:
+            raise HTTPException(status_code=400, detail=f"Unknown preset '{p.preset}'")
+        try:
+            cycle = shift_schedule.validate_cycle(p.cycle if p.preset == "custom" else shift_schedule.PRESETS[p.preset]["cycle"])
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        if p.apply_mode not in ("now", "from_date"):
+            raise HTTPException(status_code=400, detail="apply_mode must be 'now' or 'from_date'")
+        effective = _valid_date(p.effective_from, "effective_from") if p.apply_mode == "from_date" else None
+        if p.apply_mode == "from_date" and not effective:
+            raise HTTPException(status_code=400, detail="Pick the date the new pattern starts")
+        anchor_shift = (p.anchor_shift or cycle[0]).upper()
+        if anchor_shift not in cycle:
+            raise HTTPException(status_code=400, detail=f"Shift {anchor_shift} is not in the cycle")
+        anchor = _valid_date(p.anchor_date, "anchor_date") or effective or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        rec = {"effective_from": effective, "preset": p.preset, "cycle": shift_schedule.rotate(cycle, anchor_shift), "anchor_date": anchor,
+               "anchor_shift": anchor_shift, "set_at": datetime.now(timezone.utc).isoformat(), "set_by": current_user.get("name") or current_user.get("payroll_number")}
+        patterns = [rec] if not effective else [q for q in sch["patterns"] if (q.get("effective_from") or "") < effective] + [rec]
+        update["settings.shift_schedule.patterns"] = patterns
+        update["settings.shifts"] = sorted(set(cycle))
+        update["settings.shift_reference_date"] = anchor
+        update["settings.shift_reference_shift"] = rec["cycle"][0]
+    if body.carry_over_24hr is not None:
+        update["settings.shift_schedule.carry_over_24hr"] = bool(body.carry_over_24hr)
+    if body.colors is not None:
+        bad = {k: v for k, v in body.colors.items() if k not in shift_schedule.SHIFT_LETTERS or not re.fullmatch(r"#[0-9a-fA-F]{6}", v or "")}
+        if bad:
+            raise HTTPException(status_code=400, detail=f"Colors must be hex like #daa520 for shifts A–F (bad: {bad})")
+        update["settings.shift_schedule.colors"] = {k: v.lower() for k, v in body.colors.items()}
+    if body.paydays is not None:
+        if body.paydays.frequency not in shift_schedule.PAYDAY_FREQUENCIES:
+            raise HTTPException(status_code=400, detail=f"frequency must be one of {list(shift_schedule.PAYDAY_FREQUENCIES)}")
+        if body.paydays.enabled and not body.paydays.reference_date:
+            raise HTTPException(status_code=400, detail="Pick a recent payday as the reference date")
+        update["settings.shift_schedule.paydays"] = {"enabled": body.paydays.enabled, "frequency": body.paydays.frequency,
+                                                     "reference_date": _valid_date(body.paydays.reference_date, "reference_date")}
+    await db.tenants.update_one({"id": tenant_id}, {"$set": update})
+    await shift_schedule.refresh_cache(tenant_id)
+    return _schedule_payload(shift_schedule.cached_settings(tenant_id))
 
 
 @router.get("", response_model=List[TenantResponse])
@@ -585,6 +696,7 @@ async def create_tenant(data: TenantCreate, current_user: dict = Depends(require
     }
     
     await db.tenants.insert_one(tenant_doc)
+    await shift_schedule.refresh_cache(tenant_id)
     
     # Create initial admin user for the tenant
     admin_id = str(uuid.uuid4())
@@ -635,6 +747,22 @@ async def onboard_tenant(data: TenantOnboardingRequest, current_user: dict = Dep
     apparatus_config = []
     shifts = data.shifts or DEFAULT_SHIFTS
     ranks = data.ranks or DEFAULT_RANKS
+    schedule_fields = {}
+    if data.shift_preset:
+        if data.shift_preset not in shift_schedule.PRESETS:
+            raise HTTPException(status_code=400, detail=f"Unknown shift preset '{data.shift_preset}'")
+        try:
+            cyc = shift_schedule.validate_cycle(data.shift_cycle or [] if data.shift_preset == "custom" else shift_schedule.PRESETS[data.shift_preset]["cycle"])
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        a_shift = (data.shift_anchor_shift or cyc[0]).upper()
+        if a_shift not in cyc:
+            raise HTTPException(status_code=400, detail=f"Shift {a_shift} is not in the cycle")
+        a_date = _valid_date(data.shift_anchor_date, "shift_anchor_date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        shifts = sorted(set(cyc))
+        schedule_fields = {"shift_reference_date": a_date, "shift_reference_shift": shift_schedule.rotate(cyc, a_shift)[0],
+                           "shift_schedule": {"patterns": [{"effective_from": None, "preset": data.shift_preset, "cycle": shift_schedule.rotate(cyc, a_shift), "anchor_date": a_date, "anchor_shift": a_shift}],
+                                              "carry_over_24hr": False, "colors": {}, "paydays": {"enabled": False, "frequency": "biweekly", "reference_date": None}}}
     
     if data.template == "copy" and data.copy_from_tenant_id:
         # Copy from existing tenant
@@ -686,7 +814,7 @@ async def onboard_tenant(data: TenantOnboardingRequest, current_user: dict = Dep
             ranks=ranks,
             apparatus_types=data.apparatus_types or [a["name"] for a in DEFAULT_APPARATUS_TYPES],
             features={**preset_features(data.preset), **{k: bool(v) for k, v in (data.features or {}).items() if k in FEATURE_KEYS}}
-        ).model_dump(),
+        ).model_dump() | schedule_fields,
         "admin_email": data.admin_email,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "is_active": True
@@ -1014,6 +1142,7 @@ async def get_tenant_timezone_settings(
         "use_browser_timezone": settings.get("use_browser_timezone", False),
         "shift_reference_date": settings.get("shift_reference_date", "2026-03-24"),
         "shift_reference_shift": settings.get("shift_reference_shift", "C"),
+        "shift_schedule": shift_schedule.schedule_of(settings),
         "available_timezones": US_TIMEZONES
     }
 
@@ -1056,10 +1185,13 @@ async def update_tenant_timezone_settings(
     if settings.shift_reference_shift is not None:
         update_fields["settings.shift_reference_shift"] = settings.shift_reference_shift
     
+    if settings.shift_reference_date is not None or settings.shift_reference_shift is not None:
+        update_fields["settings.shift_schedule.patterns"] = []  # legacy reference change resets to a 48/96 pattern from that reference
     await db.tenants.update_one(
         {"id": tenant_id},
         {"$set": update_fields}
     )
+    await shift_schedule.refresh_cache(tenant_id)
     
     return {
         "message": "Timezone settings updated successfully",

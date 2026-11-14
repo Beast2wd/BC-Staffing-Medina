@@ -7,6 +7,7 @@ import { Input } from '../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { useAuth } from '../context/AuthContext';
 import { useStaffing } from '../context/StaffingContext';
+import { useTimezone } from '../context/TimezoneContext';
 import { BattalionSelector } from '../components/dashboard/BattalionSelector';
 import { toast } from 'sonner';
 import { Plus, Save, ChevronLeft, ChevronRight, Phone, AlertCircle, Hand, CalendarIcon } from 'lucide-react';
@@ -14,6 +15,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Label } from '../components/ui/label';
 import { Textarea } from '../components/ui/textarea';
 import { Badge } from '../components/ui/badge';
+import { useShiftModifiers } from '../components/requests/ShiftDayPicker';
+import { shiftSoftClass } from '../utils/shiftSchedule';
 import { Alert, AlertDescription } from '../components/ui/alert';
 import { formatDisplayDate } from '../utils/dateUtils';
 import { Calendar } from '../components/ui/calendar';
@@ -23,6 +26,8 @@ import { format } from 'date-fns';
 export const VolunteerAvailabilityPage = () => {
   const { api, user, isVolunteer } = useAuth();
   const { personnel, stations, fetchAllData, selectedDate, setSelectedDate, selectedBattalion, currentShift, getShiftForDate } = useStaffing();
+  const shiftMods = useShiftModifiers();
+  const { shifts } = useTimezone();
   const [volunteerRecords, setVolunteerRecords] = useState([]);
   const [myRecords, setMyRecords] = useState([]);
   const [myHoursSummary, setMyHoursSummary] = useState(null);
@@ -509,11 +514,7 @@ export const VolunteerAvailabilityPage = () => {
                                   {format(new Date(formData.date + 'T00:00:00'), 'MM/dd/yyyy')}
                                   <Badge 
                                     variant="outline" 
-                                    className={`ml-2 text-xs ${
-                                      getShiftForDate(formData.date) === 'A' ? 'bg-red-500/20 text-red-500 border-red-500' :
-                                      getShiftForDate(formData.date) === 'B' ? 'bg-green-500/20 text-green-500 border-green-500' :
-                                      'bg-blue-500/20 text-blue-500 border-blue-500'
-                                    }`}
+                                    className={`ml-2 text-xs ${shiftSoftClass(getShiftForDate(formData.date))}`}
                                   >
                                     {getShiftForDate(formData.date)} Shift
                                   </Badge>
@@ -553,16 +554,8 @@ export const VolunteerAvailabilityPage = () => {
                                 const maxDateObj = new Date(maxDate + 'T00:00:00');
                                 return date < today || date > maxDateObj;
                               }}
-                              modifiers={{
-                                shiftA: (date) => getShiftForDate(format(date, 'yyyy-MM-dd')) === 'A',
-                                shiftB: (date) => getShiftForDate(format(date, 'yyyy-MM-dd')) === 'B',
-                                shiftC: (date) => getShiftForDate(format(date, 'yyyy-MM-dd')) === 'C',
-                              }}
-                              modifiersClassNames={{
-                                shiftA: 'bg-red-500/20 text-red-700 dark:text-red-300 hover:bg-red-500/30',
-                                shiftB: 'bg-green-500/20 text-green-700 dark:text-green-300 hover:bg-green-500/30',
-                                shiftC: 'bg-blue-500/20 text-blue-700 dark:text-blue-300 hover:bg-blue-500/30',
-                              }}
+                              modifiers={shiftMods.modifiers}
+                              modifiersClassNames={shiftMods.modifiersClassNames}
                               initialFocus
                             />
                           </PopoverContent>
@@ -622,9 +615,7 @@ export const VolunteerAvailabilityPage = () => {
                           <SelectValue placeholder="Select shift to work" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="A">A Shift</SelectItem>
-                          <SelectItem value="B">B Shift</SelectItem>
-                          <SelectItem value="C">C Shift</SelectItem>
+                          {shifts.map(s => <SelectItem key={s} value={s}>{s} Shift</SelectItem>)}
                         </SelectContent>
                       </Select>
                     </div>

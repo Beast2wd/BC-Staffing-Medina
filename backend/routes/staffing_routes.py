@@ -14,6 +14,7 @@ from models import (
     RemarkEntry
 )
 from auth import get_current_user, require_role, get_shift_for_date
+from shift_schedule import get_tour_info, next_tour_day, cached_settings
 from features import feature_gate, feature_on, require_feature
 from websocket_manager import manager
 from routes.user_notifications_routes import create_notification_for_personnel
@@ -260,11 +261,9 @@ async def get_apparatus_assignments(
     return assignments
 
 
-def tour_day(date_str: str) -> int:
-    """1 = first day of a shift's 48-hour tour, 2 = second day"""
-    reference = datetime(2026, 3, 24)
-    days = (datetime.strptime(date_str, "%Y-%m-%d") - reference).days
-    return (days % 6 % 2) + 1
+def tour_day(date_str: str, tenant_id: Optional[str] = None) -> int:
+    """1-based day within the shift's tour under the tenant's rotation"""
+    return get_tour_info(date_str, tenant_id)["day"]
 
 
 def next_day(date_str: str) -> str:
@@ -290,13 +289,11 @@ async def carryable_personnel(doc: dict, day2: str, tenant_id: Optional[str]) ->
 
 
 async def carry_over_to_day2(doc: dict, current_user: dict):
-    """Mirror a Day-1 apparatus assignment onto Day 2 of the same tour unless Day 2 was edited independently."""
-    if tour_day(doc["date"]) != 1:
-        return
-    day2 = next_day(doc["date"])
-    if get_shift_for_date(day2) != doc.get("shift"):
-        return
+    """Mirror an apparatus assignment onto the next day of the same tour (or, with the 24-hr option on, the shift's next duty day) unless that day was edited independently."""
     tenant_id = get_tenant_id(current_user)
+    day2 = next_tour_day(cached_settings(tenant_id), doc["date"])
+    if not day2 or get_shift_for_date(day2, tenant_id) != doc.get("shift"):
+        return
     scope = {"tenant_id": tenant_id} if tenant_id else {}
     existing = await db.apparatus_assignments.find_one(
         {**scope, "date": day2, "station_id": doc["station_id"], "apparatus_name": doc["apparatus_name"]}, {"_id": 0}

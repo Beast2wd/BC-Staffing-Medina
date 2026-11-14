@@ -68,7 +68,7 @@ async def read_audio(audio: UploadFile) -> bytes:
 # ---------- context snapshot ----------
 
 async def load_context(scope: dict, date: str) -> dict:
-    shift = get_shift_for_date(date)
+    shift = get_shift_for_date(date, scope.get("tenant_id"))
     stations = await db.stations.find(scope, {"_id": 0, "id": 1, "station_number": 1, "name": 1, "battalion_id": 1, "apparatus": 1, "minimum_staffing": 1}).to_list(1000)
     stations.sort(key=lambda s: str(s.get("station_number", "")).zfill(4))
     battalions = {b["id"]: b for b in await db.battalions.find(scope, {"_id": 0, "id": 1, "name": 1}).to_list(200)}

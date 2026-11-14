@@ -48,7 +48,7 @@ async def sync_worksheet_overtime(tenant_id: Optional[str], date: str, station_i
         record_id = str(uuid.uuid4())
         await db.staffing_records.insert_one({
             **scope, "id": record_id, "date": date, "station_id": station_id, "battalion_id": battalion_id,
-            "shift": get_shift_for_date(date), "personnel_assigned": [], "categories": {"overtime": count},
+            "shift": get_shift_for_date(date, tenant_id), "personnel_assigned": [], "categories": {"overtime": count},
             "remarks": "", "created_at": now, "updated_at": now
         })
     else:
@@ -124,7 +124,7 @@ async def create_overtime_record(
         raise HTTPException(status_code=403, detail="You can only submit availability for yourself")
     
     # Personnel cannot take overtime on a day their own shift is already on duty
-    on_duty_shift = get_shift_for_date(data.date)
+    on_duty_shift = get_shift_for_date(data.date, tenant_id)
     if personnel.get("shift") and personnel.get("shift") == on_duty_shift:
         raise HTTPException(
             status_code=409,
@@ -214,7 +214,7 @@ async def update_overtime_record(
     
     if data.date != existing.get("date"):
         person_shift = (await db.personnel.find_one(add_tenant_to_query({"id": personnel_id}, current_user), {"_id": 0, "shift": 1}) or {}).get("shift")
-        if person_shift and person_shift == get_shift_for_date(data.date):
+        if person_shift and person_shift == get_shift_for_date(data.date, get_tenant_id(current_user)):
             raise HTTPException(status_code=409, detail=f"{person_shift} Shift is regularly scheduled on {data.date}. Overtime can only be on days off.")
     
     # Build personnel query with tenant filter

@@ -18,7 +18,7 @@ async def health_check():
 
 
 @router.get("/shift-calendar")
-async def get_shift_calendar(year: int, month: int):
+async def get_shift_calendar(year: int, month: int, current_user: dict = Depends(get_current_user)):
     """Get shift assignments for a month"""
     import calendar
     
@@ -32,7 +32,7 @@ async def get_shift_calendar(year: int, month: int):
                 week_data.append(None)
             else:
                 date_str = f"{year}-{month:02d}-{day:02d}"
-                shift = get_shift_for_date(date_str)
+                shift = get_shift_for_date(date_str, current_user.get("_tenant_id") or current_user.get("tenant_id"))
                 week_data.append({"day": day, "date": date_str, "shift": shift})
         result.append(week_data)
     

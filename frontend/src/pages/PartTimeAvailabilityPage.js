@@ -7,6 +7,7 @@ import { Input } from '../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { useAuth } from '../context/AuthContext';
 import { useStaffing } from '../context/StaffingContext';
+import { useTimezone } from '../context/TimezoneContext';
 import { BattalionSelector } from '../components/dashboard/BattalionSelector';
 import { toast } from 'sonner';
 import { Plus, ChevronLeft, ChevronRight, Clock, CalendarIcon, Trash2, AlertCircle } from 'lucide-react';
@@ -14,6 +15,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Label } from '../components/ui/label';
 import { Textarea } from '../components/ui/textarea';
 import { Badge } from '../components/ui/badge';
+import { shiftSoftClass } from '../utils/shiftSchedule';
+import { useShiftModifiers } from '../components/requests/ShiftDayPicker';
 import { Alert, AlertDescription } from '../components/ui/alert';
 import { formatDisplayDate } from '../utils/dateUtils';
 import { Calendar } from '../components/ui/calendar';
@@ -23,6 +26,8 @@ import { format } from 'date-fns';
 export const PartTimeAvailabilityPage = () => {
   const { api, isAdmin } = useAuth();
   const { selectedDate, setSelectedDate, selectedBattalion, getShiftForDate } = useStaffing();
+  const shiftMods = useShiftModifiers();
+  const { shifts, shiftColor } = useTimezone();
   const [partTimeEmployees, setPartTimeEmployees] = useState([]);
   const [availabilityRecords, setAvailabilityRecords] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -180,13 +185,8 @@ export const PartTimeAvailabilityPage = () => {
   };
 
   const getShiftBadge = (shift) => {
-    const colors = {
-      'A': 'bg-red-500/20 text-red-500 border-red-500',
-      'B': 'bg-green-500/20 text-green-500 border-green-500',
-      'C': 'bg-blue-500/20 text-blue-500 border-blue-500'
-    };
     return (
-      <Badge variant="outline" className={colors[shift] || ''}>
+      <Badge variant="outline" className={shiftSoftClass(shift)}>
         {shift} Shift
       </Badge>
     );
@@ -235,11 +235,7 @@ export const PartTimeAvailabilityPage = () => {
                     {format(new Date(formData.date + 'T00:00:00'), 'MM/dd/yyyy')}
                     <Badge 
                       variant="outline" 
-                      className={`ml-2 text-xs ${
-                        getShiftForDate(formData.date) === 'A' ? 'bg-red-500/20 text-red-500 border-red-500' :
-                        getShiftForDate(formData.date) === 'B' ? 'bg-green-500/20 text-green-500 border-green-500' :
-                        'bg-blue-500/20 text-blue-500 border-blue-500'
-                      }`}
+                      className={`ml-2 text-xs ${shiftSoftClass(getShiftForDate(formData.date))}`}
                     >
                       {getShiftForDate(formData.date)} Shift
                     </Badge>
@@ -279,16 +275,8 @@ export const PartTimeAvailabilityPage = () => {
                   const maxDateObj = new Date(maxDate + 'T00:00:00');
                   return date < today || date > maxDateObj;
                 }}
-                modifiers={{
-                  shiftA: (date) => getShiftForDate(format(date, 'yyyy-MM-dd')) === 'A',
-                  shiftB: (date) => getShiftForDate(format(date, 'yyyy-MM-dd')) === 'B',
-                  shiftC: (date) => getShiftForDate(format(date, 'yyyy-MM-dd')) === 'C',
-                }}
-                modifiersClassNames={{
-                  shiftA: 'bg-red-500/20 text-red-700 dark:text-red-300 hover:bg-red-500/30',
-                  shiftB: 'bg-green-500/20 text-green-700 dark:text-green-300 hover:bg-green-500/30',
-                  shiftC: 'bg-blue-500/20 text-blue-700 dark:text-blue-300 hover:bg-blue-500/30',
-                }}
+                modifiers={shiftMods.modifiers}
+                modifiersClassNames={shiftMods.modifiersClassNames}
                 initialFocus
               />
             </PopoverContent>
@@ -321,24 +309,14 @@ export const PartTimeAvailabilityPage = () => {
             <SelectValue placeholder="Select shift" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="A">
-              <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded-full bg-red-500"></div>
-                A Shift
-              </div>
-            </SelectItem>
-            <SelectItem value="B">
-              <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded-full bg-green-500"></div>
-                B Shift
-              </div>
-            </SelectItem>
-            <SelectItem value="C">
-              <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded-full bg-blue-500"></div>
-                C Shift
-              </div>
-            </SelectItem>
+            {shifts.map(s => (
+              <SelectItem key={s} value={s}>
+                <div className="flex items-center gap-2">
+                  <div className="w-3 h-3 rounded-full" style={{ backgroundColor: shiftColor(s) }}></div>
+                  {s} Shift
+                </div>
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>

@@ -53,6 +53,19 @@ import { useAuth } from '../../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { FeatureSwitches } from './TenantFeatures';
 
+const SHIFT_PRESETS = {
+  '48_96': { label: '48/96', description: '3 shifts · 2 on / 4 off', cycle: ['A', 'A', 'B', 'B', 'C', 'C'] },
+  '24_48': { label: '24/48', description: '3 shifts · 1 on / 2 off', cycle: ['A', 'B', 'C'] },
+  '24_72': { label: '24/72', description: '4 shifts · 1 on / 3 off', cycle: ['A', 'B', 'C', 'D'] },
+  kelly: { label: 'Kelly (3 shifts)', description: '1 on, 1 off, 1 on, 1 off, 1 on, 4 off', cycle: ['A', 'C', 'A', 'B', 'A', 'B', 'C', 'B', 'C'] },
+  '24_24_24_120': { label: '24/24/24/120', description: '4 shifts · 1 on, 1 off, 1 on, 5 off', cycle: ['A', 'B', 'A', 'B', 'C', 'D', 'C', 'D'] },
+  custom: { label: 'Custom', description: 'type the cycle day by day', cycle: [] },
+};
+const shiftLettersFor = (preset, custom) => {
+  const cyc = preset === 'custom' ? (custom || '').split(/[,\s]+/).map(x => x.trim().toUpperCase()).filter(x => /^[A-F]$/.test(x)) : SHIFT_PRESETS[preset].cycle;
+  return [...new Set(cyc)].sort().length ? [...new Set(cyc)].sort() : ['A'];
+};
+
 const STEPS = [
   { id: 'basic', title: 'Basic Info', icon: FileText },
   { id: 'template', title: 'Starting Point', icon: Copy },
@@ -87,6 +100,10 @@ const TenantOnboardingWizard = ({ isOpen, onClose, onSuccess, existingTenants = 
     
     // Structure (customizable)
     shifts: ['A', 'B', 'C'],
+    shift_preset: '48_96',
+    shift_cycle: '',
+    shift_anchor_date: new Date().toISOString().slice(0, 10),
+    shift_anchor_shift: 'A',
     battalions: [],
     stations: [],
     apparatus_types: ['Engine', 'Medic', 'Ladder', 'Rescue'],
@@ -204,6 +221,10 @@ const TenantOnboardingWizard = ({ isOpen, onClose, onSuccess, existingTenants = 
         template: formData.template,
         copy_from_tenant_id: formData.copy_from_tenant_id,
         shifts: formData.shifts,
+        shift_preset: formData.shift_preset,
+        shift_cycle: formData.shift_preset === 'custom' ? formData.shift_cycle.split(/[,\s]+/).map(x => x.trim().toUpperCase()).filter(Boolean) : undefined,
+        shift_anchor_date: formData.shift_anchor_date,
+        shift_anchor_shift: formData.shift_anchor_shift,
         battalions: formData.battalions,
         stations: formData.stations,
         apparatus_types: formData.apparatus_types,
@@ -492,24 +513,26 @@ const TenantOnboardingWizard = ({ isOpen, onClose, onSuccess, existingTenants = 
                 <Settings className="h-4 w-4" />
                 Shift Schedule
               </Label>
-              <div className="flex flex-wrap gap-2">
-                {['A', 'B', 'C', 'D'].map((shift) => (
-                  <label key={shift} className="flex items-center gap-2 cursor-pointer">
-                    <Checkbox
-                      checked={formData.shifts.includes(shift)}
-                      onCheckedChange={(checked) => {
-                        setFormData(prev => ({
-                          ...prev,
-                          shifts: checked 
-                            ? [...prev.shifts, shift].sort()
-                            : prev.shifts.filter(s => s !== shift)
-                        }));
-                      }}
-                    />
-                    <span>Shift {shift}</span>
-                  </label>
-                ))}
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Select value={formData.shift_preset} onValueChange={(v) => setFormData(prev => ({ ...prev, shift_preset: v, shifts: shiftLettersFor(v, prev.shift_cycle) }))}>
+                  <SelectTrigger data-testid="onboard-shift-preset"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(SHIFT_PRESETS).map(([k, p]) => <SelectItem key={k} value={k}>{p.label} — {p.description}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                {formData.shift_preset === 'custom' && (
+                  <Input value={formData.shift_cycle} onChange={(e) => setFormData(prev => ({ ...prev, shift_cycle: e.target.value, shifts: shiftLettersFor('custom', e.target.value) }))} placeholder="A,A,B,B,C,C (one letter per day)" className="font-mono uppercase" data-testid="onboard-shift-cycle" />
+                )}
+                <div className="flex items-center gap-2">
+                  <Select value={formData.shift_anchor_shift} onValueChange={(v) => setFormData(prev => ({ ...prev, shift_anchor_shift: v }))}>
+                    <SelectTrigger className="w-28" data-testid="onboard-shift-anchor-shift"><SelectValue /></SelectTrigger>
+                    <SelectContent>{formData.shifts.map(s => <SelectItem key={s} value={s}>{s} Shift</SelectItem>)}</SelectContent>
+                  </Select>
+                  <span className="text-xs text-muted-foreground whitespace-nowrap">on duty (Day 1) on</span>
+                  <Input type="date" value={formData.shift_anchor_date} onChange={(e) => setFormData(prev => ({ ...prev, shift_anchor_date: e.target.value }))} data-testid="onboard-shift-anchor-date" />
+                </div>
               </div>
+              <p className="text-xs text-muted-foreground">Shifts {formData.shifts.join(', ')}. Colors, paydays and later pattern changes live in the tenant's Shift schedule dialog.</p>
             </div>
 
             {/* Battalions */}

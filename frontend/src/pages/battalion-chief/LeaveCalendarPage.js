@@ -6,6 +6,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Badge } from '../../components/ui/badge';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
+import { useTimezone } from '../../context/TimezoneContext';
+import { shiftSoftClass } from '../../utils/shiftSchedule';
 import { ChevronLeft, ChevronRight, Calendar, Filter, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../../components/ui/dialog';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isSameDay, addMonths, subMonths, getDay, startOfWeek, endOfWeek, parseISO } from 'date-fns';
@@ -19,11 +21,12 @@ const LEAVE_TYPES = [
   { id: 'holiday', label: 'Holiday', color: 'bg-green-500' },
 ];
 
-const SHIFTS = ['all', 'A', 'B', 'C'];
+const SHIFTS = ['all', 'A', 'B', 'C', 'D', 'E', 'F'];
 
 export const LeaveCalendarPage = () => {
   const { api } = useAuth();
   const { personnel, stations, fetchPersonnel, getShiftForDate } = useStaffing();
+  const { shifts } = useTimezone();
   const [params] = useSearchParams();
   const [currentMonth, setCurrentMonth] = useState(() => (params.get('month') ? parseISO(`${params.get('month')}-01`) : new Date()));
   const [leaveRecords, setLeaveRecords] = useState([]);
@@ -163,15 +166,7 @@ export const LeaveCalendarPage = () => {
   };
 
   // Get shift color for day header
-  const getShiftColor = (date) => {
-    const shift = getShiftForDate(format(date, 'yyyy-MM-dd'));
-    switch (shift) {
-      case 'A': return 'bg-red-500/20 text-red-500';
-      case 'B': return 'bg-green-500/20 text-green-500';
-      case 'C': return 'bg-blue-500/20 text-blue-500';
-      default: return '';
-    }
-  };
+  const getShiftColor = (date) => shiftSoftClass(getShiftForDate(format(date, 'yyyy-MM-dd')));
 
   // Pending member requests (not yet approved) by start date, honouring the same filters
   const pendingByDate = useMemo(() => {
@@ -257,9 +252,7 @@ export const LeaveCalendarPage = () => {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Shifts</SelectItem>
-                <SelectItem value="A">A Shift</SelectItem>
-                <SelectItem value="B">B Shift</SelectItem>
-                <SelectItem value="C">C Shift</SelectItem>
+                {shifts.map(s => <SelectItem key={s} value={s}>{s} Shift</SelectItem>)}
               </SelectContent>
             </Select>
             

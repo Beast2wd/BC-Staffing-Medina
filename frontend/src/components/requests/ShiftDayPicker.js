@@ -7,34 +7,33 @@ import { useTimezone } from '../../context/TimezoneContext';
 const toStr = (d) => format(d, 'yyyy-MM-dd');
 
 export const SHIFT_CLS = {
-  shiftA: 'bg-red-500/20 text-red-700 dark:text-red-300 hover:bg-red-500/30 aria-disabled:opacity-35',
-  shiftB: 'bg-green-500/20 text-green-700 dark:text-green-300 hover:bg-green-500/30 aria-disabled:opacity-35',
-  shiftC: 'bg-blue-500/20 text-blue-700 dark:text-blue-300 hover:bg-blue-500/30 aria-disabled:opacity-35',
   extraDay: 'ring-2 ring-inset ring-amber-400/80',
   takenDay: '!line-through !text-muted-foreground !opacity-50 !bg-muted',
+  payday: 'payday-day',
 };
 
-// Shift-color modifiers for any react-day-picker Calendar (A red · B green · C blue)
+// Shift-color modifiers for any react-day-picker Calendar, driven by the tenant's rotation and shift colors (plus payday underline)
 export const useShiftModifiers = (extraDays = []) => {
-  const { getShiftForDate } = useTimezone();
+  const { getShiftForDate, shifts, isPayday } = useTimezone();
   const shiftOf = (d) => getShiftForDate(toStr(d));
   const extra = new Set(extraDays);
-  return {
-    shiftOf,
-    modifiers: { shiftA: (d) => shiftOf(d) === 'A', shiftB: (d) => shiftOf(d) === 'B', shiftC: (d) => shiftOf(d) === 'C', extraDay: (d) => extra.has(toStr(d)) },
-    modifiersClassNames: SHIFT_CLS,
-  };
+  const modifiers = { extraDay: (d) => extra.has(toStr(d)), payday: (d) => isPayday(toStr(d)) };
+  const modifiersClassNames = { ...SHIFT_CLS };
+  shifts.forEach(s => { modifiers[`shift${s}`] = (d) => shiftOf(d) === s; modifiersClassNames[`shift${s}`] = `shift-day-${s}`; });
+  return { shiftOf, modifiers, modifiersClassNames };
 };
 
-export const ShiftLegend = ({ extraLabel, takenLabel, testId }) => (
-  <div className="flex flex-wrap items-center gap-3 text-xs" data-testid={testId}>
-    <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-red-500/70" />A Shift</span>
-    <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-green-500/70" />B Shift</span>
-    <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-blue-500/70" />C Shift</span>
-    {extraLabel && <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm ring-2 ring-inset ring-amber-400/80" />{extraLabel}</span>}
-    {takenLabel && <span className="flex items-center gap-1 line-through text-muted-foreground" data-testid={`${testId}-taken`}>{takenLabel}</span>}
-  </div>
-);
+export const ShiftLegend = ({ extraLabel, takenLabel, testId }) => {
+  const { shifts, shiftColor, shiftSchedule } = useTimezone();
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-xs" data-testid={testId}>
+      {shifts.map(s => <span key={s} className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm" style={{ backgroundColor: shiftColor(s), opacity: 0.75 }} />{s} Shift</span>)}
+      {shiftSchedule?.paydays?.enabled && <span className="flex items-center gap-1"><span className="payday-day font-semibold">15</span>Payday</span>}
+      {extraLabel && <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm ring-2 ring-inset ring-amber-400/80" />{extraLabel}</span>}
+      {takenLabel && <span className="flex items-center gap-1 line-through text-muted-foreground" data-testid={`${testId}-taken`}>{takenLabel}</span>}
+    </div>
+  );
+};
 
 // Field button that shows the chosen day and opens the calendar panel below the fields
 export const ShiftDayButton = ({ value, placeholder, active, onClick, testId, disabled = false }) => {

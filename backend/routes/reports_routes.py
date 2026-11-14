@@ -49,7 +49,7 @@ async def get_daily_summary(
         app_query["tenant_id"] = tenant_id
     apparatus_assignments = await db.apparatus_assignments.find(app_query, {"_id": 0}).to_list(100)
     
-    current_shift = get_shift_for_date(date)
+    current_shift = get_shift_for_date(date, tenant_id)
     
     # Calculate totals
     total_minimum = sum(s.get("minimum_staffing", 0) for s in stations)
@@ -762,7 +762,7 @@ async def export_staffing_report_excel(
             staffing_query["tenant_id"] = tenant_id
         staffing_records = await db.staffing_records.find(staffing_query, {"_id": 0}).to_list(100)
         
-        current_shift = get_shift_for_date(date)
+        current_shift = get_shift_for_date(date, tenant_id)
         
         # Title (starts at row 3 to leave room for logo)
         ws.merge_cells('A3:F3')
@@ -1014,7 +1014,7 @@ async def export_staffing_report_pdf(
     )
     
     if report_type == "daily":
-        current_shift = get_shift_for_date(date)
+        current_shift = get_shift_for_date(date, tenant_id)
         
         # Title
         elements.append(Paragraph(f"Daily Staffing Report - {date} ({current_shift} Shift)", title_style))

@@ -13,13 +13,13 @@ import { Textarea } from '../ui/textarea';
 import { Checkbox } from '../ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { ShiftDayCalendar } from './ShiftDayPicker';
+import { shiftSoftClass } from '../../utils/shiftSchedule';
 import { fmtDate } from './RequestBits';
 import { PAY_SOURCES, OVERFLOW_SOURCES, trainingHours } from '../profile/RequestDialogs';
 
 const TYPES = [['bereavement', 'Bereavement'], ['military', 'Military'], ['maternity', 'Maternity'], ['training', 'Training']];
 const FAMILY = ['spouse', 'parent', 'grandparent', 'child', 'grandchild', 'sibling', "spouse's parent", "spouse's grandparent", "spouse's child", "spouse's grandchild", "spouse's sibling"];
 const BLANK = { personnel_id: '', leave_type: 'bereavement', days: [], hours: 24, notes: '', relationship: '', service_date: '', orders_note: '', overflow_source: '', pay_source: 'unpaid', fmla: false, training_desc: '', training_start: '', training_end: '' };
-const SHIFT_CLS = { A: 'bg-red-500/20 text-red-400', B: 'bg-green-500/20 text-green-400', C: 'bg-blue-500/20 text-blue-400' };
 
 // Special Leave Management: the BC / Admin enters bereavement, military, maternity or training leave for a member (approved on entry).
 export const SpecialLeaveManagement = ({ onChanged }) => {
@@ -107,7 +107,7 @@ export const SpecialLeaveManagement = ({ onChanged }) => {
               {records.slice(0, 80).map(rec => { const p = personnel.find(x => x.id === rec.personnel_id); return (
                 <div key={rec.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm" data-testid={`special-record-${rec.id}`}>
                   <span className="font-medium">{p ? `${p.rank ? `${p.rank} ` : ''}${p.name}` : 'Unknown member'}</span>
-                  {p?.shift && <span className={`rounded px-1.5 py-0.5 text-[10px] ${SHIFT_CLS[p.shift] || 'bg-muted'}`}>{p.shift}</span>}
+                  {p?.shift && <span className={`rounded px-1.5 py-0.5 text-[10px] ${shiftSoftClass(p.shift)}`}>{p.shift}</span>}
                   <span className="capitalize text-muted-foreground">{rec.leave_type}{rec.pay_source && rec.pay_source !== 'military' ? ` (${rec.pay_source})` : ''}</span>
                   <span>{fmtDate(rec.start_date)}</span><span className="text-muted-foreground">{rec.hours} hrs</span>
                   {rec.fmla && <span className="rounded-md border border-violet-500/60 bg-violet-500/10 px-1.5 text-xs">FMLA</span>}

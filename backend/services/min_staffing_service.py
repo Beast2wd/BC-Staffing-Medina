@@ -13,7 +13,7 @@ ALERT_ROLES = [UserRole.ADMIN, UserRole.BATTALION_CHIEF]
 async def projected_staffing(tenant_id: Optional[str], date: str, station_id: str) -> int:
     """Expected on-duty headcount: regular shift crew − leave − detailed out + detailed in + assigned OT."""
     scope = {"tenant_id": tenant_id} if tenant_id else {}
-    shift = get_shift_for_date(date)
+    shift = get_shift_for_date(date, tenant_id)
     regular_ids = [p["id"] async for p in db.personnel.find({**scope, "station_id": station_id, "shift": shift, "is_active": {"$ne": False}}, {"_id": 0, "id": 1})]
     active = {**scope, "start_date": {"$lte": date}, "end_date": {"$gte": date}}
     on_leave = await db.leave_records.count_documents({**active, "personnel_id": {"$in": regular_ids}, "status": {"$ne": "denied"}}) if regular_ids else 0
@@ -66,7 +66,7 @@ async def check_min_staffing(tenant_id: Optional[str], date: str, station_id: st
 async def department_board(tenant_id: Optional[str], date: str) -> dict:
     """Every battalion → every station with projected vs minimum for one shift/day (Deputy Chief board)."""
     scope = {"tenant_id": tenant_id} if tenant_id else {}
-    shift = get_shift_for_date(date)
+    shift = get_shift_for_date(date, tenant_id)
     active = {**scope, "start_date": {"$lte": date}, "end_date": {"$gte": date}}
     battalions = {b["id"]: b async for b in db.battalions.find(scope, {"_id": 0, "id": 1, "name": 1, "battalion_number": 1, "chief_payroll": 1})}
     stations = [s async for s in db.stations.find(scope, {"_id": 0, "id": 1, "name": 1, "station_number": 1, "battalion_id": 1, "minimum_staffing": 1})]

@@ -4,11 +4,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Button } from '../ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { useStaffing } from '../../context/StaffingContext';
+import { useTimezone } from '../../context/TimezoneContext';
+import { shiftBadgeClass } from '../../utils/shiftSchedule';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { formatDisplayDateWithDay } from '../../utils/dateUtils';
 
 export const ShiftCalendar = () => {
   const { selectedDate, setSelectedDate, getShiftForDate, currentShift } = useStaffing();
+  const { shifts, shiftColor, isPayday, shiftSchedule } = useTimezone();
   const [displayMonth, setDisplayMonth] = useState(new Date(selectedDate + 'T00:00:00'));
 
   // Follow the selected date (Today button, other pages) so the calendar shows the right month
@@ -52,59 +55,33 @@ export const ShiftCalendar = () => {
     'July', 'August', 'September', 'October', 'November', 'December'
   ];
 
-  // Custom day render with shift colors
+  // Day modifiers: one per shift letter in the department's rotation, plus paydays (underlined day number)
   const modifiers = useMemo(() => {
-    const shiftA = [];
-    const shiftB = [];
-    const shiftC = [];
-
-    // Generate dates for the current display month range
+    const out = { payday: [] };
+    shifts.forEach(s => { out[`shift${s}`] = []; });
     const startDate = new Date(displayMonth.getFullYear(), displayMonth.getMonth() - 1, 1);
     const endDate = new Date(displayMonth.getFullYear(), displayMonth.getMonth() + 2, 0);
-
     for (let d = new Date(startDate); d <= endDate; d.setDate(d.getDate() + 1)) {
       const dateStr = d.toISOString().split('T')[0];
       const shift = getShiftForDate(dateStr);
-      const dateCopy = new Date(d);
-      
-      if (shift === 'A') shiftA.push(dateCopy);
-      else if (shift === 'B') shiftB.push(dateCopy);
-      else if (shift === 'C') shiftC.push(dateCopy);
+      if (out[`shift${shift}`]) out[`shift${shift}`].push(new Date(d));
+      if (isPayday(dateStr)) out.payday.push(new Date(d));
     }
+    return out;
+  }, [displayMonth, getShiftForDate, isPayday, shifts]);
 
-    return { shiftA, shiftB, shiftC };
-  }, [displayMonth, getShiftForDate]);
-
-  const modifiersStyles = {
-    shiftA: {
-      backgroundColor: 'rgba(239, 68, 68, 0.2)',
-      borderRadius: '50%',
-    },
-    shiftB: {
-      backgroundColor: 'rgba(34, 197, 94, 0.2)',
-      borderRadius: '50%',
-    },
-    shiftC: {
-      backgroundColor: 'rgba(59, 130, 246, 0.2)',
-      borderRadius: '50%',
-    },
-  };
-
-  const getShiftBadgeClass = (shift) => {
-    switch (shift) {
-      case 'A': return 'bg-red-500 text-white';
-      case 'B': return 'bg-green-500 text-white';
-      case 'C': return 'bg-blue-500 text-white';
-      default: return 'bg-gray-500 text-white';
-    }
-  };
+  const modifiersClassNames = useMemo(() => {
+    const out = { payday: 'payday-day' };
+    shifts.forEach(s => { out[`shift${s}`] = `shift-day-${s} !rounded-full`; });
+    return out;
+  }, [shifts]);
 
   return (
     <Card className="h-full w-fit" data-testid="shift-calendar">
       <CardHeader className="pb-2 px-4">
         <CardTitle className="font-heading text-lg uppercase tracking-wider flex items-center justify-between">
           <span>Select A Day</span>
-          <span className={`text-sm px-3 py-1 rounded-full ${getShiftBadgeClass(currentShift)}`}>
+          <span className={`text-sm px-3 py-1 rounded-full ${shiftBadgeClass(currentShift)}`} data-testid="calendar-current-shift">
             {currentShift} Shift
           </span>
         </CardTitle>
@@ -166,25 +143,25 @@ export const ShiftCalendar = () => {
           month={displayMonth}
           onMonthChange={handleMonthChange}
           modifiers={modifiers}
-          modifiersStyles={modifiersStyles}
+          modifiersClassNames={modifiersClassNames}
           className="rounded-md border"
           data-testid="calendar"
         />
 
         {/* Legend */}
-        <div className="flex justify-center gap-4 pt-2">
-          <div className="flex items-center gap-2">
-            <div className="w-4 h-4 rounded-full bg-red-500/30 border border-red-500" />
-            <span className="text-xs text-muted-foreground">A Shift</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="w-4 h-4 rounded-full bg-green-500/30 border border-green-500" />
-            <span className="text-xs text-muted-foreground">B Shift</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="w-4 h-4 rounded-full bg-blue-500/30 border border-blue-500" />
-            <span className="text-xs text-muted-foreground">C Shift</span>
-          </div>
+        <div className="flex flex-wrap justify-center gap-4 pt-2" data-testid="calendar-legend">
+          {shifts.map(s => (
+            <div key={s} className="flex items-center gap-2">
+              <div className="w-4 h-4 rounded-full border" style={{ backgroundColor: `color-mix(in srgb, ${shiftColor(s)} 30%, transparent)`, borderColor: shiftColor(s) }} />
+              <span className="text-xs text-muted-foreground">{s} Shift</span>
+            </div>
+          ))}
+          {shiftSchedule?.paydays?.enabled && (
+            <div className="flex items-center gap-2" data-testid="calendar-payday-legend">
+              <span className="payday-day text-xs font-semibold">15</span>
+              <span className="text-xs text-muted-foreground">Payday</span>
+            </div>
+          )}
         </div>
 
         {/* Selected Date Info */}

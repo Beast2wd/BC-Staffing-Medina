@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { useAuth } from './AuthContext';
+import { useTimezone } from './TimezoneContext';
 import { getDateInTimezone, getBrowserTimezone } from '../utils/timezoneUtils';
 
 const StaffingContext = createContext(null);
@@ -31,39 +32,12 @@ export const StaffingProvider = ({ children }) => {
   const [apparatusAssignments, setApparatusAssignments] = useState([]);
   const [loading, setLoading] = useState(false);
 
-  // Calculate shift for a date (A, B, or C)
-  // Shift rotation: 48 hours on, 96 hours off (2 days on, 4 days off)
-  // Reference: C shift on 3/24/2026 and 3/25/2026
-  const getShiftForDate = useCallback((dateStr) => {
-    // Reference date: March 24, 2026 is C shift (first day of C's 2-day block)
-    const referenceDate = new Date('2026-03-24');
-    const targetDate = new Date(dateStr);
-    const daysDiff = Math.floor((targetDate - referenceDate) / (1000 * 60 * 60 * 24));
-    
-    // Pattern repeats every 6 days: C,C,A,A,B,B,C,C,A,A,B,B...
-    // Day 0,1 = C; Day 2,3 = A; Day 4,5 = B; Day 6,7 = C; etc.
-    const normalizedDay = ((daysDiff % 6) + 6) % 6; // Handle negative days
-    
-    if (normalizedDay < 2) return 'C';
-    if (normalizedDay < 4) return 'A';
-    return 'B';
-  }, []);
-
-  // Get which day of the shift rotation (Day 1 or Day 2)
-  const getShiftDay = useCallback((dateStr) => {
-    const referenceDate = new Date('2026-03-24');
-    const targetDate = new Date(dateStr);
-    const daysDiff = Math.floor((targetDate - referenceDate) / (1000 * 60 * 60 * 24));
-    
-    // Pattern repeats every 6 days
-    const normalizedDay = ((daysDiff % 6) + 6) % 6;
-    
-    // Day 0, 2, 4 = 1st day; Day 1, 3, 5 = 2nd day
-    return (normalizedDay % 2) + 1;
-  }, []);
+  // Shift rotation comes from the tenant's configured schedule (TimezoneContext)
+  const { getShiftForDate, getShiftDay, getTourInfo } = useTimezone();
 
   const currentShift = getShiftForDate(selectedDate);
   const currentShiftDay = getShiftDay(selectedDate);
+  const currentTourLength = getTourInfo(selectedDate).length;
 
   const fetchBattalions = useCallback(async () => {
     try {
@@ -200,6 +174,7 @@ export const StaffingProvider = ({ children }) => {
       currentShiftDay,
       getShiftForDate,
       getShiftDay,
+      currentTourLength,
       battalions,
       stations,
       personnel,

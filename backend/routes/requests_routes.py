@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from auth import get_current_user, require_role
+from shift_schedule import shift_for_date
 from features import feature_gate, feature_on, require_feature, bank_types
 from database import db
 from models import UserRole, LeaveRecordCreate
@@ -371,11 +372,8 @@ async def request_leave(data: LeaveRequestIn, current_user: dict = Depends(get_c
 
 
 async def shift_on(date_str: str, user: dict) -> str:
-    """Which shift (A/B/C) works a date, honoring the tenant's rotation reference (2 on / 4 off)."""
-    s = await tenant_settings(user)
-    ref = datetime.strptime(s.get("shift_reference_date") or "2026-03-24", "%Y-%m-%d")
-    order = {"C": "CCAABB", "A": "AABBCC", "B": "BBCCAA"}[(s.get("shift_reference_shift") or "C").upper()[:1]]
-    return order[(datetime.strptime(date_str, "%Y-%m-%d") - ref).days % 6]
+    """Which shift works a date under the tenant's configured rotation."""
+    return shift_for_date(await tenant_settings(user), date_str)
 
 
 async def check_works_that_day(person: dict, date_str: str, user: dict):
@@ -879,7 +877,7 @@ async def work_days_between(me: dict, start: str, end: str, user: dict) -> List[
     out, d, last = [], date.fromisoformat(start), date.fromisoformat(end)
     while d <= last:
         s = d.isoformat()
-        if (me.get("shift") and get_shift_for_date(s) == me["shift"]) or s in extra or not me.get("shift"):
+        if (me.get("shift") and get_shift_for_date(s, get_tenant_id(user)) == me["shift"]) or s in extra or not me.get("shift"):
             out.append(s)
         d += timedelta(days=1)
     return out

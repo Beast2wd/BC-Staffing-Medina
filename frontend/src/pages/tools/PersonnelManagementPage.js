@@ -8,12 +8,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Switch } from '../../components/ui/switch';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
+import { useTimezone } from '../../context/TimezoneContext';
 import { BattalionSelector } from '../../components/dashboard/BattalionSelector';
 import { toast } from 'sonner';
 import { Plus, Save, Edit2, Trash2, Search, X, Key, UserCheck, UserPlus, Upload, Download, FileText, AlertCircle, CheckCircle2, Calendar, TrendingUp } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription, DialogFooter } from '../../components/ui/dialog';
 import { Label } from '../../components/ui/label';
 import { Badge } from '../../components/ui/badge';
+import { shiftBadgeClass } from '../../utils/shiftSchedule';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '../../components/ui/command';
 import { Textarea } from '../../components/ui/textarea';
 import { PersonnelAccrualRates } from '../../components/personnel/PersonnelAccrualRates';
@@ -49,6 +51,7 @@ const PersonnelFormDialog = memo(({
   loading,
   availableUsers = []
 }) => {
+  const { shifts } = useTimezone();
   const [selectedUserId, setSelectedUserId] = useState('');
   const [payrollNumber, setPayrollNumber] = useState('');
   const [name, setName] = useState('');
@@ -320,9 +323,7 @@ const PersonnelFormDialog = memo(({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="A">A Shift</SelectItem>
-                  <SelectItem value="B">B Shift</SelectItem>
-                  <SelectItem value="C">C Shift</SelectItem>
+                  {shifts.map(s => <SelectItem key={s} value={s}>{s} Shift</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -651,6 +652,7 @@ PersonnelFormDialog.displayName = 'PersonnelFormDialog';
 export const PersonnelManagementPage = () => {
   const { api } = useAuth();
   const { personnel, stations, fetchPersonnel, selectedBattalion, fetchAllData } = useStaffing();
+  const { shifts } = useTimezone();
   const [loading, setLoading] = useState(false);
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showEditDialog, setShowEditDialog] = useState(false);
@@ -1096,30 +1098,15 @@ export const PersonnelManagementPage = () => {
   };
 
   const getShiftBadge = (shift) => {
-    const colors = {
-      'A': 'bg-red-500',
-      'B': 'bg-green-500',
-      'C': 'bg-blue-500'
-    };
-    return <Badge className={colors[shift] || 'bg-gray-500'}>{shift} Shift</Badge>;
+    return <Badge className={shiftBadgeClass(shift)}>{shift} Shift</Badge>;
   };
 
   const getShiftBorderColor = (shift) => {
-    const colors = {
-      'A': 'border-l-red-500',
-      'B': 'border-l-green-500',
-      'C': 'border-l-blue-500'
-    };
-    return colors[shift] || 'border-l-gray-500';
+    return shift ? 'border-l-[var(--shift-color)]' : 'border-l-gray-500';
   };
 
   const getShiftBgColor = (shift) => {
-    const colors = {
-      'A': 'bg-red-500/5',
-      'B': 'bg-green-500/5',
-      'C': 'bg-blue-500/5'
-    };
-    return colors[shift] || 'bg-gray-500/5';
+    return shift ? 'bg-[color-mix(in_srgb,var(--shift-color)_5%,transparent)]' : 'bg-gray-500/5';
   };
 
   return (
@@ -1557,9 +1544,7 @@ export const PersonnelManagementPage = () => {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Shifts</SelectItem>
-                  <SelectItem value="A">A Shift</SelectItem>
-                  <SelectItem value="B">B Shift</SelectItem>
-                  <SelectItem value="C">C Shift</SelectItem>
+                  {shifts.map(s => <SelectItem key={s} value={s}>{s} Shift</SelectItem>)}
                 </SelectContent>
               </Select>
               <Select value={filterStation} onValueChange={setFilterStation}>
@@ -1599,7 +1584,7 @@ export const PersonnelManagementPage = () => {
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  {['A', 'B', 'C'].map(shift => {
+                  {shifts.map(shift => {
                     const shiftPersonnel = groupedPersonnel[stationId][shift] || [];
                     if (shiftPersonnel.length === 0 && filterShift !== 'all') return null;
                     if (shiftPersonnel.length === 0) return null;
@@ -1608,6 +1593,7 @@ export const PersonnelManagementPage = () => {
                       <div 
                         key={shift} 
                         className={`border-l-4 ${getShiftBorderColor(shift)} ${getShiftBgColor(shift)} rounded-r-lg`}
+                        style={{ '--shift-color': `var(--shift-${shift}, #6b7280)` }}
                         data-testid={`shift-group-${stationId}-${shift}`}
                       >
                         <div className="p-3">
@@ -1807,9 +1793,7 @@ export const PersonnelManagementPage = () => {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="keep">Keep current shift</SelectItem>
-                    <SelectItem value="A">A Shift</SelectItem>
-                    <SelectItem value="B">B Shift</SelectItem>
-                    <SelectItem value="C">C Shift</SelectItem>
+                    {shifts.map(s => <SelectItem key={s} value={s}>{s} Shift</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>

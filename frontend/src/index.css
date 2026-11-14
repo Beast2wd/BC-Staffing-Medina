@@ -353,3 +353,28 @@ input[type="week"]::-webkit-calendar-picker-indicator {
 .display-root::before { content: ''; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at top left, rgba(185,28,28,.12), transparent 55%); }
 .display-incident { background: #b91c1c; color: #fff; animation: display-incident-pulse 2.4s ease-in-out infinite; }
 @keyframes display-incident-pulse { 0%,100% { background: #b91c1c; } 50% { background: #dc2626; } }
+
+/* Tenant shift colors (set at runtime from the department's shift schedule; goldenrod default for a 4th shift) */
+:root { --shift-A: #ef4444; --shift-B: #22c55e; --shift-C: #3b82f6; --shift-D: #daa520; --shift-E: #a855f7; --shift-F: #14b8a6; }
+.shift-badge-A { background-color: var(--shift-A); border-color: var(--shift-A); color: #fff; }
+.shift-badge-B { background-color: var(--shift-B); border-color: var(--shift-B); color: #fff; }
+.shift-badge-C { background-color: var(--shift-C); border-color: var(--shift-C); color: #fff; }
+.shift-badge-D { background-color: var(--shift-D); border-color: var(--shift-D); color: #fff; }
+.shift-badge-E { background-color: var(--shift-E); border-color: var(--shift-E); color: #fff; }
+.shift-badge-F { background-color: var(--shift-F); border-color: var(--shift-F); color: #fff; }
+.shift-soft-A { background-color: color-mix(in srgb, var(--shift-A) 20%, transparent); color: var(--shift-A); border-color: var(--shift-A); }
+.shift-soft-B { background-color: color-mix(in srgb, var(--shift-B) 20%, transparent); color: var(--shift-B); border-color: var(--shift-B); }
+.shift-soft-C { background-color: color-mix(in srgb, var(--shift-C) 20%, transparent); color: var(--shift-C); border-color: var(--shift-C); }
+.shift-soft-D { background-color: color-mix(in srgb, var(--shift-D) 20%, transparent); color: var(--shift-D); border-color: var(--shift-D); }
+.shift-soft-E { background-color: color-mix(in srgb, var(--shift-E) 20%, transparent); color: var(--shift-E); border-color: var(--shift-E); }
+.shift-soft-F { background-color: color-mix(in srgb, var(--shift-F) 20%, transparent); color: var(--shift-F); border-color: var(--shift-F); }
+.shift-day-A { background-color: color-mix(in srgb, var(--shift-A) 20%, transparent); color: color-mix(in srgb, var(--shift-A) 80%, currentColor); }
+.shift-day-B { background-color: color-mix(in srgb, var(--shift-B) 20%, transparent); color: color-mix(in srgb, var(--shift-B) 80%, currentColor); }
+.shift-day-C { background-color: color-mix(in srgb, var(--shift-C) 20%, transparent); color: color-mix(in srgb, var(--shift-C) 80%, currentColor); }
+.shift-day-D { background-color: color-mix(in srgb, var(--shift-D) 20%, transparent); color: color-mix(in srgb, var(--shift-D) 80%, currentColor); }
+.shift-day-E { background-color: color-mix(in srgb, var(--shift-E) 20%, transparent); color: color-mix(in srgb, var(--shift-E) 80%, currentColor); }
+.shift-day-F { background-color: color-mix(in srgb, var(--shift-F) 20%, transparent); color: color-mix(in srgb, var(--shift-F) 80%, currentColor); }
+.shift-day-A:hover, .shift-day-B:hover, .shift-day-C:hover, .shift-day-D:hover, .shift-day-E:hover, .shift-day-F:hover { filter: brightness(1.08); }
+.shift-day-A[aria-disabled="true"], .shift-day-B[aria-disabled="true"], .shift-day-C[aria-disabled="true"], .shift-day-D[aria-disabled="true"], .shift-day-E[aria-disabled="true"], .shift-day-F[aria-disabled="true"] { opacity: .35; }
+/* Payday: a line struck under the day number */
+.payday-day { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: currentColor; }

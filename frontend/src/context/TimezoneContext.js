@@ -1,6 +1,7 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from './AuthContext';
 import { getBrowserTimezone, getDateInTimezone } from '../utils/timezoneUtils';
+import { getActiveSchedule, setActiveSchedule, shiftForDate, tourInfo, isPayday, shiftList, shiftColor } from '../utils/shiftSchedule';
 
 const TimezoneContext = createContext(null);
 
@@ -10,6 +11,7 @@ export const TimezoneProvider = ({ children }) => {
   const [useBrowserTimezone, setUseBrowserTimezone] = useState(false);
   const [shiftReferenceDate, setShiftReferenceDate] = useState('2026-03-24');
   const [shiftReferenceShift, setShiftReferenceShift] = useState('C');
+  const [shiftSchedule, setShiftSchedule] = useState(getActiveSchedule());
   const [loading, setLoading] = useState(true);
 
   // Determine the effective timezone to use
@@ -30,6 +32,7 @@ export const TimezoneProvider = ({ children }) => {
       setUseBrowserTimezone(data.use_browser_timezone || false);
       setShiftReferenceDate(data.shift_reference_date || '2026-03-24');
       setShiftReferenceShift(data.shift_reference_shift || 'C');
+      if (data.shift_schedule?.patterns?.length) { setActiveSchedule(data.shift_schedule); setShiftSchedule(data.shift_schedule); }
     } catch (error) {
       console.error('Failed to fetch timezone settings:', error);
       // Use defaults on error
@@ -64,37 +67,13 @@ export const TimezoneProvider = ({ children }) => {
     return getDateInTimezone(effectiveTimezone);
   }, [effectiveTimezone]);
 
-  // Calculate shift for a given date
-  const getShiftForDate = useCallback((dateStr) => {
-    const referenceDate = new Date(shiftReferenceDate);
-    const targetDate = new Date(dateStr);
-    const daysDiff = Math.floor((targetDate - referenceDate) / (1000 * 60 * 60 * 24));
-    
-    // Pattern repeats every 6 days based on reference shift
-    // If reference is C: C,C,A,A,B,B
-    // If reference is A: A,A,B,B,C,C
-    // If reference is B: B,B,C,C,A,A
-    const normalizedDay = ((daysDiff % 6) + 6) % 6;
-    
-    const shiftOrder = {
-      'C': ['C', 'C', 'A', 'A', 'B', 'B'],
-      'A': ['A', 'A', 'B', 'B', 'C', 'C'],
-      'B': ['B', 'B', 'C', 'C', 'A', 'A']
-    };
-    
-    const order = shiftOrder[shiftReferenceShift] || shiftOrder['C'];
-    return order[normalizedDay];
-  }, [shiftReferenceDate, shiftReferenceShift]);
-
-  // Get shift day (1 or 2) for a given date
-  const getShiftDay = useCallback((dateStr) => {
-    const referenceDate = new Date(shiftReferenceDate);
-    const targetDate = new Date(dateStr);
-    const daysDiff = Math.floor((targetDate - referenceDate) / (1000 * 60 * 60 * 24));
-    
-    const normalizedDay = ((daysDiff % 6) + 6) % 6;
-    return (normalizedDay % 2) + 1;
-  }, [shiftReferenceDate]);
+  // Shift rotation (tenant-configured: 48/96, 24/48, 24/72, Kelly, custom …)
+  const getShiftForDate = useCallback((dateStr) => shiftForDate(dateStr, shiftSchedule), [shiftSchedule]);
+  const getTourInfo = useCallback((dateStr) => tourInfo(dateStr, shiftSchedule), [shiftSchedule]);
+  const getShiftDay = useCallback((dateStr) => tourInfo(dateStr, shiftSchedule).day, [shiftSchedule]);
+  const getIsPayday = useCallback((dateStr) => isPayday(dateStr, shiftSchedule), [shiftSchedule]);
+  const shifts = useMemo(() => shiftList(shiftSchedule), [shiftSchedule]);
+  const getShiftColor = useCallback((shift) => shiftColor(shift, shiftSchedule), [shiftSchedule]);
 
   return (
     <TimezoneContext.Provider value={{
@@ -103,10 +82,15 @@ export const TimezoneProvider = ({ children }) => {
       effectiveTimezone,
       shiftReferenceDate,
       shiftReferenceShift,
+      shiftSchedule,
+      shifts,
       loading,
       getTodayDate,
       getShiftForDate,
       getShiftDay,
+      getTourInfo,
+      isPayday: getIsPayday,
+      shiftColor: getShiftColor,
       updateTimezoneSettings,
       refreshSettings: fetchTimezoneSettings
     }}>

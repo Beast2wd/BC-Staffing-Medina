@@ -31,6 +31,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { 
   Building2, 
+  CalendarClock,
   Plus, 
   Users, 
   Building, 
@@ -64,6 +65,7 @@ import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import TenantOnboardingWizard from '../../components/admin/TenantOnboardingWizard';
 import { TenantFeaturesDialog } from '../../components/admin/TenantFeatures';
+import { ShiftScheduleDialog } from '../../components/admin/ShiftScheduleDialog';
 import { clearManualSubdomain } from '../../utils/tenantUtils';
 
 // BC Staffing Logo - Dark background version
@@ -79,6 +81,7 @@ const SuperAdminDashboard = () => {
   const [showDataPreview, setShowDataPreview] = useState(false);
   const [showImpersonateDialog, setShowImpersonateDialog] = useState(false);
   const [featuresTenant, setFeaturesTenant] = useState(null);
+  const [scheduleTenant, setScheduleTenant] = useState(null);
   const [selectedTenant, setSelectedTenant] = useState(null);
   const [tenantStats, setTenantStats] = useState(null);
   const [tenantPreviewData, setTenantPreviewData] = useState(null);
@@ -508,6 +511,16 @@ const SuperAdminDashboard = () => {
                           <Button
                             variant="ghost"
                             size="sm"
+                            onClick={() => setScheduleTenant(tenant)}
+                            title="Shift schedule, colors & paydays"
+                            className="text-sky-400 hover:text-sky-300 hover:bg-sky-900/30"
+                            data-testid={`shift-schedule-btn-${tenant.subdomain}`}
+                          >
+                            <CalendarClock className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
                             onClick={() => setFeaturesTenant(tenant)}
                             title="Feature switches"
                             className="text-emerald-400 hover:text-emerald-300 hover:bg-emerald-900/30"
@@ -536,6 +549,7 @@ const SuperAdminDashboard = () => {
 
         {/* Tenant Onboarding Wizard */}
         <TenantFeaturesDialog tenant={featuresTenant} open={!!featuresTenant} onClose={() => setFeaturesTenant(null)} />
+        <ShiftScheduleDialog tenant={scheduleTenant} open={!!scheduleTenant} onClose={() => setScheduleTenant(null)} />
         <TenantOnboardingWizard
           isOpen={showOnboardingWizard}
           onClose={() => setShowOnboardingWizard(false)}

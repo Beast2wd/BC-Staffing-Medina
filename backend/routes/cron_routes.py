@@ -4,6 +4,7 @@ import logging
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
+from shift_schedule import shift_for_date
 from typing import Optional
 from zoneinfo import ZoneInfo
 
@@ -135,9 +136,7 @@ async def send_leave_projections(force_date: Optional[str] = None, force: bool =
         if not force and now_local.hour != int(s.get("leave_projection_hour", PROJECTION_HOUR) if s.get("leave_projection_hour") is not None else PROJECTION_HOUR):
             continue
         today = datetime.strptime(force_date, "%Y-%m-%d").date() if force_date else now_local.date()
-        ref = datetime.strptime(s.get("shift_reference_date") or "2026-03-24", "%Y-%m-%d").date()
-        order = {"C": "CCAABB", "A": "AABBCC", "B": "BBCCAA"}[(s.get("shift_reference_shift") or "C").upper()[:1]]
-        shift_on = lambda ds: order[(datetime.strptime(ds, "%Y-%m-%d").date() - ref).days % 6]  # noqa: E731
+        shift_on = lambda ds: shift_for_date(s, ds)  # noqa: E731
         shift = shift_on(today.isoformat())
         if shift_on((today - timedelta(days=1)).isoformat()) == shift and not force:
             continue  # only on the first day of a tour

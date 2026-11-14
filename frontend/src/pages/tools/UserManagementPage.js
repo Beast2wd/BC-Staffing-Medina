@@ -6,6 +6,7 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { useAuth } from '../../context/AuthContext';
+import { useTimezone } from '../../context/TimezoneContext';
 import { useStaffing } from '../../context/StaffingContext';
 import { toast } from 'sonner';
 import { Plus, Save, Edit2, Trash2, Search, Key, Phone, Mail, Eye, EyeOff, UserX, AlertTriangle } from 'lucide-react';
@@ -16,6 +17,7 @@ import { Checkbox } from '../../components/ui/checkbox';
 
 export const UserManagementPage = () => {
   const { api, user: currentUser } = useAuth();
+  const { shifts } = useTimezone();
   const { stations, fetchAllData } = useStaffing();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -486,9 +488,7 @@ export const UserManagementPage = () => {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="A">A Shift</SelectItem>
-                        <SelectItem value="B">B Shift</SelectItem>
-                        <SelectItem value="C">C Shift</SelectItem>
+                        {shifts.map(s => <SelectItem key={s} value={s}>{s} Shift</SelectItem>)}
                       </SelectContent>
                     </Select>
                   </div>
@@ -805,9 +805,7 @@ export const UserManagementPage = () => {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="A">A Shift</SelectItem>
-                        <SelectItem value="B">B Shift</SelectItem>
-                        <SelectItem value="C">C Shift</SelectItem>
+                        {shifts.map(s => <SelectItem key={s} value={s}>{s} Shift</SelectItem>)}
                       </SelectContent>
                     </Select>
                   </div>

@@ -10,10 +10,10 @@ import { useStaffing } from '../../context/StaffingContext';
 import { useWebSocket } from '../../contexts/WebSocketContext';
 import { formatDisplayDateWithDay } from '../../utils/dateUtils';
 import { addDays } from '../../utils/tourUtils';
+import { shiftBadgeClass } from '../../utils/shiftSchedule';
 import { toast } from 'sonner';
 import { ChevronLeft, ChevronRight, AlertTriangle, Building2, RefreshCw, ArrowRightLeft, Clock, Users } from 'lucide-react';
 
-const SHIFT_CLS = { A: 'bg-red-600 text-white', B: 'bg-green-600 text-white', C: 'bg-blue-600 text-white' };
 
 const Stat = ({ label, value, cls = '', testId }) => (
   <div className="rounded-lg border p-3 min-w-[6rem]">
@@ -84,7 +84,7 @@ export const DepartmentBoardPage = () => {
               <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setSelectedDate(addDays(selectedDate, 1))} data-testid="board-next-day"><ChevronRight className="h-4 w-4" /></Button>
               <Input type="date" value={selectedDate} onChange={(e) => setSelectedDate(e.target.value)} className="w-36 h-7 text-xs" data-testid="board-date-picker" />
               <Button variant={isToday ? 'outline' : 'destructive'} size="sm" className="h-7 text-xs" onClick={goToToday} data-testid="board-today-btn">Today</Button>
-              {board && <Badge className={`h-7 text-xs font-semibold ${SHIFT_CLS[board.shift] || ''}`} data-testid="board-shift-badge">{board.shift} Shift</Badge>}
+              {board && <Badge className={`h-7 text-xs font-semibold ${shiftBadgeClass(board.shift)}`} data-testid="board-shift-badge">{board.shift} Shift</Badge>}
             </div>
           </div>
           <div className="flex items-center gap-2">

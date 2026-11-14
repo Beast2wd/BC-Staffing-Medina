@@ -9,9 +9,12 @@ import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
 import { Clock, Globe, Calendar, RefreshCw } from 'lucide-react';
 import { US_TIMEZONES, getBrowserTimezone, getDateInTimezone, getTimezoneAbbreviation } from '../../utils/timezoneUtils';
+import { useTimezone } from '../../context/TimezoneContext';
+import { shiftBadgeClass } from '../../utils/shiftSchedule';
 
 export const TimezoneSettings = () => {
   const { api } = useAuth();
+  const { shifts, shiftSchedule } = useTimezone();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [settings, setSettings] = useState({
@@ -69,7 +72,8 @@ export const TimezoneSettings = () => {
   const handleSave = async () => {
     setSaving(true);
     try {
-      await api.put('/tenants/settings/timezone', settings);
+      const { shift_reference_date, shift_reference_shift, ...tz } = settings;
+      await api.put('/tenants/settings/timezone', tz);
       
       // Save to localStorage for quick access on page load
       localStorage.setItem('tenant_timezone', settings.timezone);
@@ -181,40 +185,13 @@ export const TimezoneSettings = () => {
             <Calendar className="h-4 w-4" />
             Shift Rotation Reference
           </h4>
-          <p className="text-sm text-muted-foreground">
-            Set a known date and which shift was on duty. The system will calculate all other shifts based on this reference.
-          </p>
-          
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="reference-date">Reference Date</Label>
-              <Input
-                id="reference-date"
-                type="date"
-                value={settings.shift_reference_date}
-                onChange={(e) => setSettings(s => ({ ...s, shift_reference_date: e.target.value }))}
-              />
+          <div className="rounded-lg border bg-muted/30 p-3 text-sm" data-testid="shift-rotation-summary">
+            <div className="flex flex-wrap items-center gap-2">
+              {shifts.map(s => <span key={s} className={`rounded px-2 py-0.5 text-xs font-semibold ${shiftBadgeClass(s)}`}>{s} Shift</span>)}
+              <span className="text-muted-foreground">· cycle {[...shiftSchedule.patterns].sort((a, b) => (a.effective_from || '').localeCompare(b.effective_from || '')).slice(-1)[0]?.cycle.join('')} · anchored {settings.shift_reference_date} ({settings.shift_reference_shift} Shift Day 1)</span>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="reference-shift">Shift On Duty (Day 1)</Label>
-              <Select
-                value={settings.shift_reference_shift}
-                onValueChange={(value) => setSettings(s => ({ ...s, shift_reference_shift: value }))}
-              >
-                <SelectTrigger id="reference-shift">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="A">A Shift</SelectItem>
-                  <SelectItem value="B">B Shift</SelectItem>
-                  <SelectItem value="C">C Shift</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            <p className="mt-2 text-xs text-muted-foreground">The rotation pattern, shift colors and paydays are set by the BC Staffing 360 super admin for your department. Contact support to change them.</p>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Example: If March 24, 2026 was C Shift's first day, set that date and select "C Shift".
-          </p>
         </div>
 
         {/* Save Button */}

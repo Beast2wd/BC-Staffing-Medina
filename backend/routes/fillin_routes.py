@@ -54,7 +54,7 @@ async def sync_worksheet_fillins(tenant_id: Optional[str], date: str, station_id
         await db.staffing_records.insert_one({
             **scope, "id": record_id, "date": date, "station_id": station_id,
             "battalion_id": station.get("battalion_id", "") if station else "",
-            "shift": get_shift_for_date(date), "personnel_assigned": [], "categories": counts,
+            "shift": get_shift_for_date(date, tenant_id), "personnel_assigned": [], "categories": counts,
             "remarks": "", "created_at": now, "updated_at": now
         })
     else:
@@ -104,7 +104,7 @@ async def append_fillin_remark(tenant_id: Optional[str], date: str, station_id: 
         remarks = f"{REMARK_HEADING}\n{line}"
         await db.staffing_records.insert_one({
             **scope, "id": record_id, "date": date, "station_id": station_id,
-            "battalion_id": station.get("battalion_id", "") if station else "", "shift": get_shift_for_date(date),
+            "battalion_id": station.get("battalion_id", "") if station else "", "shift": get_shift_for_date(date, tenant_id),
             "personnel_assigned": [], "categories": {}, "remarks": remarks, "created_at": now, "updated_at": now
         })
     await manager.broadcast_staffing_update("updated", {"id": record_id, "remarks": remarks}, date, station_id, tenant_id, "system")
@@ -175,7 +175,7 @@ async def seat_on_apparatus(tenant_id: Optional[str], doc: dict, apparatus_name:
             aid, action = str(uuid.uuid4()), "created"
             await db.apparatus_assignments.insert_one({
                 **scope, "id": aid, "date": d, "station_id": doc["to_station_id"], "apparatus_name": apparatus_name,
-                "battalion_id": station.get("battalion_id", "") if station else "", "shift": get_shift_for_date(d),
+                "battalion_id": station.get("battalion_id", "") if station else "", "shift": get_shift_for_date(d, tenant_id),
                 "personnel_ids": [doc["personnel_id"]], "position_assignments": {doc["personnel_id"]: position} if position else {}
             })
         await manager.broadcast_apparatus_update(action, {"id": aid, "apparatus_name": apparatus_name, "station_id": doc["to_station_id"], "modified_by": by}, d, doc["to_station_id"], tenant_id, by)
@@ -187,7 +187,7 @@ async def min_staffing_warning(tenant_id: Optional[str], station_id: str, date: 
     station = await db.stations.find_one({**scope, "id": station_id}, {"_id": 0, "name": 1, "minimum_staffing": 1})
     if not station or not station.get("minimum_staffing"):
         return None
-    shift = get_shift_for_date(date)
+    shift = get_shift_for_date(date, tenant_id)
     active = {**scope, "start_date": {"$lte": date}, "end_date": {"$gte": date}}
     regular = await db.personnel.count_documents({**scope, "station_id": station_id, "shift": shift, "is_active": {"$ne": False}})
     moved_out = await db.fill_ins.count_documents({**active, "from_station_id": station_id})

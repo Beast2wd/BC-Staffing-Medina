@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from auth import get_current_user, require_role
+from shift_schedule import tour_info
 from database import db
 from features import feature_gate
 from models import UserRole
@@ -139,10 +140,7 @@ async def link_for_token(token: str) -> dict:
 
 
 def shift_for(settings: dict, date_str: str) -> dict:
-    ref = datetime.strptime(settings.get("shift_reference_date") or "2026-03-24", "%Y-%m-%d")
-    order = {"C": "CCAABB", "A": "AABBCC", "B": "BBCCAA"}[(settings.get("shift_reference_shift") or "C").upper()[:1]]
-    i = (datetime.strptime(date_str, "%Y-%m-%d") - ref).days % 6
-    return {"shift": order[i], "day": 1 if order[(i - 1) % 6] != order[i] else 2}
+    return tour_info(settings, date_str)
 
 
 @tv_router.get("/board")

@@ -10,6 +10,8 @@ import { Input } from '../../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
+import { useTimezone } from '../../context/TimezoneContext';
+import { shiftBadgeClass as badgeClass } from '../../utils/shiftSchedule';
 import { BattalionSelector } from '../../components/dashboard/BattalionSelector';
 import { toast } from 'sonner';
 import { Plus, Edit2, Trash2, Save, X, ChevronLeft, ChevronRight, ChevronDown, UserMinus, Search, AlertTriangle } from 'lucide-react';
@@ -21,14 +23,16 @@ import { sortByRank } from '../../utils/rankSort';
 
 export const ApparatusPage = () => {
   const { api, canEdit, user, isAdmin, isBattalionChief } = useAuth();
-  const { stations, personnel, fetchAllData, selectedDate, setSelectedDate, selectedBattalion, currentShift, currentShiftDay, goToToday, isToday } = useStaffing();
+  const { stations, personnel, fetchAllData, selectedDate, setSelectedDate, selectedBattalion, currentShift, currentShiftDay, currentTourLength, goToToday, isToday } = useStaffing();
+  const { shiftSchedule } = useTimezone();
+  const carryOver24 = !!shiftSchedule?.carry_over_24hr;
   // Lt / Capt may only change seats at their own station; BC and Admin anywhere
   const myStationIds = useMemo(() => new Set([user?.station_id, personnel.find(p => p.payroll_number === user?.payroll_number)?.station_id].filter(Boolean)), [user, personnel]);
   const unrestricted = isAdmin || isBattalionChief || !!user?._is_super_admin;
   const canEditStation = (stationId) => canEdit && (unrestricted || myStationIds.has(stationId));
   const editableStations = unrestricted ? stations : stations.filter(s => myStationIds.has(s.id));
   const dayTrades = useDayTrades(api, selectedDate);
-  const shiftBadgeClass = { A: 'bg-red-500 text-white border-red-500', B: 'bg-green-500 text-white border-green-500', C: 'bg-blue-500 text-white border-blue-500' }[currentShift] || '';
+  const shiftBadgeClass = badgeClass(currentShift);
   const [assignments, setAssignments] = useState([]);
   const [volunteerAssignments, setVolunteerAssignments] = useState([]);
   const [overtimeAssignments, setOvertimeAssignments] = useState([]);
@@ -516,13 +520,15 @@ export const ApparatusPage = () => {
                 Today
               </Button>
               <Badge className={`h-7 text-xs font-semibold border whitespace-nowrap ${shiftBadgeClass}`} data-testid="tour-day-badge">
-                {currentShift} Shift · Day {currentShiftDay} of tour
+                {currentShift} Shift · Day {currentShiftDay} of {currentTourLength}
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground mt-1" data-testid="carry-over-hint">
-              {currentShiftDay === 1
-                ? 'Riding assignments made today carry over to Day 2 of this tour automatically.'
-                : 'Showing Day 1 assignments carried over — edits here stay on Day 2 only.'}
+              {currentTourLength === 1
+                ? (carryOver24 ? "Riding assignments made today carry over to this shift's next duty day automatically." : 'Single-day shift — riding assignments are set per day.')
+                : currentShiftDay < currentTourLength
+                  ? `Riding assignments made today carry over to Day ${currentShiftDay + 1} of this tour automatically.`
+                  : `Showing Day ${currentShiftDay - 1} assignments carried over — edits here stay on Day ${currentShiftDay} only.`}
               {' '}Members on approved leave or a trade drop off the rig and the seat is flagged “Needs fill” until an officer seats someone or marks staffing OK.
             </p>
           </div>
