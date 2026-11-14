@@ -11,7 +11,7 @@ import { formatDisplayDateWithDay } from '../../utils/dateUtils';
 
 export const ShiftCalendar = () => {
   const { selectedDate, setSelectedDate, getShiftForDate, currentShift } = useStaffing();
-  const { shifts, shiftColor, isPayday, shiftSchedule } = useTimezone();
+  const { shifts, shiftColor, isPayday } = useTimezone();
   const [displayMonth, setDisplayMonth] = useState(new Date(selectedDate + 'T00:00:00'));
 
   // Follow the selected date (Today button, other pages) so the calendar shows the right month
@@ -156,12 +156,6 @@ export const ShiftCalendar = () => {
               <span className="text-xs text-muted-foreground">{s} Shift</span>
             </div>
           ))}
-          {shiftSchedule?.paydays?.enabled && (
-            <div className="flex items-center gap-2" data-testid="calendar-payday-legend">
-              <span className="payday-day text-xs font-semibold">15</span>
-              <span className="text-xs text-muted-foreground">Payday</span>
-            </div>
-          )}
         </div>
 
         {/* Selected Date Info */}

@@ -24,11 +24,10 @@ export const useShiftModifiers = (extraDays = []) => {
 };
 
 export const ShiftLegend = ({ extraLabel, takenLabel, testId }) => {
-  const { shifts, shiftColor, shiftSchedule } = useTimezone();
+  const { shifts, shiftColor } = useTimezone();
   return (
     <div className="flex flex-wrap items-center gap-3 text-xs" data-testid={testId}>
       {shifts.map(s => <span key={s} className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm" style={{ backgroundColor: shiftColor(s), opacity: 0.75 }} />{s} Shift</span>)}
-      {shiftSchedule?.paydays?.enabled && <span className="flex items-center gap-1"><span className="payday-day font-semibold">15</span>Payday</span>}
       {extraLabel && <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm ring-2 ring-inset ring-amber-400/80" />{extraLabel}</span>}
       {takenLabel && <span className="flex items-center gap-1 line-through text-muted-foreground" data-testid={`${testId}-taken`}>{takenLabel}</span>}
     </div>
