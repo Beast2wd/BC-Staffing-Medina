@@ -42,6 +42,7 @@ from routes.ics_forms_routes import router as ics_forms_router
 from routes.profile_routes import router as profile_router
 from routes.requests_routes import router as requests_router
 from routes.cron_routes import router as cron_router
+from routes.station_log_routes import router as station_log_router
 
 # Initialize FastAPI app
 app = FastAPI(
@@ -81,6 +82,7 @@ app.include_router(ics_forms_router, prefix="/api")
 app.include_router(profile_router, prefix="/api")
 app.include_router(requests_router, prefix="/api")
 app.include_router(cron_router, prefix="/api")
+app.include_router(station_log_router, prefix="/api")
 
 # CORS middleware
 app.add_middleware(

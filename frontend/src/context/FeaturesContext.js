@@ -11,6 +11,8 @@ export const BANK_FEATURE = { vacation: 'leave_vacation', holiday: 'leave_holida
 // Route → feature switch; anything not listed is core and always on.
 export const ROUTE_FEATURES = {
   '/battalion-chief/apparatus': 'apparatus_assignments',
+  '/officer/apparatus': 'apparatus_assignments',
+  '/officer/station-log': 'station_log',
   '/battalion-chief/displays': 'station_display',
   '/personnel/deployment-tracker': 'deployments',
   '/battalion-chief/overtime': 'overtime', '/overtime': 'overtime',

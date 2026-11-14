@@ -10,7 +10,8 @@ import { useStaffing } from '../context/StaffingContext';
 import { useAuth } from '../context/AuthContext';
 import { useStaffingUpdates } from '../contexts/WebSocketContext';
 import { Button } from '../components/ui/button';
-import { RefreshCw, CalendarCheck, Wifi, WifiOff } from 'lucide-react';
+import { RefreshCw, CalendarCheck, Wifi, WifiOff, BookOpen } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { formatDisplayDateWithDay } from '../utils/dateUtils';
 
@@ -135,6 +136,13 @@ export const DashboardPage = () => {
             <RemarksPanel />
           </div>
         )}
+        <Feature k="station_log">
+          <div className="mt-4 flex justify-end">
+            <Link to="/officer/station-log" className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted" data-testid="dashboard-station-log-link">
+              <BookOpen className="h-4 w-4 text-red-500" /> Open station log for {formatDisplayDateWithDay(selectedDate)}
+            </Link>
+          </div>
+        </Feature>
       </main>
     </div>
   );

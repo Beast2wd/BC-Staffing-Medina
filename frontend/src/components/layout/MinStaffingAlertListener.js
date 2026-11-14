@@ -35,7 +35,7 @@ export const MinStaffingAlertListener = () => {
         description: d.trigger ? `Triggered by ${d.trigger}` : undefined,
         icon: <AlertTriangle className="h-4 w-4" />,
         duration: 12000,
-        action: { label: 'Open', onClick: () => navigate('/battalion-chief/apparatus') },
+        action: { label: 'Open', onClick: () => navigate('/officer/apparatus') },
       });
     });
   }, [isConnected, enabled, prefs, addEventListener, navigate]);

@@ -8,7 +8,7 @@ import requests
 API = os.environ.get("REACT_APP_BACKEND_URL", "").rstrip("/") or open("/app/frontend/.env").read().split("REACT_APP_BACKEND_URL=")[1].splitlines()[0].strip().rstrip("/")
 TID = "tenant-medina-county"
 AJ = "b6846340-e112-43d9-a2be-c2ac43d41aae"
-KEYS = ['leave_vacation', 'leave_holiday', 'leave_sick', 'fmla', 'military', 'bereavement', 'maternity', 'training_leave', 'shift_trades', 'leave_calendar', 'apparatus_assignments', 'fill_ins', 'overtime', 'part_time', 'volunteers', 'deployments', 'min_staffing_alerts', 'weather_widget', 'tactical_structure', 'tactical_hazmat', 'tactical_wildland', 'tactical_vehicle_rescue', 'ics_forms', 'chief_voice', 'station_display', 'reports']
+KEYS = ['leave_vacation', 'leave_holiday', 'leave_sick', 'fmla', 'military', 'bereavement', 'maternity', 'training_leave', 'shift_trades', 'leave_calendar', 'apparatus_assignments', 'fill_ins', 'overtime', 'part_time', 'volunteers', 'deployments', 'min_staffing_alerts', 'weather_widget', 'tactical_structure', 'tactical_hazmat', 'tactical_wildland', 'tactical_vehicle_rescue', 'ics_forms', 'chief_voice', 'station_display', 'station_log', 'station_log_carry', 'reports']
 
 
 def login(p, pw):

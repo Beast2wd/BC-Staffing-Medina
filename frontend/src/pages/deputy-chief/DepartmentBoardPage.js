@@ -67,7 +67,7 @@ export const DepartmentBoardPage = () => {
     return () => offs.forEach(off => off && off());
   }, [isConnected, addEventListener, fetchBoard]);
 
-  const openBattalion = (battalionId) => { setSelectedBattalion(battalionId); navigate('/battalion-chief/apparatus'); };
+  const openBattalion = (battalionId) => { setSelectedBattalion(battalionId); navigate('/officer/apparatus'); };
   const battalions = (board?.battalions || []).map(b => ({ ...b, stations: belowOnly ? b.stations.filter(s => s.status === 'below') : b.stations })).filter(b => !belowOnly || b.stations.length);
   const t = board?.totals;
 

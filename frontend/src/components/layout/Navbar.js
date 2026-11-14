@@ -26,6 +26,7 @@ import {
   Settings,
   FileText,
   Truck,
+  BookOpen,
   Calendar,
   Clock,
   Plane,
@@ -71,6 +72,13 @@ export const Navbar = () => {
   const { has } = useFeatures();
   const on = (path) => has(featureForPath(path));
   const [userStation, setUserStation] = useState(null);
+  const [officerAccess, setOfficerAccess] = useState(false);
+
+  useEffect(() => {
+    if (!user) { setOfficerAccess(false); return; }
+    api.get('/station-log/access').then(res => setOfficerAccess(!!res.data.can_view)).catch(() => setOfficerAccess(false));
+  }, [api, user]);
+  const showOfficer = officerAccess && (on('/officer/apparatus') || on('/officer/station-log'));
 
   useEffect(() => {
     if (!user?.station_id) { setUserStation(null); return; }
@@ -136,6 +144,33 @@ export const Navbar = () => {
             <Flame className="h-4 w-4" /> Command
           </Link>
 
+          {/* OFFICER Dropdown — chiefs, Lt/Capt, engineers, approved acting officers */}
+          {showOfficer && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" className="font-heading text-xs xl:text-sm uppercase tracking-wider gap-1 px-1.5 xl:px-4" data-testid="officer-dropdown">
+                  Officer <ChevronDown className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-56">
+                {on('/officer/apparatus') && (
+                <DropdownMenuItem asChild>
+                  <Link to="/officer/apparatus" className="flex items-center gap-2" data-testid="nav-apparatus">
+                    <Truck className="h-4 w-4" /> Apparatus Assignments
+                  </Link>
+                </DropdownMenuItem>
+                )}
+                {on('/officer/station-log') && (
+                <DropdownMenuItem asChild>
+                  <Link to="/officer/station-log" className="flex items-center gap-2" data-testid="nav-station-log">
+                    <BookOpen className="h-4 w-4" /> Daily Station Log
+                  </Link>
+                </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+
           {/* Battalion Chief Dropdown */}
           {canAccessFullMenu && (
             <DropdownMenu>
@@ -149,13 +184,6 @@ export const Navbar = () => {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="w-56">
-                {on('/battalion-chief/apparatus') && (
-                <DropdownMenuItem asChild>
-                  <Link to="/battalion-chief/apparatus" className="flex items-center gap-2" data-testid="nav-apparatus">
-                    <Truck className="h-4 w-4" /> Apparatus Assignments
-                  </Link>
-                </DropdownMenuItem>
-                )}
                 {on('/battalion-chief/displays') && (
                 <DropdownMenuItem asChild>
                   <Link to="/battalion-chief/displays" className="flex items-center gap-2" data-testid="nav-displays">
@@ -561,15 +589,27 @@ export const Navbar = () => {
               <Flame className="h-4 w-4 inline mr-2" /> Command — Tactical Worksheet
             </Link>
             
+            {/* Officer Section */}
+            {showOfficer && (
+              <>
+                <div className="px-4 py-2 text-xs font-bold uppercase text-muted-foreground mt-2 border-t pt-3">Officer</div>
+                {on('/officer/apparatus') && (
+                <Link to="/officer/apparatus" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-apparatus" onClick={() => setMobileMenuOpen(false)}>
+                  <Truck className="h-4 w-4 inline mr-2" /> Apparatus Assignments
+                </Link>
+                )}
+                {on('/officer/station-log') && (
+                <Link to="/officer/station-log" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-station-log" onClick={() => setMobileMenuOpen(false)}>
+                  <BookOpen className="h-4 w-4 inline mr-2" /> Daily Station Log
+                </Link>
+                )}
+              </>
+            )}
+
             {/* Battalion Chief Section */}
             {canAccessFullMenu && (
               <>
                 <div className="px-4 py-2 text-xs font-bold uppercase text-muted-foreground mt-2 border-t pt-3">Battalion Chief</div>
-                {on('/battalion-chief/apparatus') && (
-                <Link to="/battalion-chief/apparatus" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
-                  <Truck className="h-4 w-4 inline mr-2" /> Apparatus Assignments
-                </Link>
-                )}
                 {on('/battalion-chief/displays') && (
                 <Link to="/battalion-chief/displays" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-displays" onClick={() => setMobileMenuOpen(false)}>
                   <Tv className="h-4 w-4 inline mr-2" /> Station Display Boards

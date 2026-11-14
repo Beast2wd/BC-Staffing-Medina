@@ -117,6 +117,7 @@ class PersonnelBase(BaseModel):
     # PTO Settings - Universal for all leave types per Policy P-021
     personnel_type: str = "operations"  # operations or administrative (determines accrual rates)
     is_military: bool = False  # military member: 15 paid military leave days per fiscal year (Oct 1 – Sep 30)
+    can_ride_officer: bool = False  # approved to ride as acting officer: unlocks the OFFICER tab / station log
     hire_date: Optional[str] = None  # YYYY-MM-DD, for years of service calculation
     vacation_current_balance: float = 0.0  # Current vacation balance (can be negative)
     sick_current_balance: float = 0.0  # Current sick balance (CANNOT be negative per policy)
