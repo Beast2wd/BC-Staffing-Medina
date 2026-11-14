@@ -6,7 +6,8 @@ import { getActiveSchedule, setActiveSchedule, shiftForDate, tourInfo, isPayday,
 const TimezoneContext = createContext(null);
 
 export const TimezoneProvider = ({ children }) => {
-  const { api, isAuthenticated } = useAuth();
+  const { api, token } = useAuth();
+  const isAuthenticated = !!token; // AuthContext exposes no isAuthenticated flag
   const [timezone, setTimezone] = useState('America/Chicago'); // Default
   const [useBrowserTimezone, setUseBrowserTimezone] = useState(false);
   const [shiftReferenceDate, setShiftReferenceDate] = useState('2026-03-24');
@@ -39,7 +40,8 @@ export const TimezoneProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  }, [api, isAuthenticated]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, token]); // api is re-created every render in AuthContext; keying on it would refetch forever
 
   useEffect(() => {
     fetchTimezoneSettings();

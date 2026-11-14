@@ -22,6 +22,7 @@ import { Progress } from '../../components/ui/progress';
 import { format, addDays, subDays } from 'date-fns';
 import { formatDisplayDate } from '../../utils/dateUtils';
 import { useFeatures } from '../../context/FeaturesContext';
+import { shiftSoftClass, shiftBadgeClass } from '../../utils/shiftSchedule';
 
 export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = null }) => {
   const { api, canEdit } = useAuth();
@@ -561,11 +562,7 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
                       <div className="flex items-center gap-2 p-2 bg-muted/50 rounded-md">
                         <span className="text-sm text-muted-foreground">On-Duty Shift:</span>
                         <Badge 
-                          className={`${
-                            addFormShift === 'A' ? 'bg-red-500' :
-                            addFormShift === 'B' ? 'bg-green-500' :
-                            'bg-blue-500'
-                          }`}
+                          className={`${shiftBadgeClass(addFormShift)}`}
                         >
                           {addFormShift} Shift
                         </Badge>
@@ -866,11 +863,7 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
                           <div>
                             <div className="font-medium text-sm">{balance.rank} {balance.name}</div>
                             <div className="text-xs text-muted-foreground flex items-center gap-2">
-                              <span className={`px-1.5 py-0.5 rounded ${
-                                balance.shift === 'A' ? 'bg-red-500/20 text-red-500' :
-                                balance.shift === 'B' ? 'bg-green-500/20 text-green-500' :
-                                'bg-blue-500/20 text-blue-500'
-                              }`}>
+                              <span className={`px-1.5 py-0.5 rounded ${shiftSoftClass(balance.shift)}`}>
                                 {balance.shift}
                               </span>
                               {balance.personnel_type === 'administrative' && (
@@ -967,11 +960,7 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
                 
                 {/* On-Duty Shift Indicator */}
                 <Badge 
-                  className={`text-sm px-3 py-1 ${
-                    getShiftForDate(formatDateString(viewDate)) === 'A' ? 'bg-red-500 hover:bg-red-600' :
-                    getShiftForDate(formatDateString(viewDate)) === 'B' ? 'bg-green-500 hover:bg-green-600' :
-                    'bg-blue-500 hover:bg-blue-600'
-                  }`}
+                  className={`text-sm px-3 py-1 ${shiftBadgeClass(getShiftForDate(formatDateString(viewDate)))} hover:brightness-110`}
                   data-testid="on-duty-shift-badge"
                 >
                   {getShiftForDate(formatDateString(viewDate))} Shift On Duty
@@ -1031,11 +1020,7 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
                         <TableCell className="font-medium">{getPersonnelName(record.personnel_id)}</TableCell>
                         <TableCell>{person?.station_id?.replace('sta-', 'Station ') || '-'}</TableCell>
                         <TableCell>
-                          <span className={`px-2 py-1 rounded text-xs ${
-                            person?.shift === 'A' ? 'bg-red-500/20 text-red-500' :
-                            person?.shift === 'B' ? 'bg-green-500/20 text-green-500' :
-                            'bg-blue-500/20 text-blue-500'
-                          }`}>
+                          <span className={`px-2 py-1 rounded text-xs ${shiftSoftClass(person?.shift)}`}>
                             {person?.shift || '-'}
                           </span>
                         </TableCell>

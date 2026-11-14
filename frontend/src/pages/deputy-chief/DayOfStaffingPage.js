@@ -16,6 +16,7 @@ import { FillInMoveDialog } from '../../components/fillin/FillInMoveDialog';
 import { PersonContextMenu } from '../../components/fillin/PersonContextMenu';
 import { ChiefVoiceButton } from '../../components/fillin/ChiefVoiceButton';
 import { GripVertical, ArrowRightLeft } from 'lucide-react';
+import { shiftBadgeClass } from '../../utils/shiftSchedule';
 
 export const DayOfStaffingPage = () => {
   const { api, canEdit } = useAuth();
@@ -223,12 +224,7 @@ export const DayOfStaffingPage = () => {
   const totalMinimum = stationData.reduce((sum, s) => sum + s.minimumStaffing, 0);
 
   const getShiftBadgeClass = (shift) => {
-    switch (shift) {
-      case 'A': return 'bg-red-500 text-white';
-      case 'B': return 'bg-green-500 text-white';
-      case 'C': return 'bg-blue-500 text-white';
-      default: return 'bg-gray-500 text-white';
-    }
+    return shift ? shiftBadgeClass(shift) : 'bg-gray-500 text-white';
   };
 
   return (

@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/ta
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
+import { shiftSoftClass, shiftBadgeClass } from '../../utils/shiftSchedule';
 import { 
   Sun, 
   Thermometer, 
@@ -151,12 +152,7 @@ const LeaveBalanceDashboard = () => {
 
   // Get shift display info
   const getShiftBadgeClass = (shift) => {
-    switch (shift) {
-      case 'A': return 'bg-red-500 text-white';
-      case 'B': return 'bg-green-500 text-white';
-      case 'C': return 'bg-blue-500 text-white';
-      default: return 'bg-gray-500 text-white';
-    }
+    return shift ? shiftBadgeClass(shift) : 'bg-gray-500 text-white';
   };
 
   const getStatusBadge = (status, allowNegative) => {
@@ -312,12 +308,7 @@ const LeaveBalanceDashboard = () => {
                     Object.entries(sortedAndGroupedBalances).map(([shift, personnel]) => (
                       <div key={shift} className="border rounded-lg overflow-hidden">
                         {/* Shift Header */}
-                        <div className={`px-4 py-3 flex items-center gap-3 ${
-                          shift === 'A' ? 'bg-red-500/10 border-b border-red-500/20' :
-                          shift === 'B' ? 'bg-green-500/10 border-b border-green-500/20' :
-                          shift === 'C' ? 'bg-blue-500/10 border-b border-blue-500/20' :
-                          'bg-muted/50 border-b'
-                        }`}>
+                        <div className={`px-4 py-3 flex items-center gap-3 border-b ${shift ? shiftSoftClass(shift) : 'bg-muted/50'}`}>
                           <Badge className={getShiftBadgeClass(shift)}>
                             {shift} Shift
                           </Badge>

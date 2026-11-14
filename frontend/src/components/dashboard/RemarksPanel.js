@@ -286,11 +286,7 @@ export const RemarksPanel = () => {
                             <span className="font-medium text-foreground">{note.personnelName}</span>
                             {note.station && <span>• {note.station}</span>}
                             {note.shift && (
-                              <span className={`px-1.5 py-0.5 rounded text-[10px] ${
-                                note.shift === 'A' ? 'bg-red-500/20 text-red-500' :
-                                note.shift === 'B' ? 'bg-green-500/20 text-green-500' :
-                                'bg-blue-500/20 text-blue-500'
-                              }`}>
+                              <span className={`px-1.5 py-0.5 rounded text-[10px] ${shiftSoftClass(note.shift)}`}>
                                 {note.shift} Shift
                               </span>
                             )}

@@ -501,11 +501,7 @@ export const LeaveCalendarPage = () => {
                       <div className="text-sm text-muted-foreground flex items-center gap-2 mt-1">
                         <span>{leave.person?.station_id?.replace('sta-', 'Station ').replace(/-/g, ' ')}</span>
                         <span>•</span>
-                        <span className={`px-1.5 py-0.5 rounded text-xs ${
-                          leave.person?.shift === 'A' ? 'bg-red-500/20 text-red-500' :
-                          leave.person?.shift === 'B' ? 'bg-green-500/20 text-green-500' :
-                          'bg-blue-500/20 text-blue-500'
-                        }`}>
+                        <span className={`px-1.5 py-0.5 rounded text-xs ${shiftSoftClass(leave.person?.shift)}`}>
                           {leave.person?.shift} Shift
                         </span>
                       </div>

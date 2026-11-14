@@ -27,6 +27,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import { useFeatures } from '../context/FeaturesContext';
+import { shiftSoftClass } from '../utils/shiftSchedule';
 
 const LOGO_URL = '/medina-logo.png';
 
@@ -2150,11 +2151,7 @@ export const ReportsPage = () => {
                         </div>
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">Shift:</span>
-                          <span className={`font-medium px-2 py-0.5 rounded ${
-                            reportData.personnel?.shift === 'A' ? 'bg-red-500/20 text-red-500' :
-                            reportData.personnel?.shift === 'B' ? 'bg-green-500/20 text-green-500' :
-                            'bg-blue-500/20 text-blue-500'
-                          }`}>{reportData.personnel?.shift} Shift</span>
+                          <span className={`font-medium px-2 py-0.5 rounded ${shiftSoftClass(reportData.personnel?.shift)}`}>{reportData.personnel?.shift} Shift</span>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">Battalion:</span>
@@ -2299,11 +2296,7 @@ export const ReportsPage = () => {
                                   <td className="p-3 font-medium">{ra.apparatus_name}</td>
                                   <td className="p-3">{ra.station}</td>
                                   <td className="p-3 text-center">
-                                    <span className={`px-2 py-0.5 rounded text-xs ${
-                                      ra.shift === 'A' ? 'bg-red-500/20 text-red-500' :
-                                      ra.shift === 'B' ? 'bg-green-500/20 text-green-500' :
-                                      'bg-blue-500/20 text-blue-500'
-                                    }`}>{ra.shift}</span>
+                                    <span className={`px-2 py-0.5 rounded text-xs ${shiftSoftClass(ra.shift)}`}>{ra.shift}</span>
                                   </td>
                                   <td className="p-3 text-center font-bold text-primary">{ra.riding_position}</td>
                                 </tr>

@@ -15,6 +15,7 @@ import { Label } from '../../components/ui/label';
 import { Textarea } from '../../components/ui/textarea';
 import { Badge } from '../../components/ui/badge';
 import { formatDisplayDate } from '../../utils/dateUtils';
+import { shiftSoftClass } from '../../utils/shiftSchedule';
 import {
   Accordion,
   AccordionContent,
@@ -649,11 +650,7 @@ export const DeploymentPage = () => {
                         <TableCell>{person?.station_id?.replace('sta-', 'Station ') || deployment.station || '-'}</TableCell>
                         <TableCell>
                           {(person?.shift || deployment.shift) ? (
-                            <span className={`px-2 py-1 rounded text-xs ${
-                              (person?.shift || deployment.shift) === 'A' ? 'bg-red-500/20 text-red-500' :
-                              (person?.shift || deployment.shift) === 'B' ? 'bg-green-500/20 text-green-500' :
-                              'bg-blue-500/20 text-blue-500'
-                            }`}>
+                            <span className={`px-2 py-1 rounded text-xs ${shiftSoftClass((person?.shift || deployment.shift))}`}>
                               {person?.shift || deployment.shift}
                             </span>
                           ) : '-'}

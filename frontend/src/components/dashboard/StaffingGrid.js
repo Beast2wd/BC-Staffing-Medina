@@ -11,6 +11,7 @@ import { Badge } from '../ui/badge';
 import { toast } from 'sonner';
 import { formatDisplayDate } from '../../utils/dateUtils';
 import { ChevronUp, ChevronDown } from 'lucide-react';
+import { shiftBadgeClass } from '../../utils/shiftSchedule';
 
 const SPECIAL_LEAVE = ['bereavement', 'military', 'maternity', 'training'];
 
@@ -336,12 +337,7 @@ export const StaffingGrid = () => {
   };
 
   const getShiftBadgeClass = (shift) => {
-    switch (shift) {
-      case 'A': return 'bg-red-500 text-white';
-      case 'B': return 'bg-green-500 text-white';
-      case 'C': return 'bg-blue-500 text-white';
-      default: return 'bg-gray-500 text-white';
-    }
+    return shift ? shiftBadgeClass(shift) : 'bg-gray-500 text-white';
   };
 
   const getVarianceClass = (variance) => {

@@ -116,8 +116,11 @@ def test_put_from_date_keeps_history_then_now_replaces(ctx):
     before = requests.get(f"{API}/api/shift-calendar?year=2026&month=6", headers=ctx["admin"]).json()["calendar"]
     jun = {x["day"]: x["shift"] for w in before for x in w if x}
     assert jun[24] == jun[25] and jun[26] != jun[25]  # old 48/96 still rules earlier dates
-    tz = requests.get(f"{API}/api/tenants/settings/timezone", headers=ctx["admin"]).json()["shift_schedule"]
-    assert tz["shifts"] == ["A", "B", "C", "D"] and len(tz["patterns"]) == 2
+    tz = requests.get(f"{API}/api/tenants/settings/timezone", headers=ctx["admin"]).json()
+    assert tz["shift_schedule"]["shifts"] == ["A", "B", "C", "D"] and len(tz["shift_schedule"]["patterns"]) == 2
+    assert tz["shift_reference_shift"] == "C" and tz["shift_reference_date"] == "2026-03-24"  # legacy refs still describe today's pattern
+    d_colors = put(ctx, {"colors": {"A": "#f97316"}})["schedule"]["colors"]
+    assert d_colors["A"] == "#f97316" and d_colors["D"] == "#daa520"  # merge, not replace
     d2 = put(ctx, {"pattern": {"preset": "custom", "cycle": ["A", "A", "B", "B", "C", "C"], "anchor_shift": "C", "anchor_date": "2026-03-24", "apply_mode": "now"}})
     assert len(d2["schedule"]["patterns"]) == 1 and d2["schedule"]["patterns"][0]["cycle"] == ["C", "C", "A", "A", "B", "B"]
 

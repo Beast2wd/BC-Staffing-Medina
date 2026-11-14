@@ -20,6 +20,7 @@ import { RadioGroup, RadioGroupItem } from '../../components/ui/radio-group';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover';
 import { Calendar } from '../../components/ui/calendar';
 import { formatDisplayDate, formatDisplayDateWithDay } from '../../utils/dateUtils';
+import { shiftSoftClass } from '../../utils/shiftSchedule';
 
 export const OvertimePage = () => {
   const { api, canEdit } = useAuth();
@@ -1022,11 +1023,7 @@ export const OvertimePage = () => {
                         </TableCell>
                         <TableCell>{person?.station_id?.replace('sta-', 'Station ') || '-'}</TableCell>
                         <TableCell>
-                          <span className={`px-2 py-1 rounded text-xs ${
-                            person?.shift === 'A' ? 'bg-red-500/20 text-red-500' :
-                            person?.shift === 'B' ? 'bg-green-500/20 text-green-500' :
-                            'bg-blue-500/20 text-blue-500'
-                          }`}>
+                          <span className={`px-2 py-1 rounded text-xs ${shiftSoftClass(person?.shift)}`}>
                             {person?.shift || '-'}
                           </span>
                         </TableCell>

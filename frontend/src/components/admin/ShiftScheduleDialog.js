@@ -8,12 +8,12 @@ import { Badge } from '../ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
+import { useTimezone } from '../../context/TimezoneContext';
 import { CalendarClock, Loader2, Save } from 'lucide-react';
 import { shiftForDate, tourInfo, isPayday, DEFAULT_COLORS } from '../../utils/shiftSchedule';
 
 const SWATCHES = ['#ef4444', '#f97316', '#daa520', '#eab308', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6', '#6366f1', '#a855f7', '#ec4899', '#78716c', '#0f172a'];
 const FREQ_LABELS = { weekly: 'Weekly', biweekly: 'Every 2 weeks', semimonthly: 'Twice a month', monthly: 'Monthly' };
-const today = () => new Date().toISOString().slice(0, 10);
 const addDays = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
 // 3-week strip showing how the chosen pattern lands on real dates
@@ -50,6 +50,8 @@ const ColorPicker = ({ shift, value, onChange, idPrefix }) => (
 
 export const ShiftScheduleDialog = ({ tenant, open, onClose }) => {
   const { api } = useAuth();
+  const { getTodayDate } = useTimezone();
+  const today = getTodayDate;
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [presets, setPresets] = useState({});
@@ -131,6 +133,9 @@ export const ShiftScheduleDialog = ({ tenant, open, onClose }) => {
   };
 
   const todayInfo = current?.today;
+  const sortedPats = useMemo(() => [...(current?.schedule.patterns || [])].sort((a, b) => (a.effective_from || '').localeCompare(b.effective_from || '')), [current]);
+  const inForce = useMemo(() => sortedPats.filter(p => (p.effective_from || '') <= today()).slice(-1)[0] || sortedPats[0], [sortedPats, today]);
+  const upcoming = useMemo(() => sortedPats.filter(p => (p.effective_from || '') > today()), [sortedPats, today]);
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto" data-testid="shift-schedule-dialog">
@@ -145,8 +150,8 @@ export const ShiftScheduleDialog = ({ tenant, open, onClose }) => {
                 <span className="font-heading text-xs uppercase tracking-wider text-muted-foreground">Today</span>
                 <Badge className="shift-badge-placeholder text-white" style={{ backgroundColor: (current.schedule.colors || {})[todayInfo.shift] }} data-testid="shift-schedule-today-shift">{todayInfo.shift} Shift</Badge>
                 <span>Day {todayInfo.day} of {todayInfo.length}</span>
-                <span className="text-muted-foreground">· {presets[[...current.schedule.patterns].slice(-1)[0]?.preset]?.label || 'Custom'} · cycle {[...current.schedule.patterns].slice(-1)[0]?.cycle.join('')}</span>
-                {current.schedule.patterns.length > 1 && <Badge variant="outline" data-testid="shift-schedule-history-badge">{current.schedule.patterns.length} dated patterns</Badge>}
+                <span className="text-muted-foreground">· {presets[inForce?.preset]?.label || 'Custom'} · cycle {inForce?.cycle.join('')}</span>
+                {upcoming.length > 0 && <Badge variant="outline" data-testid="shift-schedule-history-badge">changes to {presets[upcoming[0].preset]?.label || 'Custom'} ({upcoming[0].cycle.join('')}) on {upcoming[0].effective_from}</Badge>}
               </div>
               <div className="mt-3"><PatternPreview schedule={draft || current.schedule} from={today()} testId="shift-schedule-preview" /></div>
               <p className="mt-1 text-[11px] text-muted-foreground">Next 3 weeks{changePattern ? ' as it will look after saving' : ''}. Hover a day for the tour day.</p>
@@ -191,14 +196,14 @@ export const ShiftScheduleDialog = ({ tenant, open, onClose }) => {
                       <span className="block font-medium">Apply to all dates now</span>
                       <span className="text-xs text-muted-foreground">Past and future calendars all use the new pattern.</span>
                     </button>
-                    <button type="button" onClick={() => setApplyMode('from_date')} className={`rounded-lg border p-3 text-left text-sm ${applyMode === 'from_date' ? 'border-primary bg-primary/5' : ''}`} data-testid="shift-schedule-apply-from">
+                    <button type="button" onClick={() => { setApplyMode('from_date'); setAnchorDate(effectiveFrom); }} className={`rounded-lg border p-3 text-left text-sm ${applyMode === 'from_date' ? 'border-primary bg-primary/5' : ''}`} data-testid="shift-schedule-apply-from">
                       <span className="block font-medium">Start on a chosen date</span>
                       <span className="text-xs text-muted-foreground">Earlier dates keep the current pattern; the new one begins on the date below.</span>
                     </button>
                     {applyMode === 'from_date' && (
                       <div className="sm:col-span-2">
                         <Label>New pattern starts on</Label>
-                        <Input type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} data-testid="shift-schedule-effective-from" />
+                        <Input type="date" value={effectiveFrom} onChange={(e) => { setEffectiveFrom(e.target.value); if (anchorDate === effectiveFrom || !anchorDate) setAnchorDate(e.target.value); }} data-testid="shift-schedule-effective-from" />
                       </div>
                     )}
                   </div>

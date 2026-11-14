@@ -210,11 +210,16 @@ def _valid_date(s: Optional[str], label: str) -> Optional[str]:
 
 
 def _schedule_payload(settings: dict) -> dict:
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    from zoneinfo import ZoneInfo
+    try:
+        now = datetime.now(ZoneInfo(settings.get("timezone") or "America/Chicago"))
+    except Exception:
+        now = datetime.now(timezone.utc)
+    today = now.strftime("%Y-%m-%d")
     sch = shift_schedule.schedule_of(settings)
-    return {"schedule": sch, "today": shift_schedule.tour_info(settings, today),
+    return {"schedule": sch, "today": {"date": today, **shift_schedule.tour_info(settings, today)},
             "preview": [{"date": d, **shift_schedule.tour_info(settings, d), "payday": shift_schedule.is_payday(settings, d)}
-                        for d in ((datetime.now(timezone.utc) + timedelta(days=i)).strftime("%Y-%m-%d") for i in range(14))]}
+                        for d in ((now + timedelta(days=i)).strftime("%Y-%m-%d") for i in range(14))]}
 
 
 @router.get("/shift-schedule/presets")
@@ -260,16 +265,19 @@ async def set_tenant_shift_schedule(tenant_id: str, body: ShiftScheduleBody, cur
                "anchor_shift": anchor_shift, "set_at": datetime.now(timezone.utc).isoformat(), "set_by": current_user.get("name") or current_user.get("payroll_number")}
         patterns = [rec] if not effective else [q for q in sch["patterns"] if (q.get("effective_from") or "") < effective] + [rec]
         update["settings.shift_schedule.patterns"] = patterns
-        update["settings.shifts"] = sorted(set(cycle))
-        update["settings.shift_reference_date"] = anchor
-        update["settings.shift_reference_shift"] = rec["cycle"][0]
+        if not effective:  # legacy reference fields describe the pattern in force today
+            update["settings.shifts"] = sorted(set(cycle))
+            update["settings.shift_reference_date"] = anchor
+            update["settings.shift_reference_shift"] = rec["cycle"][0]
+        else:
+            update["settings.shifts"] = sorted(set(cycle) | set(sch["shifts"]))
     if body.carry_over_24hr is not None:
         update["settings.shift_schedule.carry_over_24hr"] = bool(body.carry_over_24hr)
     if body.colors is not None:
         bad = {k: v for k, v in body.colors.items() if k not in shift_schedule.SHIFT_LETTERS or not re.fullmatch(r"#[0-9a-fA-F]{6}", v or "")}
         if bad:
             raise HTTPException(status_code=400, detail=f"Colors must be hex like #daa520 for shifts A–F (bad: {bad})")
-        update["settings.shift_schedule.colors"] = {k: v.lower() for k, v in body.colors.items()}
+        update["settings.shift_schedule.colors"] = {**(((settings.get("shift_schedule") or {}).get("colors")) or {}), **{k: v.lower() for k, v in body.colors.items()}}
     if body.paydays is not None:
         if body.paydays.frequency not in shift_schedule.PAYDAY_FREQUENCIES:
             raise HTTPException(status_code=400, detail=f"frequency must be one of {list(shift_schedule.PAYDAY_FREQUENCIES)}")

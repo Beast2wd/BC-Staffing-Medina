@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Label } from '../../components/ui/label';
 import { Badge } from '../../components/ui/badge';
 import { Checkbox } from '../../components/ui/checkbox';
+import { shiftSoftClass } from '../../utils/shiftSchedule';
 
 export const UserManagementPage = () => {
   const { api, user: currentUser } = useAuth();
@@ -626,11 +627,7 @@ export const UserManagementPage = () => {
                       <TableCell>{getStationName(user.station_id)}</TableCell>
                       <TableCell>
                         {user.shift ? (
-                          <span className={`px-2 py-1 rounded text-xs ${
-                            user.shift === 'A' ? 'bg-red-500/20 text-red-500' :
-                            user.shift === 'B' ? 'bg-green-500/20 text-green-500' :
-                            'bg-blue-500/20 text-blue-500'
-                          }`}>
+                          <span className={`px-2 py-1 rounded text-xs ${shiftSoftClass(user.shift)}`}>
                             {user.shift}
                           </span>
                         ) : '-'}

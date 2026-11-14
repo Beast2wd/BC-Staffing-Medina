@@ -1,0 +1,42 @@
+{
+  "summary": "Tested per-tenant configurable shift rotation (super admin). Backend regression (iter107/101/106/103): 19/19 pass. Frontend: found and FIXED a critical bug - TimezoneContext never fetched /api/tenants/settings/timezone because it read `isAuthenticated` from useAuth(), which AuthContext does not expose (undefined) -> the tenant's shift_schedule (and timezone) was never loaded, so every calendar kept the hardcoded legacy 48/96 (no D shift, no paydays, no custom colors/cycle). After the fix Flow A (dated 24/72 from 2031-01-01, anchor B, paydays biweekly ref 2026-06-05) and Flow B (custom A,B,C apply-now, orange A, carry24 on) were verified end-to-end: dialog, dashboard calendar, legend, payday underline, header badges, apparatus tour badge + carry hint, read-only settings summary, timezone save does not reset rotation, personnel shift dropdown. Medina restored to 48/96 (C on 2026-03-24, default colors, paydays off, carry24 off) via API and verified.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/tenants/{id}/shift-schedule (apply_mode=from_date)", "issue": "Overwrites settings.shift_reference_date/shift_reference_shift with the FUTURE pattern's anchor (after Flow A they were 2026-03-24 / B while the current pattern is still 48/96 C). If anything later clears patterns (e.g. PUT /settings/timezone with shift_reference_* resets patterns=[] -> legacy_pattern rebuilds 48/96 from shift_reference_shift=B), the current rotation becomes wrong. Only update legacy refs when apply_mode=now."},
+      {"endpoint": "PUT /api/tenants/{id}/shift-schedule colors", "issue": "Colors dict is replaced wholesale with only the letters the dialog sends (letters of the new cycle). Colors for letters only used in older dated patterns silently revert to defaults. Merge instead of replace."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "StaffingGrid header badge", "issue": "Badge 'D Shift (Day 1) - 01/03/2031' renders grey: getShiftBadgeClass() in StaffingGrid.js is hardcoded to A/B/C. Should use shiftBadgeClass() from utils/shiftSchedule.js. Similar hardcoded `shift === 'A'` color maps exist in UserManagementPage, LeaveBalanceDashboard, OvertimePage, LeaveManagementPage, LeaveCalendarPage, ReportsPage, RemarksPanel (custom A color/4th shift not reflected there).", "selector": "[data-testid='staffing-grid'] badge", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Tenant shift schedule load (FIXED by testing agent)", "issue": "TimezoneContext used `isAuthenticated` from useAuth() which does not exist -> fetchTimezoneSettings returned early, 0 requests to /api/tenants/settings/timezone, calendars always used LEGACY 48/96. Fixed: derive isAuthenticated from `token`, and key the useCallback on token (not `api`, which AuthContext recreates every render and would cause an infinite refetch loop).", "affected_selectors": ["[data-testid='shift-calendar']", "[data-testid='calendar-legend']", "[data-testid='calendar-payday-legend']"]}
+    ],
+    "design_issues": [
+      {"screen": "Super admin ShiftScheduleDialog", "issues": ["Header shows 'Today C Shift Day 2 of 2 · 24/72 · cycle BCDA' during a dated change - label/cycle is the FUTURE pattern next to today's shift; consider showing current pattern + 'changes to 24/72 on 2031-01-01'.", "When choosing 'Start on a chosen date', anchor date stays at the old anchor (2026-03-24) rather than defaulting to the effective date; it worked for Flow A only because (2031-01-01 - 2026-03-24) % 4 == 0. Users picking 'B on the start date' could get an unexpected shift.", "today() uses UTC (toISOString) while the department uses tenant timezone (Settings showed Today 2026-11-13 Chicago while dialog/dashboard used 2026-11-14) - evening in the US the dialog's 'Today'/default anchor is tomorrow."]},
+      {"screen": "Dashboard Select A Day card", "issues": ["Card is w-fit, so it widens when the D Shift / Payday legend wraps (minor layout shift)."]},
+      {"screen": "Settings Timezone card", "issues": ["'Save Settings' button has no data-testid (two buttons share the label on /tools/branding)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter107_shift_schedule.py", "/app/backend/tests/test_iter101_open_seats.py", "/app/backend/tests/test_iter106_station_display.py", "/app/backend/tests/test_iter103_feature_switches.py", "/app/test_reports/pytest/iter82.xml"],
+  "action_items": [
+    "Review the TimezoneContext fix I applied (isAuthenticated = !!token; deps [isAuthenticated, token]) - consider exposing isAuthenticated from AuthContext and memoizing `api` with useMemo([token]).",
+    "StaffingGrid getShiftBadgeClass + other pages with hardcoded A/B/C color maps should use shiftBadgeClass/shiftSoftClass so D/E/F and custom colors render.",
+    "PUT shift-schedule from_date: don't overwrite shift_reference_date/shift_reference_shift with the future pattern; merge colors instead of replacing.",
+    "Dialog: default anchor date to effective-from when 'Start on a chosen date' is picked; use tenant timezone for today().",
+    "Add data-testid to TimezoneSettings Save button."
+  ],
+  "critical_code_review_comments": [
+    "AuthContext creates a new axios instance every render; any useCallback/useEffect depending on `api` refires every render.",
+    "ShiftScheduleDialog header uses [...patterns].slice(-1) unsorted (relies on backend order) whereas elsewhere patterns are sorted by effective_from."
+  ],
+  "updated_files": ["/app/frontend/src/context/TimezoneContext.js"],
+  "success_rate": {"backend": "100% (19/19)", "frontend": "~92% (all requested flows pass after the context fix; staffing grid D badge color wrong)"},
+  "seed_data_creation": "None. Medina shift schedule was temporarily modified (Flow A/B) and restored to 48/96 C@2026-03-24, colors A#ef4444 B#22c55e C#3b82f6, paydays off, carry24 off; verified via GET (today = C Day 2 of 2, shift_reference C 2026-03-24).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "TimezoneSettings is rendered at /tools/branding (not /settings). Calendar day classes: shift-day-<L> on day buttons, payday-day for paydays. Medina schedule must be restored after tests (PUT /api/tenants/tenant-medina-county/shift-schedule). Browser clock ~2026-11-14 UTC.",
+  "rca of the issue": "Calendars ignored the configured rotation: TimezoneProvider destructured `isAuthenticated` from useAuth(), but AuthContext's value has no such key -> undefined -> fetchTimezoneSettings exits early -> setActiveSchedule never called -> utils/shiftSchedule stays on LEGACY. Repro: save any non-48/96 pattern, open /dashboard -> legend shows only A/B/C and no network call to /api/tenants/settings/timezone. Mitigation applied: isAuthenticated = !!token with deps keyed on token."
+}
