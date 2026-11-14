@@ -28,6 +28,7 @@ FEATURE_CATALOG = [
     ("volunteers", "Volunteers", "staffing", "Volunteer roster, availability and scheduling."),
     ("deployments", "Deployment tracker", "staffing", "TIFMAS / EMTF deployment rosters, rank lists, logs and history."),
     ("min_staffing_alerts", "Minimum-staffing alerts", "staffing", "Alerts when a station drops below its minimum."),
+    ("weather_widget", "Weather on the Daily Worksheet", "staffing", "Current conditions, wind and NWS alerts banner above the Daily Worksheet (the station TVs and wildland map keep their own weather)."),
     # Command
     ("tactical_structure", "Structure fire board", "command", "Structure fire tactical worksheet with Divisions, benchmarks and PAR."),
     ("tactical_hazmat", "Hazmat board", "command", "Hazmat worksheet, ERG / NIOSH / PubChem lookups, Hazmat Group positions and checklists."),

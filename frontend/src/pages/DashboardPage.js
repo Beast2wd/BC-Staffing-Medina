@@ -5,6 +5,7 @@ import { BattalionSelector } from '../components/dashboard/BattalionSelector';
 import { StaffingGrid } from '../components/dashboard/StaffingGrid';
 import { RemarksPanel } from '../components/dashboard/RemarksPanel';
 import { WeatherWidget } from '../components/dashboard/WeatherWidget';
+import { Feature } from '../context/FeaturesContext';
 import { useStaffing } from '../context/StaffingContext';
 import { useAuth } from '../context/AuthContext';
 import { useStaffingUpdates } from '../contexts/WebSocketContext';
@@ -109,9 +110,11 @@ export const DashboardPage = () => {
         </div>
 
         {/* Weather Widget */}
-        <div className="mb-6">
-          <WeatherWidget />
-        </div>
+        <Feature k="weather_widget">
+          <div className="mb-6">
+            <WeatherWidget />
+          </div>
+        </Feature>
 
         {/* Main Grid Layout */}
         <div className="flex flex-col lg:flex-row gap-6">
