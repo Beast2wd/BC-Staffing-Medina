@@ -161,6 +161,7 @@ class PersonnelCreate(BaseModel):
     # PTO fields - Universal for all leave types per P-021
     personnel_type: str = "operations"
     is_military: bool = False
+    can_ride_officer: bool = False
     hire_date: Optional[str] = None
     vacation_current_balance: float = 0.0
     sick_current_balance: float = 0.0
@@ -188,6 +189,7 @@ class PersonnelUpdate(BaseModel):
     # PTO fields - Universal for all leave types per P-021
     personnel_type: Optional[str] = None
     is_military: Optional[bool] = None
+    can_ride_officer: Optional[bool] = None
     hire_date: Optional[str] = None
     vacation_current_balance: Optional[float] = None
     sick_current_balance: Optional[float] = None

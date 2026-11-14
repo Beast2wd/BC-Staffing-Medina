@@ -1,0 +1,37 @@
+{
+  "summary": "Tested the Daily Station Log feature end to end (backend + frontend). Requested pytest suites: 26/26 pass. New role/station gating suite test_iter109_station_log_roles.py (6 tests) at first FAILED 2/6 because can_ride_officer was missing from the PersonnelCreate/PersonnelUpdate Pydantic models, so PUT /api/personnel/{id} {can_ride_officer:true} returned 400 'No update data provided' and the flag could never be set. The Personnel Edit dialog also left can_ride_officer out of its PUT payload, so the switch did not persist. Fixed both with one-line additions. After the fixes all 32 tests pass and the UI switch persists. Everything else checked passes in the UI: OFFICER dropdown, Battalion Chief menu no longer lists Apparatus, /battalion-chief/apparatus redirects to /officer/apparatus, dashboard shortcut link, station/date/prev/next navigation, subtitle (A Shift · Day 2 of 2), adding Equipment and Visitor entries ordered by time, amber Open row, editing with 'edited by', carry-forward strip next day with resolve, toast and strip disappearing, Resolved badge and Reopen button, delete leading to the empty state, PDF day and range (200 application/pdf), feature switch OFF hiding the nav item and link and redirecting with a toast, then restored ON.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "PUT /api/personnel/{id}, POST /api/personnel", "issue": "can_ride_officer was not declared in PersonnelUpdate/PersonnelCreate (models.py), so Pydantic dropped it. PUT returned 400 and the flag could never be enabled, so approved firefighters never got officer access. FIXED by tester (added can_ride_officer to both models).", "priority": "CRITICAL"}
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "PersonnelManagementPage handleEditPersonnel", "issue": "The PUT payload whitelist left out can_ride_officer, so toggling 'Approved to ride officer' and saving did not persist. FIXED by tester (added can_ride_officer: formData.can_ride_officer).", "selector": "[data-testid='ride-officer-switch']", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Station Log station select", "issues": ["Shows 'Station 10 · Station 10' because the station name equals 'Station N'. Consider hiding the name when it is just 'Station <number>'."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter109_station_log_roles.py", "/app/backend/tests/test_iter108_station_log.py", "/app/test_reports/pytest/pytest_iter109.xml"],
+  "action_items": [
+    "Review the tester's fixes in models.py (PersonnelCreate/PersonnelUpdate.can_ride_officer) and PersonnelManagementPage.js (edit payload)",
+    "Optional: show the dashboard 'Open station log' link only when /station-log/access says can_view (plain firefighters currently see it and land on a read-only page)",
+    "Optional: /officer/apparatus is now a plain ProtectedRoute with no officer check, so plain firefighters can reach it by URL. Confirm this is intended."
+  ],
+  "critical_code_review_comments": [
+    "The dashboard shortcut is gated only by the feature switch, not by officer access, so non-officers see it.",
+    "ApparatusPage moved to /officer/apparatus without a role guard on the route. The nav is gated by /station-log/access, but direct URL access is open to any signed-in user.",
+    "When adding an entry with no time to a past date, the time defaults to the current local time of day. This matches the spec but may confuse back-dated entries.",
+    "edit_entry/delete_entry update_one({'id': entry_id}) without a tenant filter. It is safe because _owned already checks tenant, but add the filter for defense in depth."
+  ],
+  "updated_files": ["/app/backend/models.py", "/app/frontend/src/pages/tools/PersonnelManagementPage.js", "/app/backend/tests/test_iter109_station_log_roles.py"],
+  "success_rate": {"backend": "100% after fix (32/32); 2 of 6 new role tests failed before the fix", "frontend": "100% after fix; the personnel switch failed before the fix"},
+  "seed_data_creation": "Temporary users TEST_QA RideOfficer (random 9xxxxxx payroll) and TEST_QA Personnel UI (987654) were created and then permanently deleted. All TEST QA station log entries were deleted. The two SMOKE entries on sta-10/2026-11-14 were deleted. Features station_log and station_log_carry are ON for tenant-medina-county.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Station log tests: test_iter108 and test_iter109 (role gating via a temp FF user created through POST /api/users and removed with /permanent). The feature dialog testids use the prefix tenant-feat-row-/tenant-feat-switch- and the save button is tenant-features-save. Personnel edit button: edit-{personnel_id}; search box: search-input.",
+  "rca of the issue": "can_ride_officer was added only to PersonnelBase (the response model). The input models PersonnelCreate/PersonnelUpdate ignore unknown fields, so the flag was silently dropped, and the PUT returned 400 when it was the only field sent. Separately, the frontend edit handler builds an explicit field list and can_ride_officer was not added to it. Reproduced via the API (400) and the UI (switch reverted on reopen). Mitigated by adding the field to both models and to the edit payload, then verified via the API and the UI."
+}

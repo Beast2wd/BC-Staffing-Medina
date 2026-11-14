@@ -787,6 +787,7 @@ export const PersonnelManagementPage = () => {
         // PTO fields - universal for all leave types per P-021
         personnel_type: formData.personnel_type,
         is_military: formData.is_military,
+        can_ride_officer: formData.can_ride_officer,
         hire_date: formData.hire_date,
         vacation_current_balance: formData.vacation_current_balance,
         sick_current_balance: formData.sick_current_balance,

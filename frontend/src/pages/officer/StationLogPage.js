@@ -158,7 +158,7 @@ export default function StationLogPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Select value={stationId} onValueChange={setStationId}>
               <SelectTrigger className="w-48" data-testid="station-log-station"><SelectValue placeholder="Station" /></SelectTrigger>
-              <SelectContent>{(access?.stations || []).map(s => <SelectItem key={s.id} value={s.id} data-testid={`station-log-station-${s.station_number}`}>Station {s.station_number}{s.name ? ` · ${s.name}` : ''}</SelectItem>)}</SelectContent>
+              <SelectContent>{(access?.stations || []).map(s => <SelectItem key={s.id} value={s.id} data-testid={`station-log-station-${s.station_number}`}>Station {s.station_number}{s.name && s.name.toLowerCase() !== `station ${s.station_number}`.toLowerCase() ? ` · ${s.name}` : ''}</SelectItem>)}</SelectContent>
             </Select>
             <div className="flex items-center rounded-md border">
               <Button variant="ghost" size="icon" onClick={() => setSelectedDate(addDays(selectedDate, -1))} data-testid="station-log-prev-day"><ChevronLeft className="h-4 w-4" /></Button>
