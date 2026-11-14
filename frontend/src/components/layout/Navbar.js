@@ -184,13 +184,6 @@ export const Navbar = () => {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="w-56">
-                {on('/battalion-chief/displays') && (
-                <DropdownMenuItem asChild>
-                  <Link to="/battalion-chief/displays" className="flex items-center gap-2" data-testid="nav-displays">
-                    <Tv className="h-4 w-4" /> Station Display Boards
-                  </Link>
-                </DropdownMenuItem>
-                )}
                 <DropdownMenuItem asChild>
                   <Link to="/battalion-chief/leave" className="flex items-center gap-2" data-testid="nav-leave-management">
                     <Calendar className="h-4 w-4" /> Leave Management
@@ -287,6 +280,13 @@ export const Navbar = () => {
                     <TrendingUp className="h-4 w-4" /> Leave Balances
                   </Link>
                 </DropdownMenuItem>
+                {on('/battalion-chief/displays') && (
+                <DropdownMenuItem asChild>
+                  <Link to="/battalion-chief/displays" className="flex items-center gap-2" data-testid="nav-displays">
+                    <Tv className="h-4 w-4" /> Station Display Boards
+                  </Link>
+                </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -610,11 +610,6 @@ export const Navbar = () => {
             {canAccessFullMenu && (
               <>
                 <div className="px-4 py-2 text-xs font-bold uppercase text-muted-foreground mt-2 border-t pt-3">Battalion Chief</div>
-                {on('/battalion-chief/displays') && (
-                <Link to="/battalion-chief/displays" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-displays" onClick={() => setMobileMenuOpen(false)}>
-                  <Tv className="h-4 w-4 inline mr-2" /> Station Display Boards
-                </Link>
-                )}
                 <Link to="/battalion-chief/leave" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-leave-management" onClick={() => setMobileMenuOpen(false)}>
                   <Calendar className="h-4 w-4 inline mr-2" /> Leave Management
                 </Link>
@@ -673,6 +668,11 @@ export const Navbar = () => {
                 <Link to="/battalion-chief/leave-balances" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <TrendingUp className="h-4 w-4 inline mr-2" /> Leave Balances
                 </Link>
+                {on('/battalion-chief/displays') && (
+                <Link to="/battalion-chief/displays" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-displays" onClick={() => setMobileMenuOpen(false)}>
+                  <Tv className="h-4 w-4 inline mr-2" /> Station Display Boards
+                </Link>
+                )}
               </>
             )}
             
