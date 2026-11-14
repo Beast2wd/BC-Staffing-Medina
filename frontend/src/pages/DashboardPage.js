@@ -119,7 +119,7 @@ export const DashboardPage = () => {
         {/* Main Grid Layout */}
         <div className="flex flex-col lg:flex-row gap-6">
           {/* Calendar - Left Side */}
-          <div className="lg:w-80 flex-shrink-0">
+          <div className="lg:w-96 flex-shrink-0">
             <ShiftCalendar />
           </div>
 

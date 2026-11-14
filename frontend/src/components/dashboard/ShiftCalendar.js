@@ -144,7 +144,15 @@ export const ShiftCalendar = () => {
           onMonthChange={handleMonthChange}
           modifiers={modifiers}
           modifiersClassNames={modifiersClassNames}
-          className="rounded-md border"
+          className="rounded-md border p-3"
+          classNames={{
+            head_row: 'flex gap-1.5',
+            head_cell: 'text-muted-foreground w-10 font-normal text-xs',
+            row: 'flex w-full mt-2 gap-1.5',
+            cell: 'relative p-0 text-center text-base focus-within:relative focus-within:z-20 [&:has([aria-selected])]:rounded-full',
+            day: 'h-10 w-10 p-0 font-medium rounded-full inline-flex items-center justify-center touch-manipulation hover:bg-accent aria-selected:opacity-100',
+            day_selected: '!bg-primary !text-primary-foreground ring-2 ring-offset-2 ring-offset-background ring-primary',
+          }}
           data-testid="calendar"
         />
 
