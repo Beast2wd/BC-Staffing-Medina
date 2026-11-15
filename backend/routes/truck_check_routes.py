@@ -214,7 +214,7 @@ async def overview(date: Optional[str] = None, user: dict = Depends(get_current_
                          "alerts": sum(1 for a in alerts if (a.get("source") or {}).get("station_id") == st["id"] and a["source"].get("apparatus_name") == name),
                          "last_check": max(mine, key=lambda x: x["completed_at"]) if mine else None})
         out.append({"id": st["id"], "station_number": st.get("station_number"), "name": st.get("name"), "rigs": rigs})
-    return {"date": date, "shift": get_shift_for_date(date, tid), "config": cfg, "is_admin": is_admin(user), "stations": out}
+    return {"date": date, "shift": get_shift_for_date(date, tid), "config": cfg, "is_admin": is_admin(user), "can_seed": await feature_on(user, "truck_checks_templates"), "stations": out}
 
 
 async def _local_date(tid) -> str:
@@ -290,7 +290,7 @@ def _item_fields(body: ItemIn) -> dict:
             datetime.strptime(body.expires_on, "%Y-%m-%d")
         except ValueError:
             raise HTTPException(status_code=400, detail="expires_on must be YYYY-MM-DD")
-    return {"name": body.name.strip(), "kind": body.kind, "hint": body.hint, "asset_number": body.asset_number, "cylinder_asset": body.cylinder_asset, "quantity": body.quantity,
+    return {"name": body.name.strip(), "kind": body.kind, "hint": body.hint, "asset_number": (body.asset_number or "").lstrip("# ").strip() or None, "cylinder_asset": (body.cylinder_asset or "").lstrip("# ").strip() or None, "quantity": body.quantity,
             "min_quantity": body.min_quantity, "unit": body.unit, "expires_on": body.expires_on, "psi_min": body.psi_min}
 
 
@@ -346,12 +346,21 @@ def _evaluate(item: dict, res: dict, cfg: dict, date: str) -> dict:
             elif days <= 30:
                 res["warning"] = f"Expires in {days} day{'s' if days != 1 else ''} ({exp})"
                 status = status or "pass"
+    elif kind == "number" and value is not None:
+        name = item["name"].lower()
+        o2_min = cfg.get("o2_psi_min")
+        if ("o2" in name or "oxygen" in name) and (item.get("unit") or "").lower() == "psi" and o2_min and float(value) < float(o2_min):
+            status, note = "fail", note or f"O₂ cylinder at {value:g} PSI — below department minimum of {o2_min} PSI"
+        elif status is None:
+            status = "pass"
     elif kind == "scba":
         band = res.get("psi_band")
         if band and band not in PSI_BANDS:
             raise HTTPException(status_code=400, detail=f"psi_band must be one of {list(PSI_BANDS)}")
-        if band == "<4000" or (band and item.get("psi_min") and band != "4500-4300" and int(band.split("-")[-1]) < int(item["psi_min"])):
-            status, note = "fail", note or f"Cylinder below department minimum ({band} PSI)"
+        band_low = {"4500-4300": 4300, "4200-4000": 4000, "<4000": 0}.get(band)
+        psi_min = int(item.get("psi_min") or cfg.get("scba_psi_min") or 4000)
+        if band and (band == "<4000" or band_low < psi_min):
+            status, note = "fail", note or f"Cylinder below department minimum of {psi_min} PSI ({band} PSI)"
         elif band:
             status = status or "pass"
     if status not in ("pass", "fail", "na", None):
@@ -372,6 +381,7 @@ async def submit_check(station_id: str, apparatus_name: str, body: CheckIn, user
     items = {i["id"]: i for i in await db.truck_items.find(rig_q(scope, station_id, apparatus_name), {"_id": 0}).to_list(2000)}
     comps = {c["id"]: c for c in await db.truck_compartments.find(rig_q(scope, station_id, apparatus_name), {"_id": 0}).to_list(200)}
     results, failures = {}, []
+    readings = {k: v for k, v in body.readings.items() if v is not None}
     for iid, res in body.results.items():
         item = items.get(iid)
         if not item:
@@ -388,6 +398,11 @@ async def submit_check(station_id: str, apparatus_name: str, body: CheckIn, user
             upd["quantity"] = float(r["value"])
         if item["kind"] == "expiration" and r.get("expires_on"):
             upd["expires_on"] = r["expires_on"]
+        if item["kind"] == "number" and r.get("value") is not None:
+            nm = item["name"].lower()
+            key = "mileage" if "mile" in nm else "engine_hours" if "engine" in nm else "pump_hours" if "pump" in nm else None
+            if key:
+                readings[key] = float(r["value"])
         if upd:
             await db.truck_items.update_one({"id": iid}, {"$set": upd})
     if not results and not any(v is not None for v in body.readings.values()):
@@ -406,7 +421,7 @@ async def submit_check(station_id: str, apparatus_name: str, body: CheckIn, user
         await db.station_log_entries.insert_one(doc)
         log_ids.append(doc["id"])
     doc = {"id": check_id, "tenant_id": tid, "station_id": station_id, "station_number": (station or {}).get("station_number"), "apparatus_name": apparatus_name, "date": date, "shift": get_shift_for_date(date, tid), "cadence": body.cadence,
-           "readings": {k: v for k, v in body.readings.items() if v is not None}, "results": results, "pass_count": sum(1 for r in results.values() if r["status"] == "pass"), "fail_count": len(failures),
+           "readings": readings, "results": results, "pass_count": sum(1 for r in results.values() if r["status"] == "pass"), "fail_count": len(failures),
            "na_count": sum(1 for r in results.values() if r["status"] == "na"), "failures": [{"item_id": i["id"], "item": i["name"], "note": r["note"]} for i, r in failures], "log_entry_ids": log_ids,
            "by": who(user), "by_id": user.get("id"), "completed_at": now_iso()}
     await db.truck_checks.insert_one(dict(doc))

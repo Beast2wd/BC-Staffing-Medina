@@ -81,6 +81,15 @@ def test_setup_and_check_logic(ctx):
     requests.post(f"{API}/api/station-log/entries/{mine[0]['id']}/resolve", json={"resolved": True}, headers=a)
     rig = requests.get(f"{API}/api/truck-checks/rig", params=ctx["rig"], headers=a).json()
     assert len(rig["open_alerts"]) == 2
+    # department minimums: 4200-4000 band fails when scba_psi_min is 4300; O2 psi reading fails below o2_psi_min; mileage lands in readings
+    requests.put(f"{API}/api/truck-checks/config", json={"scba_psi_min": 4300, "o2_psi_min": 500}, headers=a)
+    o2 = item(ctx, name="O2 main cylinder PSI", kind="number", unit="psi")
+    mi = item(ctx, name="Mileage", kind="number", unit="miles")
+    r = requests.post(f"{API}/api/truck-checks/rig/checks", params=ctx["rig"], json={"cadence": "asneeded", "date": "2025-06-03", "results": {scba["id"]: {"psi_band": "4200-4000"}, o2["id"]: {"value": 300}, mi["id"]: {"value": 61234}}}, headers=a)
+    assert r.status_code == 200, r.text
+    d2 = r.json(); ctx_log_ids.extend(d2["log_entry_ids"])
+    assert d2["fail_count"] == 2 and "4300" in d2["results"][scba["id"]]["note"] and "below department minimum of 500" in d2["results"][o2["id"]]["note"] and d2["readings"] == {"mileage": 61234.0}
+    requests.put(f"{API}/api/truck-checks/config", json={"scba_psi_min": 4000}, headers=a)
     # scba band validation
     r = requests.post(f"{API}/api/truck-checks/rig/checks", params=ctx["rig"], json={"cadence": "asneeded", "results": {scba["id"]: {"psi_band": "9000"}}}, headers=a)
     assert r.status_code == 400

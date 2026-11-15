@@ -275,7 +275,7 @@ export const SettingsPage = () => {
                     <div className="space-y-0.5">
                       <Label htmlFor={`dept-toggle-${t.key}`} className="text-base">{t.label}</Label>
                       <p className="text-sm text-muted-foreground">
-                        {t.available ? 'Station TV screens with today\'s riders, open seats, weather, announcements and live incident banners.' : 'Not available on your plan yet — ask BC Staffing 360 to enable it.'}
+                        {t.available ? t.description : 'Not available on your plan yet — ask BC Staffing 360 to enable it.'}
                       </p>
                     </div>
                     <Switch id={`dept-toggle-${t.key}`} checked={t.available && t.enabled} disabled={!t.available} onCheckedChange={(v) => handleAdminToggle(t.key, t.label, v)} data-testid={`dept-feature-toggle-${t.key}`} />

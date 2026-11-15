@@ -128,7 +128,7 @@ async def my_features(current_user: dict = Depends(get_current_user)):
     avail = available_features(tenant)
     toggles = ((tenant or {}).get("settings") or {}).get("admin_toggles") or {}
     return {"features": effective_features(tenant), "catalog": [{"key": k, "label": l, "group": g} for k, l, g, _ in FEATURE_CATALOG], "custom_leave_types": await custom_leave_types(tid),
-            "admin_toggles": [{"key": k, "label": next(f[1] for f in FEATURE_CATALOG if f[0] == k), "available": avail[k], "enabled": bool(toggles.get(k, True))} for k in ADMIN_TOGGLEABLE]}
+            "admin_toggles": [{"key": k, "label": next(f[1] for f in FEATURE_CATALOG if f[0] == k), "description": next(f[3] for f in FEATURE_CATALOG if f[0] == k), "available": avail[k], "enabled": bool(toggles.get(k, True))} for k in ADMIN_TOGGLEABLE]}
 
 
 class AdminTogglesBody(BaseModel):

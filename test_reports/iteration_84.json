@@ -1,0 +1,44 @@
+{
+  "summary": "Truck Checks feature tested end-to-end. Backend: the 3 requested pytest files all pass (17/17). Frontend: every requested flow passes. Covered: overview, PERSONNEL nav, performing a check (tri buttons, note required, SCBA <4000 auto-fail, mileage), the hand-off to the Officer Log and resolving an item, admin Edit setup (add/rename/delete compartment, add Pass/Fail and quantity items, quantity auto-fail), admin settings (cadence daily/tour, Department Features toggle) and the Super Admin feature switch OFF/ON (nav hidden and route redirects when OFF). Cleanup finished. Found 1 copy bug (wrong Truck Checks description in Department Features) and a few minor logic gaps.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/truck-checks/rig/checks (_evaluate)", "issue": "The tenant config scba_psi_min and o2_psi_min (set in Admin Settings, tc-scba-psi / tc-o2-psi) are never used when evaluating a check. SCBA only fails on '<4000' or on the per-item psi_min. O2 'number' readings never fail below o2_psi_min. So those two settings currently do nothing."},
+      {"endpoint": "POST /api/truck-checks/rig/checks", "issue": "Mileage, engine hours and pump hours are 'number' items in results, and the frontend always sends readings: {}. check.readings is therefore always empty and the history line '· N mi' (h.readings?.mileage) never appears. Number readings are also counted as 'pass' (history showed 7 pass when 6 tri-pass items + 1 mileage were entered)."},
+      {"endpoint": "DELETE /api/truck-checks/compartments/{id}, DELETE /items/{id}", "issue": "Always returns 200, even for an id that does not exist (no 404)."},
+      {"endpoint": "POST /api/truck-checks/rig/checks", "issue": "The inventory update db.truck_items.update_one({'id': iid}) is not tenant-scoped. Low risk, but inconsistent with the rest of the code."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "SettingsPage Department Features", "issue": "The Truck Checks toggle shows the Station display description ('Station TV screens with today's riders...') because SettingsPage.js line 278 hardcodes that text for every admin toggle. Use t.description from the catalog instead.", "selector": "[data-testid='dept-feature-truck_checks']", "priority": "MEDIUM"},
+      {"component": "TruckCheckRigPage edit/item rows", "issue": "The asset number is always prefixed with '#'. If the admin types '#H-22' (as in the spec), it shows as '##H-22'. Strip a leading '#' before display or before saving.", "selector": "[data-testid^='edit-item-'], [data-testid^='item-']", "priority": "LOW"},
+      {"component": "TruckChecksPage seed button", "issue": "The 'Add starter checklists' button visibility does not check can_seed: /overview does not return it, and the condition is `data.config` (always truthy). With truck_checks_templates OFF, an admin would still see the button and get a 403 toast. Return can_seed from /overview, or read /truck-checks/config.", "selector": "[data-testid='truck-checks-seed']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Super Admin Features dialog", "issues": ["Truck Checks is admin-toggleable but lacks the green 'Once available, the department Admin can turn this on/off in Tools → Admin Settings' hint that Station display boards shows."]},
+      {"screen": "Officer Log rows from truck checks", "issues": ["Entry time uses the tenant timezone (01:26 Chicago) while the composer clock uses the browser time (07:26 in a UTC browser). This is expected given the tenant timezone, just noting the mismatch."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter110_truck_checks.py", "/app/backend/tests/test_iter108_station_log.py", "/app/backend/tests/test_iter104_feature_switches_ext.py", "/app/backend/tests/tc_helper.py"],
+  "action_items": [
+    "SettingsPage.js:278 - show each admin toggle's own description (Truck Checks currently shows the Station display copy)",
+    "Use config scba_psi_min / o2_psi_min in _evaluate (or remove those settings from the UI)",
+    "Store Mileage/Engine hours/Pump hours number items into check.readings so the history shows them, and consider not counting readings as 'pass'",
+    "Gate the 'Add starter checklists' button on can_seed",
+    "Avoid the double '#' in asset display"
+  ],
+  "critical_code_review_comments": [
+    "truck_check_routes.py: in `vehicle = rig_type(apparatus_name) and ...` the rig_type() call is redundant because it is always truthy. Apparatus vs Equipment depends only on the compartment name prefix (cab/fluids/exterior/pump/aerial), so a renamed or custom compartment is always 'equipment'.",
+    "feature_gate(writes_only=True): GET /overview and /rig still answer when truck_checks is OFF. The UI hides them, but the API still returns data.",
+    "The review request lists the super-admin testids as feat-switch-truck_checks, but in the tenant dialog they are tenant-feat-switch-truck_checks / tenant-feat-switch-truck_checks_templates (idPrefix='tenant-feat')."
+  ],
+  "updated_files": ["/app/backend/tests/tc_helper.py (new helper: dumps rig item ids, cleans up truck-check Officer Log entries, reads config)"],
+  "success_rate": {"backend": "100% (17/17)", "frontend": "100% of requested flows (1 copy bug + minor issues)"},
+  "test_credentials": "100001 / admin123 (admin + super admin)",
+  "seed_data_creation": "None left behind. Created 1 Ladder 10 check plus 2 Officer Log entries and the TEST QA compartment, then deleted all of them (log entries via API by id, truck_checks via Mongo delete_many apparatus_name='Ladder 10', compartment via UI delete). truck_checks feature turned OFF then back ON (verified). Config who=anyone, shift_cadence=tour (verified).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Ladder 10 ids: get them with `python3 /app/backend/tests/tc_helper.py rig`. Super-admin feature switches use the testid tenant-feat-switch-<key> and are saved with tenant-features-save. After login as 100001, '/' lands on a page without the PERSONNEL nav; use /officer/station-log or /personnel/truck-checks for nav checks. The server date is 2026-11-15 (A shift, Day 1)."
+}
