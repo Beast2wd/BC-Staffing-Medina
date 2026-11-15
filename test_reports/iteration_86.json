@@ -1,0 +1,40 @@
+{
+  "summary": "Frontend E2E of Apparatus Checks iter112 features (admin 100001, Engine 11 / sta-11, env date 2026-11-15). ALL requested flows PASS: (1) Rig header Expiring button + dialog ('Nothing expires...' when empty), rig-progress '6 compartments to check'. (2) SCBA items show 'Inspect · 0/17' (no tri), step panel with 'SCBA Pack — shift inspection' + 'SCBA Cylinder — shift inspection' headers, PSI band buttons, hydro date input, fail -> required note input, '<4000' auto-fails, all answered -> 'Passed · 17/17', step fail -> 'Failed'; spare cylinder shows only cylinder section (0/6); save blocked with toast 'Add a note for: SCBA Pack 1 + cylinder › Facepiece' when failed step has no note. (3) Per-compartment save: 'Save compartment (4)' -> toast 'Saved — all good', green header 'Saved 08:54 AM · Chief Admin User', progress 'In progress · 1 of 6', answers cleared only for that compartment, other compartment answers retained; Save all answered saved SCBA+Exterior in one check; overview chip 'Shift 2/6' amber, later 'All compartments saved' + 'Shift done' green. (4) Mark fixed on rig (rig-open-alerts/alert-fix) with prompt -> toast, alert card gone; Daily Officer Log sta-11 entry shows 'Resolved · Chief Admin User' and text '... — FIXED 02:55 by Chief Admin User: TEST_topped off oil'. History detail detail-fix also works (OPEN -> RESOLVED). (5) History rows show compartment names; detail shows nested detail-steps-<id>; Delete check -> confirm -> toast 'Check deleted', dialog closes, row removed, its Officer Log item removed, rig shows that compartment unsaved (5 of 6) and after deleting all -> '6 compartments to check'. (6) Admin Settings Equipment inspections: 2 starters w/ default badge; create (name, applies-to Any, 2 steps incl. Date kind) -> listed; edit rename -> persisted; delete with confirm -> gone; Restore starters with all present -> 'Starter inspections already present'. (7) Rig Edit setup item editor: SCBA shows Pack steps + Cylinder steps selects with Default(...)/no steps/templates; set cylinder 'no steps' persisted (reopen) and check mode showed 'Inspect · 0/11'; restored to Default (API confirms null). Pass/Fail item shows only 'Inspection steps'. (8) Expiring: added expiration item 10 days out -> red name + 'Expires 2026-11-25 · 10 days', 'Expiring (1)' red button, dialog lists it, overview '1 expiring' chip; item deleted afterwards.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/truck-checks/rig/checks (_eval_steps)", "issue": "Step snapshot is built by iterating the client-supplied res['steps'] dict, so stored/displayed step order = order the user answered, not template order. In History detail, 'Cylinder pressure' and 'Hydrostatic test date' appeared before all Pack steps because they were answered first. Iterate over the template step map (steps) instead and look up res['steps'].get(sid)."},
+      {"endpoint": "_defaults() in truck_check_routes.py", "issue": "Department default pack/cylinder template = first template by name with that applies_to. Creating a new 'pack' template whose name sorts earlier silently becomes the default for every SCBA. There's no explicit 'make default' control."},
+      {"endpoint": "POST /api/truck-checks/inspections/seed", "issue": "Restore matches starters by name, so renaming a starter and clicking Restore adds a duplicate. Restored starters also get new template/step ids."},
+      {"endpoint": "POST /api/truck-checks/alerts/{id}/fix", "issue": "Doesn't reject an entry that's already resolved. Calling it again appends a second ' — FIXED ...' suffix to the log text."},
+      {"endpoint": "DELETE /api/truck-checks/rig/checks/{id}", "issue": "Inventory side effects (quantity / expires_on written to truck_items at submit) are not reverted on delete. delete_one isn't tenant-scoped (the id is a uuid, so the risk is low)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "CheckDetailDialog delete confirm", "issue": "Confirm text reads 'Delete this Shift check check for Engine 11...' ('check' twice), because CADENCE label 'Shift check' is followed by the word 'check'.", "selector": "[data-testid='check-detail-delete']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Rig Edit setup item editor", "issues": ["For Pass/Fail items the steps select shows both 'Inspection steps: none' (default) and 'Inspection steps: no steps', which are redundant and confusing.", "The Pack/Cylinder selects list every template regardless of applies_to (the Cylinder select offers the Pack template, and the reverse)."]},
+      {"screen": "Rig page compartment Saved badge", "issue_note": "", "issues": ["'Saved HH:MM' uses the browser's local timezone, while Officer Log entries and 'FIXED HH:MM' use the tenant timezone. In the test env these were 08:54 vs 02:54. Users in a different TZ will see inconsistent times."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter112_truck_check_workflow.py"],
+  "action_items": [
+    "Persist/display inspection steps in template order (backend _eval_steps iterate template steps)",
+    "Fix duplicated word in delete-check confirm ('Shift check check')",
+    "Optional: explicit default template selection; filter template selects by applies_to; dedupe 'none'/'no steps' options for Pass/Fail items; make mark_fixed idempotent"
+  ],
+  "critical_code_review_comments": [
+    "truck_check_routes.py is 936 lines (>700): split into inspections / checks / history modules",
+    "PSI evaluation on the frontend step panel always treats '4200-4000' as pass, but the backend fails it when item psi_min > 4000. The UI shows Passed and the server records Failed. Pass psi_min into StepsPanel.",
+    "mark_fixed should 409 if the entry is already resolved"
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "not tested (pytest covered by main agent)", "frontend": "100% of requested flows (8/8)"},
+  "seed_data_creation": "None left behind. Created and deleted: 4 Engine 11 checks (all deleted via UI with their Officer Log items), 1 TEST_ inspection template (deleted), 1 TEST_Burn kit expiration item (deleted). The Engine 11 SCBA Pack 1 cylinder template was temporarily set to 'no steps' and restored to Default (null). Ladder 10 check ab84ab87 untouched. Starter templates were not deleted (destructive reseed-after-delete is left to pytest).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Engine 11 (sta-11) shift compartments: Cab 996d120e, Fluids b390cd59, SCBA 96a8d581; SCBA Pack 1 item 3de3ff76-f478-4476-907d-9ec5a97c7636; spare cyl 306ea241-dec0-4e5d-bdde-085996e6f9a1. Cylinder PSI step id a3d34de5-a758-4e2f-8f59-c115f89320be, hydro date step 040ab4fc-8e8b-4598-b259-8df5a4bc2b77. Officer Log station is chosen via sessionStorage 'station_log_station'. Medic 10 has 1 real expiring item. Restore-starters after deleting a starter was NOT exercised in the UI."
+}
