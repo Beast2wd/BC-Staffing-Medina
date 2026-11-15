@@ -1,0 +1,30 @@
+{
+  "summary": "Frontend E2E of Truck Check History feature (admin 100001). All requested flows PASS: History & reports link -> /personnel/truck-checks/history; table lists the Ladder 10 2026-11-15 check (default 90d window and From=2026-01-01); filters station/rig/cadence/start/end/issues-only all update URL params and re-query (/api/truck-checks/history called per change; weekly & end=2026-02-01 correctly show history-empty); rig options scoped to selected station (Ladder 10, Medic 10). Detail dialog: meta, readings (mileage 6969, engine hours 345), 4 compartment groups with PASS/FAIL pills, failed item note 'Cracked handle', Officer Log block (RESOLVED item). Open PDF -> GET /api/truck-checks/pdf?check_id=... 200 application/pdf (new tab opened). Report PDF -> GET /api/truck-checks/pdf with station/rig/start/end 200 application/pdf. Rig page Recent checks link auto-opens detail dialog on history page; 'Full history & PDF reports' pre-filters Station 10 / Ladder 10. Settings retention chips: 3 years -> toast + helper text updated + persisted after reload + history subtitle 'records kept 3 years'; restored to Forever (API confirms retention_years=0). Backend pytest iter111 spot-run 5/5 pass.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "TruckCheckHistoryPage closeDetail / row click", "issue": "Opening/closing the detail dialog pushes new browser history entries (setSearchParams without {replace:true}). After opening a check from the rig page and closing it, pressing Back re-opens the dialog instead of returning to the rig page. Filter changes also each push a history entry.", "selector": "[data-testid=check-detail-dialog]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Check detail readings bar", "issues": ["k.replace('_',' ') only replaces first underscore; use replaceAll / regex /_/g for multi-underscore keys (cosmetic)"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter111_truck_check_history.py"],
+  "action_items": [
+    "Optional: use setSp(n, { replace: true }) in closeDetail (and possibly filter changes) so Back navigation returns to previous page",
+    "Optional: openPdf error path JSON.parse(blob text) can throw if error body is not JSON (e.g. 502 HTML) — wrap in try/catch",
+    "Optional: isoDaysAgo/default end use UTC toISOString; local-date based defaults would be more accurate late in the evening"
+  ],
+  "critical_code_review_comments": [
+    "History page default end date uses new Date().toISOString() (UTC) - minor timezone drift",
+    "openPdf blob error parsing not guarded",
+    "Search param navigation pushes history entries for every dialog open/close"
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (spot pytest 5/5)", "frontend": "100%"},
+  "seed_data_creation": "None. No truck checks or Officer Log entries created. Retention toggled to 3 years then restored to Forever (0) - verified via GET /api/truck-checks/config.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Only one completed check in preview DB: id ab84ab87-5b20-406e-9723-e90d6916c7e9 (Ladder 10, sta-10, 2026-11-15, 1 fail 'Waterway & monitor — Cracked handle'). Retention left at Forever. Cron retention run-now not exercised from UI (covered by pytest)."
+}
