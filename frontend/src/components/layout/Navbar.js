@@ -22,6 +22,7 @@ import {
   Sun, 
   Moon, 
   ClipboardList,
+  ClipboardCheck,
   Users,
   Settings,
   FileText,
@@ -351,6 +352,13 @@ export const Navbar = () => {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-56">
+              {on('/personnel/truck-checks') && (
+                <DropdownMenuItem asChild>
+                  <Link to="/personnel/truck-checks" className="flex items-center gap-2" data-testid="nav-truck-checks">
+                    <ClipboardCheck className="h-4 w-4" /> Truck Checks
+                  </Link>
+                </DropdownMenuItem>
+              )}
               {!isVolunteer && on('/overtime') && (
                 <DropdownMenuItem asChild>
                   <Link to="/overtime" className="flex items-center gap-2" data-testid="nav-overtime-personnel">
@@ -761,6 +769,12 @@ export const Navbar = () => {
               </>
             )}
             
+            {on('/personnel/truck-checks') && (
+              <Link to="/personnel/truck-checks" className="px-4 py-2 hover:bg-muted rounded-md" data-testid="mobile-nav-truck-checks" onClick={() => setMobileMenuOpen(false)}>
+                <ClipboardCheck className="h-4 w-4 inline mr-2" /> Truck Checks
+              </Link>
+            )}
+
             {/* Tools (Admin Only) */}
             {isAdmin && (
               <>

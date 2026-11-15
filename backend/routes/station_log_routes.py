@@ -22,8 +22,8 @@ from tenant_utils import add_tenant_to_query, get_tenant_id
 
 router = APIRouter(prefix="/station-log", tags=["Station Log"], dependencies=[Depends(feature_gate("station_log", writes_only=True))])
 
-CATEGORIES = ("event", "visitor", "equipment", "training", "maintenance", "other")
-CATEGORY_LABELS = {"event": "Event", "visitor": "Visitor", "equipment": "Equipment", "training": "Training", "maintenance": "Maintenance", "other": "Other"}
+CATEGORIES = ("event", "visitor", "equipment", "apparatus", "training", "maintenance", "other")
+CATEGORY_LABELS = {"event": "Event", "visitor": "Visitor", "equipment": "Equipment", "apparatus": "Apparatus", "training": "Training", "maintenance": "Maintenance", "other": "Other"}
 CHIEF_ROLES = (UserRole.ADMIN, UserRole.BATTALION_CHIEF)
 OFFICER_ROLES = (UserRole.CAPTAIN, UserRole.LIEUTENANT)
 
@@ -122,7 +122,7 @@ async def list_entries(station_id: str, date: str, user: dict = Depends(get_curr
     carry = await feature_on(user, "station_log_carry")
     open_items = []
     if carry:
-        open_items = await db.station_log_entries.find({**scope, "station_id": station_id, "category": "equipment", "resolved": {"$ne": True}, "date": {"$lt": date}}, {"_id": 0}).sort([("date", 1), ("time", 1)]).to_list(200)
+        open_items = await db.station_log_entries.find({**scope, "station_id": station_id, "category": {"$in": ["equipment", "apparatus"]}, "resolved": {"$ne": True}, "date": {"$lt": date}}, {"_id": 0}).sort([("date", 1), ("time", 1)]).to_list(200)
     acc = await officer_access(user)
     info = get_tour_info(date, tid)
     return {"station_id": station_id, "date": date, "shift": info["shift"], "tour_day": info["day"], "tour_length": info["length"], "entries": entries, "open_items": open_items,
@@ -141,7 +141,7 @@ async def add_entry(data: EntryIn, user: dict = Depends(get_current_user)):
     doc = {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": data.station_id, "date": data.date, "shift": get_shift_for_date(data.date, tid),
            "time": _valid_time(data.time) or await _local_hhmm(tid), "category": data.category, "text": data.text.strip(),
            "author_id": user.get("id"), "author": who(user), "created_at": now_iso(), "updated_at": None, "edited_by": None,
-           "resolved": False if data.category == "equipment" else None, "resolved_at": None, "resolved_by": None}
+           "resolved": False if data.category in ("equipment", "apparatus") else None, "resolved_at": None, "resolved_by": None}
     await db.station_log_entries.insert_one(doc)
     doc.pop("_id", None)
     return doc
@@ -176,7 +176,7 @@ async def add_entries(data: EntryBatchIn, user: dict = Depends(get_current_user)
         docs.append({"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": data.station_id, "date": data.date, "shift": shift,
                      "time": e.get("time") or fallback_time, "category": cat, "text": str(e["text"]).strip(),
                      "author_id": user.get("id"), "author": who(user), "created_at": now_iso(), "updated_at": None, "edited_by": None,
-                     "resolved": False if cat == "equipment" else None, "resolved_at": None, "resolved_by": None})
+                     "resolved": False if cat in ("equipment", "apparatus") else None, "resolved_at": None, "resolved_by": None})
     await db.station_log_entries.insert_many([dict(d) for d in docs])
     return {"created": docs}
 
@@ -197,9 +197,9 @@ async def edit_entry(entry_id: str, patch: EntryPatch, user: dict = Depends(get_
         if patch.category not in CATEGORIES:
             raise HTTPException(status_code=400, detail=f"category must be one of {list(CATEGORIES)}")
         upd["category"] = patch.category
-        if patch.category == "equipment" and e.get("resolved") is None:
+        if patch.category in ("equipment", "apparatus") and e.get("resolved") is None:
             upd["resolved"] = False
-        if patch.category != "equipment":
+        if patch.category not in ("equipment", "apparatus"):
             upd["resolved"] = None
     if patch.text is not None:
         if not patch.text.strip():
@@ -221,8 +221,8 @@ async def delete_entry(entry_id: str, user: dict = Depends(get_current_user)):
 @router.post("/entries/{entry_id}/resolve")
 async def resolve_entry(entry_id: str, body: ResolveIn, user: dict = Depends(get_current_user)):
     e = await _owned(entry_id, user)
-    if e.get("category") != "equipment":
-        raise HTTPException(status_code=400, detail="Only equipment items can be resolved")
+    if e.get("category") not in ("equipment", "apparatus"):
+        raise HTTPException(status_code=400, detail="Only equipment / apparatus items can be resolved")
     upd = {"resolved": body.resolved, "resolved_at": now_iso() if body.resolved else None, "resolved_by": who(user) if body.resolved else None}
     await db.station_log_entries.update_one({"id": entry_id}, {"$set": upd})
     return {**e, **upd}
@@ -239,7 +239,7 @@ def _day_table(entries: List[dict]):
     rows = [[_p("Time", 8, True), _p("Category", 8, True), _p("Entry", 8, True), _p("By", 8, True)]]
     for e in entries:
         tag = CATEGORY_LABELS.get(e.get("category"), "Other")
-        if e.get("category") == "equipment":
+        if e.get("category") in ("equipment", "apparatus"):
             tag += " ✓" if e.get("resolved") else " — OPEN"
         rows.append([_p(e.get("time", "")), _p(tag), _p(e.get("text", "")), _p(e.get("author", ""), 8)])
     if len(rows) == 1:
@@ -267,7 +267,7 @@ async def station_log_pdf(station_id: str, start: str, end: Optional[str] = None
     tenant = await db.tenants.find_one({"id": tid}, {"_id": 0, "name": 1}) if tid else None
     entries = await db.station_log_entries.find({**scope, "station_id": station_id, "date": {"$gte": start, "$lte": end}}, {"_id": 0}).sort([("date", 1), ("time", 1), ("created_at", 1)]).to_list(5000)
     carry = await feature_on(user, "station_log_carry")
-    open_items = await db.station_log_entries.find({**scope, "station_id": station_id, "category": "equipment", "resolved": {"$ne": True}, "date": {"$lte": end}}, {"_id": 0}).sort([("date", 1)]).to_list(200) if carry else []
+    open_items = await db.station_log_entries.find({**scope, "station_id": station_id, "category": {"$in": ["equipment", "apparatus"]}, "resolved": {"$ne": True}, "date": {"$lte": end}}, {"_id": 0}).sort([("date", 1)]).to_list(200) if carry else []
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.5 * inch, rightMargin=0.5 * inch, topMargin=0.5 * inch, bottomMargin=0.5 * inch,

@@ -1,0 +1,54 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { Label } from '../ui/label';
+import { toast } from 'sonner';
+import { useAuth } from '../../context/AuthContext';
+import { ClipboardCheck, Loader2 } from 'lucide-react';
+
+const Choice = ({ value, current, onPick, title, desc, testId }) => (
+  <button type="button" onClick={() => onPick(value)} className={`rounded-lg border p-3 text-left text-sm ${current === value ? 'border-red-500 bg-red-500/5' : ''}`} data-testid={testId}>
+    <span className="block font-medium">{title}</span><span className="text-xs text-muted-foreground">{desc}</span>
+  </button>
+);
+
+// Tools → Admin Settings: who may run truck checks, shift cadence, department PSI minimums, starter templates
+export const TruckChecksSettings = () => {
+  const { api } = useAuth();
+  const [cfg, setCfg] = useState(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { api.get('/truck-checks/config').then(r => setCfg(r.data)).catch(() => {}); }, [api]);
+  const save = async (patch) => {
+    setSaving(true);
+    try { const r = await api.put('/truck-checks/config', patch); setCfg(c => ({ ...c, ...r.data })); toast.success('Truck check settings saved'); }
+    catch (e) { toast.error(e.response?.data?.detail || 'Could not save'); } finally { setSaving(false); }
+  };
+  if (!cfg) return null;
+  return (
+    <Card data-testid="truck-checks-settings-card">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><ClipboardCheck className="h-5 w-5 text-red-500" /> Truck Checks</CardTitle>
+        <CardDescription>Who performs apparatus checks, how often shift checks are due, and your department's cylinder minimums. Compartments and inventory are edited on each rig (Personnel → Truck Checks → rig → Edit setup).</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Choice value="anyone" current={cfg.who} onPick={(v) => save({ who: v })} title="Anyone can perform checks" desc="Every member of the department can complete a check on any rig." testId="tc-who-anyone" />
+          <Choice value="assigned" current={cfg.who} onPick={(v) => save({ who: v })} title="Only today's crew" desc="Members riding that rig or assigned to that station today, plus officers and chiefs. Others can view." testId="tc-who-assigned" />
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Choice value="tour" current={cfg.shift_cadence} onPick={(v) => save({ shift_cadence: v })} title="Shift check on Day 1 of the tour" desc="Back-to-back shifts (48/96) check once per tour; 24-hr shifts check every shift." testId="tc-cadence-tour" />
+          <Choice value="daily" current={cfg.shift_cadence} onPick={(v) => save({ shift_cadence: v })} title="Shift check every shift day" desc="Every calendar day a shift is on duty shows a due shift check." testId="tc-cadence-daily" />
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <div><Label className="text-xs">SCBA cylinder minimum PSI</Label><Input type="number" defaultValue={cfg.scba_psi_min} onBlur={(e) => Number(e.target.value) !== cfg.scba_psi_min && save({ scba_psi_min: Number(e.target.value) })} className="h-9 w-32" data-testid="tc-scba-psi" /></div>
+          <div><Label className="text-xs">O₂ cylinder minimum PSI</Label><Input type="number" defaultValue={cfg.o2_psi_min} onBlur={(e) => Number(e.target.value) !== cfg.o2_psi_min && save({ o2_psi_min: Number(e.target.value) })} className="h-9 w-32" data-testid="tc-o2-psi" /></div>
+          {saving && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+          <Button asChild variant="outline" size="sm" className="ml-auto"><Link to="/personnel/truck-checks" data-testid="tc-open-page">Open Truck Checks</Link></Button>
+        </div>
+        <p className="text-[11px] text-muted-foreground">{cfg.can_seed ? 'Starter checklists are available to your department — use "Add starter checklists" on the Truck Checks page for any rig without one.' : 'Starter checklists are not enabled for your department; build compartments on each rig or ask BC Staffing 360 to enable them.'}</p>
+      </CardContent>
+    </Card>
+  );
+};

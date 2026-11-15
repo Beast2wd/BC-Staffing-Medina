@@ -1,0 +1,89 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Navbar } from '../../components/layout/Navbar';
+import { Card, CardContent } from '../../components/ui/card';
+import { Button } from '../../components/ui/button';
+import { toast } from 'sonner';
+import { useAuth } from '../../context/AuthContext';
+import { useStaffing } from '../../context/StaffingContext';
+import { ClipboardCheck, AlertTriangle, CheckCircle2, Clock, ChevronRight, Loader2, Wrench } from 'lucide-react';
+import { formatDisplayDateWithDay } from '../../utils/dateUtils';
+import { shiftBadgeClass } from '../../utils/shiftSchedule';
+
+export const rigPath = (stationId, name) => `/personnel/truck-checks/${encodeURIComponent(stationId)}/${encodeURIComponent(name)}`;
+
+const DueChip = ({ label, d, testId }) => {
+  if (!d) return null;
+  const map = { due: 'bg-red-500/15 text-red-600 dark:text-red-300 border-red-500/40', done: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/40', asneeded: 'bg-muted text-muted-foreground' };
+  const Icon = d.state === 'done' ? CheckCircle2 : Clock;
+  return <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${map[d.state] || map.asneeded}`} data-testid={testId}><Icon className="h-3 w-3" />{label} {d.state === 'done' ? 'done' : 'due'}</span>;
+};
+
+const RigCard = ({ station, rig }) => (
+  <Link to={rigPath(station.id, rig.apparatus_name)} className="group block rounded-xl border bg-card p-4 transition-colors hover:border-red-500/50 hover:bg-muted/30" data-testid={`rig-card-${station.station_number}-${rig.apparatus_name.replace(/\s+/g, '-')}`}>
+    <div className="flex items-start justify-between gap-2">
+      <div>
+        <div className="font-heading text-lg font-bold uppercase tracking-wide">{rig.apparatus_name}</div>
+        <div className="text-[11px] uppercase tracking-wider text-muted-foreground">{rig.type}</div>
+      </div>
+      {rig.alerts > 0
+        ? <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white" data-testid={`rig-alerts-${station.station_number}-${rig.apparatus_name.replace(/\s+/g, '-')}`}><AlertTriangle className="h-3 w-3" /> {rig.alerts}</span>
+        : <ChevronRight className="h-5 w-5 text-muted-foreground transition-transform group-hover:translate-x-0.5" />}
+    </div>
+    <div className="mt-3 flex flex-wrap gap-1.5">
+      {rig.configured ? (<>
+        <DueChip label="Shift" d={rig.due.shift} testId={`rig-due-shift-${station.station_number}-${rig.apparatus_name.replace(/\s+/g, '-')}`} />
+        <DueChip label="Weekly" d={rig.due.weekly} />
+        <DueChip label="Monthly" d={rig.due.monthly} />
+      </>) : <span className="text-xs text-muted-foreground">No checklist yet — tap to set up</span>}
+    </div>
+    {rig.last_check && <div className="mt-2 text-[11px] text-muted-foreground">Last: {rig.last_check.date} · {rig.last_check.by}{rig.last_check.fail_count ? ` · ${rig.last_check.fail_count} issue${rig.last_check.fail_count > 1 ? 's' : ''}` : ''}</div>}
+  </Link>
+);
+
+export default function TruckChecksPage() {
+  const { api } = useAuth();
+  const { selectedDate } = useStaffing();
+  const [data, setData] = useState(null);
+  const [seeding, setSeeding] = useState(false);
+  const load = () => api.get('/truck-checks/overview', { params: { date: selectedDate } }).then(r => setData(r.data)).catch(e => toast.error(e.response?.data?.detail || 'Could not load truck checks'));
+  useEffect(() => { load(); }, [selectedDate]); // eslint-disable-line react-hooks/exhaustive-deps
+  const seed = async () => {
+    setSeeding(true);
+    try { const r = await api.post('/truck-checks/seed'); toast.success(`Starter checklists added to ${r.data.seeded.length} rig${r.data.seeded.length === 1 ? '' : 's'}`); load(); }
+    catch (e) { toast.error(e.response?.data?.detail || 'Could not seed templates'); } finally { setSeeding(false); }
+  };
+  const unconfigured = data?.stations.some(s => s.rigs.some(r => !r.configured));
+  const totalAlerts = data?.stations.reduce((n, s) => n + s.rigs.reduce((m, r) => m + r.alerts, 0), 0) || 0;
+  const dueCount = data?.stations.reduce((n, s) => n + s.rigs.filter(r => r.due.shift?.state === 'due').length, 0) || 0;
+  return (
+    <div className="min-h-screen bg-background">
+      <Navbar />
+      <main className="mx-auto max-w-6xl px-4 py-6 space-y-6" data-testid="truck-checks-page">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="font-heading text-3xl font-bold uppercase tracking-wider flex items-center gap-2"><ClipboardCheck className="h-7 w-7 text-red-500" /> Truck Checks</h1>
+            <p className="mt-1 text-sm text-muted-foreground">{formatDisplayDateWithDay(selectedDate)}{data && <> · <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${shiftBadgeClass(data.shift)}`}>{data.shift} Shift</span> · shift checks {data.config.shift_cadence === 'tour' ? 'on Day 1 of each tour' : 'every shift day'}</>}</p>
+          </div>
+          <div className="flex items-center gap-3 text-sm">
+            <span className="inline-flex items-center gap-1 rounded-full border px-3 py-1" data-testid="truck-checks-due-count"><Clock className="h-4 w-4 text-red-500" /> {dueCount} due</span>
+            <span className="inline-flex items-center gap-1 rounded-full border px-3 py-1" data-testid="truck-checks-alert-count"><Wrench className="h-4 w-4 text-amber-500" /> {totalAlerts} open issue{totalAlerts === 1 ? '' : 's'}</span>
+            {data?.is_admin && unconfigured && data.config && <Button size="sm" variant="outline" onClick={seed} disabled={seeding} data-testid="truck-checks-seed"> {seeding ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}Add starter checklists</Button>}
+          </div>
+        </div>
+        {!data && <div className="flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin" /></div>}
+        {data?.stations.map(st => (
+          <section key={st.id} data-testid={`truck-checks-station-${st.station_number}`}>
+            <div className="mb-2 flex items-center gap-3">
+              <h2 className="font-heading text-lg font-bold uppercase tracking-wider">Station {st.station_number}</h2>
+              <div className="h-px flex-1 bg-border" />
+              <span className="text-xs text-muted-foreground">{st.rigs.length} rig{st.rigs.length === 1 ? '' : 's'}</span>
+            </div>
+            {st.rigs.length === 0 ? <Card><CardContent className="py-4 text-sm text-muted-foreground">No apparatus assigned to this station.</CardContent></Card>
+              : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{st.rigs.map(r => <RigCard key={r.apparatus_name} station={st} rig={r} />)}</div>}
+          </section>
+        ))}
+      </main>
+    </div>
+  );
+}

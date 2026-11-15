@@ -17,11 +17,12 @@ export const CATEGORIES = [
   { key: 'event', label: 'Event', cls: 'bg-sky-500/15 text-sky-600 dark:text-sky-300' },
   { key: 'visitor', label: 'Visitor', cls: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' },
   { key: 'equipment', label: 'Equipment', cls: 'bg-amber-500/15 text-amber-600 dark:text-amber-300' },
+  { key: 'apparatus', label: 'Apparatus', cls: 'bg-red-500/15 text-red-600 dark:text-red-300' },
   { key: 'training', label: 'Training', cls: 'bg-violet-500/15 text-violet-600 dark:text-violet-300' },
   { key: 'maintenance', label: 'Maintenance', cls: 'bg-orange-500/15 text-orange-600 dark:text-orange-300' },
   { key: 'other', label: 'Other', cls: 'bg-muted text-muted-foreground' },
 ];
-const catOf = (k) => CATEGORIES.find(c => c.key === k) || CATEGORIES[5];
+const catOf = (k) => CATEGORIES.find(c => c.key === k) || CATEGORIES[CATEGORIES.length - 1];
 const addDays = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
 const CategoryBadge = ({ k }) => <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium uppercase tracking-wide ${catOf(k).cls}`}>{catOf(k).label}</span>;
@@ -38,7 +39,7 @@ const JournalRow = ({ e, canWrite, onSave, onDelete, onResolve }) => {
   const [category, setCategory] = useState(e.category);
   const save = async () => { await onSave(e.id, { text, time, category }); setEditing(false); };
   const cancel = () => { setEditing(false); setText(e.text); setTime(e.time); setCategory(e.category); };
-  const openItem = e.category === 'equipment' && e.resolved === false;
+  const openItem = ['equipment', 'apparatus'].includes(e.category) && e.resolved === false;
   return (
     <tr className={`border-b border-border/60 align-top ${openItem ? 'bg-amber-500/5' : 'odd:bg-muted/20'}`} data-testid={`log-entry-${e.id}`}>
       <td className="w-16 px-2 py-2 font-mono text-sm font-semibold whitespace-nowrap">
@@ -53,7 +54,7 @@ const JournalRow = ({ e, canWrite, onSave, onDelete, onResolve }) => {
         ) : (
           <div className="flex flex-col items-start gap-1">
             <CategoryBadge k={e.category} />
-            {e.category === 'equipment' && (e.resolved ? <span className="text-[10px] text-emerald-600">Resolved · {e.resolved_by}</span> : <span className="text-[10px] font-semibold text-amber-600">OPEN</span>)}
+            {['equipment', 'apparatus'].includes(e.category) && (e.resolved ? <span className="text-[10px] text-emerald-600">Resolved · {e.resolved_by}</span> : <span className="text-[10px] font-semibold text-amber-600">OPEN</span>)}
           </div>
         )}
       </td>
@@ -69,7 +70,7 @@ const JournalRow = ({ e, canWrite, onSave, onDelete, onResolve }) => {
             <Button size="icon" variant="ghost" className="h-8 w-8" onClick={cancel} data-testid={`log-entry-cancel-${e.id}`}><X className="h-4 w-4" /></Button>
           </>) : (<>
             <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setEditing(true)} data-testid={`log-entry-edit-${e.id}`}><Pencil className="h-4 w-4" /></Button>
-            {e.category === 'equipment' && <Button size="icon" variant="ghost" className={`h-8 w-8 ${e.resolved ? 'text-muted-foreground' : 'text-amber-600'}`} title={e.resolved ? 'Reopen' : 'Mark resolved'} onClick={() => onResolve(e.id, !e.resolved)} data-testid={`log-entry-resolve-${e.id}`}>{e.resolved ? <Undo2 className="h-4 w-4" /> : <Wrench className="h-4 w-4" />}</Button>}
+            {['equipment', 'apparatus'].includes(e.category) && <Button size="icon" variant="ghost" className={`h-8 w-8 ${e.resolved ? 'text-muted-foreground' : 'text-amber-600'}`} title={e.resolved ? 'Reopen' : 'Mark resolved'} onClick={() => onResolve(e.id, !e.resolved)} data-testid={`log-entry-resolve-${e.id}`}>{e.resolved ? <Undo2 className="h-4 w-4" /> : <Wrench className="h-4 w-4" />}</Button>}
             <Button size="icon" variant="ghost" className="h-8 w-8 text-red-500" onClick={() => onDelete(e.id)} data-testid={`log-entry-delete-${e.id}`}><Trash2 className="h-4 w-4" /></Button>
           </>)}
         </td>

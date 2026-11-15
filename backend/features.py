@@ -39,6 +39,8 @@ FEATURE_CATALOG = [
     # Admin
     ("station_display", "Station display boards", "admin", "TV screen per station: today's riders, open seats, who's off, weather, announcements and live incident banners."),
     ("station_log", "Daily Officer Log (Officer tab)", "admin", "Per-station officer logbook: timestamped events, visitors, equipment, training and maintenance entries with a printable PDF. Shows the OFFICER tab to chiefs, Lt/Capt, Engineers and members approved to ride officer."),
+    ("truck_checks", "Truck Checks (apparatus & inventory checks)", "admin", "Per-rig compartments and inventory, shift/weekly/monthly checks; failed, damaged or missing items flow into the Officer Log as open items."),
+    ("truck_checks_templates", "Truck Checks: starter templates", "admin", "Lets the department admin seed editable starter checklists (vehicle, pump, aerial, SCBA, medical, tools) for every rig."),
     ("station_log_carry", "Officer Log: open equipment items roll forward", "admin", "Unresolved equipment notes carry to the next shift's log until an officer marks them resolved."),
     ("reports", "Reports & analytics", "admin", "Reports hub, exports and analytics."),
 ]
@@ -85,7 +87,7 @@ def preset_features(preset: Optional[str]) -> Dict[str, bool]:
 
 
 # Switches the department Admin may turn on/off themselves (Tools → Admin Settings) once the super admin has made them available
-ADMIN_TOGGLEABLE = ("station_display",)
+ADMIN_TOGGLEABLE = ("station_display", "truck_checks")
 
 
 def effective_features(tenant: Optional[dict]) -> Dict[str, bool]:

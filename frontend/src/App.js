@@ -24,6 +24,8 @@ import { PlatformSettingsPage } from "./pages/PlatformSettingsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ApparatusPage } from "./pages/battalion-chief/ApparatusPage";
 import StationLogPage from "./pages/officer/StationLogPage";
+import TruckChecksPage from "./pages/personnel/TruckChecksPage";
+import TruckCheckRigPage from "./pages/personnel/TruckCheckRigPage";
 import { StationDisplaysPage } from "./pages/battalion-chief/StationDisplaysPage";
 import StationDisplayPage from "./pages/StationDisplayPage";
 import { LeaveHubPage } from "./pages/battalion-chief/LeaveHubPage";
@@ -195,6 +197,12 @@ const AppContent = () => {
           } />
           <Route path="/officer/station-log" element={
             <ProtectedRoute><StationLogPage /></ProtectedRoute>
+          } />
+          <Route path="/personnel/truck-checks" element={
+            <ProtectedRoute><TruckChecksPage /></ProtectedRoute>
+          } />
+          <Route path="/personnel/truck-checks/:stationId/:apparatusName" element={
+            <ProtectedRoute><TruckCheckRigPage /></ProtectedRoute>
           } />
           <Route path="/battalion-chief/apparatus" element={<Navigate to="/officer/apparatus" replace />} />
           <Route path="/battalion-chief/displays" element={

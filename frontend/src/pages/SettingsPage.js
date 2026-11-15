@@ -12,7 +12,8 @@ import { useAuth } from '../context/AuthContext';
 import { useWebSocket } from '../contexts/WebSocketContext';
 import { toast } from 'sonner';
 import { Settings, Bell, RotateCcw, Wifi, WifiOff, Volume2, VolumeX, AlertTriangle, Mic, Tv } from 'lucide-react';
-import { useFeatures } from '../context/FeaturesContext';
+import { useFeatures, Feature } from '../context/FeaturesContext';
+import { TruckChecksSettings } from '../components/admin/TruckChecksSettings';
 import { playTones } from '../utils/audioContext';
 
 export const SettingsPage = () => {
@@ -283,6 +284,8 @@ export const SettingsPage = () => {
               </CardContent>
             </Card>
           )}
+
+          {isAdmin && <Feature k="truck_checks"><TruckChecksSettings /></Feature>}
 
           {/* Connection Status Card */}
           <Card>
