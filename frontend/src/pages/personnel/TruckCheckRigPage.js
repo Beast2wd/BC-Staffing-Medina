@@ -158,7 +158,7 @@ export default function TruckCheckRigPage() {
           </div>
         )}
 
-        {rig && rig.compartments.length === 0 && <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">No compartments yet.{rig.is_admin ? ' Tap "Edit setup" to add compartments and inventory, or use "Add starter checklists" on the Truck Checks page.' : ' Ask an admin to set up this rig.'}</CardContent></Card>}
+        {rig && rig.compartments.length === 0 && <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">No compartments yet.{rig.is_admin ? ' Tap "Edit setup" to add compartments and inventory, or use "Add starter checklists" on the Apparatus Checks page.' : ' Ask an admin to set up this rig.'}</CardContent></Card>}
         {rig && rig.compartments.length > 0 && comps.length === 0 && <Card><CardContent className="py-6 text-center text-sm text-muted-foreground">No {CADENCES.find(c => c.k === cadence)?.l.toLowerCase()} compartments on this rig.</CardContent></Card>}
 
         {comps.map(c => (

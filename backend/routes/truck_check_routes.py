@@ -1,4 +1,4 @@
-"""Truck Checks: per-rig compartments + inventory, shift/weekly/monthly/as-needed checks, failures → Officer Log open items."""
+"""Apparatus Checks: per-rig compartments + inventory, shift/weekly/monthly/as-needed checks, failures → Officer Log open items."""
 import io
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -20,7 +20,7 @@ from routes.station_log_routes import officer_access, who, now_iso, _local_hhmm,
 from shift_schedule import get_tour_info
 from tenant_utils import add_tenant_to_query, get_tenant_id
 
-router = APIRouter(prefix="/truck-checks", tags=["Truck Checks"], dependencies=[Depends(feature_gate("truck_checks", writes_only=True))])
+router = APIRouter(prefix="/truck-checks", tags=["Apparatus Checks"], dependencies=[Depends(feature_gate("truck_checks", writes_only=True))])
 
 KINDS = ("check", "number", "quantity", "expiration", "scba")   # pass/fail · reading · qty w/ minimum · date · pack+cylinder PSI
 CADENCES = ("shift", "weekly", "monthly", "asneeded")

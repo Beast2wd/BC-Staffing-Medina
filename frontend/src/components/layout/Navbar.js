@@ -355,7 +355,7 @@ export const Navbar = () => {
               {on('/personnel/truck-checks') && (
                 <DropdownMenuItem asChild>
                   <Link to="/personnel/truck-checks" className="flex items-center gap-2" data-testid="nav-truck-checks">
-                    <ClipboardCheck className="h-4 w-4" /> Truck Checks
+                    <ClipboardCheck className="h-4 w-4" /> Apparatus Checks
                   </Link>
                 </DropdownMenuItem>
               )}
@@ -771,7 +771,7 @@ export const Navbar = () => {
             
             {on('/personnel/truck-checks') && (
               <Link to="/personnel/truck-checks" className="px-4 py-2 hover:bg-muted rounded-md" data-testid="mobile-nav-truck-checks" onClick={() => setMobileMenuOpen(false)}>
-                <ClipboardCheck className="h-4 w-4 inline mr-2" /> Truck Checks
+                <ClipboardCheck className="h-4 w-4 inline mr-2" /> Apparatus Checks
               </Link>
             )}
 

@@ -46,7 +46,7 @@ export default function TruckChecksPage() {
   const { selectedDate } = useStaffing();
   const [data, setData] = useState(null);
   const [seeding, setSeeding] = useState(false);
-  const load = () => api.get('/truck-checks/overview', { params: { date: selectedDate } }).then(r => setData(r.data)).catch(e => toast.error(e.response?.data?.detail || 'Could not load truck checks'));
+  const load = () => api.get('/truck-checks/overview', { params: { date: selectedDate } }).then(r => setData(r.data)).catch(e => toast.error(e.response?.data?.detail || 'Could not load apparatus checks'));
   useEffect(() => { load(); }, [selectedDate]); // eslint-disable-line react-hooks/exhaustive-deps
   const seed = async () => {
     setSeeding(true);
@@ -62,7 +62,7 @@ export default function TruckChecksPage() {
       <main className="mx-auto max-w-6xl px-4 py-6 space-y-6" data-testid="truck-checks-page">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="font-heading text-3xl font-bold uppercase tracking-wider flex items-center gap-2"><ClipboardCheck className="h-7 w-7 text-red-500" /> Truck Checks</h1>
+            <h1 className="font-heading text-3xl font-bold uppercase tracking-wider flex items-center gap-2"><ClipboardCheck className="h-7 w-7 text-red-500" /> Apparatus Checks</h1>
             <p className="mt-1 text-sm text-muted-foreground">{formatDisplayDateWithDay(selectedDate)}{data && <> · <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${shiftBadgeClass(data.shift)}`}>{data.shift} Shift</span> · shift checks {data.config.shift_cadence === 'tour' ? 'on Day 1 of each tour' : 'every shift day'}</>}</p>
           </div>
           <div className="flex items-center gap-3 text-sm">

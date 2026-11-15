@@ -106,7 +106,7 @@ export default function TruckCheckHistoryPage() {
     <div className="min-h-screen bg-background">
       <Navbar />
       <main className="mx-auto max-w-6xl space-y-5 px-4 py-6" data-testid="truck-check-history-page">
-        <Link to="/personnel/truck-checks" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground" data-testid="history-back"><ArrowLeft className="h-4 w-4" /> Truck Checks</Link>
+        <Link to="/personnel/truck-checks" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground" data-testid="history-back"><ArrowLeft className="h-4 w-4" /> Apparatus Checks</Link>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="flex items-center gap-2 font-heading text-3xl font-bold uppercase tracking-wider"><History className="h-7 w-7 text-red-500" /> Check History</h1>

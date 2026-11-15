@@ -14,7 +14,7 @@ const Choice = ({ value, current, onPick, title, desc, testId }) => (
   </button>
 );
 
-// Tools → Admin Settings: who may run truck checks, shift cadence, department PSI minimums, starter templates
+// Tools → Admin Settings: who may run apparatus checks, shift cadence, department PSI minimums, starter templates
 export const TruckChecksSettings = () => {
   const { api } = useAuth();
   const [cfg, setCfg] = useState(null);
@@ -22,15 +22,15 @@ export const TruckChecksSettings = () => {
   useEffect(() => { api.get('/truck-checks/config').then(r => setCfg(r.data)).catch(() => {}); }, [api]);
   const save = async (patch) => {
     setSaving(true);
-    try { const r = await api.put('/truck-checks/config', patch); setCfg(c => ({ ...c, ...r.data })); toast.success('Truck check settings saved'); }
+    try { const r = await api.put('/truck-checks/config', patch); setCfg(c => ({ ...c, ...r.data })); toast.success('Apparatus check settings saved'); }
     catch (e) { toast.error(e.response?.data?.detail || 'Could not save'); } finally { setSaving(false); }
   };
   if (!cfg) return null;
   return (
     <Card data-testid="truck-checks-settings-card">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><ClipboardCheck className="h-5 w-5 text-red-500" /> Truck Checks</CardTitle>
-        <CardDescription>Who performs apparatus checks, how often shift checks are due, and your department's cylinder minimums. Compartments and inventory are edited on each rig (Personnel → Truck Checks → rig → Edit setup).</CardDescription>
+        <CardTitle className="flex items-center gap-2"><ClipboardCheck className="h-5 w-5 text-red-500" /> Apparatus Checks</CardTitle>
+        <CardDescription>Who performs apparatus checks, how often shift checks are due, and your department's cylinder minimums. Compartments and inventory are edited on each rig (Personnel → Apparatus Checks → rig → Edit setup).</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid gap-2 sm:grid-cols-2">
@@ -45,7 +45,7 @@ export const TruckChecksSettings = () => {
           <div><Label className="text-xs">SCBA cylinder minimum PSI</Label><Input type="number" defaultValue={cfg.scba_psi_min} onBlur={(e) => Number(e.target.value) !== cfg.scba_psi_min && save({ scba_psi_min: Number(e.target.value) })} className="h-9 w-32" data-testid="tc-scba-psi" /></div>
           <div><Label className="text-xs">O₂ cylinder minimum PSI</Label><Input type="number" defaultValue={cfg.o2_psi_min} onBlur={(e) => Number(e.target.value) !== cfg.o2_psi_min && save({ o2_psi_min: Number(e.target.value) })} className="h-9 w-32" data-testid="tc-o2-psi" /></div>
           {saving && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-          <Button asChild variant="outline" size="sm" className="ml-auto"><Link to="/personnel/truck-checks" data-testid="tc-open-page">Open Truck Checks</Link></Button>
+          <Button asChild variant="outline" size="sm" className="ml-auto"><Link to="/personnel/truck-checks" data-testid="tc-open-page">Open Apparatus Checks</Link></Button>
         </div>
         <div className="rounded-lg border p-3">
           <Label className="text-xs">Keep completed check records for</Label>
@@ -56,7 +56,7 @@ export const TruckChecksSettings = () => {
           </div>
           <p className="mt-2 text-[11px] text-muted-foreground">{cfg.retention_years ? `Checks older than ${cfg.retention_years} year${cfg.retention_years > 1 ? 's' : ''} are deleted automatically each night. Officer Log items are never removed.` : 'Nothing is deleted — every completed check stays available in History & reports.'}</p>
         </div>
-        <p className="text-[11px] text-muted-foreground">{cfg.can_seed ? 'Starter checklists are available to your department — use "Add starter checklists" on the Truck Checks page for any rig without one.' : 'Starter checklists are not enabled for your department; build compartments on each rig or ask BC Staffing 360 to enable them.'}</p>
+        <p className="text-[11px] text-muted-foreground">{cfg.can_seed ? 'Starter checklists are available to your department — use "Add starter checklists" on the Apparatus Checks page for any rig without one.' : 'Starter checklists are not enabled for your department; build compartments on each rig or ask BC Staffing 360 to enable them.'}</p>
       </CardContent>
     </Card>
   );
