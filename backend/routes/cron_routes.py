@@ -215,3 +215,38 @@ async def leave_projections_now(authorization: Optional[str] = Header(None), dat
     """Synchronous, forced variant for verification/tests (same secret). `date` = pretend today."""
     _check_auth(authorization)
     return await asyncio.wait_for(send_leave_projections(date, force=True), timeout=60)
+
+
+# ---------- truck check retention: purge checks older than each tenant's retention window ----------
+
+@router.post("/truck-check-retention")
+async def truck_check_retention(request: Request, background: BackgroundTasks, authorization: Optional[str] = Header(None), x_webhook_id: Optional[str] = Header(None)):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    _check_auth(authorization)
+    try:
+        body = await request.json() if await request.body() else {}
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid JSON body")
+    run_id = x_webhook_id or (body or {}).get("run_id")
+    if run_id:
+        if await db.cron_runs.find_one({"run_id": run_id}):
+            return {"status": "duplicate", "run_id": run_id}
+        await db.cron_runs.insert_one({"run_id": run_id, "job": "truck-check-retention", "at": datetime.now(timezone.utc).isoformat()})
+    background.add_task(_safe_purge)
+    return {"status": "accepted", "run_id": run_id}
+
+
+async def _safe_purge():
+    from routes.truck_check_routes import purge_expired_checks
+    try:
+        await purge_expired_checks()
+    except Exception as e:
+        logging.getLogger("cron").exception("truck-check-retention failed: %s", e)
+
+
+@router.post("/truck-check-retention/run-now")
+async def truck_check_retention_now(authorization: Optional[str] = Header(None)):
+    """Synchronous variant for verification/tests (same secret)."""
+    from routes.truck_check_routes import purge_expired_checks
+    _check_auth(authorization)
+    return await asyncio.wait_for(purge_expired_checks(), timeout=60)

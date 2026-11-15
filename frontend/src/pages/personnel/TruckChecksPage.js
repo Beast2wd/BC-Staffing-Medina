@@ -6,7 +6,7 @@ import { Button } from '../../components/ui/button';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
-import { ClipboardCheck, AlertTriangle, CheckCircle2, Clock, ChevronRight, Loader2, Wrench } from 'lucide-react';
+import { ClipboardCheck, AlertTriangle, CheckCircle2, Clock, ChevronRight, Loader2, Wrench, History } from 'lucide-react';
 import { formatDisplayDateWithDay } from '../../utils/dateUtils';
 import { shiftBadgeClass } from '../../utils/shiftSchedule';
 
@@ -68,6 +68,7 @@ export default function TruckChecksPage() {
           <div className="flex items-center gap-3 text-sm">
             <span className="inline-flex items-center gap-1 rounded-full border px-3 py-1" data-testid="truck-checks-due-count"><Clock className="h-4 w-4 text-red-500" /> {dueCount} due</span>
             <span className="inline-flex items-center gap-1 rounded-full border px-3 py-1" data-testid="truck-checks-alert-count"><Wrench className="h-4 w-4 text-amber-500" /> {totalAlerts} open issue{totalAlerts === 1 ? '' : 's'}</span>
+            <Button asChild size="sm" variant="outline"><Link to="/personnel/truck-checks/history" data-testid="truck-checks-history-link"><History className="mr-1 h-4 w-4" /> History &amp; reports</Link></Button>
             {data?.is_admin && unconfigured && data.can_seed && <Button size="sm" variant="outline" onClick={seed} disabled={seeding} data-testid="truck-checks-seed"> {seeding ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}Add starter checklists</Button>}
           </div>
         </div>

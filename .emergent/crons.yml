@@ -13,3 +13,10 @@ crons:
     method: POST
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true
+  - name: truck-check-retention
+    description: "Daily 09:00 UTC: deletes completed truck checks older than each department's retention period"
+    cron: "0 9 * * *"
+    endpoint: "{{BASE_URL}}/api/cron/truck-check-retention"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true

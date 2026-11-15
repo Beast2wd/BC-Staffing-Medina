@@ -1,16 +1,22 @@
 """Truck Checks: per-rig compartments + inventory, shift/weekly/monthly/as-needed checks, failures → Officer Log open items."""
+import io
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.units import inch
+from reportlab.platypus import PageBreak, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from auth import get_current_user, get_shift_for_date
 from database import db
 from features import feature_gate, feature_on
 from models import UserRole
-from routes.station_log_routes import officer_access, who, now_iso, _local_hhmm
+from routes.station_log_routes import officer_access, who, now_iso, _local_hhmm, _p
 from shift_schedule import get_tour_info
 from tenant_utils import add_tenant_to_query, get_tenant_id
 
@@ -19,7 +25,9 @@ router = APIRouter(prefix="/truck-checks", tags=["Truck Checks"], dependencies=[
 KINDS = ("check", "number", "quantity", "expiration", "scba")   # pass/fail · reading · qty w/ minimum · date · pack+cylinder PSI
 CADENCES = ("shift", "weekly", "monthly", "asneeded")
 PSI_BANDS = ("4500-4300", "4200-4000", "<4000")
-DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500}
+RETENTION_YEARS = (0, 1, 3, 5, 7, 10)   # 0 = keep forever
+DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0}
+CADENCE_LABELS = {"shift": "Shift check", "weekly": "Weekly", "monthly": "Monthly", "asneeded": "As-needed"}
 
 
 def rig_type(name: str) -> str:
@@ -62,6 +70,7 @@ class ConfigIn(BaseModel):
     shift_cadence: Optional[str] = None  # tour (first day of tour) | daily
     scba_psi_min: Optional[int] = None
     o2_psi_min: Optional[int] = None
+    retention_years: Optional[int] = None  # 0 = forever; else checks older than N years are purged nightly
 
 
 class CompartmentIn(BaseModel):
@@ -120,6 +129,10 @@ async def set_config(body: ConfigIn, user: dict = Depends(get_current_user)):
         v = getattr(body, k)
         if v is not None:
             upd[f"settings.truck_checks.{k}"] = int(v)
+    if body.retention_years is not None:
+        if int(body.retention_years) not in RETENTION_YEARS:
+            raise HTTPException(status_code=400, detail=f"retention_years must be one of {list(RETENTION_YEARS)}")
+        upd["settings.truck_checks.retention_years"] = int(body.retention_years)
     if upd:
         await db.tenants.update_one({"id": get_tenant_id(user)}, {"$set": upd})
     return await config_of(get_tenant_id(user))
@@ -389,6 +402,9 @@ async def submit_check(station_id: str, apparatus_name: str, body: CheckIn, user
         r = _evaluate(item, res or {}, cfg, date)
         if r["status"] == "fail" and not r["note"]:
             raise HTTPException(status_code=400, detail=f"Add a short note for the failed item: {item['name']}")
+        comp0 = comps.get(item["compartment_id"]) or {}
+        r.update({"item_name": item["name"], "compartment": comp0.get("name"), "compartment_order": comp0.get("order", 0), "item_order": item.get("order", 0),
+                  "kind": item["kind"], "unit": item.get("unit"), "asset_number": item.get("asset_number")})
         results[iid] = r
         if r["status"] == "fail":
             failures.append((item, r))
@@ -433,4 +449,194 @@ async def get_check(check_id: str, user: dict = Depends(get_current_user)):
     c = await db.truck_checks.find_one(add_tenant_to_query({"id": check_id}, user), {"_id": 0})
     if not c:
         raise HTTPException(status_code=404, detail="Check not found")
-    return c
+    return await _detail(c, add_tenant_to_query({}, user))
+
+
+# ---------- history / records ----------
+
+async def _detail(c: dict, scope: dict) -> dict:
+    """Check + item-by-item results grouped by compartment (snapshot names first, current setup as fallback for older checks)."""
+    items = {i["id"]: i for i in await db.truck_items.find(rig_q(scope, c["station_id"], c["apparatus_name"]), {"_id": 0}).to_list(2000)}
+    comps = {x["id"]: x for x in await db.truck_compartments.find(rig_q(scope, c["station_id"], c["apparatus_name"]), {"_id": 0}).to_list(200)}
+    groups: Dict[str, dict] = {}
+    for iid, r in (c.get("results") or {}).items():
+        it = items.get(iid) or {}
+        comp = comps.get(it.get("compartment_id")) or {}
+        cname = r.get("compartment") or comp.get("name") or "Removed from setup"
+        g = groups.setdefault(cname, {"compartment": cname, "order": r.get("compartment_order", comp.get("order", 999)), "items": []})
+        g["items"].append({"item_id": iid, "name": r.get("item_name") or it.get("name") or "Removed item", "kind": r.get("kind") or it.get("kind"), "unit": r.get("unit") or it.get("unit"),
+                           "asset_number": r.get("asset_number") or it.get("asset_number"), "status": r.get("status"), "value": r.get("value"), "psi_band": r.get("psi_band"),
+                           "expires_on": r.get("expires_on"), "note": r.get("note") or "", "warning": r.get("warning"), "order": r.get("item_order", it.get("order", 0))})
+    out = sorted(groups.values(), key=lambda g: g["order"])
+    for g in out:
+        g["items"].sort(key=lambda i: i["order"])
+    log_ids = c.get("log_entry_ids") or []
+    logs = await db.station_log_entries.find({**scope, "id": {"$in": log_ids}}, {"_id": 0, "id": 1, "resolved": 1, "resolved_at": 1, "resolved_by": 1, "text": 1}).to_list(200) if log_ids else []
+    return {**c, "groups": out, "log_entries": logs}
+
+
+def _history_q(scope, station_id, apparatus_name, cadence, start, end, fails_only):
+    q = dict(scope)
+    if station_id:
+        q["station_id"] = station_id
+    if apparatus_name:
+        q["apparatus_name"] = apparatus_name
+    if cadence:
+        if cadence not in CADENCES:
+            raise HTTPException(status_code=400, detail=f"cadence must be one of {list(CADENCES)}")
+        q["cadence"] = cadence
+    for v, lbl in ((start, "start"), (end, "end")):
+        if v:
+            try:
+                datetime.strptime(v, "%Y-%m-%d")
+            except ValueError:
+                raise HTTPException(status_code=400, detail=f"{lbl} must be YYYY-MM-DD")
+    if start or end:
+        q["date"] = {**({"$gte": start} if start else {}), **({"$lte": end} if end else {})}
+    if fails_only:
+        q["fail_count"] = {"$gt": 0}
+    return q
+
+
+@router.get("/history")
+async def history(station_id: Optional[str] = None, apparatus_name: Optional[str] = None, cadence: Optional[str] = None, start: Optional[str] = None, end: Optional[str] = None,
+                  fails_only: bool = False, page: int = 1, page_size: int = 50, user: dict = Depends(get_current_user)):
+    scope = add_tenant_to_query({}, user)
+    q = _history_q(scope, station_id, apparatus_name, cadence, start, end, fails_only)
+    page, page_size = max(1, page), min(max(1, page_size), 200)
+    total = await db.truck_checks.count_documents(q)
+    checks = await db.truck_checks.find(q, {"_id": 0, "results": 0}).sort([("date", -1), ("completed_at", -1)]).skip((page - 1) * page_size).to_list(page_size)
+    stations = await db.stations.find(scope, {"_id": 0, "id": 1, "station_number": 1, "apparatus": 1}).to_list(500)
+    stations.sort(key=lambda s: str(s.get("station_number", "")).zfill(4))
+    cfg = await config_of(get_tenant_id(user))
+    return {"total": total, "page": page, "page_size": page_size, "checks": checks, "stations": stations, "retention_years": cfg["retention_years"], "is_admin": is_admin(user)}
+
+
+async def purge_expired_checks() -> dict:
+    """Nightly: delete checks older than each tenant's retention window (0 = keep forever)."""
+    removed = {}
+    async for t in db.tenants.find({"settings.truck_checks.retention_years": {"$gt": 0}}, {"_id": 0, "id": 1, "settings.truck_checks.retention_years": 1}):
+        yrs = int(t["settings"]["truck_checks"]["retention_years"])
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=365 * yrs)).strftime("%Y-%m-%d")
+        r = await db.truck_checks.delete_many({"tenant_id": t["id"], "date": {"$lt": cutoff}})
+        if r.deleted_count:
+            removed[t["id"]] = r.deleted_count
+    return {"removed": removed, "total": sum(removed.values())}
+
+
+# ---------- PDF ----------
+
+GRID = [("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#94a3b8")), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"), ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f1f5f9")])]
+RED, GREEN, GREY = colors.HexColor("#b91c1c"), colors.HexColor("#047857"), colors.HexColor("#475569")
+
+
+def _result_text(i: dict) -> str:
+    s = i.get("status")
+    return {"pass": "PASS", "fail": "FAIL", "na": "N/A"}.get(s, "—")
+
+
+def _value_text(i: dict) -> str:
+    if i.get("kind") == "scba":
+        return f"{i['psi_band']} PSI" if i.get("psi_band") else ""
+    if i.get("kind") == "expiration":
+        return i.get("expires_on") or ""
+    if i.get("value") is not None:
+        return f"{i['value']:g} {i.get('unit') or ''}".strip()
+    return ""
+
+
+def _nice(d: str) -> str:
+    return datetime.strptime(d, "%Y-%m-%d").strftime("%A, %B %d, %Y")
+
+
+def _check_story(c: dict, tenant_name: str, user: dict) -> list:
+    story = [_p(f"{tenant_name} — APPARATUS CHECK RECORD", 13, True, RED),
+             _p(f"Station {c.get('station_number') or ''} · {c['apparatus_name']} · {_nice(c['date'])} · {c.get('shift')} Shift · {CADENCE_LABELS.get(c['cadence'], c['cadence'])}", 10, True),
+             _p(f"Completed by {c.get('by')} at {c.get('completed_at', '')[:16].replace('T', ' ')} UTC", 8, color=GREY), Spacer(1, 4)]
+    summary = f"{c.get('pass_count', 0)} pass · {c.get('fail_count', 0)} fail · {c.get('na_count', 0)} N/A"
+    rd = c.get("readings") or {}
+    if rd:
+        summary += " · " + " · ".join(f"{k.replace('_', ' ').title()}: {v:g}" for k, v in rd.items())
+    story += [_p(summary, 9, True, RED if c.get("fail_count") else GREEN), Spacer(1, 6)]
+    for g in c.get("groups") or []:
+        story.append(_p(g["compartment"].upper(), 9, True))
+        rows = [[_p("Item", 8, True), _p("Result", 8, True), _p("Value", 8, True), _p("Note", 8, True)]]
+        style = list(GRID)
+        for n, i in enumerate(g["items"], start=1):
+            name = i["name"] + (f" (asset {i['asset_number']})" if i.get("asset_number") else "")
+            note = i.get("note") or (i.get("warning") or "")
+            rows.append([_p(name), _p(_result_text(i), 8, True, RED if i.get("status") == "fail" else GREEN if i.get("status") == "pass" else GREY), _p(_value_text(i)), _p(note, 8)])
+            if i.get("status") == "fail":
+                style.append(("BACKGROUND", (0, n), (-1, n), colors.HexColor("#fee2e2")))
+        t = Table(rows, colWidths=[2.9 * inch, 0.7 * inch, 1.1 * inch, 2.8 * inch], repeatRows=1)
+        t.setStyle(TableStyle(style))
+        story += [t, Spacer(1, 6)]
+    logs = c.get("log_entries") or []
+    if logs:
+        story.append(_p("OFFICER LOG ITEMS CREATED BY THIS CHECK", 9, True, colors.HexColor("#b45309")))
+        rows = [[_p("Item", 8, True), _p("Status", 8, True)]] + [[_p(l.get("text", "")), _p(f"Resolved {l.get('resolved_at', '')[:10]} by {l.get('resolved_by')}" if l.get("resolved") else "OPEN", 8, True, GREEN if l.get("resolved") else RED)] for l in logs]
+        t = Table(rows, colWidths=[5.7 * inch, 1.8 * inch])
+        t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#fcd34d")), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#fef3c7")), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+        story.append(t)
+    story += [Spacer(1, 8), _p(f"Printed {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} by {who(user)}", 7, color=colors.grey)]
+    return story
+
+
+@router.get("/pdf")
+async def checks_pdf(check_id: Optional[str] = None, station_id: Optional[str] = None, apparatus_name: Optional[str] = None, cadence: Optional[str] = None,
+                     start: Optional[str] = None, end: Optional[str] = None, fails_only: bool = False, user: dict = Depends(get_current_user)):
+    """One check (check_id) → full record. Otherwise a date-range report: summary of every check + every issue found."""
+    tid = get_tenant_id(user)
+    scope = add_tenant_to_query({}, user)
+    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0, "name": 1}) if tid else None
+    tname = (tenant or {}).get("name") or "BC Staffing 360"
+    buf = io.BytesIO()
+    if check_id:
+        c = await db.truck_checks.find_one({**scope, "id": check_id}, {"_id": 0})
+        if not c:
+            raise HTTPException(status_code=404, detail="Check not found")
+        c = await _detail(c, scope)
+        SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.5 * inch, rightMargin=0.5 * inch, topMargin=0.5 * inch, bottomMargin=0.5 * inch, title=f"{c['apparatus_name']} check {c['date']}").build(_check_story(c, tname, user))
+        fname = f"truck-check-{c['apparatus_name'].replace(' ', '-')}-{c['date']}.pdf"
+    else:
+        if not start or not end:
+            raise HTTPException(status_code=400, detail="start and end are required for a range report")
+        q = _history_q(scope, station_id, apparatus_name, cadence, start, end, fails_only)
+        if end < start:
+            raise HTTPException(status_code=400, detail="end must be on or after start")
+        if (datetime.strptime(end, "%Y-%m-%d") - datetime.strptime(start, "%Y-%m-%d")).days > 366:
+            raise HTTPException(status_code=400, detail="Pick a range of one year or less")
+        checks = await db.truck_checks.find(q, {"_id": 0, "results": 0}).sort([("date", 1), ("station_number", 1), ("apparatus_name", 1)]).to_list(5000)
+        st = await db.stations.find_one({**scope, "id": station_id}, {"_id": 0, "station_number": 1}) if station_id else None
+        scope_txt = " · ".join(x for x in [f"Station {(st or {}).get('station_number', '')}" if station_id else "All stations", apparatus_name or "All rigs",
+                                           CADENCE_LABELS.get(cadence, "All check types"), "Issues only" if fails_only else ""] if x)
+        issues = sum(c.get("fail_count", 0) for c in checks)
+        story = [_p(f"{tname} — APPARATUS CHECK REPORT", 13, True, RED), _p(f"{_nice(start)} → {_nice(end)}", 10, True), _p(scope_txt, 8, color=GREY), Spacer(1, 4),
+                 _p(f"{len(checks)} check{'s' if len(checks) != 1 else ''} completed · {issues} issue{'s' if issues != 1 else ''} found", 9, True, RED if issues else GREEN), Spacer(1, 6)]
+        rows = [[_p(h, 8, True) for h in ("Date", "Shift", "Sta", "Rig", "Type", "By", "Pass / Fail / N/A", "Readings")]]
+        style = list(GRID)
+        for n, c in enumerate(checks, start=1):
+            rd = c.get("readings") or {}
+            rows.append([_p(c["date"]), _p(c.get("shift") or ""), _p(c.get("station_number") or ""), _p(c["apparatus_name"]), _p(CADENCE_LABELS.get(c["cadence"], c["cadence"])), _p(c.get("by", ""), 8),
+                         _p(f"{c.get('pass_count', 0)} / {c.get('fail_count', 0)} / {c.get('na_count', 0)}", 8, bool(c.get("fail_count")), RED if c.get("fail_count") else colors.black),
+                         _p(" · ".join(f"{k.split('_')[0]} {v:g}" for k, v in rd.items()), 7)])
+            if c.get("fail_count"):
+                style.append(("BACKGROUND", (0, n), (-1, n), colors.HexColor("#fee2e2")))
+        if len(rows) == 1:
+            rows.append([_p("—")] + [_p("")] * 2 + [_p("No checks in this range.", color=colors.grey)] + [_p("")] * 4)
+        t = Table(rows, colWidths=[0.75 * inch, 0.45 * inch, 0.4 * inch, 1.25 * inch, 0.85 * inch, 1.5 * inch, 1.1 * inch, 1.2 * inch], repeatRows=1)
+        t.setStyle(TableStyle(style))
+        story.append(t)
+        fails = [(c, f) for c in checks for f in (c.get("failures") or [])]
+        if fails:
+            story += [PageBreak(), _p("ISSUES FOUND", 11, True, RED), Spacer(1, 4)]
+            rows = [[_p(h, 8, True) for h in ("Date", "Sta", "Rig", "Item", "Note", "By")]] + [[_p(c["date"]), _p(c.get("station_number") or ""), _p(c["apparatus_name"]), _p(f["item"]), _p(f.get("note", ""), 8), _p(c.get("by", ""), 8)] for c, f in fails]
+            t = Table(rows, colWidths=[0.75 * inch, 0.4 * inch, 1.2 * inch, 1.9 * inch, 2.1 * inch, 1.15 * inch], repeatRows=1)
+            t.setStyle(TableStyle(GRID))
+            story.append(t)
+        story += [Spacer(1, 8), _p(f"Printed {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} by {who(user)}", 7, color=colors.grey)]
+        SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.5 * inch, rightMargin=0.5 * inch, topMargin=0.5 * inch, bottomMargin=0.5 * inch, title=f"Apparatus checks {start} to {end}").build(story)
+        fname = f"truck-checks-{start}_{end}.pdf"
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{fname}"'})

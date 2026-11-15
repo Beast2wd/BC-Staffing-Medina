@@ -47,6 +47,15 @@ export const TruckChecksSettings = () => {
           {saving && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
           <Button asChild variant="outline" size="sm" className="ml-auto"><Link to="/personnel/truck-checks" data-testid="tc-open-page">Open Truck Checks</Link></Button>
         </div>
+        <div className="rounded-lg border p-3">
+          <Label className="text-xs">Keep completed check records for</Label>
+          <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-retention">
+            {[[0, 'Forever'], [1, '1 year'], [3, '3 years'], [5, '5 years'], [7, '7 years'], [10, '10 years']].map(([y, l]) => (
+              <button key={y} type="button" onClick={() => save({ retention_years: y })} className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${(cfg.retention_years || 0) === y ? 'border-red-500 bg-red-500/10 text-red-700 dark:text-red-300' : 'hover:bg-muted'}`} data-testid={`tc-retention-${y}`}>{l}</button>
+            ))}
+          </div>
+          <p className="mt-2 text-[11px] text-muted-foreground">{cfg.retention_years ? `Checks older than ${cfg.retention_years} year${cfg.retention_years > 1 ? 's' : ''} are deleted automatically each night. Officer Log items are never removed.` : 'Nothing is deleted — every completed check stays available in History & reports.'}</p>
+        </div>
         <p className="text-[11px] text-muted-foreground">{cfg.can_seed ? 'Starter checklists are available to your department — use "Add starter checklists" on the Truck Checks page for any rig without one.' : 'Starter checklists are not enabled for your department; build compartments on each rig or ask BC Staffing 360 to enable them.'}</p>
       </CardContent>
     </Card>

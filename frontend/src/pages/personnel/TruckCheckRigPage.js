@@ -190,7 +190,8 @@ export default function TruckCheckRigPage() {
         {rig?.history?.length > 0 && !editing && (
           <details className="rounded-lg border p-3 text-sm" data-testid="rig-history">
             <summary className="flex cursor-pointer items-center gap-2 font-medium"><History className="h-4 w-4" /> Recent checks ({rig.history.length})</summary>
-            <ul className="mt-2 space-y-1 text-xs text-muted-foreground">{rig.history.map(h => <li key={h.id}>{h.date} · {CADENCES.find(c => c.k === h.cadence)?.l || h.cadence} · {h.by} · {h.pass_count} pass / {h.fail_count} fail{h.readings?.mileage ? ` · ${h.readings.mileage} mi` : ''}</li>)}</ul>
+            <ul className="mt-2 space-y-1 text-xs text-muted-foreground">{rig.history.map(h => <li key={h.id}><Link to={`/personnel/truck-checks/history?station_id=${encodeURIComponent(stationId)}&apparatus_name=${encodeURIComponent(apparatusName)}&start=${h.date.slice(0, 4)}-01-01&check=${h.id}`} className="hover:text-foreground hover:underline" data-testid={`rig-history-${h.id}`}>{h.date} · {CADENCES.find(c => c.k === h.cadence)?.l || h.cadence} · {h.by} · {h.pass_count} pass / {h.fail_count} fail{h.readings?.mileage ? ` · ${h.readings.mileage} mi` : ''}</Link></li>)}</ul>
+            <Link to={`/personnel/truck-checks/history?station_id=${encodeURIComponent(stationId)}&apparatus_name=${encodeURIComponent(apparatusName)}`} className="mt-2 inline-block text-xs font-medium text-red-600 hover:underline" data-testid="rig-history-all">Full history &amp; PDF reports →</Link>
           </details>
         )}
       </main>
