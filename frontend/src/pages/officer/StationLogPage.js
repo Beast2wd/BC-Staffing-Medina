@@ -1,16 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
-import { Badge } from '../../components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/dialog';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
-import { BookOpen, Check, ChevronLeft, ChevronRight, Loader2, Pencil, Printer, Trash2, Undo2, Wrench, X } from 'lucide-react';
+import { BookOpen, Check, ChevronLeft, ChevronRight, Loader2, Pencil, Plus, Printer, Trash2, Undo2, Wrench, X } from 'lucide-react';
 import { formatDisplayDateWithDay } from '../../utils/dateUtils';
 import { shiftBadgeClass } from '../../utils/shiftSchedule';
 
@@ -27,45 +26,149 @@ const addDays = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d
 
 const CategoryBadge = ({ k }) => <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium uppercase tracking-wide ${catOf(k).cls}`}>{catOf(k).label}</span>;
 
-// One row of the day's log — inline editable
-const EntryRow = ({ e, canWrite, onSave, onDelete, onResolve }) => {
+const uid = () => Math.random().toString(36).slice(2, 9);
+const nowHHMM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const autoGrow = (el) => { if (!el) return; el.style.height = '0px'; el.style.height = `${el.scrollHeight}px`; };
+
+// One row of the running journal — tap the pencil (or the text) to edit in place
+const JournalRow = ({ e, canWrite, onSave, onDelete, onResolve }) => {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(e.text);
   const [time, setTime] = useState(e.time);
   const [category, setCategory] = useState(e.category);
   const save = async () => { await onSave(e.id, { text, time, category }); setEditing(false); };
+  const cancel = () => { setEditing(false); setText(e.text); setTime(e.time); setCategory(e.category); };
+  const openItem = e.category === 'equipment' && e.resolved === false;
   return (
-    <div className={`flex gap-3 rounded-lg border p-3 ${e.category === 'equipment' && e.resolved === false ? 'border-amber-500/50 bg-amber-500/5' : 'border-border'}`} data-testid={`log-entry-${e.id}`}>
-      <div className="w-14 shrink-0 font-mono text-sm font-semibold pt-0.5">
-        {editing ? <Input type="time" value={time} onChange={(ev) => setTime(ev.target.value)} className="h-8 px-1 text-xs" data-testid={`log-entry-time-${e.id}`} /> : e.time}
-      </div>
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          {editing ? (
-            <Select value={category} onValueChange={setCategory}>
-              <SelectTrigger className="h-8 w-36 text-xs" data-testid={`log-entry-category-${e.id}`}><SelectValue /></SelectTrigger>
-              <SelectContent>{CATEGORIES.map(c => <SelectItem key={c.key} value={c.key}>{c.label}</SelectItem>)}</SelectContent>
-            </Select>
-          ) : <CategoryBadge k={e.category} />}
-          {e.category === 'equipment' && (e.resolved ? <Badge variant="outline" className="text-[10px] text-emerald-600 border-emerald-500/40">Resolved · {e.resolved_by}</Badge> : <Badge variant="outline" className="text-[10px] text-amber-600 border-amber-500/50">Open</Badge>)}
-          <span className="ml-auto text-[11px] text-muted-foreground">{e.author}{e.edited_by ? ` · edited by ${e.edited_by}` : ''}</span>
-        </div>
-        {editing ? <Textarea value={text} onChange={(ev) => setText(ev.target.value)} rows={3} className="text-sm" data-testid={`log-entry-text-${e.id}`} />
-          : <p className="whitespace-pre-wrap text-sm leading-snug" data-testid={`log-entry-body-${e.id}`}>{e.text}</p>}
-      </div>
+    <tr className={`border-b border-border/60 align-top ${openItem ? 'bg-amber-500/5' : 'odd:bg-muted/20'}`} data-testid={`log-entry-${e.id}`}>
+      <td className="w-16 px-2 py-2 font-mono text-sm font-semibold whitespace-nowrap">
+        {editing ? <Input type="time" value={time} onChange={(ev) => setTime(ev.target.value)} className="h-8 w-24 px-1 text-xs" data-testid={`log-entry-time-${e.id}`} /> : e.time}
+      </td>
+      <td className="w-28 px-2 py-2">
+        {editing ? (
+          <Select value={category} onValueChange={setCategory}>
+            <SelectTrigger className="h-8 w-32 text-xs" data-testid={`log-entry-category-${e.id}`}><SelectValue /></SelectTrigger>
+            <SelectContent>{CATEGORIES.map(c => <SelectItem key={c.key} value={c.key}>{c.label}</SelectItem>)}</SelectContent>
+          </Select>
+        ) : (
+          <div className="flex flex-col items-start gap-1">
+            <CategoryBadge k={e.category} />
+            {e.category === 'equipment' && (e.resolved ? <span className="text-[10px] text-emerald-600">Resolved · {e.resolved_by}</span> : <span className="text-[10px] font-semibold text-amber-600">OPEN</span>)}
+          </div>
+        )}
+      </td>
+      <td className="px-2 py-2" onClick={() => canWrite && !editing && setEditing(true)}>
+        {editing ? <Textarea autoFocus value={text} onChange={(ev) => setText(ev.target.value)} rows={2} className="text-sm" data-testid={`log-entry-text-${e.id}`} />
+          : <p className={`whitespace-pre-wrap text-sm leading-snug ${canWrite ? 'cursor-text' : ''}`} data-testid={`log-entry-body-${e.id}`}>{e.text}</p>}
+      </td>
+      <td className="w-36 px-2 py-2 text-[11px] text-muted-foreground">{e.author}{e.edited_by ? <><br />edited by {e.edited_by}</> : null}</td>
       {canWrite && (
-        <div className="flex shrink-0 flex-col gap-1">
+        <td className="w-24 px-1 py-1 whitespace-nowrap text-right">
           {editing ? (<>
             <Button size="icon" variant="ghost" className="h-8 w-8 text-emerald-600" onClick={save} data-testid={`log-entry-save-${e.id}`}><Check className="h-4 w-4" /></Button>
-            <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => { setEditing(false); setText(e.text); setTime(e.time); setCategory(e.category); }} data-testid={`log-entry-cancel-${e.id}`}><X className="h-4 w-4" /></Button>
+            <Button size="icon" variant="ghost" className="h-8 w-8" onClick={cancel} data-testid={`log-entry-cancel-${e.id}`}><X className="h-4 w-4" /></Button>
           </>) : (<>
             <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setEditing(true)} data-testid={`log-entry-edit-${e.id}`}><Pencil className="h-4 w-4" /></Button>
             {e.category === 'equipment' && <Button size="icon" variant="ghost" className={`h-8 w-8 ${e.resolved ? 'text-muted-foreground' : 'text-amber-600'}`} title={e.resolved ? 'Reopen' : 'Mark resolved'} onClick={() => onResolve(e.id, !e.resolved)} data-testid={`log-entry-resolve-${e.id}`}>{e.resolved ? <Undo2 className="h-4 w-4" /> : <Wrench className="h-4 w-4" />}</Button>}
             <Button size="icon" variant="ghost" className="h-8 w-8 text-red-500" onClick={() => onDelete(e.id)} data-testid={`log-entry-delete-${e.id}`}><Trash2 className="h-4 w-4" /></Button>
           </>)}
-        </div>
+        </td>
       )}
-    </div>
+    </tr>
+  );
+};
+
+// Notepad composer: several lines, Enter = next line, one Add button. Unsaved lines persist per station+day on this device.
+const Composer = ({ stationId, date, onAdded, api }) => {
+  const storageKey = `officer_log_draft:${stationId}:${date}`;
+  const blank = (cat) => ({ id: uid(), time: nowHHMM(), category: cat, text: '' });
+  const [defaultCat, setDefaultCat] = useState('event');
+  const [lines, setLines] = useState([blank('event')]);
+  const [saving, setSaving] = useState(false);
+  const refs = useRef({});
+  const skipSave = useRef(true);
+
+  useEffect(() => {
+    let next = [blank(defaultCat)];
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
+      if (saved?.lines?.length) { next = saved.lines; setDefaultCat(saved.defaultCat || 'event'); }
+    } catch { /* ignore */ }
+    skipSave.current = true; // the save effect still sees the previous lines in this same pass
+    setLines(next);
+  }, [storageKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (skipSave.current) { skipSave.current = false; return; }
+    const dirty = lines.some(l => l.text.trim());
+    if (dirty) localStorage.setItem(storageKey, JSON.stringify({ lines, defaultCat })); else localStorage.removeItem(storageKey);
+  }, [lines, defaultCat, storageKey]);
+
+  const update = (id, patch) => setLines(ls => ls.map(l => (l.id === id ? { ...l, ...patch } : l)));
+  const pickDefault = (cat) => { setDefaultCat(cat); setLines(ls => ls.map(l => (l.text.trim() ? l : { ...l, category: cat }))); };
+  const focusLine = (idx) => setTimeout(() => refs.current[idx]?.focus(), 0);
+  const insertAfter = (idx) => { setLines(ls => [...ls.slice(0, idx + 1), blank(defaultCat), ...ls.slice(idx + 1)]); focusLine(idx + 1); };
+  const remove = (idx) => { setLines(ls => (ls.length === 1 ? [blank(defaultCat)] : ls.filter((_, i) => i !== idx))); focusLine(Math.max(0, idx - 1)); };
+  const onKey = (ev, idx) => {
+    if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); insertAfter(idx); }
+    else if (ev.key === 'Backspace' && !lines[idx].text && lines.length > 1) { ev.preventDefault(); remove(idx); }
+  };
+  const pending = lines.filter(l => l.text.trim());
+  const add = async () => {
+    if (!pending.length) { toast.error('Write at least one line first'); return; }
+    setSaving(true);
+    try {
+      await api.post('/station-log/entries/batch', { station_id: stationId, date, entries: pending.map(l => ({ category: l.category, text: l.text, time: l.time || undefined })) });
+      localStorage.removeItem(storageKey);
+      setLines([blank(defaultCat)]);
+      toast.success(`${pending.length} entr${pending.length === 1 ? 'y' : 'ies'} added to the log`);
+      onAdded();
+    } catch (e) { toast.error(e.response?.data?.detail || 'Could not save the entries'); }
+    finally { setSaving(false); }
+  };
+  const clear = () => { localStorage.removeItem(storageKey); setLines([blank(defaultCat)]); };
+
+  return (
+    <Card data-testid="station-log-composer">
+      <CardHeader className="pb-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <CardTitle className="font-heading text-base uppercase tracking-wider mr-2">New entries</CardTitle>
+          <span className="text-xs text-muted-foreground">Default:</span>
+          {CATEGORIES.map(c => <button key={c.key} type="button" onClick={() => pickDefault(c.key)} className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${defaultCat === c.key ? `${c.cls} border-current` : 'border-border text-muted-foreground'}`} data-testid={`log-cat-${c.key}`}>{c.label}</button>)}
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        <div className="divide-y divide-border/60 rounded-md border" data-testid="log-composer-lines">
+          {lines.map((l, idx) => (
+            <div key={l.id} className="flex items-start gap-2 px-2 py-1.5" data-testid={`log-line-${idx}`}>
+              <Input type="time" value={l.time} onChange={(ev) => update(l.id, { time: ev.target.value })} className="h-8 w-28 shrink-0 px-1 font-mono text-xs" data-testid={`log-line-time-${idx}`} />
+              <Select value={l.category} onValueChange={(v) => update(l.id, { category: v })}>
+                <SelectTrigger className={`h-8 w-32 shrink-0 text-xs ${catOf(l.category).cls}`} data-testid={`log-line-category-${idx}`}><SelectValue /></SelectTrigger>
+                <SelectContent>{CATEGORIES.map(c => <SelectItem key={c.key} value={c.key}>{c.label}</SelectItem>)}</SelectContent>
+              </Select>
+              <textarea
+                ref={(el) => { refs.current[idx] = el; autoGrow(el); }}
+                value={l.text}
+                rows={1}
+                onChange={(ev) => { update(l.id, { text: ev.target.value }); autoGrow(ev.target); }}
+                onKeyDown={(ev) => onKey(ev, idx)}
+                placeholder={idx === 0 && lines.length === 1 ? 'Type an entry, press Enter for the next line…' : ''}
+                className="min-h-8 flex-1 resize-none overflow-hidden rounded-md border border-transparent bg-transparent px-2 py-1.5 text-sm leading-snug focus:border-border focus:outline-none"
+                data-testid={`log-line-text-${idx}`}
+              />
+              <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0 text-muted-foreground" onClick={() => remove(idx)} title="Remove line" data-testid={`log-line-remove-${idx}`}><X className="h-4 w-4" /></Button>
+            </div>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] text-muted-foreground">Enter = next line · Shift+Enter = line break · each line keeps the time it was started</p>
+          <div className="flex gap-2">
+            <Button variant="ghost" size="sm" onClick={() => insertAfter(lines.length - 1)} data-testid="log-line-add"><Plus className="mr-1 h-4 w-4" /> Line</Button>
+            {pending.length > 0 && <Button variant="outline" size="sm" onClick={clear} data-testid="log-composer-clear">Clear</Button>}
+            <Button onClick={add} disabled={saving || !pending.length} data-testid="log-new-save">{saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}Add {pending.length || ''} {pending.length === 1 ? 'entry' : 'entries'} to log</Button>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
   );
 };
 
@@ -85,7 +188,7 @@ const PrintDialog = ({ open, onClose, stationId, stationNumber, date, api }) => 
       const params = mode === 'day' ? { station_id: stationId, start: date } : { station_id: stationId, start, end };
       const r = await api.get('/station-log/pdf', { params, responseType: 'blob' });
       const url = URL.createObjectURL(new Blob([r.data], { type: 'application/pdf' }));
-      const name = `officer-log-station-${stationNumber || ""}-${mode === 'day' ? date : `${start}_${end}`}.pdf`;
+      const name = `officer-log-station-${stationNumber || ''}-${mode === 'day' ? date : `${start}_${end}`}.pdf`;
       if (win && !win.closed) { win.location.href = url; onClose(); }
       else setPreview({ url, name });
     } catch (e) {
@@ -131,7 +234,6 @@ export default function StationLogPage() {
   const [stationId, setStationId] = useState(() => sessionStorage.getItem('station_log_station') || '');
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [draft, setDraft] = useState({ category: 'event', text: '', time: '' });
   const [printOpen, setPrintOpen] = useState(false);
 
   useEffect(() => {
@@ -154,14 +256,6 @@ export default function StationLogPage() {
   const station = useMemo(() => access?.stations.find(s => s.id === stationId), [access, stationId]);
   const canWrite = !!data?.can_write;
 
-  const add = async () => {
-    if (!draft.text.trim()) { toast.error('Write the entry first'); return; }
-    try {
-      await api.post('/station-log/entries', { station_id: stationId, date: selectedDate, category: draft.category, text: draft.text, time: draft.time || undefined });
-      setDraft({ category: draft.category, text: '', time: '' });
-      load();
-    } catch (e) { toast.error(e.response?.data?.detail || 'Could not save the entry'); }
-  };
   const save = async (id, patch) => { try { await api.put(`/station-log/entries/${id}`, patch); load(); } catch (e) { toast.error(e.response?.data?.detail || 'Could not save'); } };
   const del = async (id) => { if (!window.confirm('Delete this log entry?')) return; try { await api.delete(`/station-log/entries/${id}`); load(); } catch (e) { toast.error(e.response?.data?.detail || 'Could not delete'); } };
   const resolve = async (id, resolved) => { try { await api.post(`/station-log/entries/${id}/resolve`, { resolved }); load(); toast.success(resolved ? 'Marked resolved' : 'Reopened'); } catch (e) { toast.error(e.response?.data?.detail || 'Could not update'); } };
@@ -209,28 +303,25 @@ export default function StationLogPage() {
           </Card>
         )}
 
-        <Card>
+        <Card data-testid="station-log-journal">
           <CardHeader className="pb-3"><CardTitle className="font-heading text-base uppercase tracking-wider">Station {station?.station_number || ''} — {data ? `${data.entries.length} entr${data.entries.length === 1 ? 'y' : 'ies'}` : ''}</CardTitle></CardHeader>
-          <CardContent className="space-y-2">
+          <CardContent className="px-2 pb-3">
             {loading && !data && <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin" /></div>}
             {data && data.entries.length === 0 && <p className="py-4 text-center text-sm text-muted-foreground" data-testid="station-log-empty">Nothing logged yet for this shift day.</p>}
-            {data?.entries.map(e => <EntryRow key={e.id} e={e} canWrite={canWrite} onSave={save} onDelete={del} onResolve={resolve} />)}
+            {data && data.entries.length > 0 && (
+              <table className="w-full table-fixed border-collapse text-left">
+                <thead>
+                  <tr className="border-b-2 border-foreground/70 text-[11px] uppercase tracking-wider text-muted-foreground">
+                    <th className="w-16 px-2 py-1.5 font-semibold">Time</th><th className="w-28 px-2 py-1.5 font-semibold">Category</th><th className="px-2 py-1.5 font-semibold">Entry</th><th className="w-36 px-2 py-1.5 font-semibold">By</th>{canWrite && <th className="w-24" />}
+                  </tr>
+                </thead>
+                <tbody>{data.entries.map(e => <JournalRow key={e.id} e={e} canWrite={canWrite} onSave={save} onDelete={del} onResolve={resolve} />)}</tbody>
+              </table>
+            )}
           </CardContent>
         </Card>
 
-        {canWrite && (
-          <Card data-testid="station-log-composer">
-            <CardHeader className="pb-3"><CardTitle className="font-heading text-base uppercase tracking-wider">New entry</CardTitle></CardHeader>
-            <CardContent className="space-y-3">
-              <div className="flex flex-wrap gap-2">
-                {CATEGORIES.map(c => <button key={c.key} type="button" onClick={() => setDraft({ ...draft, category: c.key })} className={`rounded-full border px-3 py-1 text-xs font-medium ${draft.category === c.key ? `${c.cls} border-current` : 'border-border text-muted-foreground'}`} data-testid={`log-cat-${c.key}`}>{c.label}</button>)}
-                <Input type="time" value={draft.time} onChange={(e) => setDraft({ ...draft, time: e.target.value })} className="ml-auto h-8 w-28 text-xs" title="Leave blank for the current time" data-testid="log-new-time" />
-              </div>
-              <Textarea value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} rows={3} placeholder={draft.category === 'visitor' ? 'Who visited, purpose, time in/out…' : draft.category === 'equipment' ? 'What is wrong, which unit/equipment, what was done…' : 'What happened…'} data-testid="log-new-text" />
-              <div className="flex justify-end"><Button onClick={add} data-testid="log-new-save">Add to log</Button></div>
-            </CardContent>
-          </Card>
-        )}
+        {canWrite && stationId && <Composer stationId={stationId} date={selectedDate} onAdded={load} api={api} />}
       </main>
       <PrintDialog open={printOpen} onClose={() => setPrintOpen(false)} stationId={stationId} stationNumber={station?.station_number} date={selectedDate} api={api} />
     </div>

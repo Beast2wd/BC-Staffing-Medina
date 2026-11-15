@@ -92,3 +92,16 @@ def test_pdf_day_and_range(ctx):
 
 def test_unauthenticated_denied(ctx):
     assert requests.get(f"{API}/api/station-log/access").status_code in (401, 403)
+
+
+def test_batch_add_skips_blank_lines_and_validates(ctx):
+    r = requests.post(f"{API}/api/station-log/entries/batch", json={"station_id": ctx["sid"], "date": "2025-02-03", "entries": [
+        {"category": "event", "text": "TEST iter108 batch a", "time": "06:00"}, {"text": "   "}, {"category": "equipment", "text": "TEST iter108 batch b"}]}, headers=ctx["admin"])
+    assert r.status_code == 200, r.text
+    created = r.json()["created"]
+    ctx["made"].extend(e["id"] for e in created)
+    assert [e["category"] for e in created] == ["event", "equipment"] and created[0]["time"] == "06:00" and created[1]["resolved"] is False
+    r = requests.post(f"{API}/api/station-log/entries/batch", json={"station_id": ctx["sid"], "date": "2025-02-03", "entries": [{"text": " "}]}, headers=ctx["admin"])
+    assert r.status_code == 400
+    r = requests.post(f"{API}/api/station-log/entries/batch", json={"station_id": ctx["sid"], "date": "2025-02-03", "entries": [{"text": "x", "category": "nope"}]}, headers=ctx["admin"])
+    assert r.status_code == 400

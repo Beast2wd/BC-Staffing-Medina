@@ -147,6 +147,40 @@ async def add_entry(data: EntryIn, user: dict = Depends(get_current_user)):
     return doc
 
 
+class EntryBatchIn(BaseModel):
+    station_id: str
+    date: str
+    entries: List[dict] = []  # [{category, text, time?}]
+
+
+@router.post("/entries/batch")
+async def add_entries(data: EntryBatchIn, user: dict = Depends(get_current_user)):
+    """Save several notepad lines in one stroke; blank lines are skipped, all-or-nothing validation."""
+    _valid_date(data.date)
+    await assert_can_write(user, data.station_id)
+    lines = [e for e in data.entries if str((e or {}).get("text") or "").strip()]
+    if not lines:
+        raise HTTPException(status_code=400, detail="Write at least one entry first")
+    if len(lines) > 100:
+        raise HTTPException(status_code=400, detail="Add at most 100 entries at a time")
+    for e in lines:
+        if (e.get("category") or "event") not in CATEGORIES:
+            raise HTTPException(status_code=400, detail=f"category must be one of {list(CATEGORIES)}")
+        _valid_time(e.get("time") or None)
+    tid = get_tenant_id(user)
+    shift = get_shift_for_date(data.date, tid)
+    fallback_time = await _local_hhmm(tid)
+    docs = []
+    for e in lines:
+        cat = e.get("category") or "event"
+        docs.append({"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": data.station_id, "date": data.date, "shift": shift,
+                     "time": e.get("time") or fallback_time, "category": cat, "text": str(e["text"]).strip(),
+                     "author_id": user.get("id"), "author": who(user), "created_at": now_iso(), "updated_at": None, "edited_by": None,
+                     "resolved": False if cat == "equipment" else None, "resolved_at": None, "resolved_by": None})
+    await db.station_log_entries.insert_many([dict(d) for d in docs])
+    return {"created": docs}
+
+
 async def _owned(entry_id: str, user: dict) -> dict:
     e = await db.station_log_entries.find_one(add_tenant_to_query({"id": entry_id}, user), {"_id": 0})
     if not e:
