@@ -90,6 +90,8 @@ class ItemIn(BaseModel):
     unit: Optional[str] = None
     expires_on: Optional[str] = None
     psi_min: Optional[int] = None
+    inspection_template_id: Optional[str] = None   # step-by-step inspection for this equipment ("none" = no steps, null = default for SCBA)
+    cylinder_template_id: Optional[str] = None     # scba: steps for the paired cylinder
     order: Optional[int] = None
 
 
@@ -181,27 +183,56 @@ async def seed_templates(user: dict = Depends(get_current_user)):
 
 # ---------- overview ----------
 
-def _last_done(checks: List[dict], cadence: str) -> Optional[dict]:
-    c = [x for x in checks if x["cadence"] == cadence]
-    return max(c, key=lambda x: x["completed_at"]) if c else None
-
-
-def _due(cadence: str, last: Optional[dict], date: str, tid, cfg) -> dict:
-    """{state: due|done|upcoming|asneeded, last}"""
-    if cadence == "asneeded":
-        return {"state": "asneeded", "last": last}
+def _window_start(cadence: str, date: str, tid, cfg) -> str:
+    """First date a check counts toward `date` for this cadence."""
     if cadence == "shift":
         info = get_tour_info(date, tid)
         tour_start = (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=info["day"] - 1)).strftime("%Y-%m-%d")
-        if last and last["date"] >= (tour_start if cfg["shift_cadence"] == "tour" else date):
-            return {"state": "done", "last": last}
-        if cfg["shift_cadence"] == "tour" and info["day"] > 1:
-            return {"state": "due", "last": last, "note": "Not done on Day 1"}
-        return {"state": "due", "last": last}
+        return tour_start if cfg["shift_cadence"] == "tour" else date
     span = 7 if cadence == "weekly" else 30
-    if last and (datetime.strptime(date, "%Y-%m-%d") - datetime.strptime(last["date"], "%Y-%m-%d")).days < span:
-        return {"state": "done", "last": last, "next": (datetime.strptime(last["date"], "%Y-%m-%d") + timedelta(days=span)).strftime("%Y-%m-%d")}
-    return {"state": "due", "last": last}
+    return (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=span - 1)).strftime("%Y-%m-%d")
+
+
+def _coverage(checks: List[dict], cadence: str, comp_ids: List[str], date: str, tid, cfg) -> dict:
+    """Per-compartment latest save inside the window: {compartment_id: {by, at, date, check_id}}."""
+    start = _window_start(cadence, date, tid, cfg)
+    cov = {}
+    for c in sorted((x for x in checks if x["cadence"] == cadence and start <= x["date"] <= date), key=lambda x: x["completed_at"]):
+        covered = c.get("compartment_ids") if c.get("compartment_ids") is not None else comp_ids   # legacy checks covered the whole rig
+        for cid in covered:
+            if cid in comp_ids:
+                cov[cid] = {"by": c.get("by"), "at": c.get("completed_at"), "date": c["date"], "check_id": c["id"]}
+    return cov
+
+
+def _due(cadence: str, checks: List[dict], comp_ids: List[str], date: str, tid, cfg) -> dict:
+    """{state: due|partial|done|asneeded, last, done_count, total}"""
+    mine = [x for x in checks if x["cadence"] == cadence]
+    last = max(mine, key=lambda x: x["completed_at"]) if mine else None
+    if cadence == "asneeded":
+        return {"state": "asneeded", "last": last}
+    cov = _coverage(checks, cadence, comp_ids, date, tid, cfg)
+    out = {"last": last, "done_count": len(cov), "total": len(comp_ids)}
+    if comp_ids and len(cov) >= len(comp_ids):
+        out["state"] = "done"
+        if cadence != "shift":
+            first = min(v["date"] for v in cov.values())
+            out["next"] = (datetime.strptime(first, "%Y-%m-%d") + timedelta(days=7 if cadence == "weekly" else 30)).strftime("%Y-%m-%d")
+        return out
+    out["state"] = "partial" if cov else "due"
+    if cadence == "shift" and cfg["shift_cadence"] == "tour" and get_tour_info(date, tid)["day"] > 1 and not cov:
+        out["note"] = "Not done on Day 1"
+    return out
+
+
+def _expiring(items: List[dict], date: str) -> List[dict]:
+    out = []
+    for i in items:
+        if i.get("kind") == "expiration" and i.get("expires_on"):
+            days = (datetime.strptime(i["expires_on"], "%Y-%m-%d") - datetime.strptime(date, "%Y-%m-%d")).days
+            if days <= 30:
+                out.append({"item_id": i["id"], "name": i["name"], "compartment_id": i["compartment_id"], "expires_on": i["expires_on"], "days": days, "asset_number": i.get("asset_number")})
+    return sorted(out, key=lambda x: x["days"])
 
 
 @router.get("/overview")
@@ -213,18 +244,21 @@ async def overview(date: Optional[str] = None, user: dict = Depends(get_current_
     stations = await db.stations.find(scope, {"_id": 0, "id": 1, "station_number": 1, "name": 1, "battalion_id": 1, "apparatus": 1}).to_list(500)
     stations.sort(key=lambda s: str(s.get("station_number", "")).zfill(4))
     since = (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=40)).strftime("%Y-%m-%d")
-    checks = await db.truck_checks.find({**scope, "date": {"$gte": since, "$lte": date}}, {"_id": 0, "station_id": 1, "apparatus_name": 1, "cadence": 1, "date": 1, "completed_at": 1, "by": 1, "fail_count": 1}).to_list(5000)
-    comps = await db.truck_compartments.find(scope, {"_id": 0, "station_id": 1, "apparatus_name": 1, "cadence": 1}).to_list(5000)
+    checks = await db.truck_checks.find({**scope, "date": {"$gte": since, "$lte": date}}, {"_id": 0, "id": 1, "station_id": 1, "apparatus_name": 1, "cadence": 1, "date": 1, "completed_at": 1, "by": 1, "fail_count": 1, "compartment_ids": 1}).to_list(5000)
+    comps = await db.truck_compartments.find(scope, {"_id": 0, "id": 1, "station_id": 1, "apparatus_name": 1, "cadence": 1}).to_list(5000)
+    exp_items = await db.truck_items.find({**scope, "kind": "expiration", "expires_on": {"$ne": None}}, {"_id": 0, "id": 1, "name": 1, "kind": 1, "compartment_id": 1, "expires_on": 1, "station_id": 1, "apparatus_name": 1}).to_list(5000)
     alerts = await db.station_log_entries.find({**scope, "category": {"$in": ["equipment", "apparatus"]}, "resolved": False, "source.type": "truck_check"}, {"_id": 0, "source": 1}).to_list(5000)
     out = []
     for st in stations:
         rigs = []
         for name in st.get("apparatus") or []:
             mine = [c for c in checks if c["station_id"] == st["id"] and c["apparatus_name"] == name]
-            cads = {c["cadence"] for c in comps if c["station_id"] == st["id"] and c["apparatus_name"] == name}
-            due = {cad: _due(cad, _last_done(mine, cad), date, tid, cfg) for cad in ("shift", "weekly", "monthly") if cad in cads}
+            rig_comps = [c for c in comps if c["station_id"] == st["id"] and c["apparatus_name"] == name]
+            cads = {c["cadence"] for c in rig_comps}
+            due = {cad: _due(cad, mine, [c["id"] for c in rig_comps if c["cadence"] == cad], date, tid, cfg) for cad in ("shift", "weekly", "monthly") if cad in cads}
             rigs.append({"apparatus_name": name, "type": rig_type(name), "configured": bool(cads), "due": due,
                          "alerts": sum(1 for a in alerts if (a.get("source") or {}).get("station_id") == st["id"] and a["source"].get("apparatus_name") == name),
+                         "expiring": len(_expiring([i for i in exp_items if i["station_id"] == st["id"] and i["apparatus_name"] == name], date)),
                          "last_check": max(mine, key=lambda x: x["completed_at"]) if mine else None})
         out.append({"id": st["id"], "station_number": st.get("station_number"), "name": st.get("name"), "rigs": rigs})
     return {"date": date, "shift": get_shift_for_date(date, tid), "config": cfg, "is_admin": is_admin(user), "can_seed": await feature_on(user, "truck_checks_templates"), "stations": out}
@@ -234,6 +268,146 @@ async def _local_date(tid) -> str:
     from zoneinfo import ZoneInfo
     t = await db.tenants.find_one({"id": tid}, {"_id": 0, "settings.timezone": 1}) if tid else None
     return datetime.now(ZoneInfo(((t or {}).get("settings") or {}).get("timezone") or "America/Chicago")).strftime("%Y-%m-%d")
+
+
+# ---------- equipment inspection templates (steps for packs, cylinders, any equipment) ----------
+
+STEP_KINDS = ("check", "psi", "date", "number")
+APPLIES = ("pack", "cylinder", "any")
+
+
+class StepIn(BaseModel):
+    id: Optional[str] = None
+    text: str
+    detail: Optional[str] = None
+    kind: str = "check"
+    requires_note: bool = False
+
+
+class TemplateIn(BaseModel):
+    name: str
+    applies_to: str = "any"
+    steps: List[StepIn] = []
+
+
+STARTER_INSPECTIONS = [
+    ("SCBA Pack — shift inspection", "pack", [
+        ("Contamination check", "Soot, chemical residue, bodily fluids or other contaminants on the pack, straps or regulator — clean before continuing if found", "check", False),
+        ("Cleaning performed if needed", "Note the method used (wipe-down, rinse, decon). Mark N/A when no cleaning was needed", "check", False),
+        ("Harness & backframe", "No cuts, tears, abrasion, heat or chemical damage", "check", False),
+        ("Buckles, fasteners & adjusters", "All operate and hold adjustment", "check", False),
+        ("Hoses & fittings", "No cuts, bubbling, cracks or heat damage; every connection tight", "check", False),
+        ("PASS device", "Powers on, completes self-test, alarm sounds, covers closed", "check", False),
+        ("Pressure hold test", "Pressurize the system, close the cylinder valve, verify it holds per the manufacturer, then bleed down", "check", False),
+        ("Regulator function", "Normal and bypass modes work; no whistling, chattering or rattling; relief device undamaged", "check", False),
+        ("Low-pressure alarm / vibration alert", "Activates at the correct pressure", "check", False),
+        ("HUD, electronics & battery", "HUD lights and control module power on; no low-battery warning", "check", False),
+        ("Facepiece", "Lens clear, seal and straps intact, voice amplifier working if fitted", "check", False),
+    ]),
+    ("SCBA Cylinder — shift inspection", "cylinder", [
+        ("Hydrostatic test date current", "Enter the next-due hydro date — a past date fails the cylinder", "date", False),
+        ("Cylinder body", "No cracks, dents, gouges, frosty impact marks or loose composite fibers", "check", False),
+        ("Heat or chemical exposure", "No charring, blistering, peeling, softened or discolored coating", "check", False),
+        ("Valve, hand wheel & outlet threads", "Undamaged, aligned, secure; sealing surface clean", "check", False),
+        ("Cylinder pressure", "Pick the PSI range — below the department minimum fails the cylinder", "psi", False),
+        ("Gauge agreement", "Cylinder gauge and remote / HUD gauge read within 10% of each other", "check", False),
+    ]),
+]
+
+
+async def ensure_templates(tid, scope) -> List[dict]:
+    """Return the tenant's inspection templates, seeding the editable starters the first time."""
+    tmpls = await db.truck_inspection_templates.find(scope, {"_id": 0}).sort("name", 1).to_list(200)
+    if tmpls or not tid:
+        return tmpls
+    t = await db.tenants.find_one({"id": tid}, {"_id": 0, "settings.truck_checks.inspections_seeded": 1})
+    if (((t or {}).get("settings") or {}).get("truck_checks") or {}).get("inspections_seeded"):
+        return tmpls
+    for name, applies, steps in STARTER_INSPECTIONS:
+        await db.truck_inspection_templates.insert_one({"id": str(uuid.uuid4()), "tenant_id": tid, "name": name, "applies_to": applies,
+                                                        "steps": [{"id": str(uuid.uuid4()), "text": s[0], "detail": s[1], "kind": s[2], "requires_note": s[3]} for s in steps], "starter": True})
+    await db.tenants.update_one({"id": tid}, {"$set": {"settings.truck_checks.inspections_seeded": True}})
+    return await db.truck_inspection_templates.find(scope, {"_id": 0}).sort("name", 1).to_list(200)
+
+
+def _defaults(tmpls: List[dict]) -> dict:
+    return {k: next((t["id"] for t in tmpls if t["applies_to"] == k), None) for k in ("pack", "cylinder")}
+
+
+def _step_map(item: dict, tmpls: Dict[str, dict], defaults: dict) -> Dict[str, dict]:
+    nm = item["name"].lower()
+    spare = item["kind"] == "scba" and "cylinder" in nm and "pack" not in nm   # spare bottle: cylinder steps only by default
+    ids = [item.get("inspection_template_id") or (defaults.get("pack") if item["kind"] == "scba" and not spare else None)]
+    if item["kind"] == "scba":
+        ids.append(item.get("cylinder_template_id") or defaults.get("cylinder"))
+    out = {}
+    for tid_ in ids:
+        t = tmpls.get(tid_) if tid_ and tid_ != "none" else None
+        if t:
+            for s in t["steps"]:
+                out[s["id"]] = {**s, "section": t["name"], "template_id": t["id"]}
+    return out
+
+
+@router.get("/inspections")
+async def list_inspections(user: dict = Depends(get_current_user)):
+    tmpls = await ensure_templates(get_tenant_id(user), add_tenant_to_query({}, user))
+    return {"templates": tmpls, "defaults": _defaults(tmpls), "is_admin": is_admin(user)}
+
+
+def _template_doc(body: TemplateIn) -> dict:
+    if body.applies_to not in APPLIES:
+        raise HTTPException(status_code=400, detail=f"applies_to must be one of {list(APPLIES)}")
+    if not body.name.strip():
+        raise HTTPException(status_code=400, detail="Name the inspection")
+    steps = []
+    for s in body.steps:
+        if s.kind not in STEP_KINDS:
+            raise HTTPException(status_code=400, detail=f"step kind must be one of {list(STEP_KINDS)}")
+        if s.text.strip():
+            steps.append({"id": s.id or str(uuid.uuid4()), "text": s.text.strip(), "detail": (s.detail or "").strip() or None, "kind": s.kind, "requires_note": bool(s.requires_note)})
+    return {"name": body.name.strip(), "applies_to": body.applies_to, "steps": steps}
+
+
+@router.post("/inspections")
+async def add_inspection(body: TemplateIn, user: dict = Depends(get_current_user)):
+    _admin(user)
+    doc = {"id": str(uuid.uuid4()), "tenant_id": get_tenant_id(user), **_template_doc(body), "starter": False}
+    await db.truck_inspection_templates.insert_one(dict(doc))
+    return doc
+
+
+@router.put("/inspections/{tmpl_id}")
+async def edit_inspection(tmpl_id: str, body: TemplateIn, user: dict = Depends(get_current_user)):
+    _admin(user)
+    upd = _template_doc(body)
+    r = await db.truck_inspection_templates.update_one(add_tenant_to_query({"id": tmpl_id}, user), {"$set": upd})
+    if not r.matched_count:
+        raise HTTPException(status_code=404, detail="Inspection not found")
+    return {"id": tmpl_id, **upd}
+
+
+@router.delete("/inspections/{tmpl_id}")
+async def delete_inspection(tmpl_id: str, user: dict = Depends(get_current_user)):
+    _admin(user)
+    await db.truck_inspection_templates.delete_one(add_tenant_to_query({"id": tmpl_id}, user))
+    return {"deleted": tmpl_id}
+
+
+@router.post("/inspections/seed")
+async def reseed_inspections(user: dict = Depends(get_current_user)):
+    """Re-add any starter inspection the department deleted (matched by name)."""
+    _admin(user)
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    have = {t["name"] for t in await db.truck_inspection_templates.find(scope, {"_id": 0, "name": 1}).to_list(200)}
+    added = []
+    for name, applies, steps in STARTER_INSPECTIONS:
+        if name not in have:
+            await db.truck_inspection_templates.insert_one({"id": str(uuid.uuid4()), "tenant_id": tid, "name": name, "applies_to": applies,
+                                                            "steps": [{"id": str(uuid.uuid4()), "text": s[0], "detail": s[1], "kind": s[2], "requires_note": s[3]} for s in steps], "starter": True})
+            added.append(name)
+    await db.tenants.update_one({"id": tid}, {"$set": {"settings.truck_checks.inspections_seeded": True}})
+    return {"added": added}
 
 
 # ---------- rig setup (admin) ----------
@@ -250,8 +424,16 @@ async def get_rig(station_id: str, apparatus_name: str, date: Optional[str] = No
     open_alerts = await db.station_log_entries.find({**scope, "category": {"$in": ["equipment", "apparatus"]}, "resolved": False, "source.type": "truck_check", "source.station_id": station_id, "source.apparatus_name": apparatus_name}, {"_id": 0}).sort("date", -1).to_list(200)
     history = await db.truck_checks.find(rig_q(scope, station_id, apparatus_name), {"_id": 0, "results": 0}).sort("completed_at", -1).to_list(20)
     cfg = await config_of(tid)
+    since = (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=40)).strftime("%Y-%m-%d")
+    recent = await db.truck_checks.find({**rig_q(scope, station_id, apparatus_name), "date": {"$gte": since, "$lte": date}}, {"_id": 0, "id": 1, "cadence": 1, "date": 1, "completed_at": 1, "by": 1, "compartment_ids": 1}).to_list(2000)
+    progress = {cad: _coverage(recent, cad, [c["id"] for c in comps if c["cadence"] == cad], date, tid, cfg) for cad in ("shift", "weekly", "monthly")}
+    due = {cad: _due(cad, recent, [c["id"] for c in comps if c["cadence"] == cad], date, tid, cfg) for cad in ("shift", "weekly", "monthly") if any(c["cadence"] == cad for c in comps)}
+    tmpls = await ensure_templates(tid, scope)
+    comp_names = {c["id"]: c["name"] for c in comps}
+    expiring = [{**e, "compartment": comp_names.get(e["compartment_id"])} for e in _expiring(items, date)]
     return {"station_id": station_id, "apparatus_name": apparatus_name, "type": rig_type(apparatus_name), "date": date, "compartments": comps, "open_alerts": open_alerts, "history": history,
-            "config": cfg, "can_check": await can_check(user, station_id, apparatus_name, date), "is_admin": is_admin(user), "psi_bands": list(PSI_BANDS)}
+            "config": cfg, "can_check": await can_check(user, station_id, apparatus_name, date), "is_admin": is_admin(user), "psi_bands": list(PSI_BANDS),
+            "progress": progress, "due": due, "inspections": tmpls, "inspection_defaults": _defaults(tmpls), "expiring": expiring}
 
 
 def _admin(user):
@@ -304,7 +486,8 @@ def _item_fields(body: ItemIn) -> dict:
         except ValueError:
             raise HTTPException(status_code=400, detail="expires_on must be YYYY-MM-DD")
     return {"name": body.name.strip(), "kind": body.kind, "hint": body.hint, "asset_number": (body.asset_number or "").lstrip("# ").strip() or None, "cylinder_asset": (body.cylinder_asset or "").lstrip("# ").strip() or None, "quantity": body.quantity,
-            "min_quantity": body.min_quantity, "unit": body.unit, "expires_on": body.expires_on, "psi_min": body.psi_min}
+            "min_quantity": body.min_quantity, "unit": body.unit, "expires_on": body.expires_on, "psi_min": body.psi_min,
+            "inspection_template_id": body.inspection_template_id or None, "cylinder_template_id": body.cylinder_template_id or None}
 
 
 @router.post("/compartments/{cid}/items")
@@ -340,8 +523,64 @@ async def delete_item(iid: str, user: dict = Depends(get_current_user)):
 
 # ---------- performing a check ----------
 
-def _evaluate(item: dict, res: dict, cfg: dict, date: str) -> dict:
-    """Normalise a result: derive pass/fail for quantity / expiration / scba kinds."""
+def _band_low(band):
+    return {"4500-4300": 4300, "4200-4000": 4000, "<4000": 0}.get(band)
+
+
+def _eval_steps(item: dict, res: dict, steps: Dict[str, dict], cfg: dict, date: str) -> dict:
+    """Step-by-step inspection results → snapshot {step_id: {...}}; any failed step fails the item."""
+    snap, fails, warn = {}, [], None
+    psi_min = int(item.get("psi_min") or cfg.get("scba_psi_min") or 4000)
+    for sid, sr in (res.get("steps") or {}).items():
+        st = steps.get(sid)
+        if not st:
+            continue
+        sr = sr or {}
+        s_status, s_note = sr.get("status"), (sr.get("note") or "").strip()
+        if st["kind"] == "psi" and sr.get("psi_band"):
+            band = sr["psi_band"]
+            if band not in PSI_BANDS:
+                raise HTTPException(status_code=400, detail=f"psi_band must be one of {list(PSI_BANDS)}")
+            if band == "<4000" or _band_low(band) < psi_min:
+                s_status, s_note = "fail", s_note or f"Cylinder at {band} PSI — below department minimum of {psi_min} PSI"
+            else:
+                s_status = s_status or "pass"
+            res["psi_band"] = band
+        elif st["kind"] == "date" and sr.get("date"):
+            try:
+                days = (datetime.strptime(sr["date"], "%Y-%m-%d") - datetime.strptime(date, "%Y-%m-%d")).days
+            except ValueError:
+                raise HTTPException(status_code=400, detail=f"{st['text']}: date must be YYYY-MM-DD")
+            if days < 0:
+                s_status, s_note = "fail", s_note or f"{st['text']} past due ({sr['date']})"
+            else:
+                s_status = s_status or "pass"
+                if days <= 30:
+                    warn = f"{st['text']} due in {days} day{'s' if days != 1 else ''} ({sr['date']})"
+        elif st["kind"] == "number" and sr.get("value") is not None:
+            s_status = s_status or "pass"
+        if s_status not in ("pass", "fail", "na", None):
+            raise HTTPException(status_code=400, detail="step status must be pass|fail|na")
+        if s_status == "fail" and not s_note:
+            raise HTTPException(status_code=400, detail=f"Add a short note for the failed step: {item['name']} › {st['text']}")
+        snap[sid] = {"text": st["text"], "kind": st["kind"], "section": st.get("section"), "status": s_status, "note": s_note, "psi_band": sr.get("psi_band"), "date": sr.get("date"), "value": sr.get("value")}
+        if s_status == "fail":
+            fails.append(snap[sid])
+    if snap:
+        res["steps"] = snap
+        if fails:
+            res["status"] = "fail"
+            res["note"] = (res.get("note") or "").strip() or "; ".join(f"{f['text']} — {f['note']}" for f in fails)
+        elif res.get("status") is None and all(s["status"] in ("pass", "na") for s in snap.values()):
+            res["status"] = "pass"
+        if warn and not res.get("warning"):
+            res["warning"] = warn
+    return res
+
+
+def _evaluate(item: dict, res: dict, cfg: dict, date: str, steps: Optional[Dict[str, dict]] = None) -> dict:
+    """Normalise a result: derive pass/fail for quantity / expiration / scba kinds (+ inspection steps)."""
+    res = _eval_steps(item, dict(res), steps or {}, cfg, date)
     status = res.get("status")
     value = res.get("value")
     note = (res.get("note") or "").strip()
@@ -393,13 +632,15 @@ async def submit_check(station_id: str, apparatus_name: str, body: CheckIn, user
     cfg = await config_of(tid)
     items = {i["id"]: i for i in await db.truck_items.find(rig_q(scope, station_id, apparatus_name), {"_id": 0}).to_list(2000)}
     comps = {c["id"]: c for c in await db.truck_compartments.find(rig_q(scope, station_id, apparatus_name), {"_id": 0}).to_list(200)}
+    tmpls = {t["id"]: t for t in await ensure_templates(tid, scope)}
+    defaults = _defaults(list(tmpls.values()))
     results, failures = {}, []
     readings = {k: v for k, v in body.readings.items() if v is not None}
     for iid, res in body.results.items():
         item = items.get(iid)
         if not item:
             continue
-        r = _evaluate(item, res or {}, cfg, date)
+        r = _evaluate(item, res or {}, cfg, date, _step_map(item, tmpls, defaults))
         if r["status"] == "fail" and not r["note"]:
             raise HTTPException(status_code=400, detail=f"Add a short note for the failed item: {item['name']}")
         comp0 = comps.get(item["compartment_id"]) or {}
@@ -437,6 +678,7 @@ async def submit_check(station_id: str, apparatus_name: str, body: CheckIn, user
         await db.station_log_entries.insert_one(doc)
         log_ids.append(doc["id"])
     doc = {"id": check_id, "tenant_id": tid, "station_id": station_id, "station_number": (station or {}).get("station_number"), "apparatus_name": apparatus_name, "date": date, "shift": get_shift_for_date(date, tid), "cadence": body.cadence,
+           "compartment_ids": sorted({items[iid]["compartment_id"] for iid in results}),
            "readings": readings, "results": results, "pass_count": sum(1 for r in results.values() if r["status"] == "pass"), "fail_count": len(failures),
            "na_count": sum(1 for r in results.values() if r["status"] == "na"), "failures": [{"item_id": i["id"], "item": i["name"], "note": r["note"]} for i, r in failures], "log_entry_ids": log_ids,
            "by": who(user), "by_id": user.get("id"), "completed_at": now_iso()}
@@ -449,7 +691,48 @@ async def get_check(check_id: str, user: dict = Depends(get_current_user)):
     c = await db.truck_checks.find_one(add_tenant_to_query({"id": check_id}, user), {"_id": 0})
     if not c:
         raise HTTPException(status_code=404, detail="Check not found")
-    return await _detail(c, add_tenant_to_query({}, user))
+    return {**(await _detail(c, add_tenant_to_query({}, user))), "can_delete": await _can_delete(user, c)}
+
+
+async def _can_delete(user: dict, c: dict) -> bool:
+    return is_admin(user) or (await officer_access(user))["all_stations"] or (c.get("by_id") and c.get("by_id") == user.get("id"))
+
+
+@router.delete("/rig/checks/{check_id}")
+async def delete_check(check_id: str, user: dict = Depends(get_current_user)):
+    """Remove a mistaken / duplicate check and every Officer Log item it created; the check becomes due again."""
+    scope = add_tenant_to_query({}, user)
+    c = await db.truck_checks.find_one({**scope, "id": check_id}, {"_id": 0})
+    if not c:
+        raise HTTPException(status_code=404, detail="Check not found")
+    if not await _can_delete(user, c):
+        raise HTTPException(status_code=403, detail="Only the member who submitted this check, chiefs or admins can delete it")
+    log_ids = c.get("log_entry_ids") or []
+    removed = (await db.station_log_entries.delete_many({**scope, "id": {"$in": log_ids}})).deleted_count if log_ids else 0
+    await db.truck_checks.delete_one({"id": check_id})
+    return {"deleted": check_id, "log_entries_removed": removed}
+
+
+class FixIn(BaseModel):
+    note: Optional[str] = None
+
+
+@router.post("/alerts/{entry_id}/fix")
+async def mark_fixed(entry_id: str, body: FixIn, user: dict = Depends(get_current_user)):
+    """Anyone allowed to check that rig marks a failed item fixed → closes the Officer Log item."""
+    scope = add_tenant_to_query({}, user)
+    e = await db.station_log_entries.find_one({**scope, "id": entry_id, "source.type": "truck_check"}, {"_id": 0})
+    if not e:
+        raise HTTPException(status_code=404, detail="Open item not found")
+    src = e["source"]
+    tid = get_tenant_id(user)
+    if not await can_check(user, src["station_id"], src["apparatus_name"], await _local_date(tid)):
+        raise HTTPException(status_code=403, detail="You are not assigned to this rig or station today")
+    note = (body.note or "").strip()
+    upd = {"resolved": True, "resolved_at": now_iso(), "resolved_by": who(user), "resolution_note": note or None,
+           "text": e["text"] + f" — FIXED {await _local_hhmm(tid)} by {who(user)}" + (f": {note}" if note else "")}
+    await db.station_log_entries.update_one({"id": entry_id}, {"$set": upd})
+    return {**e, **upd}
 
 
 # ---------- history / records ----------
@@ -466,7 +749,8 @@ async def _detail(c: dict, scope: dict) -> dict:
         g = groups.setdefault(cname, {"compartment": cname, "order": r.get("compartment_order", comp.get("order", 999)), "items": []})
         g["items"].append({"item_id": iid, "name": r.get("item_name") or it.get("name") or "Removed item", "kind": r.get("kind") or it.get("kind"), "unit": r.get("unit") or it.get("unit"),
                            "asset_number": r.get("asset_number") or it.get("asset_number"), "status": r.get("status"), "value": r.get("value"), "psi_band": r.get("psi_band"),
-                           "expires_on": r.get("expires_on"), "note": r.get("note") or "", "warning": r.get("warning"), "order": r.get("item_order", it.get("order", 0))})
+                           "expires_on": r.get("expires_on"), "note": r.get("note") or "", "warning": r.get("warning"), "order": r.get("item_order", it.get("order", 0)),
+                           "steps": [{"id": sid, **s} for sid, s in (r.get("steps") or {}).items()]})
     out = sorted(groups.values(), key=lambda g: g["order"])
     for g in out:
         g["items"].sort(key=lambda i: i["order"])
@@ -506,6 +790,9 @@ async def history(station_id: Optional[str] = None, apparatus_name: Optional[str
     page, page_size = max(1, page), min(max(1, page_size), 200)
     total = await db.truck_checks.count_documents(q)
     checks = await db.truck_checks.find(q, {"_id": 0, "results": 0}).sort([("date", -1), ("completed_at", -1)]).skip((page - 1) * page_size).to_list(page_size)
+    comp_names = {c["id"]: c["name"] for c in await db.truck_compartments.find(scope, {"_id": 0, "id": 1, "name": 1}).to_list(5000)}
+    for c in checks:
+        c["compartments"] = [comp_names.get(x, "Removed") for x in (c.get("compartment_ids") or [])]
     stations = await db.stations.find(scope, {"_id": 0, "id": 1, "station_number": 1, "apparatus": 1}).to_list(500)
     stations.sort(key=lambda s: str(s.get("station_number", "")).zfill(4))
     cfg = await config_of(get_tenant_id(user))
@@ -563,12 +850,19 @@ def _check_story(c: dict, tenant_name: str, user: dict) -> list:
         story.append(_p(g["compartment"].upper(), 9, True))
         rows = [[_p("Item", 8, True), _p("Result", 8, True), _p("Value", 8, True), _p("Note", 8, True)]]
         style = list(GRID)
-        for n, i in enumerate(g["items"], start=1):
+        for i in g["items"]:
+            n = len(rows)
             name = i["name"] + (f" (asset {i['asset_number']})" if i.get("asset_number") else "")
             note = i.get("note") or (i.get("warning") or "")
             rows.append([_p(name), _p(_result_text(i), 8, True, RED if i.get("status") == "fail" else GREEN if i.get("status") == "pass" else GREY), _p(_value_text(i)), _p(note, 8)])
             if i.get("status") == "fail":
                 style.append(("BACKGROUND", (0, n), (-1, n), colors.HexColor("#fee2e2")))
+            for s in i.get("steps") or []:
+                n = len(rows)
+                val = f"{s['psi_band']} PSI" if s.get("psi_band") else s.get("date") or (f"{s['value']:g}" if s.get("value") is not None else "")
+                rows.append([_p(f"↳ {s.get('section') + ' · ' if s.get('section') else ''}{s['text']}", 8, color=GREY), _p(_result_text(s), 7, True, RED if s.get("status") == "fail" else GREEN if s.get("status") == "pass" else GREY), _p(val, 8), _p(s.get("note") or "", 7)])
+                if s.get("status") == "fail":
+                    style.append(("BACKGROUND", (0, n), (-1, n), colors.HexColor("#fee2e2")))
         t = Table(rows, colWidths=[2.9 * inch, 0.7 * inch, 1.1 * inch, 2.8 * inch], repeatRows=1)
         t.setStyle(TableStyle(style))
         story += [t, Spacer(1, 6)]

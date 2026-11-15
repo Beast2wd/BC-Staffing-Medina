@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/dialog';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
-import { ArrowLeft, History, Printer, Loader2, AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, FileText } from 'lucide-react';
+import { ArrowLeft, History, Printer, Loader2, AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, FileText, Trash2, Wrench } from 'lucide-react';
 import { shiftBadgeClass } from '../../utils/shiftSchedule';
 
 const CADENCE = { shift: 'Shift check', weekly: 'Weekly', monthly: 'Monthly', asneeded: 'As-needed' };
@@ -39,10 +39,24 @@ const StatusPill = ({ s }) => {
 
 const valueText = (i) => i.kind === 'scba' ? (i.psi_band ? `${i.psi_band} PSI` : '') : i.kind === 'expiration' ? (i.expires_on || '') : i.value != null ? `${i.value} ${i.unit || ''}`.trim() : '';
 
-export const CheckDetailDialog = ({ api, checkId, onClose }) => {
+export const CheckDetailDialog = ({ api, checkId, onClose, onDeleted }) => {
   const [c, setC] = useState(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (!checkId) return; setC(null); api.get(`/truck-checks/rig/checks/${checkId}`).then(r => setC(r.data)).catch(e => { toast.error(e.response?.data?.detail || 'Could not load check'); onClose(); }); }, [api, checkId, onClose]);
+  const reload = useCallback(() => api.get(`/truck-checks/rig/checks/${checkId}`).then(r => setC(r.data)).catch(e => { toast.error(e.response?.data?.detail || 'Could not load check'); onClose(); }), [api, checkId, onClose]);
+  useEffect(() => { if (!checkId) return; setC(null); reload(); }, [checkId, reload]);
+  const del = async () => {
+    const n = c.log_entries?.length || 0;
+    if (!window.confirm(`Delete this ${CADENCE[c.cadence] || ''} check for ${c.apparatus_name} on ${c.date}?${n ? `\n\n${n} Officer Log item${n > 1 ? 's' : ''} created by it will be removed too.` : ''}\n\nThe check will show as due again.`)) return;
+    setBusy(true);
+    try { await api.delete(`/truck-checks/rig/checks/${c.id}`); toast.success('Check deleted'); onDeleted?.(); onClose(); }
+    catch (e) { toast.error(e.response?.data?.detail || 'Could not delete'); } finally { setBusy(false); }
+  };
+  const fix = async (l) => {
+    const note = window.prompt('Mark fixed — what was done? (optional)');
+    if (note === null) return;
+    try { await api.post(`/truck-checks/alerts/${l.id}/fix`, { note }); toast.success('Marked fixed — Officer Log item closed'); reload(); }
+    catch (e) { toast.error(e.response?.data?.detail || 'Could not mark fixed'); }
+  };
   return (
     <Dialog open={!!checkId} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto" data-testid="check-detail-dialog">
@@ -59,11 +73,18 @@ export const CheckDetailDialog = ({ api, checkId, onClose }) => {
                 <div className="mb-1 font-heading text-xs font-bold uppercase tracking-wider text-muted-foreground">{g.compartment}</div>
                 <ul className="divide-y rounded-lg border">
                   {g.items.map(i => (
-                    <li key={i.item_id} className={`flex flex-wrap items-start gap-2 px-3 py-2 ${i.status === 'fail' ? 'bg-red-500/5' : ''}`}>
-                      <StatusPill s={i.status} />
-                      <span className="flex-1">{i.name}{i.asset_number && <span className="ml-1 text-xs text-muted-foreground">#{i.asset_number}</span>}
-                        {(i.note || i.warning) && <div className={`text-xs ${i.status === 'fail' ? 'text-red-600 dark:text-red-300' : 'text-amber-600'}`}>{i.note || i.warning}</div>}</span>
-                      <span className="text-xs font-medium tabular-nums">{valueText(i)}</span>
+                    <li key={i.item_id} className={`px-3 py-2 ${i.status === 'fail' ? 'bg-red-500/5' : ''}`}>
+                      <div className="flex flex-wrap items-start gap-2">
+                        <StatusPill s={i.status} />
+                        <span className="flex-1">{i.name}{i.asset_number && <span className="ml-1 text-xs text-muted-foreground">#{i.asset_number}</span>}
+                          {(i.note || i.warning) && <div className={`text-xs ${i.status === 'fail' ? 'text-red-600 dark:text-red-300' : 'text-amber-600'}`}>{i.note || i.warning}</div>}</span>
+                        <span className="text-xs font-medium tabular-nums">{valueText(i)}</span>
+                      </div>
+                      {i.steps?.length > 0 && (
+                        <ul className="mt-1.5 ml-2 space-y-0.5 border-l-2 pl-3 text-xs" data-testid={`detail-steps-${i.item_id}`}>
+                          {i.steps.map(s => <li key={s.id} className="flex flex-wrap items-center gap-2"><StatusPill s={s.status} /><span className="flex-1"><span className="text-muted-foreground">{s.section ? `${s.section} · ` : ''}</span>{s.text}{s.note && <span className="ml-1 text-red-600 dark:text-red-300">— {s.note}</span>}</span><span className="font-mono">{s.psi_band ? `${s.psi_band} PSI` : s.date || (s.value ?? '')}</span></li>)}
+                        </ul>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -72,10 +93,11 @@ export const CheckDetailDialog = ({ api, checkId, onClose }) => {
             {c.log_entries?.length > 0 && (
               <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3" data-testid="check-detail-log-items">
                 <div className="mb-1 text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">Officer Log items from this check</div>
-                <ul className="space-y-1 text-xs">{c.log_entries.map(l => <li key={l.id} className="flex gap-2"><span className={`font-bold ${l.resolved ? 'text-emerald-600' : 'text-red-600'}`}>{l.resolved ? 'RESOLVED' : 'OPEN'}</span><span>{l.text}</span></li>)}</ul>
+                <ul className="space-y-1.5 text-xs">{c.log_entries.map(l => <li key={l.id} className="flex flex-wrap items-center gap-2"><span className={`font-bold ${l.resolved ? 'text-emerald-600' : 'text-red-600'}`}>{l.resolved ? 'RESOLVED' : 'OPEN'}</span><span className="flex-1">{l.text}</span>{!l.resolved && <Button size="sm" variant="outline" className="h-6 border-emerald-500/50 px-2 text-[11px] text-emerald-700 dark:text-emerald-300" onClick={() => fix(l)} data-testid={`detail-fix-${l.id}`}><Wrench className="mr-1 h-3 w-3" /> Mark fixed</Button>}</li>)}</ul>
               </div>
             )}
-            <div className="flex justify-end">
+            <div className="flex items-center justify-between gap-2">
+              {c.can_delete ? <Button variant="ghost" className="text-red-600 hover:bg-red-500/10 hover:text-red-700" onClick={del} disabled={busy} data-testid="check-detail-delete"><Trash2 className="mr-2 h-4 w-4" /> Delete check</Button> : <span />}
               <Button onClick={() => openPdf(api, { check_id: c.id }, `truck-check-${c.date}.pdf`, setBusy)} disabled={busy} data-testid="check-detail-pdf">{busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />} Open PDF</Button>
             </div>
           </div>
@@ -92,12 +114,13 @@ export default function TruckCheckHistoryPage() {
   const set = (patch) => { const n = new URLSearchParams(sp); Object.entries({ ...patch, page: patch.page ?? 1 }).forEach(([k, v]) => (v === '' || v === false || v == null) ? n.delete(k) : n.set(k, v === true ? '1' : String(v))); setSp(n); };
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [tick, setTick] = useState(0);
   const checkId = sp.get('check');
   const closeDetail = useCallback(() => { const n = new URLSearchParams(window.location.search); n.delete('check'); setSp(n); }, [setSp]);
   useEffect(() => {
     const params = { ...f, fails_only: f.fails_only || undefined, station_id: f.station_id || undefined, apparatus_name: f.apparatus_name || undefined, cadence: f.cadence || undefined };
     api.get('/truck-checks/history', { params }).then(r => setData(r.data)).catch(e => toast.error(e.response?.data?.detail || 'Could not load history'));
-  }, [sp]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sp, tick]); // eslint-disable-line react-hooks/exhaustive-deps
   const station = data?.stations.find(s => s.id === f.station_id);
   const rigs = station ? station.apparatus || [] : [...new Set((data?.stations || []).flatMap(s => s.apparatus || []))];
   const pages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1;
@@ -141,7 +164,7 @@ export default function TruckCheckHistoryPage() {
                   <tr key={c.id} onClick={() => set({ check: c.id, page: f.page })} className="cursor-pointer transition-colors hover:bg-muted/40" data-testid={`history-row-${c.id}`}>
                     <td className="whitespace-nowrap px-3 py-2.5"><span className="font-medium">{c.date}</span> <span className={`ml-1 rounded px-1 py-0.5 text-[10px] font-semibold ${shiftBadgeClass(c.shift)}`}>{c.shift}</span></td>
                     <td className="px-3 py-2.5">{c.station_number}</td>
-                    <td className="px-3 py-2.5 font-heading font-bold uppercase tracking-wide">{c.apparatus_name}</td>
+                    <td className="px-3 py-2.5"><span className="font-heading font-bold uppercase tracking-wide">{c.apparatus_name}</span>{c.compartments?.length > 0 && <div className="text-[11px] text-muted-foreground">{c.compartments.join(', ')}</div>}</td>
                     <td className="hidden px-3 py-2.5 text-muted-foreground sm:table-cell">{CADENCE[c.cadence] || c.cadence}</td>
                     <td className="hidden px-3 py-2.5 text-muted-foreground md:table-cell">{c.by}</td>
                     <td className="px-3 py-2.5 text-right">{c.fail_count ? <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white"><AlertTriangle className="h-3 w-3" /> {c.fail_count} issue{c.fail_count > 1 ? 's' : ''}</span> : <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600"><CheckCircle2 className="h-4 w-4" /> {c.pass_count} pass</span>}</td>
@@ -157,7 +180,7 @@ export default function TruckCheckHistoryPage() {
           </div>
         )}
       </main>
-      <CheckDetailDialog api={api} checkId={checkId} onClose={closeDetail} />
+      <CheckDetailDialog api={api} checkId={checkId} onClose={closeDetail} onDeleted={() => setTick(t => t + 1)} />
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { Label } from '../ui/label';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { ClipboardCheck, Loader2 } from 'lucide-react';
+import { InspectionTemplatesEditor } from './InspectionTemplatesEditor';
 
 const Choice = ({ value, current, onPick, title, desc, testId }) => (
   <button type="button" onClick={() => onPick(value)} className={`rounded-lg border p-3 text-left text-sm ${current === value ? 'border-red-500 bg-red-500/5' : ''}`} data-testid={testId}>
@@ -56,6 +57,7 @@ export const TruckChecksSettings = () => {
           </div>
           <p className="mt-2 text-[11px] text-muted-foreground">{cfg.retention_years ? `Checks older than ${cfg.retention_years} year${cfg.retention_years > 1 ? 's' : ''} are deleted automatically each night. Officer Log items are never removed.` : 'Nothing is deleted — every completed check stays available in History & reports.'}</p>
         </div>
+        <InspectionTemplatesEditor />
         <p className="text-[11px] text-muted-foreground">{cfg.can_seed ? 'Starter checklists are available to your department — use "Add starter checklists" on the Apparatus Checks page for any rig without one.' : 'Starter checklists are not enabled for your department; build compartments on each rig or ask BC Staffing 360 to enable them.'}</p>
       </CardContent>
     </Card>

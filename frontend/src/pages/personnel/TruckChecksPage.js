@@ -6,7 +6,7 @@ import { Button } from '../../components/ui/button';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
-import { ClipboardCheck, AlertTriangle, CheckCircle2, Clock, ChevronRight, Loader2, Wrench, History } from 'lucide-react';
+import { ClipboardCheck, AlertTriangle, CheckCircle2, Clock, ChevronRight, Loader2, Wrench, History, CalendarClock } from 'lucide-react';
 import { formatDisplayDateWithDay } from '../../utils/dateUtils';
 import { shiftBadgeClass } from '../../utils/shiftSchedule';
 
@@ -14,9 +14,10 @@ export const rigPath = (stationId, name) => `/personnel/truck-checks/${encodeURI
 
 const DueChip = ({ label, d, testId }) => {
   if (!d) return null;
-  const map = { due: 'bg-red-500/15 text-red-600 dark:text-red-300 border-red-500/40', done: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/40', asneeded: 'bg-muted text-muted-foreground' };
+  const map = { due: 'bg-red-500/15 text-red-600 dark:text-red-300 border-red-500/40', partial: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40', done: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/40', asneeded: 'bg-muted text-muted-foreground' };
   const Icon = d.state === 'done' ? CheckCircle2 : Clock;
-  return <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${map[d.state] || map.asneeded}`} data-testid={testId}><Icon className="h-3 w-3" />{label} {d.state === 'done' ? 'done' : 'due'}</span>;
+  const text = d.state === 'done' ? 'done' : d.state === 'partial' ? `${d.done_count}/${d.total}` : 'due';
+  return <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${map[d.state] || map.asneeded}`} data-testid={testId}><Icon className="h-3 w-3" />{label} {text}</span>;
 };
 
 const RigCard = ({ station, rig }) => (
@@ -35,6 +36,7 @@ const RigCard = ({ station, rig }) => (
         <DueChip label="Shift" d={rig.due.shift} testId={`rig-due-shift-${station.station_number}-${rig.apparatus_name.replace(/\s+/g, '-')}`} />
         <DueChip label="Weekly" d={rig.due.weekly} />
         <DueChip label="Monthly" d={rig.due.monthly} />
+        {rig.expiring > 0 && <span className="inline-flex items-center gap-1 rounded-full border border-red-500/40 bg-red-500/10 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-red-600 dark:text-red-400" data-testid={`rig-expiring-${station.station_number}-${rig.apparatus_name.replace(/\s+/g, '-')}`}><CalendarClock className="h-3 w-3" /> {rig.expiring} expiring</span>}
       </>) : <span className="text-xs text-muted-foreground">No checklist yet — tap to set up</span>}
     </div>
     {rig.last_check && <div className="mt-2 text-[11px] text-muted-foreground">Last: {rig.last_check.date} · {rig.last_check.by}{rig.last_check.fail_count ? ` · ${rig.last_check.fail_count} issue${rig.last_check.fail_count > 1 ? 's' : ''}` : ''}</div>}
