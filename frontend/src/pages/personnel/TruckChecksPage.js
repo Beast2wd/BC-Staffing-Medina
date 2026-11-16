@@ -6,9 +6,10 @@ import { Button } from '../../components/ui/button';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
-import { ClipboardCheck, AlertTriangle, CheckCircle2, Clock, ChevronRight, Loader2, Wrench, History, CalendarClock } from 'lucide-react';
+import { ClipboardCheck, AlertTriangle, CheckCircle2, Clock, ChevronRight, Loader2, Wrench, History, CalendarClock, Users } from 'lucide-react';
 import { formatDisplayDateWithDay } from '../../utils/dateUtils';
 import { shiftBadgeClass } from '../../utils/shiftSchedule';
+import { ShiftTabs, ShiftSummary, RecurringStrip } from './truckCheckHeader';
 
 export const rigPath = (stationId, name) => `/personnel/truck-checks/${encodeURIComponent(stationId)}/${encodeURIComponent(name)}`;
 
@@ -39,13 +40,14 @@ const RigCard = ({ station, rig }) => (
         {rig.expiring > 0 && <span className="inline-flex items-center gap-1 rounded-full border border-red-500/40 bg-red-500/10 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-red-600 dark:text-red-400" data-testid={`rig-expiring-${station.station_number}-${rig.apparatus_name.replace(/\s+/g, '-')}`}><CalendarClock className="h-3 w-3" /> {rig.expiring} expiring</span>}
       </>) : <span className="text-xs text-muted-foreground">No checklist yet — tap to set up</span>}
     </div>
+    {rig.contributors?.length > 0 && <div className="mt-2 flex items-center gap-1 text-[11px] text-muted-foreground" data-testid={`rig-contributors-${station.station_number}-${rig.apparatus_name.replace(/\s+/g, '-')}`}><Users className="h-3 w-3" /> Started by <b className="text-foreground">{rig.contributors[0]}</b>{rig.contributors.length > 1 && <> · with {rig.contributors.slice(1).join(', ')}</>}</div>}
     {rig.last_check && <div className="mt-2 text-[11px] text-muted-foreground">Last: {rig.last_check.date} · {rig.last_check.by}{rig.last_check.fail_count ? ` · ${rig.last_check.fail_count} issue${rig.last_check.fail_count > 1 ? 's' : ''}` : ''}</div>}
   </Link>
 );
 
 export default function TruckChecksPage() {
   const { api } = useAuth();
-  const { selectedDate } = useStaffing();
+  const { selectedDate, setSelectedDate } = useStaffing();
   const [data, setData] = useState(null);
   const [seeding, setSeeding] = useState(false);
   const load = () => api.get('/truck-checks/overview', { params: { date: selectedDate } }).then(r => setData(r.data)).catch(e => toast.error(e.response?.data?.detail || 'Could not load apparatus checks'));
@@ -68,12 +70,14 @@ export default function TruckChecksPage() {
             <p className="mt-1 text-sm text-muted-foreground">{formatDisplayDateWithDay(selectedDate)}{data && <> · <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${shiftBadgeClass(data.shift)}`}>{data.shift} Shift</span> · shift checks {data.config.shift_cadence === 'tour' ? 'on Day 1 of each tour' : 'every shift day'}</>}</p>
           </div>
           <div className="flex items-center gap-3 text-sm">
-            <span className="inline-flex items-center gap-1 rounded-full border px-3 py-1" data-testid="truck-checks-due-count"><Clock className="h-4 w-4 text-red-500" /> {dueCount} due</span>
-            <span className="inline-flex items-center gap-1 rounded-full border px-3 py-1" data-testid="truck-checks-alert-count"><Wrench className="h-4 w-4 text-amber-500" /> {totalAlerts} open issue{totalAlerts === 1 ? '' : 's'}</span>
+            <span className="sr-only" data-testid="truck-checks-due-count">{dueCount} due</span><span className="sr-only" data-testid="truck-checks-alert-count">{totalAlerts} open issues</span>
             <Button asChild size="sm" variant="outline"><Link to="/personnel/truck-checks/history" data-testid="truck-checks-history-link"><History className="mr-1 h-4 w-4" /> History &amp; reports</Link></Button>
             {data?.is_admin && unconfigured && data.can_seed && <Button size="sm" variant="outline" onClick={seed} disabled={seeding} data-testid="truck-checks-seed"> {seeding ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}Add starter checklists</Button>}
           </div>
         </div>
+        <ShiftTabs data={data} selectedDate={selectedDate} onPickDate={setSelectedDate} />
+        <ShiftSummary data={data} />
+        <RecurringStrip api={api} data={data} reload={load} />
         {!data && <div className="flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin" /></div>}
         {data?.stations.map(st => (
           <section key={st.id} data-testid={`truck-checks-station-${st.station_number}`}>

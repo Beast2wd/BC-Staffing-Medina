@@ -245,10 +245,11 @@ async def overview(date: Optional[str] = None, user: dict = Depends(get_current_
     stations.sort(key=lambda s: str(s.get("station_number", "")).zfill(4))
     since = (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=40)).strftime("%Y-%m-%d")
     checks = await db.truck_checks.find({**scope, "date": {"$gte": since, "$lte": date}}, {"_id": 0, "id": 1, "station_id": 1, "apparatus_name": 1, "cadence": 1, "date": 1, "completed_at": 1, "by": 1, "fail_count": 1, "compartment_ids": 1}).to_list(5000)
-    comps = await db.truck_compartments.find(scope, {"_id": 0, "id": 1, "station_id": 1, "apparatus_name": 1, "cadence": 1}).to_list(5000)
+    comps = await db.truck_compartments.find(scope, {"_id": 0, "id": 1, "name": 1, "station_id": 1, "apparatus_name": 1, "cadence": 1}).to_list(5000)
     exp_items = await db.truck_items.find({**scope, "kind": "expiration", "expires_on": {"$ne": None}}, {"_id": 0, "id": 1, "name": 1, "kind": 1, "compartment_id": 1, "expires_on": 1, "station_id": 1, "apparatus_name": 1}).to_list(5000)
     alerts = await db.station_log_entries.find({**scope, "category": {"$in": ["equipment", "apparatus"]}, "resolved": False, "source.type": "truck_check"}, {"_id": 0, "source": 1}).to_list(5000)
     out = []
+    recurring: Dict[tuple, dict] = {}
     for st in stations:
         rigs = []
         for name in st.get("apparatus") or []:
@@ -256,12 +257,73 @@ async def overview(date: Optional[str] = None, user: dict = Depends(get_current_
             rig_comps = [c for c in comps if c["station_id"] == st["id"] and c["apparatus_name"] == name]
             cads = {c["cadence"] for c in rig_comps}
             due = {cad: _due(cad, mine, [c["id"] for c in rig_comps if c["cadence"] == cad], date, tid, cfg) for cad in ("shift", "weekly", "monthly") if cad in cads}
-            rigs.append({"apparatus_name": name, "type": rig_type(name), "configured": bool(cads), "due": due,
+            start = _window_start("shift", date, tid, cfg)
+            contributors = []
+            for c in sorted((x for x in mine if x["cadence"] == "shift" and start <= x["date"] <= date), key=lambda x: x["completed_at"]):
+                if c.get("by") and c["by"] not in contributors:
+                    contributors.append(c["by"])
+            for rc in rig_comps:
+                if rc["cadence"] in ("weekly", "monthly"):
+                    key = (rc["name"], rc["cadence"])
+                    r = recurring.setdefault(key, {"name": rc["name"], "cadence": rc["cadence"], "rigs": 0, "done": 0})
+                    r["rigs"] += 1
+                    r["done"] += 1 if rc["id"] in _coverage(mine, rc["cadence"], [rc["id"]], date, tid, cfg) else 0
+            rigs.append({"apparatus_name": name, "type": rig_type(name), "configured": bool(cads), "due": due, "contributors": contributors,
                          "alerts": sum(1 for a in alerts if (a.get("source") or {}).get("station_id") == st["id"] and a["source"].get("apparatus_name") == name),
                          "expiring": len(_expiring([i for i in exp_items if i["station_id"] == st["id"] and i["apparatus_name"] == name], date)),
                          "last_check": max(mine, key=lambda x: x["completed_at"]) if mine else None})
         out.append({"id": st["id"], "station_number": st.get("station_number"), "name": st.get("name"), "rigs": rigs})
-    return {"date": date, "shift": get_shift_for_date(date, tid), "config": cfg, "is_admin": is_admin(user), "can_seed": await feature_on(user, "truck_checks_templates"), "stations": out}
+    from shift_schedule import cached_settings, schedule_of, shifts_in
+    tour = get_tour_info(date, tid)
+    return {"date": date, "shift": get_shift_for_date(date, tid), "shifts": shifts_in(schedule_of(cached_settings(tid))), "tour_day": tour["day"], "tour_length": tour["length"],
+            "config": cfg, "is_admin": is_admin(user), "can_seed": await feature_on(user, "truck_checks_templates"), "stations": out,
+            "recurring": sorted(recurring.values(), key=lambda r: (r["cadence"] != "weekly", r["name"]))}
+
+
+class BulkItemIn(BaseModel):
+    name: str
+    kind: str = "check"
+    hint: Optional[str] = None
+
+
+class BulkCompartmentIn(BaseModel):
+    name: str
+    cadence: str
+    items: List[BulkItemIn] = []
+    all_rigs: bool = False
+    types: List[str] = []
+    rigs: List[Dict[str, str]] = []   # [{station_id, apparatus_name}]
+
+
+@router.post("/bulk-compartment")
+async def bulk_compartment(body: BulkCompartmentIn, user: dict = Depends(get_current_user)):
+    """Admin: add one recurring (weekly / monthly / shift) checklist section to many rigs at once; rigs that already have it are skipped."""
+    _admin(user)
+    if body.cadence not in CADENCES:
+        raise HTTPException(status_code=400, detail=f"cadence must be one of {list(CADENCES)}")
+    if not body.name.strip():
+        raise HTTPException(status_code=400, detail="Name the checklist section")
+    for it in body.items:
+        if it.kind not in KINDS:
+            raise HTTPException(status_code=400, detail=f"kind must be one of {list(KINDS)}")
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    stations = await db.stations.find(scope, {"_id": 0, "id": 1, "apparatus": 1}).to_list(500)
+    picked = {(r["station_id"], r["apparatus_name"]) for r in body.rigs}
+    targets = [(s["id"], a) for s in stations for a in (s.get("apparatus") or []) if body.all_rigs or rig_type(a) in body.types or (s["id"], a) in picked]
+    created, skipped = [], 0
+    for sid, name in targets:
+        if await db.truck_compartments.find_one({**rig_q(scope, sid, name), "name": body.name.strip(), "cadence": body.cadence}, {"_id": 1}):
+            skipped += 1
+            continue
+        n = await db.truck_compartments.count_documents(rig_q(scope, sid, name))
+        cid = str(uuid.uuid4())
+        await db.truck_compartments.insert_one({"id": cid, "tenant_id": tid, "station_id": sid, "apparatus_name": name, "name": body.name.strip(), "cadence": body.cadence, "order": n})
+        for k, it in enumerate(i for i in body.items if i.name.strip()):
+            await db.truck_items.insert_one({"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": sid, "apparatus_name": name, "compartment_id": cid, "name": it.name.strip(), "kind": it.kind, "hint": (it.hint or "").strip() or None,
+                                             "asset_number": None, "cylinder_asset": None, "quantity": None, "min_quantity": None, "unit": None, "expires_on": None, "psi_min": None,
+                                             "inspection_template_id": None, "cylinder_template_id": None, "order": k})
+        created.append(name)
+    return {"created": created, "skipped": skipped}
 
 
 async def _local_date(tid) -> str:
