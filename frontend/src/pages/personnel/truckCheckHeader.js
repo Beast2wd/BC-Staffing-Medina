@@ -7,18 +7,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/dialog';
 import { toast } from 'sonner';
 import { shiftForDate, shiftColor, tourInfo } from '../../utils/shiftSchedule';
+import { useTimezone } from '../../context/TimezoneContext';
 import { CheckCircle2, Clock, Wrench, CalendarClock, Loader2, Plus, Repeat, Users } from 'lucide-react';
 
-const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
-const today = () => new Date().toISOString().slice(0, 10);
+// timezone-safe day arithmetic on YYYY-MM-DD strings (UTC noon avoids DST / offset drift)
+const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
-// most recent duty day (today or earlier) for a shift letter
-export const lastDutyDay = (shift, from = today()) => {
+// most recent duty day (on or before `from`) for a shift letter
+export const lastDutyDay = (shift, from) => {
   for (let i = 0; i < 40; i++) { const d = addDays(from, -i); if (shiftForDate(d) === shift) return d; }
   return from;
 };
 
 export const ShiftTabs = ({ data, selectedDate, onPickDate }) => {
+  const { getTodayDate } = useTimezone();
+  const today = () => getTodayDate();   // tenant-local date, same as the Daily Worksheet
   const shifts = data?.shifts || [];
   const info = tourInfo(selectedDate);
   return (

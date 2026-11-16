@@ -1,0 +1,34 @@
+{
+  "summary": "Frontend E2E of Apparatus Checks overview header (iter113 features) as admin 100001 on desktop 1920x1080 + mobile 390. ALL requested flows PASS: shift tabs A/B/C render with active tab coloured (A red/B green/C blue) + 'Day 2/2' badge matching subtitle shift badge; tapping B -> 2026-11-12 (B Day 2/2), C -> 2026-11-14, A -> 2026-11-16 (today), 'Today' button appears/disappears correctly and returns to today; direct date-picker change (11-13 -> C Day 1/2, 11-20) reloads overview (verified /api/truck-checks/overview?date=... requests). Summary counts match rig cards (0 done / 0 in progress / 13 due / 0 issues / 1 expiring = 13 SHIFT DUE chips + Medic 10 '1 expiring'). Recurring strip shows 'WEEKLY Hand Tools & Equipment 0/6 rigs' + admin button; bulk dialog (Monthly, 2 items incl '| number', By rig type -> engine) -> toast 'Added to 5 rigs', strip shows 'MONTHLY TEST Monthly ladder inspection 0/5 rigs', Engine 11/14 cards gain MONTHLY DUE; Engine 11 Monthly tab shows the section with 'Rungs & beams' (pass/fail) and 'Pump hours' as input[type=number]; re-run -> 'Added to 0 rigs · 5 already had it'. Contributors: Engine 14 Cab & Readings 1 item pass + Save compartment -> card 'SHIFT 1/6' + 'Started by Chief Admin User', summary '1 in progress / 12 due' + 'Checked by Chief Admin User'; switching to B tab hides contributors (correct, window-scoped). Deleted via History -> row -> check-detail-delete (confirm) -> 'Check deleted', card back to SHIFT DUE, summary 13 due. CLEANUP done via UI: TEST compartment deleted from Engine 11/14/15/20/60 (comp-delete-*), strip no longer lists it; DB verified truck_checks=0, TEST compartments=0, no orphan items. One real code bug found in date math (timezone) - see below.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "truckCheckHeader.js today()/addDays()", "issue": "today() = new Date().toISOString().slice(0,10) is the UTC date, not the tenant/browser local date (StaffingContext uses getDateInTimezone(tenant tz) and backend uses tenant tz America/Chicago). For US users after ~6-7pm local the UTC date is tomorrow: the 'Today' button shows while already on today and clicking it jumps to TOMORROW (next shift); tab taps compute lastDutyDay from tomorrow and can select a future date. addDays() builds a LOCAL midnight Date then calls toISOString(): in any browser east of UTC addDays('2026-11-16',0) returns '2026-11-15' (reproduced with node TZ=Europe/Berlin / Asia/Kolkata), so lastDutyDay is off by one day and tab taps land on the wrong shift. Fix: use getDateInTimezone(tenant tz) (same helper as StaffingContext) for today, and do date math in UTC (new Date(iso+'T00:00:00Z'), setUTCDate/getUTCDate) or with the existing dayNum helpers in utils/shiftSchedule.", "selector": "[data-testid=shift-today], [data-testid^=shift-tab-]", "priority": "MEDIUM"},
+      {"component": "Check detail delete confirm", "issue": "window.confirm text reads 'Delete this Shift check check for Engine 14 on 2026-11-16?' - duplicated word 'check'", "selector": "[data-testid=check-detail-delete]", "priority": "LOW"},
+      {"component": "BulkCheckDialog", "issue": "When every target already has the section the result is a green success toast 'Added to 0 rigs · 5 already had it'; consider toast.info/warning and wording like 'All 5 rigs already have this section'", "selector": "[data-testid=bulk-save]", "priority": "LOW"},
+      {"component": "Rig page header", "issue": "'1 compartments to check' - pluralisation", "selector": "rig page compartments counter", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Apparatus Checks header", "issues": ["shift-date-picker is a native <input type=date> (browser default picker) instead of the shadcn Calendar/Popover used per design guidelines", "Tapping a shift tab lands on that shift's most recent day (Day 2/2) while shift checks are configured 'on Day 1 of each tour' - functionally correct per spec but officers reviewing a past tour may expect Day 1; consider jumping to Day 1 of the most recent tour when shift_cadence == 'tour'"]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Fix timezone date math in truckCheckHeader.js: today() must use tenant tz (getDateInTimezone) not UTC toISOString; addDays must not mix local-midnight Date with toISOString (use UTC math) - otherwise Today button/shift tabs pick wrong dates in evenings (US) or always (east-of-UTC browsers)",
+    "Fix duplicated 'check check' in delete-check confirm text",
+    "Optional: non-success toast when bulk add created 0 rigs; pluralise '1 compartments'; consider shadcn date picker"
+  ],
+  "critical_code_review_comments": [
+    "truckCheckHeader.js L12-13: UTC/local mixing in today()/addDays() (see ui_bugs) - only correct for US browsers before ~6pm local",
+    "ShiftTabs: when selectedDate is in the future, tapping a tab uses selectedDate as anchor so lastDutyDay may still return a future date (e.g. 11-20 -> B gives 11-18); label 'most recent duty day' is then misleading - acceptable but document",
+    "overview(): _coverage is recomputed per recurring compartment inside nested loops (O(rigs*comps*checks)); fine at 13 rigs but could be cached per rig/cadence",
+    "bulk_compartment: sequential insert_one per item/rig - could use insert_many; no max length on name/items list"
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (not requested)", "frontend": "100% of requested flows passed; 1 medium timezone code bug found by review + repro"},
+  "seed_data_creation": "Created and then deleted via UI: 'TEST Monthly ladder inspection' (monthly) compartment on Engine 11/14/15/20/60 and one Engine 14 shift check (Cab & Readings). DB verified clean: truck_checks=0, compartments named TEST*=0.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Preview date 2026-11-16 = A shift Day 2/2 (48/96: A 15-16, C 13-14, B 11-12). 13 rigs; engines = Engine 11 (sta-11), 14, 15, 20, 60. Rig page: cadence-monthly tab, comp-submit-<cid> = 'Save compartment (n)', rig-edit-toggle -> comp-delete-<cid> (window.confirm). History: history-row-<id> -> check-detail-dialog -> check-detail-delete (confirm). Contributor name displays as 'Chief Admin User'. Find a compartment's delete button by walking up from comp-delete-* while the ancestor contains only one comp-delete-*."
+}
