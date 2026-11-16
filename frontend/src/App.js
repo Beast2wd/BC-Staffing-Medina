@@ -27,6 +27,7 @@ import StationLogPage from "./pages/officer/StationLogPage";
 import TruckChecksPage from "./pages/personnel/TruckChecksPage";
 import TruckCheckRigPage from "./pages/personnel/TruckCheckRigPage";
 import TruckCheckHistoryPage from "./pages/personnel/TruckCheckHistoryPage";
+import TruckCheckShiftReportPage from "./pages/personnel/TruckCheckShiftReportPage";
 import { StationDisplaysPage } from "./pages/battalion-chief/StationDisplaysPage";
 import StationDisplayPage from "./pages/StationDisplayPage";
 import { LeaveHubPage } from "./pages/battalion-chief/LeaveHubPage";
@@ -201,6 +202,9 @@ const AppContent = () => {
           } />
           <Route path="/personnel/truck-checks" element={
             <ProtectedRoute><TruckChecksPage /></ProtectedRoute>
+          } />
+          <Route path="/personnel/truck-checks/report" element={
+            <ProtectedRoute><TruckCheckShiftReportPage /></ProtectedRoute>
           } />
           <Route path="/personnel/truck-checks/history" element={
             <ProtectedRoute><TruckCheckHistoryPage /></ProtectedRoute>

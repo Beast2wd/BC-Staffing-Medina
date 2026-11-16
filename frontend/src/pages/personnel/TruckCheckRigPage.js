@@ -159,7 +159,8 @@ export default function TruckCheckRigPage() {
       setDone(r.data);
       setResults(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => !subset[id])));
       load();
-      toast.success(r.data.fail_count ? `Saved — ${r.data.fail_count} issue${r.data.fail_count > 1 ? 's' : ''} sent to the Officer Log` : 'Saved — all good');
+      const a = r.data.alert;
+      toast.success(r.data.fail_count ? `Saved — ${r.data.fail_count} issue${r.data.fail_count > 1 ? 's' : ''} sent to the Officer Log${a?.recipients?.length ? ` · alert sent to ${a.recipients.length} ${a.recipients.length === 1 ? 'person' : 'people'}` : ''}` : 'Saved — all good');
     } catch (e) { toast.error(e.response?.data?.detail || 'Could not save the check'); } finally { setSubmitting(null); }
   };
   const addComp = async () => { if (!newComp.trim()) return; try { await api.post('/truck-checks/rig/compartments', { name: newComp, cadence: 'shift' }, { params: { station_id: stationId, apparatus_name: apparatusName } }); setNewComp(''); load(); } catch (e) { toast.error(e.response?.data?.detail || 'Could not add compartment'); } };
@@ -207,7 +208,7 @@ export default function TruckCheckRigPage() {
                     <Button size="icon" variant="ghost" className="h-7 w-7 text-red-500" onClick={() => delItem(i.id)} data-testid={`delete-item-btn-${i.id}`}><Trash2 className="h-3.5 w-3.5" /></Button>
                   </div>
                 )
-              ) : <ItemRow key={i.id} item={i} res={results[i.id]} onChange={(r) => setResults(prev => ({ ...prev, [i.id]: r }))} psiBands={rig.psi_bands} rig={rig} />)}
+              ) : <ItemRow key={i.id} item={i} res={results[i.id]} onChange={(r) => setResults(prev => ({ ...prev, [i.id]: r }))} psiBands={rig.psi_bands} rig={rig} api={api} />)}
               {editing && (itemEditor?.cid === c.id && !itemEditor.item ? <div className="p-3"><ItemEditor cid={c.id} {...editorProps} /></div>
                 : <button type="button" onClick={() => setItemEditor({ cid: c.id })} className="flex w-full items-center gap-2 px-3 py-2 text-sm text-muted-foreground hover:bg-muted" data-testid={`add-item-${c.id}`}><Plus className="h-4 w-4" /> Add item / equipment</button>)}
             </CardContent>

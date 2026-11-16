@@ -8,8 +8,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/dialog';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
-import { ArrowLeft, History, Printer, Loader2, AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, FileText, Trash2, Wrench } from 'lucide-react';
+import { ArrowLeft, History, Printer, Loader2, AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, FileText, Trash2, Wrench, BarChart3 } from 'lucide-react';
 import { shiftBadgeClass } from '../../utils/shiftSchedule';
+import { AuthImage } from '../../components/AuthImage';
 
 const CADENCE = { shift: 'Shift check', weekly: 'Weekly', monthly: 'Monthly', asneeded: 'As-needed' };
 const ALL = '__all__';
@@ -17,11 +18,11 @@ const fmtDate = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-US',
 const isoDaysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
 
 // Open a PDF in a new tab; the tab is opened synchronously so Safari/iPad does not block it
-export const openPdf = async (api, params, fallbackName, setBusy) => {
+export const openPdf = async (api, params, fallbackName, setBusy, path = '/truck-checks/pdf') => {
   const win = window.open('', '_blank');
   setBusy?.(true);
   try {
-    const r = await api.get('/truck-checks/pdf', { params, responseType: 'blob' });
+    const r = await api.get(path, { params, responseType: 'blob' });
     const url = URL.createObjectURL(new Blob([r.data], { type: 'application/pdf' }));
     if (win && !win.closed) win.location.href = url;
     else { const a = document.createElement('a'); a.href = url; a.download = fallbackName; a.click(); }
@@ -80,6 +81,7 @@ export const CheckDetailDialog = ({ api, checkId, onClose, onDeleted }) => {
                           {(i.note || i.warning) && <div className={`text-xs ${i.status === 'fail' ? 'text-red-600 dark:text-red-300' : 'text-amber-600'}`}>{i.note || i.warning}</div>}</span>
                         <span className="text-xs font-medium tabular-nums">{valueText(i)}</span>
                       </div>
+                      {i.photo_ids?.length > 0 && <div className="mt-1.5 flex gap-2" data-testid={`detail-photos-${i.item_id}`}>{i.photo_ids.map(pid => <AuthImage key={pid} src={`/truck-checks/photos/${pid}`} className="h-20 w-20 rounded-md border" testId={`detail-photo-${pid}`} />)}</div>}
                       {i.steps?.length > 0 && (
                         <ul className="mt-1.5 ml-2 space-y-0.5 border-l-2 pl-3 text-xs" data-testid={`detail-steps-${i.item_id}`}>
                           {i.steps.map(s => <li key={s.id} className="flex flex-wrap items-center gap-2"><StatusPill s={s.status} /><span className="flex-1"><span className="text-muted-foreground">{s.section ? `${s.section} · ` : ''}</span>{s.text}{s.note && <span className="ml-1 text-red-600 dark:text-red-300">— {s.note}</span>}</span><span className="font-mono">{s.psi_band ? `${s.psi_band} PSI` : s.date || (s.value ?? '')}</span></li>)}
@@ -135,7 +137,10 @@ export default function TruckCheckHistoryPage() {
             <h1 className="flex items-center gap-2 font-heading text-3xl font-bold uppercase tracking-wider"><History className="h-7 w-7 text-red-500" /> Check History</h1>
             <p className="mt-1 text-sm text-muted-foreground">{data ? `${data.total} completed check${data.total === 1 ? '' : 's'}` : 'Loading…'}{data?.retention_years ? ` · records kept ${data.retention_years} year${data.retention_years > 1 ? 's' : ''}` : data ? ' · records kept forever' : ''}</p>
           </div>
+          <div className="flex gap-2">
+          <Button asChild variant="outline"><Link to="/personnel/truck-checks/report" data-testid="history-shift-report"><BarChart3 className="mr-2 h-4 w-4" /> Shift comparison</Link></Button>
           <Button onClick={() => openPdf(api, pdfParams, `truck-checks-${f.start}_${f.end}.pdf`, setBusy)} disabled={busy || !data} data-testid="history-report-pdf">{busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />} Report PDF</Button>
+          </div>
         </div>
 
         <div className="grid gap-3 rounded-xl border bg-card p-3 sm:grid-cols-3 lg:grid-cols-6" data-testid="history-filters">

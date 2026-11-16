@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
 import { BookOpen, Check, ChevronLeft, ChevronRight, Loader2, Pencil, Plus, Printer, Trash2, Undo2, Wrench, X } from 'lucide-react';
+import { AuthImage } from '../../components/AuthImage';
 import { formatDisplayDateWithDay } from '../../utils/dateUtils';
 import { shiftBadgeClass } from '../../utils/shiftSchedule';
 
@@ -61,6 +62,7 @@ const JournalRow = ({ e, canWrite, onSave, onDelete, onResolve }) => {
       <td className="px-2 py-2" onClick={() => canWrite && !editing && setEditing(true)}>
         {editing ? <Textarea autoFocus value={text} onChange={(ev) => setText(ev.target.value)} rows={2} className="text-sm" data-testid={`log-entry-text-${e.id}`} />
           : <p className={`whitespace-pre-wrap text-sm leading-snug ${canWrite ? 'cursor-text' : ''}`} data-testid={`log-entry-body-${e.id}`}>{e.text}</p>}
+        {e.photos?.length > 0 && <div className="mt-1.5 flex gap-2" data-testid={`log-entry-photos-${e.id}`}>{e.photos.map(pid => <AuthImage key={pid} src={`/truck-checks/photos/${pid}`} className="h-16 w-16 rounded-md border" testId={`log-photo-${pid}`} />)}</div>}
       </td>
       <td className="w-36 px-2 py-2 text-[11px] text-muted-foreground">{e.author}{e.edited_by ? <><br />edited by {e.edited_by}</> : null}</td>
       {canWrite && (

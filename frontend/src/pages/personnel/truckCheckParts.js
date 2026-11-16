@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Input } from '../../components/ui/input';
-import { Check, X, Minus, ChevronDown, ChevronUp, ListChecks } from 'lucide-react';
+import { toast } from 'sonner';
+import { Check, X, Minus, ChevronDown, ChevronUp, ListChecks, Camera, Loader2, Trash2 } from 'lucide-react';
+import { AuthImage } from '../../components/AuthImage';
 
 export const CADENCES = [{ k: 'shift', l: 'Shift check' }, { k: 'weekly', l: 'Weekly' }, { k: 'monthly', l: 'Monthly' }, { k: 'asneeded', l: 'As-needed (everything)' }];
 export const KINDS = [{ k: 'check', l: 'Pass / Fail' }, { k: 'number', l: 'Reading (number)' }, { k: 'quantity', l: 'Quantity with minimum' }, { k: 'expiration', l: 'Expiration date' }, { k: 'scba', l: 'SCBA pack + cylinder (PSI)' }];
@@ -75,8 +77,35 @@ const StepsPanel = ({ item, steps, res, onChange, psiBands }) => {
   );
 };
 
+// Snap / attach up to 3 photos of damaged gear on a failed item; they ride along to the Officer Log + alert + PDF
+export const FailurePhotos = ({ api, item, res, onChange }) => {
+  const ref = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const ids = res?.photo_ids || [];
+  const pick = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBusy(true);
+    try {
+      const fd = new FormData(); fd.append('file', file);
+      const r = await api.post('/truck-checks/photos', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      onChange({ ...(res || {}), photo_ids: [...ids, r.data.id] });
+    } catch (err) { toast.error(err.response?.data?.detail || 'Could not upload the photo'); } finally { setBusy(false); }
+  };
+  return (
+    <div className="flex w-full flex-wrap items-center gap-2" data-testid={`photos-${item.id}`}>
+      {ids.map(id => <span key={id} className="relative"><AuthImage src={`/truck-checks/photos/${id}`} className="h-16 w-16 rounded-md border" testId={`photo-thumb-${id}`} /><button type="button" onClick={() => onChange({ ...res, photo_ids: ids.filter(x => x !== id) })} className="absolute -right-1.5 -top-1.5 rounded-full bg-red-600 p-0.5 text-white" aria-label="Remove photo" data-testid={`photo-remove-${id}`}><Trash2 className="h-3 w-3" /></button></span>)}
+      {ids.length < 3 && <>
+        <input ref={ref} type="file" accept="image/*" capture="environment" className="hidden" onChange={pick} data-testid={`photo-input-${item.id}`} />
+        <button type="button" onClick={() => ref.current?.click()} disabled={busy} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-dashed border-red-500/60 px-3 text-xs font-medium text-red-600 hover:bg-red-500/5 dark:text-red-300" data-testid={`photo-add-${item.id}`}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />} {ids.length ? 'Add another photo' : 'Add photo of damage'}</button>
+      </>}
+    </div>
+  );
+};
+
 // One checklist item while performing a check
-export const ItemRow = ({ item, res, onChange, psiBands, rig }) => {
+export const ItemRow = ({ item, res, onChange, psiBands, rig, api }) => {
   const set = (patch) => onChange({ ...(res || {}), ...patch });
   const failed = res?.status === 'fail';
   const steps = stepsFor(item, rig);
@@ -106,6 +135,7 @@ export const ItemRow = ({ item, res, onChange, psiBands, rig }) => {
         {failed && steps.length === 0 && !(item.kind === 'scba' && res?.psi_band) && !(item.kind === 'quantity' && res?.value != null) && <Input placeholder="What's wrong? (required — goes to the Officer Log)" value={res?.note ?? ''} onChange={(e) => set({ note: e.target.value })} className="h-10 w-full border-red-500/50 sm:w-80" data-testid={`note-${item.id}`} />}
       </div>
       {open && steps.length > 0 && <div className="mt-2"><StepsPanel item={item} steps={steps} res={res} onChange={onChange} psiBands={psiBands} /></div>}
+      {failed && api && <div className="mt-2"><FailurePhotos api={api} item={item} res={res} onChange={onChange} /></div>}
     </div>
   );
 };

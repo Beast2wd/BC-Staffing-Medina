@@ -4,19 +4,21 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
-from reportlab.platypus import PageBreak, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Image as RLImage, PageBreak, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from auth import get_current_user, get_shift_for_date
 from database import db
 from features import feature_gate, feature_on
 from models import UserRole
+from routes.platform_routes import get_object, put_object
 from routes.station_log_routes import officer_access, who, now_iso, _local_hhmm, _p
+from services.alerts import dispatch_alert, equipment_roster, roster_recipients
 from shift_schedule import get_tour_info
 from tenant_utils import add_tenant_to_query, get_tenant_id
 
@@ -734,18 +736,127 @@ async def submit_check(station_id: str, apparatus_name: str, body: CheckIn, user
         comp = comps.get(item["compartment_id"]) or {}
         vehicle = rig_type(apparatus_name) and comp.get("name", "").lower().startswith(("cab", "fluids", "exterior", "pump", "aerial"))
         text = f"{apparatus_name} — {comp.get('name', '')}: {item['name']}" + (f" (asset {item['asset_number']})" if item.get("asset_number") else "") + f" — {r['note']}"
+        photos = [p for p in (r.get("photo_ids") or []) if isinstance(p, str)][:PHOTO_LIMIT]
         doc = {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": station_id, "date": date, "shift": get_shift_for_date(date, tid), "time": hhmm, "category": "apparatus" if vehicle else "equipment", "text": text,
-               "author_id": user.get("id"), "author": who(user), "created_at": now_iso(), "updated_at": None, "edited_by": None, "resolved": False, "resolved_at": None, "resolved_by": None,
+               "author_id": user.get("id"), "author": who(user), "created_at": now_iso(), "updated_at": None, "edited_by": None, "resolved": False, "resolved_at": None, "resolved_by": None, "photos": photos,
                "source": {"type": "truck_check", "check_id": check_id, "station_id": station_id, "apparatus_name": apparatus_name, "item_id": item["id"], "item_name": item["name"]}}
         await db.station_log_entries.insert_one(doc)
         log_ids.append(doc["id"])
+        if photos:
+            await db.truck_check_photos.update_many({**scope, "id": {"$in": photos}}, {"$set": {"check_id": check_id, "log_entry_id": doc["id"], "item_id": item["id"]}})
     doc = {"id": check_id, "tenant_id": tid, "station_id": station_id, "station_number": (station or {}).get("station_number"), "apparatus_name": apparatus_name, "date": date, "shift": get_shift_for_date(date, tid), "cadence": body.cadence,
            "compartment_ids": sorted({items[iid]["compartment_id"] for iid in results}),
            "readings": readings, "results": results, "pass_count": sum(1 for r in results.values() if r["status"] == "pass"), "fail_count": len(failures),
-           "na_count": sum(1 for r in results.values() if r["status"] == "na"), "failures": [{"item_id": i["id"], "item": i["name"], "note": r["note"]} for i, r in failures], "log_entry_ids": log_ids,
+           "na_count": sum(1 for r in results.values() if r["status"] == "na"), "failures": [{"item_id": i["id"], "item": i["name"], "note": r["note"], "photo_ids": (r.get("photo_ids") or [])[:PHOTO_LIMIT]} for i, r in failures], "log_entry_ids": log_ids,
            "by": who(user), "by_id": user.get("id"), "completed_at": now_iso()}
     await db.truck_checks.insert_one(dict(doc))
+    if failures:
+        doc["alert"] = await _alert_failures(tid, user, station, station_id, apparatus_name, doc)
     return doc
+
+
+async def _alert_failures(tid, user, station, station_id, apparatus_name, check: dict) -> dict:
+    """Pre-programmed equipment alert roster → in-app now, email/SMS queued for the provider."""
+    roster = await equipment_roster(tid)
+    recipients = await roster_recipients(tid, station_id, exclude_user_id=user.get("id"))
+    n = check["fail_count"]
+    photos = sum(len(f.get("photo_ids") or []) for f in check["failures"])
+    lines = [f"• {f['item']} — {f['note']}" for f in check["failures"][:8]]
+    if n > 8:
+        lines.append(f"…and {n - 8} more")
+    msg = f"Station {(station or {}).get('station_number', '')} · {apparatus_name} · {check['date']} {check['shift']} Shift · reported by {check['by']}" + (f" · {photos} photo{'s' if photos != 1 else ''}" if photos else "") + "\n" + "\n".join(lines)
+    return await dispatch_alert(tid, kind="equipment_alert", title=f"Equipment issue on {apparatus_name}: {n} item{'s' if n != 1 else ''} failed", message=msg, recipients=recipients, channels=roster["channels"],
+                                link=f"/personnel/truck-checks/history?check={check['id']}&start={check['date'][:4]}-01-01", link_label="Open check record", metadata={"check_id": check["id"], "apparatus_name": apparatus_name, "station_id": station_id})
+
+
+# ---------- failure photos (Emergent Object Storage) ----------
+
+PHOTO_LIMIT = 3
+PHOTO_MAX = 8 * 1024 * 1024
+PHOTO_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "image/heif": "heif"}
+
+
+@router.post("/photos")
+async def upload_photo(file: UploadFile = File(...), user: dict = Depends(get_current_user)):
+    """Crew snaps a photo of damaged gear while failing an item; returns {id} to attach to the result (photo_ids)."""
+    ctype = (file.content_type or "").lower()
+    if ctype not in PHOTO_TYPES:
+        raise HTTPException(status_code=400, detail="Upload a photo (JPG, PNG, HEIC, WebP)")
+    data = await file.read()
+    if len(data) > PHOTO_MAX:
+        raise HTTPException(status_code=400, detail="Photo too large — 8 MB max")
+    tid = get_tenant_id(user)
+    pid = str(uuid.uuid4())
+    path = f"bc-staffing/truck-checks/{tid or 'default'}/{pid}.{PHOTO_TYPES[ctype]}"
+    try:
+        put_object(path, data, ctype)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Could not store the photo: {e}")
+    doc = {"id": pid, "tenant_id": tid, "storage_path": path, "content_type": ctype, "size": len(data), "uploaded_by": who(user), "uploaded_by_id": user.get("id"), "uploaded_at": now_iso(), "check_id": None, "log_entry_id": None, "item_id": None}
+    await db.truck_check_photos.insert_one(dict(doc))
+    return {"id": pid, "size": len(data), "content_type": ctype}
+
+
+@router.get("/photos/{photo_id}")
+async def get_photo(photo_id: str, user: dict = Depends(get_current_user)):
+    p = await db.truck_check_photos.find_one(add_tenant_to_query({"id": photo_id}, user), {"_id": 0})
+    if not p:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    try:
+        data, ctype = get_object(p["storage_path"])
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Could not load the photo: {e}")
+    return Response(content=data, media_type=ctype or p["content_type"], headers={"Cache-Control": "private, max-age=86400"})
+
+
+# ---------- equipment alert roster (admin) ----------
+
+class RosterIn(BaseModel):
+    roles: Optional[List[str]] = None
+    station_officers: Optional[bool] = None
+    user_ids: Optional[List[str]] = None
+    channels: Optional[Dict[str, bool]] = None
+
+
+@router.get("/alert-roster")
+async def get_alert_roster(user: dict = Depends(get_current_user)):
+    _admin(user)
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    roster = await equipment_roster(tid)
+    people = await db.users.find({**scope, "is_active": True}, {"_id": 0, "id": 1, "name": 1, "role": 1, "station_id": 1, "email": 1, "phone_number": 1}).sort("name", 1).to_list(1000)
+    preview = await roster_recipients(tid, None)
+    return {"roster": roster, "people": people, "preview_count": len(preview), "preview": [p["name"] for p in preview][:30]}
+
+
+@router.put("/alert-roster")
+async def set_alert_roster(body: RosterIn, user: dict = Depends(get_current_user)):
+    _admin(user)
+    tid = get_tenant_id(user)
+    cur = await equipment_roster(tid)
+    if body.roles is not None:
+        bad = [r for r in body.roles if r not in (UserRole.ADMIN, UserRole.BATTALION_CHIEF, UserRole.CAPTAIN, UserRole.LIEUTENANT, UserRole.FIREFIGHTER)]
+        if bad:
+            raise HTTPException(status_code=400, detail=f"Unknown role(s): {bad}")
+        cur["roles"] = body.roles
+    if body.station_officers is not None:
+        cur["station_officers"] = bool(body.station_officers)
+    if body.user_ids is not None:
+        cur["user_ids"] = body.user_ids
+    if body.channels is not None:
+        cur["channels"] = {k: bool(body.channels.get(k, cur["channels"].get(k, False))) for k in ("inapp", "email", "sms")}
+    await db.tenants.update_one({"id": tid}, {"$set": {"settings.truck_checks.alert_roster": cur}})
+    preview = await roster_recipients(tid, None)
+    return {"roster": cur, "preview_count": len(preview), "preview": [p["name"] for p in preview][:30]}
+
+
+@router.get("/alert-outbox")
+async def alert_outbox(user: dict = Depends(get_current_user)):
+    """Admin: what is waiting for the email / SMS provider."""
+    _admin(user)
+    scope = add_tenant_to_query({}, user)
+    rows = await db.alert_outbox.find({**scope, "kind": "equipment_alert"}, {"_id": 0, "body": 0}).sort("created_at", -1).to_list(100)
+    counts = {ch: await db.alert_outbox.count_documents({**scope, "channel": ch, "status": "queued"}) for ch in ("email", "sms")}
+    return {"queued": counts, "recent": rows}
 
 
 @router.get("/rig/checks/{check_id}")
@@ -771,6 +882,7 @@ async def delete_check(check_id: str, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Only the member who submitted this check, chiefs or admins can delete it")
     log_ids = c.get("log_entry_ids") or []
     removed = (await db.station_log_entries.delete_many({**scope, "id": {"$in": log_ids}})).deleted_count if log_ids else 0
+    await db.truck_check_photos.delete_many({**scope, "check_id": check_id})
     await db.truck_checks.delete_one({"id": check_id})
     return {"deleted": check_id, "log_entries_removed": removed}
 
@@ -812,6 +924,7 @@ async def _detail(c: dict, scope: dict) -> dict:
         g["items"].append({"item_id": iid, "name": r.get("item_name") or it.get("name") or "Removed item", "kind": r.get("kind") or it.get("kind"), "unit": r.get("unit") or it.get("unit"),
                            "asset_number": r.get("asset_number") or it.get("asset_number"), "status": r.get("status"), "value": r.get("value"), "psi_band": r.get("psi_band"),
                            "expires_on": r.get("expires_on"), "note": r.get("note") or "", "warning": r.get("warning"), "order": r.get("item_order", it.get("order", 0)),
+                           "photo_ids": (r.get("photo_ids") or [])[:PHOTO_LIMIT],
                            "steps": [{"id": sid, **s} for sid, s in (r.get("steps") or {}).items()]})
     out = sorted(groups.values(), key=lambda g: g["order"])
     for g in out:
@@ -899,7 +1012,23 @@ def _nice(d: str) -> str:
     return datetime.strptime(d, "%Y-%m-%d").strftime("%A, %B %d, %Y")
 
 
-def _check_story(c: dict, tenant_name: str, user: dict) -> list:
+def _photo_row(ids: List[str], photos: Dict[str, bytes]):
+    imgs = []
+    for pid in ids:
+        data = photos.get(pid)
+        if not data:
+            continue
+        try:
+            im = RLImage(io.BytesIO(data))
+            ratio = im.imageHeight / float(im.imageWidth or 1)
+            im.drawWidth, im.drawHeight = 2.2 * inch, 2.2 * inch * ratio
+            imgs.append(im)
+        except Exception:
+            continue
+    return Table([imgs], colWidths=[2.3 * inch] * len(imgs), hAlign="LEFT") if imgs else None
+
+
+def _check_story(c: dict, tenant_name: str, user: dict, photos: Optional[Dict[str, bytes]] = None) -> list:
     story = [_p(f"{tenant_name} — APPARATUS CHECK RECORD", 13, True, RED),
              _p(f"Station {c.get('station_number') or ''} · {c['apparatus_name']} · {_nice(c['date'])} · {c.get('shift')} Shift · {CADENCE_LABELS.get(c['cadence'], c['cadence'])}", 10, True),
              _p(f"Completed by {c.get('by')} at {c.get('completed_at', '')[:16].replace('T', ' ')} UTC", 8, color=GREY), Spacer(1, 4)]
@@ -928,6 +1057,11 @@ def _check_story(c: dict, tenant_name: str, user: dict) -> list:
         t = Table(rows, colWidths=[2.9 * inch, 0.7 * inch, 1.1 * inch, 2.8 * inch], repeatRows=1)
         t.setStyle(TableStyle(style))
         story += [t, Spacer(1, 6)]
+        for i in g["items"]:
+            if i.get("photo_ids") and photos:
+                pr = _photo_row(i["photo_ids"], photos)
+                if pr:
+                    story += [_p(f"Photos — {i['name']}", 8, True, RED), pr, Spacer(1, 6)]
     logs = c.get("log_entries") or []
     if logs:
         story.append(_p("OFFICER LOG ITEMS CREATED BY THIS CHECK", 9, True, colors.HexColor("#b45309")))
@@ -953,7 +1087,15 @@ async def checks_pdf(check_id: Optional[str] = None, station_id: Optional[str] =
         if not c:
             raise HTTPException(status_code=404, detail="Check not found")
         c = await _detail(c, scope)
-        SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.5 * inch, rightMargin=0.5 * inch, topMargin=0.5 * inch, bottomMargin=0.5 * inch, title=f"{c['apparatus_name']} check {c['date']}").build(_check_story(c, tname, user))
+        photos = {}
+        for pid in [p for g in c["groups"] for i in g["items"] for p in (i.get("photo_ids") or [])]:
+            pdoc = await db.truck_check_photos.find_one({**scope, "id": pid}, {"_id": 0, "storage_path": 1})
+            if pdoc:
+                try:
+                    photos[pid] = get_object(pdoc["storage_path"])[0]
+                except Exception:
+                    pass
+        SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.5 * inch, rightMargin=0.5 * inch, topMargin=0.5 * inch, bottomMargin=0.5 * inch, title=f"{c['apparatus_name']} check {c['date']}").build(_check_story(c, tname, user, photos))
         fname = f"truck-check-{c['apparatus_name'].replace(' ', '-')}-{c['date']}.pdf"
     else:
         if not start or not end:
@@ -996,3 +1138,131 @@ async def checks_pdf(check_id: Optional[str] = None, station_id: Optional[str] =
         fname = f"truck-checks-{start}_{end}.pdf"
     buf.seek(0)
     return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{fname}"'})
+
+
+# ---------- monthly shift comparison report ----------
+
+def _month_range(month: str, today: str):
+    try:
+        first = datetime.strptime(month + "-01", "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="month must be YYYY-MM")
+    nxt = (first.replace(day=28) + timedelta(days=4)).replace(day=1)
+    last = (nxt - timedelta(days=1)).strftime("%Y-%m-%d")
+    return first.strftime("%Y-%m-%d"), last, min(last, today)
+
+
+async def _shift_report(tid, scope, month: Optional[str]) -> dict:
+    from shift_schedule import cached_settings, schedule_of, shifts_in
+    cfg = await config_of(tid)
+    today = await _local_date(tid)
+    month = month or today[:7]
+    first, last, end = _month_range(month, today)
+    shifts = shifts_in(schedule_of(cached_settings(tid)))
+    comps = await db.truck_compartments.find(scope, {"_id": 0, "id": 1, "station_id": 1, "apparatus_name": 1, "cadence": 1}).to_list(5000)
+    rigs: Dict[tuple, List[str]] = {}
+    for c in comps:
+        if c["cadence"] == "shift":
+            rigs.setdefault((c["station_id"], c["apparatus_name"]), []).append(c["id"])
+    st_num = {s["id"]: s.get("station_number") for s in await db.stations.find(scope, {"_id": 0, "id": 1, "station_number": 1}).to_list(500)}
+    since = (datetime.strptime(first, "%Y-%m-%d") - timedelta(days=10)).strftime("%Y-%m-%d")
+    checks = await db.truck_checks.find({**scope, "date": {"$gte": since, "$lte": end}}, {"_id": 0, "results": 0}).to_list(20000)
+    # shift-check windows in the month (tour starts or duty days), up to today
+    windows = []
+    d = datetime.strptime(first, "%Y-%m-%d")
+    while d.strftime("%Y-%m-%d") <= end:
+        ds = d.strftime("%Y-%m-%d")
+        info = get_tour_info(ds, tid)
+        if cfg["shift_cadence"] == "tour":
+            if info["day"] == 1:
+                w_end = (d + timedelta(days=info["length"] - 1)).strftime("%Y-%m-%d")
+                windows.append((info["shift"], ds, min(w_end, end)))
+        else:
+            windows.append((info["shift"], ds, ds))
+        d += timedelta(days=1)
+    per_shift = {s: {"shift": s, "expected": 0, "done": 0, "partial": 0, "weekly_done": 0, "monthly_done": 0, "issues_raised": 0, "issues_fixed": 0, "open_issues": 0, "days_to_fix": []} for s in shifts}
+    per_rig = {k: {"station_number": st_num.get(k[0]), "apparatus_name": k[1], "shifts": {s: {"expected": 0, "done": 0} for s in shifts}} for k in rigs}
+    for shift, w_start, w_end in windows:
+        if shift not in per_shift:
+            continue
+        for key, comp_ids in rigs.items():
+            mine = [c for c in checks if c["station_id"] == key[0] and c["apparatus_name"] == key[1]]
+            cov = _coverage(mine, "shift", comp_ids, w_end, tid, cfg)
+            per_shift[shift]["expected"] += 1
+            per_rig[key]["shifts"][shift]["expected"] += 1
+            if len(cov) >= len(comp_ids):
+                per_shift[shift]["done"] += 1
+                per_rig[key]["shifts"][shift]["done"] += 1
+            elif cov:
+                per_shift[shift]["partial"] += 1
+    for c in checks:
+        s = per_shift.get(c.get("shift"))
+        if not s or not (first <= c["date"] <= end):
+            continue
+        if c["cadence"] == "weekly":
+            s["weekly_done"] += 1
+        elif c["cadence"] == "monthly":
+            s["monthly_done"] += 1
+        s["issues_raised"] += c.get("fail_count", 0)
+    entries = await db.station_log_entries.find({**scope, "source.type": "truck_check", "date": {"$gte": first, "$lte": end}}, {"_id": 0, "shift": 1, "date": 1, "resolved": 1, "resolved_at": 1}).to_list(20000)
+    for e in entries:
+        s = per_shift.get(e.get("shift"))
+        if not s:
+            continue
+        if e.get("resolved") and e.get("resolved_at"):
+            s["issues_fixed"] += 1
+            s["days_to_fix"].append(max(0, (datetime.fromisoformat(e["resolved_at"]).date() - datetime.strptime(e["date"], "%Y-%m-%d").date()).days))
+        elif not e.get("resolved"):
+            s["open_issues"] += 1
+    out = []
+    for s in shifts:
+        r = per_shift[s]
+        r["rate"] = round(100 * r["done"] / r["expected"]) if r["expected"] else None
+        r["avg_days_to_fix"] = round(sum(r["days_to_fix"]) / len(r["days_to_fix"]), 1) if r["days_to_fix"] else None
+        r.pop("days_to_fix")
+        out.append(r)
+    rig_rows = sorted(per_rig.values(), key=lambda r: (str(r["station_number"] or "").zfill(4), r["apparatus_name"]))
+    return {"month": month, "first": first, "last": last, "through": end, "shift_cadence": cfg["shift_cadence"], "shifts": out, "rigs": rig_rows, "rig_count": len(rigs)}
+
+
+@router.get("/report/shifts")
+async def shift_report(month: Optional[str] = None, user: dict = Depends(get_current_user)):
+    return await _shift_report(get_tenant_id(user), add_tenant_to_query({}, user), month)
+
+
+@router.get("/report/shifts/pdf")
+async def shift_report_pdf(month: Optional[str] = None, user: dict = Depends(get_current_user)):
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    rep = await _shift_report(tid, scope, month)
+    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0, "name": 1}) if tid else None
+    tname = (tenant or {}).get("name") or "BC Staffing 360"
+    mlabel = datetime.strptime(rep["month"] + "-01", "%Y-%m-%d").strftime("%B %Y")
+    story = [_p(f"{tname} — SHIFT COMPARISON: APPARATUS CHECKS", 13, True, RED), _p(f"{mlabel} · through {_nice(rep['through'])} · {rep['rig_count']} rigs · shift checks {'once per tour' if rep['shift_cadence'] == 'tour' else 'every duty day'}", 9, color=GREY), Spacer(1, 8)]
+    hdr = ["", *[f"{s['shift']} Shift" for s in rep["shifts"]]]
+    pct = lambda v: "—" if v is None else f"{v}%"  # noqa: E731
+    rows = [["Shift checks completed", *[f"{s['done']} of {s['expected']}" for s in rep["shifts"]]], ["Completion rate", *[pct(s["rate"]) for s in rep["shifts"]]], ["Started, not finished", *[str(s["partial"]) for s in rep["shifts"]]],
+            ["Weekly checks done", *[str(s["weekly_done"]) for s in rep["shifts"]]], ["Monthly checks done", *[str(s["monthly_done"]) for s in rep["shifts"]]],
+            ["Issues raised", *[str(s["issues_raised"]) for s in rep["shifts"]]], ["Issues fixed", *[str(s["issues_fixed"]) for s in rep["shifts"]]], ["Still open", *[str(s["open_issues"]) for s in rep["shifts"]]],
+            ["Avg. days to fix", *["—" if s["avg_days_to_fix"] is None else str(s["avg_days_to_fix"]) for s in rep["shifts"]]]]
+    data = [[_p(h, 9, True) for h in hdr]] + [[_p(r[0], 9, True)] + [_p(v, 9) for v in r[1:]] for r in rows]
+    n = len(rep["shifts"])
+    t = Table(data, colWidths=[2.3 * inch] + [(5.2 * inch) / max(n, 1)] * n)
+    style = list(GRID)
+    best = max((s["rate"] or 0 for s in rep["shifts"]), default=0)
+    for i, s in enumerate(rep["shifts"], start=1):
+        if s["rate"] and s["rate"] == best:
+            style.append(("BACKGROUND", (i, 2), (i, 2), colors.HexColor("#d1fae5")))
+    t.setStyle(TableStyle(style))
+    story += [t, Spacer(1, 12), _p("BY RIG — shift checks completed / expected", 10, True), Spacer(1, 4)]
+    data = [[_p("Sta", 8, True), _p("Rig", 8, True), *[_p(f"{s['shift']}", 8, True) for s in rep["shifts"]]]]
+    for r in rep["rigs"]:
+        data.append([_p(str(r["station_number"] or "")), _p(r["apparatus_name"]), *[_p(f"{r['shifts'][s['shift']]['done']} / {r['shifts'][s['shift']]['expected']}", 8, False, RED if r["shifts"][s["shift"]]["done"] < r["shifts"][s["shift"]]["expected"] else GREEN) for s in rep["shifts"]]])
+    if len(data) == 1:
+        data.append([_p("—"), _p("No rigs configured", color=colors.grey), *[_p("") for _ in rep["shifts"]]])
+    t = Table(data, colWidths=[0.5 * inch, 2.3 * inch] + [(4.7 * inch) / max(n, 1)] * n, repeatRows=1)
+    t.setStyle(TableStyle(GRID))
+    story += [t, Spacer(1, 8), _p(f"Printed {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} by {who(user)}", 7, color=colors.grey)]
+    buf = io.BytesIO()
+    SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.5 * inch, rightMargin=0.5 * inch, topMargin=0.5 * inch, bottomMargin=0.5 * inch, title=f"Shift comparison {rep['month']}").build(story)
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="shift-comparison-{rep["month"]}.pdf"'})
