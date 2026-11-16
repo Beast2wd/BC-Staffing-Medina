@@ -76,3 +76,23 @@ def test_air_fill_logs_to_rig_and_inventory(ctx):
     assert r.status_code == 200 and r.json()["apparatus_name"] is None
     lst = requests.get(f"{API}/api/truck-checks/air-fills", params={"cylinder_id": c1["id"]}, headers=a).json()["fills"]
     assert len(lst) == 1 and lst[0]["id"] == f["id"]
+
+
+def test_hydro_due_flagging(ctx):
+    from datetime import datetime, timedelta, timezone
+    a = ctx["a"]
+    soon = (datetime.now(timezone.utc) + timedelta(days=45)).strftime("%Y-%m-%d")
+    far = (datetime.now(timezone.utc) + timedelta(days=400)).strftime("%Y-%m-%d")
+    r = requests.post(f"{API}/api/truck-checks/cylinders", json={"serial": "TEST-H1", "hydro_due": soon}, headers=a)
+    assert r.status_code == 200 and r.json()["hydro_due"] == soon
+    ctx["ids"].append(r.json()["id"])
+    assert requests.post(f"{API}/api/truck-checks/cylinders", json={"serial": "TEST-H2", "hydro_due": "soonish"}, headers=a).status_code == 400
+    inv = requests.get(f"{API}/api/truck-checks/cylinders", headers=a).json()
+    h1 = next(c for c in inv["cylinders"] if c["serial"] == "TEST-H1")
+    assert h1["hydro_flag"] is True and 40 <= h1["hydro_days"] <= 46 and inv["hydro_due_count"] >= 1 and inv["hydro_warn_days"] == 90
+    r = requests.put(f"{API}/api/truck-checks/cylinders/{h1['id']}", json={"hydro_due": far}, headers=a)
+    assert r.status_code == 200
+    h1 = next(c for c in requests.get(f"{API}/api/truck-checks/cylinders", headers=a).json()["cylinders"] if c["id"] == h1["id"])
+    assert h1["hydro_flag"] is False
+    r = requests.put(f"{API}/api/truck-checks/cylinders/{h1['id']}", json={"clear_hydro": True}, headers=a)
+    assert r.json()["hydro_due"] is None

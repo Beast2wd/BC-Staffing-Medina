@@ -46,7 +46,7 @@ export const AirFillDialog = ({ api, open, onClose, rig, onDone }) => {
                 {list.map(c => (
                   <li key={c.id}><button type="button" onClick={() => setCyl(c)} className={`flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-muted ${cyl?.id === c.id ? 'bg-sky-500/10' : ''}`} data-testid={`air-fill-cyl-${c.id}`}>
                     <span className={`flex h-5 w-5 items-center justify-center rounded-full border ${cyl?.id === c.id ? 'border-sky-500 bg-sky-500 text-white' : ''}`}>{cyl?.id === c.id && <Check className="h-3 w-3" />}</span>
-                    <span className="font-mono font-semibold">{c.serial}</span>{c.asset_number && <span className="text-xs text-muted-foreground">asset {c.asset_number}</span>}
+                    <span className="font-mono font-semibold">{c.serial}</span>{c.asset_number && <span className="text-xs text-muted-foreground">asset {c.asset_number}</span>}{c.hydro_flag && <span className="text-[10px] font-bold uppercase text-red-600 dark:text-red-400" data-testid={`air-fill-hydro-${c.id}`}>{c.hydro_days < 0 ? 'hydro overdue' : `hydro ${c.hydro_days}d`}</span>}
                     <span className="ml-auto text-xs text-muted-foreground">{c.onRig ? <b className="text-sky-600 dark:text-sky-300">this rig</b> : c.apparatus_name ? `Sta ${c.station_number ?? ''} · ${c.apparatus_name}` : 'spare / station'}</span>
                   </button></li>
                 ))}

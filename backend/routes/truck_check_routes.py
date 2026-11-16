@@ -1285,6 +1285,7 @@ class CylinderIn(BaseModel):
     station_id: Optional[str] = None       # assigned rig (optional)
     apparatus_name: Optional[str] = None
     notes: Optional[str] = None
+    hydro_due: Optional[str] = None        # next hydrostatic test due (YYYY-MM-DD)
 
 
 class CylinderPatch(BaseModel):
@@ -1294,7 +1295,26 @@ class CylinderPatch(BaseModel):
     station_id: Optional[str] = None
     apparatus_name: Optional[str] = None
     notes: Optional[str] = None
+    hydro_due: Optional[str] = None
+    clear_hydro: bool = False
     unassign: bool = False
+
+
+HYDRO_WARN_DAYS = 90
+
+
+def _hydro_date(v: Optional[str]) -> Optional[str]:
+    if not v or not v.strip():
+        return None
+    try:
+        datetime.strptime(v.strip(), "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Hydro due date must be YYYY-MM-DD")
+    return v.strip()
+
+
+def _hydro_days(c: dict, today: str) -> Optional[int]:
+    return (datetime.strptime(c["hydro_due"], "%Y-%m-%d") - datetime.strptime(today, "%Y-%m-%d")).days if c.get("hydro_due") else None
 
 
 class CylindersBulkIn(BaseModel):
@@ -1319,7 +1339,8 @@ def _cyl_doc(tid, body: CylinderIn) -> dict:
     if not body.serial.strip():
         raise HTTPException(status_code=400, detail="Serial number is required")
     return {"id": str(uuid.uuid4()), "tenant_id": tid, "equip_type": body.equip_type, "serial": body.serial.strip(), "asset_number": (body.asset_number or "").strip() or None, "status": body.status,
-            "station_id": body.station_id or None, "apparatus_name": (body.apparatus_name or "").strip() or None, "notes": (body.notes or "").strip() or None, "last_fill": None, "created_at": now_iso()}
+            "station_id": body.station_id or None, "apparatus_name": (body.apparatus_name or "").strip() or None, "notes": (body.notes or "").strip() or None, "hydro_due": _hydro_date(body.hydro_due),
+            "last_fill": None, "created_at": now_iso()}
 
 
 async def _rig_list(scope) -> List[dict]:
@@ -1334,9 +1355,13 @@ async def list_cylinders(user: dict = Depends(get_current_user)):
     cyls = await db.scba_cylinders.find(scope, {"_id": 0}).to_list(5000)
     cyls.sort(key=lambda c: (c["status"] != "in_service", c["serial"]))
     nums = {r["station_id"]: r["station_number"] for r in await _rig_list(scope)}
+    today = await _local_date(get_tenant_id(user))
     for c in cyls:
         c["station_number"] = nums.get(c.get("station_id"))
-    return {"cylinders": cyls, "rigs": await _rig_list(scope), "is_admin": is_admin(user), "fill_bands": list(FILL_BANDS)}
+        c["hydro_days"] = _hydro_days(c, today)
+        c["hydro_flag"] = c["hydro_days"] is not None and c["hydro_days"] <= HYDRO_WARN_DAYS
+    return {"cylinders": cyls, "rigs": await _rig_list(scope), "is_admin": is_admin(user), "fill_bands": list(FILL_BANDS), "hydro_warn_days": HYDRO_WARN_DAYS, "today": today,
+            "hydro_due_count": sum(1 for c in cyls if c["hydro_flag"] and c["status"] == "in_service")}
 
 
 @router.post("/cylinders")
@@ -1387,6 +1412,10 @@ async def edit_cylinder(cyl_id: str, body: CylinderPatch, user: dict = Depends(g
         upd["status"] = body.status
     if body.notes is not None:
         upd["notes"] = body.notes.strip() or None
+    if body.clear_hydro:
+        upd["hydro_due"] = None
+    elif body.hydro_due is not None:
+        upd["hydro_due"] = _hydro_date(body.hydro_due)
     if body.unassign:
         upd["station_id"], upd["apparatus_name"] = None, None
     elif body.station_id is not None or body.apparatus_name is not None:
