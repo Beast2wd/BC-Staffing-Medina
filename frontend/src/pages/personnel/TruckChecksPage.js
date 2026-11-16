@@ -9,7 +9,9 @@ import { useStaffing } from '../../context/StaffingContext';
 import { ClipboardCheck, AlertTriangle, CheckCircle2, Clock, ChevronRight, Loader2, Wrench, History, CalendarClock, Users, BarChart3 } from 'lucide-react';
 import { formatDisplayDateWithDay } from '../../utils/dateUtils';
 import { shiftBadgeClass } from '../../utils/shiftSchedule';
-import { ShiftTabs, ShiftSummary, RecurringStrip } from './truckCheckHeader';
+import { ShiftTabs, ShiftSummary, RecurringStrip, tourStart } from './truckCheckHeader';
+
+const tourDays = (iso, n) => { const f = (d) => d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }); const a = new Date(iso + 'T12:00:00Z'); const b = new Date(a); b.setUTCDate(b.getUTCDate() + n - 1); return `${f(a)}–${f(b)}`; };
 
 export const rigPath = (stationId, name) => `/personnel/truck-checks/${encodeURIComponent(stationId)}/${encodeURIComponent(name)}`;
 
@@ -47,11 +49,14 @@ const RigCard = ({ station, rig }) => (
 
 export default function TruckChecksPage() {
   const { api } = useAuth();
-  const { selectedDate, setSelectedDate } = useStaffing();
+  const { selectedDate: globalDate } = useStaffing();
+  const [selectedDate, setSelectedDate] = useState(globalDate);   // local view date — never moves the Daily Worksheet
   const [data, setData] = useState(null);
   const [seeding, setSeeding] = useState(false);
   const load = () => api.get('/truck-checks/overview', { params: { date: selectedDate } }).then(r => setData(r.data)).catch(e => toast.error(e.response?.data?.detail || 'Could not load apparatus checks'));
   useEffect(() => { load(); }, [selectedDate]); // eslint-disable-line react-hooks/exhaustive-deps
+  // tour mode: checks happen on day 1 only, so always land on the tour's first day
+  useEffect(() => { if (data?.config?.shift_cadence === 'tour') { const t = tourStart(selectedDate); if (t !== selectedDate) setSelectedDate(t); } }, [data, selectedDate]); // eslint-disable-line react-hooks/exhaustive-deps
   const seed = async () => {
     setSeeding(true);
     try { const r = await api.post('/truck-checks/seed'); toast.success(`Starter checklists added to ${r.data.seeded.length} rig${r.data.seeded.length === 1 ? '' : 's'}`); load(); }
@@ -67,7 +72,7 @@ export default function TruckChecksPage() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="font-heading text-3xl font-bold uppercase tracking-wider flex items-center gap-2"><ClipboardCheck className="h-7 w-7 text-red-500" /> Apparatus Checks</h1>
-            <p className="mt-1 text-sm text-muted-foreground">{formatDisplayDateWithDay(selectedDate)}{data && <> · <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${shiftBadgeClass(data.shift)}`}>{data.shift} Shift</span> · shift checks {data.config.shift_cadence === 'tour' ? 'on Day 1 of each tour' : 'every shift day'}</>}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{formatDisplayDateWithDay(selectedDate)}{data && <> · <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${shiftBadgeClass(data.shift)}`}>{data.shift} Shift</span> · shift checks {data.config.shift_cadence === 'tour' ? 'on Day 1 of each tour' : 'every shift day'}{data.config.shift_cadence === 'tour' && data.tour_length > 1 && <> · covers {tourDays(selectedDate, data.tour_length)}</>}</>}</p>
           </div>
           <div className="flex items-center gap-3 text-sm">
             <span className="sr-only" data-testid="truck-checks-due-count">{dueCount} due</span><span className="sr-only" data-testid="truck-checks-alert-count">{totalAlerts} open issues</span>

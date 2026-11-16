@@ -13,33 +13,45 @@ import { CheckCircle2, Clock, Wrench, CalendarClock, Loader2, Plus, Repeat, User
 // timezone-safe day arithmetic on YYYY-MM-DD strings (UTC noon avoids DST / offset drift)
 const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
-// most recent duty day (on or before `from`) for a shift letter
-export const lastDutyDay = (shift, from) => {
-  for (let i = 0; i < 40; i++) { const d = addDays(from, -i); if (shiftForDate(d) === shift) return d; }
+// first day of the tour that contains `iso`
+export const tourStart = (iso) => addDays(iso, -(tourInfo(iso).day - 1));
+
+// most recent duty day (on or before `from`) for a shift letter; in tour mode, the tour's first day
+export const lastDutyDay = (shift, from, tourMode) => {
+  for (let i = 0; i < 40; i++) { const d = addDays(from, -i); if (shiftForDate(d) === shift) return tourMode ? tourStart(d) : d; }
   return from;
 };
+
+const fmtPick = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
 export const ShiftTabs = ({ data, selectedDate, onPickDate }) => {
   const { getTodayDate } = useTimezone();
   const today = () => getTodayDate();   // tenant-local date, same as the Daily Worksheet
   const shifts = data?.shifts || [];
+  const tourMode = data?.config?.shift_cadence === 'tour';
   const info = tourInfo(selectedDate);
+  const pick = (iso) => onPickDate(tourMode ? tourStart(iso) : iso);
+  const todayPick = tourMode ? tourStart(today()) : today();
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid="shift-tabs">
       {shifts.map(s => {
         const active = data?.shift === s;
         const color = shiftColor(s);
         return (
-          <button key={s} type="button" onClick={() => onPickDate(lastDutyDay(s, selectedDate > today() ? selectedDate : today()))}
+          <button key={s} type="button" onClick={() => onPickDate(lastDutyDay(s, selectedDate > today() ? selectedDate : today(), tourMode))}
             className={`relative h-12 min-w-[4.5rem] rounded-xl border-2 px-4 font-heading text-xl font-bold uppercase tracking-wider transition-transform active:scale-95 ${active ? 'text-white shadow-md' : 'bg-card text-foreground hover:bg-muted'}`}
             style={active ? { backgroundColor: color, borderColor: color } : { borderColor: color }} data-testid={`shift-tab-${s}`}>
             {s}
-            {active && info.length > 1 && <span className="ml-1 align-middle text-[10px] font-semibold opacity-90">Day {info.day}/{info.length}</span>}
+            {active && !tourMode && info.length > 1 && <span className="ml-1 align-middle text-[10px] font-semibold opacity-90">Day {info.day}/{info.length}</span>}
           </button>
         );
       })}
-      <Input type="date" value={selectedDate} onChange={(e) => e.target.value && onPickDate(e.target.value)} className="h-12 w-44 rounded-xl text-sm" data-testid="shift-date-picker" />
-      {selectedDate !== today() && <Button variant="ghost" size="sm" onClick={() => onPickDate(today())} data-testid="shift-today">Today</Button>}
+      <label className="relative flex h-12 min-w-[12rem] cursor-pointer items-center justify-center rounded-xl border-2 border-border bg-card px-4 font-heading text-base font-semibold tracking-wide hover:bg-muted" data-testid="shift-date-display">
+        <span>{fmtPick(selectedDate)}</span>
+        <input type="date" value={selectedDate} onChange={(e) => e.target.value && pick(e.target.value)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label="Pick a date" data-testid="shift-date-picker" />
+      </label>
+      {selectedDate !== todayPick && <Button variant="ghost" size="sm" onClick={() => onPickDate(todayPick)} data-testid="shift-today">{tourMode ? 'This tour' : 'Today'}</Button>}
+      {tourMode && <span className="text-xs text-muted-foreground" data-testid="tour-mode-hint">Checks run on tour day 1 — admins can switch to every shift day in Settings</span>}
     </div>
   );
 };
