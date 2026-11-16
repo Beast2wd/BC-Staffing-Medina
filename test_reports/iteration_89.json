@@ -1,0 +1,32 @@
+{
+  "summary": "Frontend E2E of SCBA cylinder inventory + Air Fill log (admin 100001). ALL requested flows PASS: inventory add single (TEST-SN-001, asset A1, Sta 11 · Engine 11) -> row with Cylinder / A1 / serial / In service / Engine 11 / '—'; duplicate serial -> toast 'Serial TEST-SN-001 is already in the inventory'; Paste a list (002, 003, Spare) -> toast 'Added 2'; status pill toggle -> 'Out of service' + row opacity-60; inline asset edit on blur and rig-select change both persist after reload; header count updates (3 cylinders · 2 in service). Rig page Engine 11 -> Air fill dialog titled 'AIR FILL · ENGINE 11': list = TEST-SN-001 'this rig' first, TEST-SN-002 'spare / station', TEST-SN-003 (out of service) absent; Log fill disabled until pick; search '002' filters, 'zzz' shows 'No in-service cylinder matches'; default band 4500-4300; save -> toast 'Logged — cylinder TEST-SN-001 filled to 4500-4300 psi', dialog closes, rig-history shows '2026-11-16 15:07 · Air fill · cyl TEST-SN-001 → 4500-4300 psi · Chief Admin User · TEST_note after drill'. Overview Air fill (no rig context, title 'AIR FILL'): 001 shown as 'Sta 11 · Engine 11', 002 spare; logged 002 @ 4200-4000 -> success toast. Inventory Last fill: 001 '4500-4300 · 2026-11-16 15:07 · Chief Admin User', 002 '4200-4000 · ...', 003 '—'. Cleanup via cyl-delete + confirm: inventory empty (0 cylinders); empty-state message in dialog verified.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Admin Settings → Apparatus Checks → SCBA cylinder inventory (1920px desktop)", "issues": [
+        "Table is wider than the narrow settings card: 'Last fill' column and the delete (trash) button are pushed off to the right and only reachable via horizontal scroll — admins won't see Last fill or Delete without scrolling. Consider narrowing the rig select (w-44), stacking, or widening the card.",
+        "'EQUIP. TYPE' header and 'IN SERVICE' / 'OUT OF SERVICE' status pills wrap onto two lines (add whitespace-nowrap)."
+      ]},
+      {"screen": "Rig page (pre-existing, out of scope)", "issues": ["Expiry fields (Nitroglycerin spray, Glucose gel) use native browser date inputs (mm/dd/yyyy) instead of shadcn calendar."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Fix CylinderInventory table overflow so Last fill + delete columns are visible without horizontal scroll; add whitespace-nowrap to status pill/header",
+    "Optional: decide whether air-fill records of deleted cylinders should remain in rig 'Recent checks & air fills' (currently they do; no DELETE /air-fills endpoint exists)"
+  ],
+  "critical_code_review_comments": [
+    "CylinderInventory.del(): api.delete not wrapped in try/catch — a failure gives an unhandled rejection with no toast.",
+    "CylinderInventory load() swallows errors silently (.catch(() => {})) and component returns null while loading -> no loading/error state.",
+    "RigSelect is defined inside the component body, so it is re-created every render (remounts Select); move it outside.",
+    "No delete/undo endpoint for air-fill records — mis-logged fills cannot be corrected."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "not tested (covered by main agent pytest)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "Created TEST-SN-001/002/003 cylinders (deleted via UI; inventory is empty again). Remaining: 2 scba_air_fills records (TEST-SN-001 on Sta 11 Engine 11 at 4500-4300 with note 'TEST_note after drill', TEST-SN-002 spare at 4200-4000) dated 2026-11-16 — no API to delete them; the 001 fill still shows in Engine 11 'Recent checks & air fills'.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Settings page at /settings holds the Apparatus Checks card with cylinder-inventory. Rig URL /personnel/truck-checks/sta-11/Engine%2011 (rig-card-11-Engine-11 on overview). Use async dialog handler for window.confirm on cyl-delete. Orphan TEST fill records remain in scba_air_fills."
+}
