@@ -12,8 +12,10 @@ import { useStaffing } from '../../context/StaffingContext';
 import { ArrowLeft, Check, AlertTriangle, Loader2, Plus, Trash2, Pencil, Settings2, ClipboardCheck, History, Wrench, CalendarClock, Save } from 'lucide-react';
 import { formatDisplayDateWithDay } from '../../utils/dateUtils';
 import { CADENCES, KINDS, ItemRow, missingStepNotes } from './truckCheckParts';
+import { AuthImage } from '../../components/AuthImage';
+import { useTimezone } from '../../context/TimezoneContext';
 
-const fmtTime = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+const fmtTime = (iso, tz) => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: tz || undefined }) : '';
 
 // Admin: edit compartments & items in place
 const ItemEditor = ({ item, cid, api, onDone, onCancel, inspections, defaults }) => {
@@ -56,6 +58,7 @@ const ItemEditor = ({ item, cid, api, onDone, onCancel, inspections, defaults })
 };
 
 const CompartmentHeader = ({ c, editing, api, reload, saved, onSave, saving, answeredHere, canCheck }) => {
+  const { effectiveTimezone } = useTimezone();
   const [name, setName] = useState(c.name);
   const [cad, setCad] = useState(c.cadence);
   const [open, setOpen] = useState(false);
@@ -73,7 +76,7 @@ const CompartmentHeader = ({ c, editing, api, reload, saved, onSave, saving, ans
           <span className="rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">{CADENCES.find(x => x.k === c.cadence)?.l.replace(' (everything)', '') || c.cadence}</span>
           <span className="text-xs text-muted-foreground">· {c.items.length} item{c.items.length === 1 ? '' : 's'}</span>
           {editing && <span className="ml-auto flex gap-1"><Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setOpen(true)} data-testid={`comp-edit-${c.id}`}><Pencil className="h-3.5 w-3.5" /></Button><Button size="icon" variant="ghost" className="h-7 w-7 text-red-500" onClick={del} data-testid={`comp-delete-${c.id}`}><Trash2 className="h-3.5 w-3.5" /></Button></span>}
-          {!editing && saved && <span className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-300" data-testid={`comp-saved-${c.id}`}><Check className="h-3.5 w-3.5" /> Saved {fmtTime(saved.at)} · {saved.by}</span>}
+          {!editing && saved && <span className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-300" data-testid={`comp-saved-${c.id}`}><Check className="h-3.5 w-3.5" /> Saved {fmtTime(saved.at, effectiveTimezone)} · {saved.by}</span>}
           {!editing && canCheck && answeredHere > 0 && <Button size="sm" variant={saved ? 'outline' : 'default'} className={saved ? '' : 'ml-auto'} onClick={onSave} disabled={saving} data-testid={`comp-submit-${c.id}`}>{saving ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Save className="mr-1 h-3.5 w-3.5" />} Save {saved ? 'again' : 'compartment'} ({answeredHere})</Button>}
         </>)}
       </div>
@@ -96,7 +99,7 @@ const OpenAlerts = ({ rig, api, reload }) => {
       <CardContent className="space-y-1.5 pb-3 text-sm">
         {rig.open_alerts.map(a => (
           <div key={a.id} className="flex flex-wrap items-center gap-2" data-testid={`alert-${a.id}`}>
-            <span className="shrink-0 font-mono text-xs text-muted-foreground">{a.date}</span><span className="flex-1">{a.text.split(' — ').slice(1).join(' — ')}</span>
+            <span className="shrink-0 font-mono text-xs text-muted-foreground">{a.date}</span><span className="flex-1">{a.text.split(' — ').slice(1).join(' — ')}{a.photos?.length > 0 && <span className="ml-2 inline-flex gap-1 align-middle">{a.photos.map(pid => <AuthImage key={pid} src={`/truck-checks/photos/${pid}`} className="h-10 w-10 rounded border" testId={`alert-photo-${pid}`} />)}</span>}</span>
             {rig.can_check && <Button size="sm" variant="outline" className="h-7 border-emerald-500/50 text-emerald-700 dark:text-emerald-300" onClick={() => fix(a)} disabled={fixing === a.id} data-testid={`alert-fix-${a.id}`}>{fixing === a.id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Wrench className="mr-1 h-3 w-3" />} Mark fixed</Button>}
           </div>
         ))}

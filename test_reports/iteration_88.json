@@ -1,0 +1,41 @@
+{
+  "summary": "Frontend E2E (admin 100001) of iteration-114 features: (C) Shift Comparison report, (A) failure photos end-to-end, (B) Equipment alert roster settings. Every requested flow passed. Shift report: the overview link and the History link both open /personnel/truck-checks/report. The A/B/C cards show rates (0% because the DB has no checks; A 0/39, B 0/26, C 0/39). The metric table has 9 rows and the rig table has 13 rigs. Prev, next and the month input each reload via GET /report/shifts?month=... (200). The PDF button returns 200 application/pdf. Photos: on Engine 14 / Cab & Readings, failing 'Fuel level >= 3/4' shows the note input and photo-add-<id> ('Add photo of damage'). The hidden input has accept=image/* and capture=environment. setInputFiles with a PNG gives POST /photos 200, then a blob: thumbnail with a remove button, and the button changes to 'Add another photo'. Removing a 2nd photo works. Uploading a .txt returns 400 and shows the toast 'Upload a photo (JPG, PNG, HEIC, WebP)'. Save compartment showed the toast 'Saved — 1 issue sent to the Officer Log · alert sent to 1 person'; the 1 person is Aj Castillo (BC), and the admin submitter was excluded. Afterwards: the rig Open issues card listed the item. The Officer Log for Station 14 showed log-entry-photos/log-photo with a blob img. The History detail showed detail-photos-<itemId>, and Open PDF returned 200 application/pdf (3 KB). Deleting from History detail removed the check and its 1 log entry; GET /photos/<id> then returned 404 and the log entry was gone from the UI. Bell check as a BC was skipped (no BC password); the DB shows the notification was created with the title 'Equipment issue on Engine 14: 1 item failed', a correct message and a link. Alert roster: all checkboxes, switches, search, suggestion, chip and remove work. Each change sent PUT 200 (12 of 12). The preview pill changed (2 -> 3 with captains, back to 2 with admins off, and the '+ that station's officers' suffix toggles). Changes persisted after reload. The roster was restored exactly to BC+Admin, station officers ON, no named people, in-app ON, email ON, sms OFF (checked via GET).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "DELETE /api/truck-checks/rig/checks/{id}", "issue": "Deleting a check leaves its equipment_alert user_notifications and its alert_outbox email/SMS rows in place (matched by metadata.check_id). Recipients keep a bell alert whose 'Open check record' link points to a deleted check, and queued emails/SMS for a deleted check would still be sent once the provider is wired. Reproduced: after the delete, one notification and one outbox row remained. I removed them by id."},
+      {"endpoint": "POST /api/truck-checks/photos", "issue": "Photos that are uploaded and then removed in the UI, or never submitted, stay forever as truck_check_photos docs plus objects in storage with check_id=null. Nothing cleans them up. Deleting a check also removes only the Mongo metadata, not the storage object."},
+      {"endpoint": "services/alerts.py _try_email", "issue": "Email outbox rows have error 'HTTP Error 401: Unauthorized': SendGrid is configured but its key is invalid, so emails stay queued. Settings already shows '6 waiting for the email provider, 1 for SMS' from earlier runs. The email is also attempted synchronously inside the check-submit request, which adds latency for every recipient."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Alert roster rapid toggling", "issue": "save() builds the patch from the render-time r.roles and r.channels, and the inputs are not disabled while saving. Two quick toggles before the first PUT returns can overwrite each other (lost update). Fix: use a functional update, or disable the inputs while saving.", "affected_selectors": ["roster-role-*", "roster-channel-*"]}
+    ],
+    "design_issues": [
+      {"screen": "Rig page Open issues card", "issues": ["The card lists the failed item but shows no photo thumbnail, although photos appear in the Officer Log and History detail. Consider showing them here too."]},
+      {"screen": "Officer Log vs Rig page times", "issues": ["The same save shows as 13:36 in the Officer Log (tenant timezone, America/Chicago) but as 'Saved 07:36 PM' on the rig page (browser local time). The two screens use different time sources."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "On check delete, also delete or mark obsolete the user_notifications and alert_outbox rows whose metadata.check_id matches",
+    "Add cleanup for orphan truck_check_photos (check_id null and older than N hours), and delete the storage objects when a check is deleted, if the storage API allows it",
+    "Make EquipmentAlertRoster save() race-safe (functional state, or disable inputs while saving)",
+    "Optional: show photo thumbnails in the rig Open issues card",
+    "Fix or verify the SendGrid key: outbox emails fail with HTTP 401"
+  ],
+  "critical_code_review_comments": [
+    "truck_check_routes.py is 1268 lines; split the photos, roster and report sections into their own modules",
+    "upload_photo reads the whole file before the 8 MB check; consider streaming or a content-length precheck",
+    "PUT /alert-roster does not check that user_ids belong to the tenant or exist",
+    "The shift report's default month uses new Date().toISOString() (UTC), so late in the evening on the last day of a month it can show next month for US users"
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a (frontend only)", "frontend": "100% of requested flows (bell check as BC skipped, verified in DB instead)"},
+  "seed_data_creation": "Created and then deleted 1 Engine 14 check (3f89a830...) through the UI. Deleted by id the leftovers it produced: 1 user_notification for Aj Castillo (1c807cdb...), 1 alert_outbox email row (105afc28...), and 1 orphan photo doc (9ca713ef...). DB has 0 truck_checks again. The roster was restored to the requested default. Note: the test fail created a real in-app notification and an email attempt to the real BC user Aj Castillo (the email was not delivered because SendGrid returned 401).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Engine 14 is at /personnel/truck-checks/sta-14/Engine%2014. Cab & Readings comp 54a504d4-..., Fuel item da3ec2e9-b367-433b-a11d-c42f2ec994d3, save via comp-submit-<compId>. Open the Officer Log for a station by setting sessionStorage station_log_station='sta-14'. Admin Settings is at /settings (alert-roster card). Any failed check alerts the real BC Aj Castillo (in-app + email outbox), so clean up user_notifications/alert_outbox by metadata.check_id id after testing."
+}

@@ -35,7 +35,7 @@ export const EquipmentAlertRoster = () => {
         {saving && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
         <span className="ml-auto rounded-full border px-2.5 py-0.5 text-xs" data-testid="alert-roster-preview">{data.preview_count} {data.preview_count === 1 ? 'person' : 'people'} department-wide{r.station_officers ? ' + that station\u2019s officers' : ''}</span>
       </div>
-      <div className="mt-3 grid gap-3 md:grid-cols-3">
+      <fieldset disabled={saving} className="mt-3 grid gap-3 md:grid-cols-3 disabled:opacity-70">
         <div>
           <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">By role</div>
           <div className="space-y-1.5">
@@ -62,7 +62,7 @@ export const EquipmentAlertRoster = () => {
             ))}
           </div>
         </div>
-      </div>
+      </fieldset>
       {data.preview?.length > 0 && <p className="mt-2 text-[11px] text-muted-foreground" data-testid="alert-roster-names">Currently alerted department-wide: {data.preview.join(', ')}</p>}
       <div className="mt-2 flex justify-end"><Button variant="ghost" size="sm" onClick={load}>Refresh</Button></div>
     </div>
