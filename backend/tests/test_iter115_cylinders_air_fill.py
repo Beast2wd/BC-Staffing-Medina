@@ -1,0 +1,78 @@
+"""Iter115: SCBA cylinder inventory (admin CRUD + bulk) and air fill log (rig history + cylinder last_fill)."""
+import os
+
+import pytest
+import requests
+
+API = (os.environ.get("REACT_APP_BACKEND_URL") or open("/app/frontend/.env").read().split("REACT_APP_BACKEND_URL=")[1].splitlines()[0].strip()).rstrip("/")
+
+
+def login(payroll, pw):
+    r = requests.post(f"{API}/api/auth/login", json={"payroll_number": payroll, "password": pw})
+    r.raise_for_status()
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    a = login("100001", "admin123")
+    inv = requests.get(f"{API}/api/truck-checks/cylinders", headers=a).json()
+    rig = inv["rigs"][0]
+    c = {"a": a, "rig": rig, "ids": []}
+    yield c
+    for cid in c["ids"]:
+        requests.delete(f"{API}/api/truck-checks/cylinders/{cid}", headers=a)
+    # fills reference deleted cylinders — remove test fills too
+    import subprocess
+    subprocess.run(["python", "-c", """
+import asyncio,os
+from dotenv import load_dotenv; load_dotenv('/app/backend/.env')
+from motor.motor_asyncio import AsyncIOMotorClient
+async def go():
+    db=AsyncIOMotorClient(os.environ['MONGO_URL'])[os.environ['DB_NAME']]
+    r=await db.scba_air_fills.delete_many({'serial':{'$regex':'^TEST-'}}); print('fills cleaned',r.deleted_count)
+asyncio.run(go())"""], cwd="/app/backend")
+
+
+def test_cylinder_crud_and_bulk(ctx):
+    a, rig = ctx["a"], ctx["rig"]
+    r = requests.post(f"{API}/api/truck-checks/cylinders", json={"serial": "TEST-C1", "asset_number": "A-77", "station_id": rig["station_id"], "apparatus_name": rig["apparatus_name"]}, headers=a)
+    assert r.status_code == 200 and r.json()["status"] == "in_service" and r.json()["equip_type"] == "cylinder"
+    c1 = r.json(); ctx["ids"].append(c1["id"])
+    assert requests.post(f"{API}/api/truck-checks/cylinders", json={"serial": "TEST-C1"}, headers=a).status_code == 409
+    assert requests.post(f"{API}/api/truck-checks/cylinders", json={"serial": " "}, headers=a).status_code == 400
+    assert requests.post(f"{API}/api/truck-checks/cylinders", json={"serial": "TEST-X", "status": "lost"}, headers=a).status_code == 400
+    r = requests.post(f"{API}/api/truck-checks/cylinders/bulk", json={"serials": ["TEST-C2", "TEST-C3", "TEST-C1", "", "TEST-C2"]}, headers=a)
+    assert r.status_code == 200 and r.json()["added"] == ["TEST-C2", "TEST-C3"] and r.json()["skipped"] == 1
+    inv = requests.get(f"{API}/api/truck-checks/cylinders", headers=a).json()
+    mine = {c["serial"]: c for c in inv["cylinders"] if c["serial"].startswith("TEST-")}
+    ctx["ids"] += [mine["TEST-C2"]["id"], mine["TEST-C3"]["id"]]
+    assert mine["TEST-C1"]["station_number"] == rig["station_number"] and mine["TEST-C2"]["station_id"] is None
+    r = requests.put(f"{API}/api/truck-checks/cylinders/{mine['TEST-C3']['id']}", json={"status": "out_of_service", "asset_number": "A-78"}, headers=a)
+    assert r.status_code == 200 and r.json()["status"] == "out_of_service" and r.json()["asset_number"] == "A-78"
+    assert requests.put(f"{API}/api/truck-checks/cylinders/{mine['TEST-C3']['id']}", json={"serial": "TEST-C1"}, headers=a).status_code == 409
+    r = requests.put(f"{API}/api/truck-checks/cylinders/{mine['TEST-C2']['id']}", json={"station_id": rig["station_id"], "apparatus_name": rig["apparatus_name"]}, headers=a)
+    assert r.json()["apparatus_name"] == rig["apparatus_name"]
+    r = requests.put(f"{API}/api/truck-checks/cylinders/{mine['TEST-C2']['id']}", json={"unassign": True}, headers=a)
+    assert r.json()["apparatus_name"] is None
+    ctx["c1"], ctx["c3"] = c1, mine["TEST-C3"]
+
+
+def test_air_fill_logs_to_rig_and_inventory(ctx):
+    a, rig, c1 = ctx["a"], ctx["rig"], ctx["c1"]
+    assert requests.post(f"{API}/api/truck-checks/air-fills", json={"cylinder_id": c1["id"], "psi_band": "<4000"}, headers=a).status_code == 400
+    assert requests.post(f"{API}/api/truck-checks/air-fills", json={"cylinder_id": "nope"}, headers=a).status_code == 404
+    r = requests.post(f"{API}/api/truck-checks/air-fills", json={"cylinder_id": c1["id"], "psi_band": "4500-4300", "note": "after drill"}, headers=a)
+    assert r.status_code == 200, r.text
+    f = r.json()
+    assert f["serial"] == "TEST-C1" and f["apparatus_name"] == rig["apparatus_name"] and f["station_id"] == rig["station_id"] and f["shift"]
+    rg = requests.get(f"{API}/api/truck-checks/rig", params={"station_id": rig["station_id"], "apparatus_name": rig["apparatus_name"]}, headers=a).json()
+    assert any(x["id"] == f["id"] for x in rg["air_fills"]) and any(c["id"] == c1["id"] for c in rg["cylinders"])
+    inv = requests.get(f"{API}/api/truck-checks/cylinders", headers=a).json()
+    cyl = next(c for c in inv["cylinders"] if c["id"] == c1["id"])
+    assert cyl["last_fill"]["psi_band"] == "4500-4300" and cyl["last_fill"]["by"] == f["by"] and cyl["last_fill"]["note"] == "after drill"
+    # spare cylinder filled at a station (no rig) still logs
+    r = requests.post(f"{API}/api/truck-checks/air-fills", json={"cylinder_id": ctx["c3"]["id"], "psi_band": "4200-4000"}, headers=a)
+    assert r.status_code == 200 and r.json()["apparatus_name"] is None
+    lst = requests.get(f"{API}/api/truck-checks/air-fills", params={"cylinder_id": c1["id"]}, headers=a).json()["fills"]
+    assert len(lst) == 1 and lst[0]["id"] == f["id"]

@@ -495,8 +495,10 @@ async def get_rig(station_id: str, apparatus_name: str, date: Optional[str] = No
     tmpls = await ensure_templates(tid, scope)
     comp_names = {c["id"]: c["name"] for c in comps}
     expiring = [{**e, "compartment": comp_names.get(e["compartment_id"])} for e in _expiring(items, date)]
+    air_fills = await db.scba_air_fills.find(rig_q(scope, station_id, apparatus_name), {"_id": 0}).sort("at", -1).to_list(10)
+    cylinders = await db.scba_cylinders.find({**rig_q(scope, station_id, apparatus_name), "status": "in_service"}, {"_id": 0}).sort("serial", 1).to_list(200)
     return {"station_id": station_id, "apparatus_name": apparatus_name, "type": rig_type(apparatus_name), "date": date, "compartments": comps, "open_alerts": open_alerts, "history": history,
-            "config": cfg, "can_check": await can_check(user, station_id, apparatus_name, date), "is_admin": is_admin(user), "psi_bands": list(PSI_BANDS),
+            "config": cfg, "can_check": await can_check(user, station_id, apparatus_name, date), "is_admin": is_admin(user), "psi_bands": list(PSI_BANDS), "air_fills": air_fills, "cylinders": cylinders,
             "progress": progress, "due": due, "inspections": tmpls, "inspection_defaults": _defaults(tmpls), "expiring": expiring}
 
 
@@ -1266,3 +1268,174 @@ async def shift_report_pdf(month: Optional[str] = None, user: dict = Depends(get
     SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.5 * inch, rightMargin=0.5 * inch, topMargin=0.5 * inch, bottomMargin=0.5 * inch, title=f"Shift comparison {rep['month']}").build(story)
     buf.seek(0)
     return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="shift-comparison-{rep["month"]}.pdf"'})
+
+
+# ---------- SCBA cylinder inventory + air fill log ----------
+
+CYL_STATUS = ("in_service", "out_of_service")
+EQUIP_TYPES = ("cylinder",)
+FILL_BANDS = ("4500-4300", "4200-4000")
+
+
+class CylinderIn(BaseModel):
+    serial: str
+    asset_number: Optional[str] = None
+    status: str = "in_service"
+    equip_type: str = "cylinder"
+    station_id: Optional[str] = None       # assigned rig (optional)
+    apparatus_name: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class CylinderPatch(BaseModel):
+    serial: Optional[str] = None
+    asset_number: Optional[str] = None
+    status: Optional[str] = None
+    station_id: Optional[str] = None
+    apparatus_name: Optional[str] = None
+    notes: Optional[str] = None
+    unassign: bool = False
+
+
+class CylindersBulkIn(BaseModel):
+    serials: List[str]
+    station_id: Optional[str] = None
+    apparatus_name: Optional[str] = None
+
+
+class AirFillIn(BaseModel):
+    cylinder_id: str
+    psi_band: str = "4500-4300"
+    station_id: Optional[str] = None       # where it was filled / which rig it rides on
+    apparatus_name: Optional[str] = None
+    note: Optional[str] = None
+
+
+def _cyl_doc(tid, body: CylinderIn) -> dict:
+    if body.status not in CYL_STATUS:
+        raise HTTPException(status_code=400, detail=f"status must be one of {list(CYL_STATUS)}")
+    if body.equip_type not in EQUIP_TYPES:
+        raise HTTPException(status_code=400, detail=f"equip_type must be one of {list(EQUIP_TYPES)}")
+    if not body.serial.strip():
+        raise HTTPException(status_code=400, detail="Serial number is required")
+    return {"id": str(uuid.uuid4()), "tenant_id": tid, "equip_type": body.equip_type, "serial": body.serial.strip(), "asset_number": (body.asset_number or "").strip() or None, "status": body.status,
+            "station_id": body.station_id or None, "apparatus_name": (body.apparatus_name or "").strip() or None, "notes": (body.notes or "").strip() or None, "last_fill": None, "created_at": now_iso()}
+
+
+async def _rig_list(scope) -> List[dict]:
+    stations = await db.stations.find(scope, {"_id": 0, "id": 1, "station_number": 1, "apparatus": 1}).to_list(500)
+    stations.sort(key=lambda s: str(s.get("station_number", "")).zfill(4))
+    return [{"station_id": s["id"], "station_number": s.get("station_number"), "apparatus_name": a} for s in stations for a in (s.get("apparatus") or [])]
+
+
+@router.get("/cylinders")
+async def list_cylinders(user: dict = Depends(get_current_user)):
+    scope = add_tenant_to_query({}, user)
+    cyls = await db.scba_cylinders.find(scope, {"_id": 0}).to_list(5000)
+    cyls.sort(key=lambda c: (c["status"] != "in_service", c["serial"]))
+    nums = {r["station_id"]: r["station_number"] for r in await _rig_list(scope)}
+    for c in cyls:
+        c["station_number"] = nums.get(c.get("station_id"))
+    return {"cylinders": cyls, "rigs": await _rig_list(scope), "is_admin": is_admin(user), "fill_bands": list(FILL_BANDS)}
+
+
+@router.post("/cylinders")
+async def add_cylinder(body: CylinderIn, user: dict = Depends(get_current_user)):
+    _admin(user)
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    doc = _cyl_doc(tid, body)
+    if await db.scba_cylinders.find_one({**scope, "serial": doc["serial"]}, {"_id": 1}):
+        raise HTTPException(status_code=409, detail=f"Serial {doc['serial']} is already in the inventory")
+    await db.scba_cylinders.insert_one(dict(doc))
+    return doc
+
+
+@router.post("/cylinders/bulk")
+async def add_cylinders_bulk(body: CylindersBulkIn, user: dict = Depends(get_current_user)):
+    """Paste a list of serials (one per line); existing serials are skipped."""
+    _admin(user)
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    have = {c["serial"] for c in await db.scba_cylinders.find(scope, {"_id": 0, "serial": 1}).to_list(10000)}
+    added, skipped = [], 0
+    for s in dict.fromkeys(x.strip() for x in body.serials if x.strip()):
+        if s in have:
+            skipped += 1
+            continue
+        doc = _cyl_doc(tid, CylinderIn(serial=s, station_id=body.station_id, apparatus_name=body.apparatus_name))
+        await db.scba_cylinders.insert_one(dict(doc))
+        added.append(s)
+    return {"added": added, "skipped": skipped}
+
+
+@router.put("/cylinders/{cyl_id}")
+async def edit_cylinder(cyl_id: str, body: CylinderPatch, user: dict = Depends(get_current_user)):
+    _admin(user)
+    scope = add_tenant_to_query({}, user)
+    upd = {}
+    if body.serial is not None:
+        s = body.serial.strip()
+        if not s:
+            raise HTTPException(status_code=400, detail="Serial number is required")
+        if await db.scba_cylinders.find_one({**scope, "serial": s, "id": {"$ne": cyl_id}}, {"_id": 1}):
+            raise HTTPException(status_code=409, detail=f"Serial {s} is already in the inventory")
+        upd["serial"] = s
+    if body.asset_number is not None:
+        upd["asset_number"] = body.asset_number.strip() or None
+    if body.status is not None:
+        if body.status not in CYL_STATUS:
+            raise HTTPException(status_code=400, detail=f"status must be one of {list(CYL_STATUS)}")
+        upd["status"] = body.status
+    if body.notes is not None:
+        upd["notes"] = body.notes.strip() or None
+    if body.unassign:
+        upd["station_id"], upd["apparatus_name"] = None, None
+    elif body.station_id is not None or body.apparatus_name is not None:
+        upd["station_id"], upd["apparatus_name"] = body.station_id or None, (body.apparatus_name or "").strip() or None
+    r = await db.scba_cylinders.find_one_and_update({**scope, "id": cyl_id}, {"$set": upd}, projection={"_id": 0}, return_document=True)
+    if not r:
+        raise HTTPException(status_code=404, detail="Cylinder not found")
+    return r
+
+
+@router.delete("/cylinders/{cyl_id}")
+async def delete_cylinder(cyl_id: str, user: dict = Depends(get_current_user)):
+    _admin(user)
+    scope = add_tenant_to_query({}, user)
+    r = await db.scba_cylinders.delete_one({**scope, "id": cyl_id})
+    if not r.deleted_count:
+        raise HTTPException(status_code=404, detail="Cylinder not found")
+    return {"deleted": cyl_id}
+
+
+@router.post("/air-fills")
+async def log_air_fill(body: AirFillIn, user: dict = Depends(get_current_user)):
+    """Quick 'topped off' entry for one cylinder; shows in the rig history and on the cylinder in the inventory."""
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    if body.psi_band not in FILL_BANDS:
+        raise HTTPException(status_code=400, detail=f"psi_band must be one of {list(FILL_BANDS)}")
+    cyl = await db.scba_cylinders.find_one({**scope, "id": body.cylinder_id}, {"_id": 0})
+    if not cyl:
+        raise HTTPException(status_code=404, detail="Pick a cylinder from the SCBA inventory")
+    station_id = body.station_id or cyl.get("station_id")
+    apparatus = (body.apparatus_name or "").strip() or cyl.get("apparatus_name")
+    station = await db.stations.find_one({**scope, "id": station_id}, {"_id": 0, "station_number": 1}) if station_id else None
+    date = await _local_date(tid)
+    doc = {"id": str(uuid.uuid4()), "tenant_id": tid, "cylinder_id": cyl["id"], "serial": cyl["serial"], "asset_number": cyl.get("asset_number"), "psi_band": body.psi_band,
+           "station_id": station_id, "station_number": (station or {}).get("station_number"), "apparatus_name": apparatus, "date": date, "shift": get_shift_for_date(date, tid),
+           "time": await _local_hhmm(tid), "note": (body.note or "").strip() or None, "by": who(user), "by_id": user.get("id"), "at": now_iso()}
+    await db.scba_air_fills.insert_one(dict(doc))
+    await db.scba_cylinders.update_one({"id": cyl["id"]}, {"$set": {"last_fill": {k: doc[k] for k in ("psi_band", "date", "time", "by", "at", "apparatus_name", "note")}}})
+    return doc
+
+
+@router.get("/air-fills")
+async def list_air_fills(cylinder_id: Optional[str] = None, station_id: Optional[str] = None, apparatus_name: Optional[str] = None, limit: int = 50, user: dict = Depends(get_current_user)):
+    q = add_tenant_to_query({}, user)
+    if cylinder_id:
+        q["cylinder_id"] = cylinder_id
+    if station_id:
+        q["station_id"] = station_id
+    if apparatus_name:
+        q["apparatus_name"] = apparatus_name
+    rows = await db.scba_air_fills.find(q, {"_id": 0}).sort("at", -1).to_list(min(max(limit, 1), 500))
+    return {"fills": rows}
