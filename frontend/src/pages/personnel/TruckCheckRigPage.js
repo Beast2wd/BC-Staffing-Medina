@@ -4,6 +4,7 @@ import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
+import { Textarea } from '../../components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/dialog';
 import { toast } from 'sonner';
@@ -45,7 +46,7 @@ const ItemEditor = ({ item, cid, api, onDone, onCancel, inspections, defaults })
     <div className="grid gap-2 rounded-lg border border-dashed p-3 sm:grid-cols-3" data-testid="item-editor">
       <Input placeholder="Item name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className="sm:col-span-2" data-testid="item-editor-name" />
       <Select value={f.kind} onValueChange={(v) => setF({ ...f, kind: v })}><SelectTrigger data-testid="item-editor-kind"><SelectValue /></SelectTrigger><SelectContent>{KINDS.map(k => <SelectItem key={k.k} value={k.k}>{k.l}</SelectItem>)}</SelectContent></Select>
-      <Input placeholder="Hint / what to look for" value={f.hint || ''} onChange={(e) => setF({ ...f, hint: e.target.value })} className="sm:col-span-2" />
+      <div className="sm:col-span-3"><Textarea rows={2} placeholder="What to inspect — e.g. Open fully, check for cracks or heat damage, confirm the gauge reads full, verify the strap buckles hold…" value={f.hint || ''} onChange={(e) => setF({ ...f, hint: e.target.value })} className="text-sm" data-testid="item-editor-description" /><div className="mt-0.5 text-[11px] text-muted-foreground">Shown to the crew under the item name while they check it.</div></div>
       <Input placeholder="Asset #" value={f.asset_number || ''} onChange={(e) => setF({ ...f, asset_number: e.target.value })} data-testid="item-editor-asset" />
       {f.kind === 'scba' && <><Input placeholder="Cylinder asset #" value={f.cylinder_asset || ''} onChange={(e) => setF({ ...f, cylinder_asset: e.target.value })} /><Input type="number" placeholder="Dept. minimum PSI (e.g. 4000)" value={f.psi_min ?? ''} onChange={(e) => setF({ ...f, psi_min: e.target.value })} /></>}
       {f.kind === 'quantity' && <><Input type="number" placeholder="On hand" value={f.quantity ?? ''} onChange={(e) => setF({ ...f, quantity: e.target.value })} /><Input type="number" placeholder="Minimum" value={f.min_quantity ?? ''} onChange={(e) => setF({ ...f, min_quantity: e.target.value })} data-testid="item-editor-min" /><Input placeholder="Unit (ea, mg, L)" value={f.unit || ''} onChange={(e) => setF({ ...f, unit: e.target.value })} /></>}
@@ -209,7 +210,7 @@ export default function TruckCheckRigPage() {
               {c.items.map(i => editing ? (
                 itemEditor?.item?.id === i.id ? <div key={i.id} className="p-3"><ItemEditor item={i} cid={c.id} {...editorProps} /></div> : (
                   <div key={i.id} className="flex items-center gap-3 px-3 py-2 text-sm" data-testid={`edit-item-${i.id}`}>
-                    <span className="flex-1">{i.name} <span className="text-xs text-muted-foreground">· {KINDS.find(k => k.k === i.kind)?.l}{i.asset_number ? ` · #${i.asset_number}` : ''}{i.kind === 'quantity' ? ` · min ${i.min_quantity ?? '—'}` : ''}</span></span>
+                    <span className="flex-1">{i.name} <span className="text-xs text-muted-foreground">· {KINDS.find(k => k.k === i.kind)?.l}{i.asset_number ? ` · #${i.asset_number}` : ''}{i.kind === 'quantity' ? ` · min ${i.min_quantity ?? '—'}` : ''}</span>{i.hint && <div className="line-clamp-2 whitespace-pre-wrap text-xs text-muted-foreground" data-testid={`edit-item-desc-${i.id}`}>{i.hint}</div>}</span>
                     <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setItemEditor({ cid: c.id, item: i })} data-testid={`edit-item-btn-${i.id}`}><Pencil className="h-3.5 w-3.5" /></Button>
                     <Button size="icon" variant="ghost" className="h-7 w-7 text-red-500" onClick={() => delItem(i.id)} data-testid={`delete-item-btn-${i.id}`}><Trash2 className="h-3.5 w-3.5" /></Button>
                   </div>

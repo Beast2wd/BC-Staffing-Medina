@@ -118,7 +118,7 @@ export const ItemRow = ({ item, res, onChange, psiBands, rig, api }) => {
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-[10rem] flex-1">
           <div className={`text-sm font-medium ${expiring ? 'text-red-600 dark:text-red-400' : ''}`}>{item.name}{item.asset_number && <span className="ml-2 font-mono text-[11px] text-muted-foreground">#{item.asset_number}</span>}{item.cylinder_asset && <span className="ml-1 font-mono text-[11px] text-muted-foreground">/ cyl #{item.cylinder_asset}</span>}</div>
-          {item.hint && <div className="text-xs text-muted-foreground">{item.hint}</div>}
+          {item.hint && <div className="whitespace-pre-wrap text-xs text-muted-foreground" data-testid={`item-desc-${item.id}`}>{item.hint}</div>}
           {item.kind === 'quantity' && <div className="text-xs text-muted-foreground">On hand {item.quantity ?? '—'} · minimum {item.min_quantity ?? '—'} {item.unit || ''}</div>}
           {item.kind === 'expiration' && item.expires_on && <div className={`text-xs ${expiring ? 'font-semibold text-red-600 dark:text-red-400' : 'text-muted-foreground'}`} data-testid={`exp-label-${item.id}`}>{expDays < 0 ? `Expired ${item.expires_on}` : expiring ? `Expires ${item.expires_on} · ${expDays} day${expDays === 1 ? '' : 's'}` : `Expires ${item.expires_on}`}</div>}
           {res?.warning && <div className="text-xs font-medium text-amber-600">{res.warning}</div>}
