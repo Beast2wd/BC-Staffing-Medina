@@ -29,7 +29,8 @@ CADENCES = ("shift", "weekly", "monthly", "asneeded")
 PSI_BANDS = ("4500-4300", "4200-4000", "<4000")
 RETENTION_YEARS = (0, 1, 3, 5, 7, 10)   # 0 = keep forever
 FILL_RETENTION_YEARS = (5, 7, 10)        # air fill log must be kept ≥ 5 years
-DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5}
+CYLINDER_DURATIONS = (30, 45, 60)        # SCBA cylinder sizes (minutes) a department may turn on
+DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": []}
 CADENCE_LABELS = {"shift": "Shift check", "weekly": "Weekly", "monthly": "Monthly", "asneeded": "As-needed"}
 
 
@@ -75,6 +76,7 @@ class ConfigIn(BaseModel):
     o2_psi_min: Optional[int] = None
     retention_years: Optional[int] = None  # 0 = forever; else checks older than N years are purged nightly
     fill_retention_years: Optional[int] = None  # air fill log: 5 | 7 | 10 years
+    cylinder_durations: Optional[List[int]] = None  # which SCBA cylinder sizes (30/45/60 min) are in use
 
 
 class CompartmentIn(BaseModel):
@@ -143,6 +145,11 @@ async def set_config(body: ConfigIn, user: dict = Depends(get_current_user)):
         if int(body.fill_retention_years) not in FILL_RETENTION_YEARS:
             raise HTTPException(status_code=400, detail=f"fill_retention_years must be one of {list(FILL_RETENTION_YEARS)}")
         upd["settings.truck_checks.fill_retention_years"] = int(body.fill_retention_years)
+    if body.cylinder_durations is not None:
+        durs = sorted({int(d) for d in body.cylinder_durations})
+        if any(d not in CYLINDER_DURATIONS for d in durs):
+            raise HTTPException(status_code=400, detail=f"cylinder_durations must be from {list(CYLINDER_DURATIONS)}")
+        upd["settings.truck_checks.cylinder_durations"] = durs
     if upd:
         await db.tenants.update_one({"id": get_tenant_id(user)}, {"$set": upd})
     return await config_of(get_tenant_id(user))
@@ -1300,6 +1307,7 @@ class CylinderIn(BaseModel):
     apparatus_name: Optional[str] = None
     notes: Optional[str] = None
     hydro_due: Optional[str] = None        # next hydrostatic test due (YYYY-MM-DD)
+    duration_min: Optional[int] = None     # 30 | 45 | 60 minute cylinder (when the department turns sizes on)
 
 
 class CylinderPatch(BaseModel):
@@ -1312,6 +1320,8 @@ class CylinderPatch(BaseModel):
     hydro_due: Optional[str] = None
     clear_hydro: bool = False
     unassign: bool = False
+    duration_min: Optional[int] = None
+    clear_duration: bool = False
 
 
 HYDRO_WARN_DAYS = 90
@@ -1335,6 +1345,15 @@ class CylindersBulkIn(BaseModel):
     serials: List[str]
     station_id: Optional[str] = None
     apparatus_name: Optional[str] = None
+    duration_min: Optional[int] = None
+
+
+def _duration(v: Optional[int]) -> Optional[int]:
+    if v is None:
+        return None
+    if int(v) not in CYLINDER_DURATIONS:
+        raise HTTPException(status_code=400, detail=f"duration_min must be one of {list(CYLINDER_DURATIONS)}")
+    return int(v)
 
 
 class AirFillIn(BaseModel):
@@ -1366,7 +1385,7 @@ def _cyl_doc(tid, body: CylinderIn) -> dict:
         raise HTTPException(status_code=400, detail="Serial number is required")
     return {"id": str(uuid.uuid4()), "tenant_id": tid, "equip_type": body.equip_type, "serial": body.serial.strip(), "asset_number": (body.asset_number or "").strip() or None, "status": body.status,
             "station_id": body.station_id or None, "apparatus_name": (body.apparatus_name or "").strip() or None, "notes": (body.notes or "").strip() or None, "hydro_due": _hydro_date(body.hydro_due),
-            "last_fill": None, "created_at": now_iso()}
+            "duration_min": _duration(body.duration_min), "last_fill": None, "created_at": now_iso()}
 
 
 async def _rig_list(scope) -> List[dict]:
@@ -1378,6 +1397,7 @@ async def _rig_list(scope) -> List[dict]:
 @router.get("/cylinders")
 async def list_cylinders(user: dict = Depends(get_current_user)):
     scope = add_tenant_to_query({}, user)
+    tid = get_tenant_id(user)
     cyls = await db.scba_cylinders.find(scope, {"_id": 0}).to_list(5000)
     cyls.sort(key=lambda c: (c["status"] != "in_service", c["serial"]))
     nums = {r["station_id"]: r["station_number"] for r in await _rig_list(scope)}
@@ -1387,6 +1407,7 @@ async def list_cylinders(user: dict = Depends(get_current_user)):
         c["hydro_days"] = _hydro_days(c, today)
         c["hydro_flag"] = c["hydro_days"] is not None and c["hydro_days"] <= HYDRO_WARN_DAYS
     return {"cylinders": cyls, "rigs": await _rig_list(scope), "is_admin": is_admin(user), "fill_bands": list(FILL_BANDS), "hydro_warn_days": HYDRO_WARN_DAYS, "today": today,
+            "cylinder_durations": (await config_of(tid))["cylinder_durations"],
             "hydro_due_count": sum(1 for c in cyls if c["hydro_flag"] and c["status"] == "in_service")}
 
 
@@ -1413,7 +1434,7 @@ async def add_cylinders_bulk(body: CylindersBulkIn, user: dict = Depends(get_cur
         if s in have:
             skipped += 1
             continue
-        doc = _cyl_doc(tid, CylinderIn(serial=s, station_id=body.station_id, apparatus_name=body.apparatus_name))
+        doc = _cyl_doc(tid, CylinderIn(serial=s, station_id=body.station_id, apparatus_name=body.apparatus_name, duration_min=body.duration_min))
         await db.scba_cylinders.insert_one(dict(doc))
         await _sync_cylinder_items(scope, tid, [doc])
         added.append(s)
@@ -1440,6 +1461,10 @@ async def edit_cylinder(cyl_id: str, body: CylinderPatch, user: dict = Depends(g
         upd["status"] = body.status
     if body.notes is not None:
         upd["notes"] = body.notes.strip() or None
+    if body.clear_duration:
+        upd["duration_min"] = None
+    elif body.duration_min is not None:
+        upd["duration_min"] = _duration(body.duration_min)
     if body.clear_hydro:
         upd["hydro_due"] = None
     elif body.hydro_due is not None:
@@ -1565,7 +1590,7 @@ async def air_fill_log(start: Optional[str] = None, end: Optional[str] = None, c
         if not c["last"] or (f["date"], f.get("time") or "") > (c["last"]["date"], c["last"].get("time") or ""):
             c["last"] = {"date": f["date"], "time": f.get("time"), "by": f.get("by"), "psi_band": f.get("psi_band"), "psi": f.get("psi")}
     today = await _local_date(tid)
-    cyls = await db.scba_cylinders.find(scope, {"_id": 0, "id": 1, "serial": 1, "asset_number": 1, "status": 1, "hydro_due": 1, "station_id": 1, "apparatus_name": 1}).sort("serial", 1).to_list(5000)
+    cyls = await db.scba_cylinders.find(scope, {"_id": 0, "id": 1, "serial": 1, "asset_number": 1, "status": 1, "hydro_due": 1, "station_id": 1, "apparatus_name": 1, "duration_min": 1}).sort("serial", 1).to_list(5000)
     for c in cyls:
         c["hydro_days"] = _hydro_days(c, today)
     cfg = await config_of(tid)
@@ -1610,7 +1635,7 @@ async def air_fill_pdf(start: str, end: str, cylinder_id: Optional[str] = None, 
     for cid, fl in sorted(by_cyl.items(), key=lambda kv: kv[1][0].get("serial") or ""):
         c = cyl_docs.get(cid) or {}
         meta = " · ".join(x for x in [f"Asset {c.get('asset_number')}" if c.get("asset_number") else "", (c.get("status") or "").replace("_", " ").title() if c.get("status") else "Removed from inventory",
-                                       f"Hydro due {c['hydro_due']}" if c.get("hydro_due") else "", f"Assigned {c['apparatus_name']}" if c.get("apparatus_name") else ("Spare" if c else "")] if x)
+                                       f"{c['duration_min']}-minute" if c.get("duration_min") else "", f"Hydro due {c['hydro_due']}" if c.get("hydro_due") else "", f"Assigned {c['apparatus_name']}" if c.get("apparatus_name") else ("Spare" if c else "")] if x)
         story += [_p(f"CYLINDER SN {fl[0].get('serial') or c.get('serial') or '?'} — {len(fl)} fill{'s' if len(fl) != 1 else ''}", 9, True), _p(meta, 8, color=GREY)]
         rows = [[_p(h, 8, True) for h in ("Date", "Time", "Shift", "Filled to", "Filled at", "Rig", "Filled by", "Note")]]
         for f in fl:
@@ -1654,7 +1679,7 @@ async def _sync_items(scope: dict, tid, cyls: List[dict]) -> None:
             await db.truck_items.delete_one({"id": existing["id"]})
             existing = None
         comp = await _spare_compartment(scope, tid, cyl["station_id"], cyl["apparatus_name"])
-        name = f"SCBA cylinder SN {cyl['serial']}"
+        name = f"SCBA cylinder SN {cyl['serial']}" + (f" · {cyl['duration_min']} min" if cyl.get("duration_min") else "")
         if existing:
             if existing["name"] != name or existing.get("asset_number") != cyl.get("asset_number") or existing["compartment_id"] != comp["id"]:
                 await db.truck_items.update_one({"id": existing["id"]}, {"$set": {"name": name, "asset_number": cyl.get("asset_number"), "cylinder_asset": cyl["serial"], "compartment_id": comp["id"]}})

@@ -125,6 +125,28 @@ def test_admin_deletes_fill_and_last_fill_recomputed(ctx):
     assert all(f["id"] != second["id"] for f in log["fills"])
 
 
+def test_cylinder_durations_setting_and_size(ctx):
+    a, ff, cyl = ctx["a"], ctx["ff"], ctx["cyl"]
+    assert requests.get(f"{API}/api/truck-checks/config", headers=a).json()["cylinder_durations"] == []
+    assert requests.put(f"{API}/api/truck-checks/config", json={"cylinder_durations": [30, 90]}, headers=a).status_code == 400
+    assert requests.put(f"{API}/api/truck-checks/config", json={"cylinder_durations": [45]}, headers=ff).status_code == 403
+    r = requests.put(f"{API}/api/truck-checks/config", json={"cylinder_durations": [60, 45, 45]}, headers=a)
+    assert r.status_code == 200 and r.json()["cylinder_durations"] == [45, 60]
+    assert requests.get(f"{API}/api/truck-checks/cylinders", headers=a).json()["cylinder_durations"] == [45, 60]
+    assert requests.put(f"{API}/api/truck-checks/cylinders/{cyl['id']}", json={"duration_min": 50}, headers=a).status_code == 400
+    r = requests.put(f"{API}/api/truck-checks/cylinders/{cyl['id']}", json={"duration_min": 45}, headers=a)
+    assert r.status_code == 200 and r.json()["duration_min"] == 45
+    rig = requests.get(f"{API}/api/truck-checks/rig", params={"station_id": ctx["rig"]["station_id"], "apparatus_name": ctx["rig"]["apparatus_name"]}, headers=a).json()
+    item = next(i for c in rig["compartments"] for i in c["items"] if i.get("cylinder_id") == cyl["id"])
+    assert "45 min" in item["name"]
+    r = requests.post(f"{API}/api/truck-checks/cylinders", json={"serial": "TEST-LOG2", "duration_min": 60}, headers=a)
+    assert r.status_code == 200 and r.json()["duration_min"] == 60
+    requests.delete(f"{API}/api/truck-checks/cylinders/{r.json()['id']}", headers=a)
+    r = requests.put(f"{API}/api/truck-checks/cylinders/{cyl['id']}", json={"clear_duration": True}, headers=a)
+    assert r.json()["duration_min"] is None
+    requests.put(f"{API}/api/truck-checks/config", json={"cylinder_durations": []}, headers=a)
+
+
 def test_rig_exposes_cylinder_hydro_due(ctx):
     a, rig, cyl = ctx["a"], ctx["rig"], ctx["cyl"]
     r = requests.get(f"{API}/api/truck-checks/rig", params={"station_id": rig["station_id"], "apparatus_name": rig["apparatus_name"]}, headers=a).json()

@@ -77,7 +77,7 @@ export default function AirFillLogPage() {
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-sky-500/40 bg-sky-500/5 px-4 py-3 text-sm" data-testid="air-fill-cylinder-card">
               <Cylinder className="h-5 w-5 text-sky-500" />
               <span className="font-mono text-base font-bold">SN {cyl.serial}</span>
-              {cyl.asset_number && <span className="text-muted-foreground">Asset #{cyl.asset_number}</span>}
+              {cyl.duration_min && <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-xs font-bold text-sky-700 dark:text-sky-300" data-testid="air-fill-cylinder-size">{cyl.duration_min} min</span>}{cyl.asset_number && <span className="text-muted-foreground">Asset #{cyl.asset_number}</span>}
               <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${cyl.status === 'in_service' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-red-500/15 text-red-600'}`}>{cyl.status === 'in_service' ? 'In service' : 'Out of service'}</span>
               {cyl.apparatus_name && <span className="text-muted-foreground">on {cyl.apparatus_name}</span>}
               {hydroText(cyl) && <span className={`text-xs font-semibold ${cyl.hydro_days <= 90 ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground'}`} data-testid="air-fill-cylinder-hydro">{hydroText(cyl)}</span>}

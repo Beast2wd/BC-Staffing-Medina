@@ -60,6 +60,15 @@ export const TruckChecksSettings = () => {
           <p className="mt-2 text-[11px] text-muted-foreground">{cfg.retention_years ? `Checks older than ${cfg.retention_years} year${cfg.retention_years > 1 ? 's' : ''} are deleted automatically each night. Officer Log items are never removed.` : 'Nothing is deleted — every completed check stays available in History & reports.'}</p>
         </div>
         <div className="rounded-lg border p-3">
+          <Label className="text-xs">SCBA cylinder sizes in use</Label>
+          <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-cyl-durations">
+            {[30, 45, 60].map(d => { const on = (cfg.cylinder_durations || []).includes(d); return (
+              <button key={d} type="button" onClick={() => save({ cylinder_durations: on ? (cfg.cylinder_durations || []).filter(x => x !== d) : [...(cfg.cylinder_durations || []), d] })} className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${on ? 'border-sky-500 bg-sky-500/10 text-sky-700 dark:text-sky-300' : 'hover:bg-muted'}`} aria-pressed={on} data-testid={`tc-cyl-duration-${d}`}>{on ? '✓ ' : ''}{d} minute</button>
+            ); })}
+          </div>
+          <p className="mt-2 text-[11px] text-muted-foreground">{(cfg.cylinder_durations || []).length ? `Turned on: ${[...cfg.cylinder_durations].sort((a, b) => a - b).join(' / ')} min. Admins pick the size when adding a cylinder to the inventory; it shows on the rig checklist and the air fill log.` : 'Turn on the sizes your department carries to tag each cylinder as 30, 45 or 60 minute when adding it to the inventory.'}</p>
+        </div>
+        <div className="rounded-lg border p-3">
           <Label className="text-xs">Keep the SCBA air fill log for</Label>
           <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-fill-retention">
             {[[5, '5 years'], [7, '7 years'], [10, '10 years']].map(([y, l]) => (
