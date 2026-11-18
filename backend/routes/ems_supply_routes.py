@@ -254,11 +254,17 @@ async def adjust_item(item_id: str, body: AdjustIn, user: dict = Depends(get_cur
         qty = int(body.qty or 0)
         if qty <= 0:
             raise HTTPException(status_code=400, detail="Quantity must be at least 1")
-        new_oh = it["on_hand"] + qty if body.kind == "restock" else max(0, it["on_hand"] - qty)
+        if body.kind != "restock" and qty > int(it["on_hand"]):
+            raise HTTPException(status_code=400, detail=f"Only {it['on_hand']} on hand — use 'Physical count' to correct the count first")
+        new_oh = it["on_hand"] + qty if body.kind == "restock" else it["on_hand"] - qty
     upd = {"on_hand": new_oh, "updated_at": now_iso(), "updated_by": who(user)}
     if body.kind == "restock":
         if body.expiration:
-            upd["expiration"] = _date(body.expiration)
+            new_exp = _date(body.expiration)
+            # board tracks the EARLIEST lot on the shelf; a later-dated lot only replaces the date once the old stock is gone
+            upd["expiration"] = new_exp if (not it.get("expiration") or int(it["on_hand"]) <= 0 or new_exp < it["expiration"]) else it["expiration"]
+            if upd["expiration"] != new_exp:
+                upd["next_expiration"] = new_exp
         if body.lot_number:
             upd["lot_number"] = body.lot_number.strip()
     await db.ems_supply_items.update_one({"id": item_id}, {"$set": upd})

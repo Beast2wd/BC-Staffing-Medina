@@ -1,0 +1,26 @@
+{
+  "summary": "Frontend E2E of EMS Supply & Expiration Board (admin 100001). All 10 requested flows passed: nav PERSONNEL > EMS Supply Board (nav-ems-supply, needs a tenant page — post-login lands on Super Admin portal), truck-checks link, empty state, Add item x2 (Epi: 2/4 orange + SHORT 2, red '2026-12-08 · 20d', stats 30=1 low=1; Fentanyl: category Controlled auto-checks controlled box, purple tag), controlled sign-out (Sign out preselected, Save disabled w/o witness, toast 'now 1 on hand', SHORT 1), Epi restock +6 lot T2 exp+500 (8/4, low gone, green badge with new date), History (Restock +6 and +2 'Added to board' by Chief Admin User), Controlled log (Witness: Medic Jones · Run 555), all filter chips + stat tiles + search 'fent' + category select, CSV import ('1 added · 1 updated', Saline 2/6 SHORT 4, Epi 9/8), export 200 text/csv, Edit Saline par->1 removes low badge, Delete (window.confirm) x3 -> board EMPTY again, rig banner present while low/≤30 items exist and gone after cleanup, Settings toggle 'EMS Supply & Expiration Board' present and ON. One UI placement bug on rig banner.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "TruckCheckRigPage EMS banner", "issue": "rig-ems-supply-banner is rendered OUTSIDE <main> (after the fixed submit-bar, ~line 287) so it appears at the very bottom of the page (y≈3428 of 3582px on Ladder 10), edge-to-edge full width with no max-w container, right above the fixed submit bar. Crews will not see it unless they scroll to the end of a 43-item checklist — defeats the 'show in red on rig checklists' requirement. Move it inside <main> near the top (under the rig header/tabs) and keep it within the max-w-4xl container.", "selector": "[data-testid='rig-ems-supply-banner']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Move rig-ems-supply-banner inside <main> at the top of TruckCheckRigPage (currently rendered after the fixed bottom bar at page end, full width)."
+  ],
+  "critical_code_review_comments": [
+    "adjust_item restock overwrites item.expiration with the new lot's date even when it is LATER than the existing one — the 2 remaining T1 units expiring in 20d disappear from the ≤30 alert (Epi went from 20d red to 500d green while old stock still on shelf). The field is labelled 'Expiration (earliest lot)'; consider keeping min(existing, new) unless on_hand was 0 / user explicitly replaces. (Request spec expected the overwrite, so flagged as a design decision.)",
+    "Sign-out/use/waste with qty > on_hand silently clamps to 0 (max(0, ...)); consider a 400 or a warning for controlled substances so the log matches what was actually removed.",
+    "Rig banner only shows expired/d30/low; 60-day items are part of 'Needs attention' on the board but not on the rig — confirm intended."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "not tested (frontend only)", "frontend": "97% (all flows pass; 1 placement bug)"},
+  "seed_data_creation": "Created ZZTEST Epi 1mg, ZZTEST Fentanyl 100mcg, ZZTEST Saline 1000 — all DELETED via UI; board verified empty (0 items). Supply log entries for these items may remain in the log collection (ems_supply_log) as history. Starter catalog NOT clicked.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "After login admin lands on Super Admin portal (no navbar); navigate to a tenant page (e.g. /personnel/truck-checks) before using personnel-dropdown. Rig URL /personnel/truck-checks/sta-10/Ladder%2010. Delete uses window.confirm — page.on('dialog') with import asyncio. Never click ems-seed."
+}

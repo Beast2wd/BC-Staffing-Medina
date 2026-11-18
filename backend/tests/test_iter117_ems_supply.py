@@ -68,17 +68,23 @@ def test_adjust_and_controlled_signout(ctx):
     a, epi, fent = ctx["a"], ctx["epi"], ctx["fent"]
     r = requests.post(f"{API}/api/ems-supply/items/{epi['id']}/adjust", json={"kind": "restock", "qty": 5, "expiration": "2031-01-31", "lot_number": "L2"}, headers=a)
     assert r.status_code == 200 and r.json()["item"]["on_hand"] == 7 and r.json()["item"]["lot_number"] == "L2" and r.json()["log"]["change"] == 5
+    assert r.json()["item"]["expiration"] == "2030-12-31" and r.json()["item"]["next_expiration"] == "2031-01-31"   # older stock still on the shelf keeps the earlier date
+    r = requests.post(f"{API}/api/ems-supply/items/{epi['id']}/adjust", json={"kind": "restock", "qty": 1, "expiration": "2029-01-01"}, headers=a)
+    assert r.json()["item"]["expiration"] == "2029-01-01" and r.json()["item"]["on_hand"] == 8   # an earlier lot moves the date up
+    r = requests.post(f"{API}/api/ems-supply/items/{epi['id']}/adjust", json={"kind": "use", "qty": 1}, headers=a)
+    assert r.json()["item"]["on_hand"] == 7
     r = requests.post(f"{API}/api/ems-supply/items/{epi['id']}/adjust", json={"kind": "use", "qty": 2, "note": "Run 123"}, headers=a)
     assert r.json()["item"]["on_hand"] == 5
     r = requests.post(f"{API}/api/ems-supply/items/{epi['id']}/adjust", json={"kind": "adjust", "set_on_hand": 3}, headers=a)
     assert r.json()["item"]["on_hand"] == 3 and r.json()["log"]["change"] == -2
     assert requests.post(f"{API}/api/ems-supply/items/{epi['id']}/adjust", json={"kind": "use", "qty": 0}, headers=a).status_code == 400
+    assert requests.post(f"{API}/api/ems-supply/items/{epi['id']}/adjust", json={"kind": "use", "qty": 99}, headers=a).status_code == 400   # cannot remove more than on hand
     # controlled: witness required
     assert requests.post(f"{API}/api/ems-supply/items/{fent['id']}/adjust", json={"kind": "signout", "qty": 1}, headers=a).status_code == 400
     r = requests.post(f"{API}/api/ems-supply/items/{fent['id']}/adjust", json={"kind": "signout", "qty": 1, "witness": "Medic Jones", "note": "Run 555"}, headers=a)
     assert r.status_code == 200 and r.json()["item"]["on_hand"] == 3 and r.json()["log"]["witness"] == "Medic Jones" and r.json()["log"]["controlled"] is True
     log = requests.get(f"{API}/api/ems-supply/log", params={"item_id": epi["id"]}, headers=a).json()["entries"]
-    assert [e["kind"] for e in log][:3] == ["adjust", "use", "restock"] and all(e["by"] for e in log)
+    assert [e["kind"] for e in log][:3] == ["adjust", "use", "use"] and all(e["by"] for e in log)
     clog = requests.get(f"{API}/api/ems-supply/log", params={"controlled_only": "true"}, headers=a).json()["entries"]
     assert any(e["item_id"] == fent["id"] and e["kind"] == "signout" for e in clog) and all(e["controlled"] for e in clog)
 
