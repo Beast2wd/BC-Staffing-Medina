@@ -10,6 +10,7 @@ import { useAuth } from '../../context/AuthContext';
 import { ArrowLeft, Wind, Printer, Loader2, ChevronLeft, ChevronRight, Cylinder, ShieldAlert, X } from 'lucide-react';
 import { shiftBadgeClass } from '../../utils/shiftSchedule';
 import { openPdf } from './TruckCheckHistoryPage';
+import { fillLabel } from './AirFillDialog';
 
 const ALL = '__all__';
 const isoDaysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
@@ -89,7 +90,7 @@ export default function AirFillLogPage() {
                       <tr key={x.id} className="transition-colors hover:bg-muted/40" data-testid={`air-fill-row-${x.id}`}>
                         <td className="whitespace-nowrap px-3 py-2"><span className="font-medium">{x.date}</span> <span className="text-xs text-muted-foreground">{x.time}</span> <span className={`ml-1 rounded px-1 py-0.5 text-[10px] font-semibold ${shiftBadgeClass(x.shift)}`}>{x.shift}</span></td>
                         <td className="px-3 py-2"><button type="button" onClick={() => set({ cylinder_id: x.cylinder_id })} className="font-mono font-semibold text-sky-700 hover:underline dark:text-sky-300" data-testid={`air-fill-serial-${x.id}`}>{x.serial}</button>{x.asset_number && <span className="ml-1 text-xs text-muted-foreground">#{x.asset_number}</span>}</td>
-                        <td className="px-3 py-2"><span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">{x.psi_band} PSI</span></td>
+                        <td className="px-3 py-2"><span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">{fillLabel(x).toUpperCase()}</span></td>
                         <td className="hidden px-3 py-2 text-muted-foreground sm:table-cell">{x.apparatus_name ? `Sta ${x.station_number} · ${x.apparatus_name}` : 'Spare'}</td>
                         <td className="px-3 py-2">{x.by}{x.note && <div className="text-[11px] text-muted-foreground">{x.note}</div>}</td>
                       </tr>

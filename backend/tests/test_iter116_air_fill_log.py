@@ -94,6 +94,22 @@ def test_fill_retention_setting_and_purge(ctx):
     assert left == "['test-old-6']", left
 
 
+def test_exact_psi_fill(ctx):
+    a, cyl = ctx["a"], ctx["cyl"]
+    r = requests.post(f"{API}/api/truck-checks/air-fills", json={"cylinder_id": cyl["id"], "psi": 4350}, headers=a)
+    assert r.status_code == 200 and r.json()["psi"] == 4350 and r.json()["psi_band"] == "4500-4300"
+    r = requests.post(f"{API}/api/truck-checks/air-fills", json={"cylinder_id": cyl["id"], "psi": 4100, "psi_band": "4500-4300"}, headers=a)
+    assert r.json()["psi_band"] == "4200-4000"   # exact PSI wins over the band
+    assert requests.post(f"{API}/api/truck-checks/air-fills", json={"cylinder_id": cyl["id"], "psi": 3800}, headers=a).json()["psi_band"] == "<4000"
+    assert requests.post(f"{API}/api/truck-checks/air-fills", json={"cylinder_id": cyl["id"], "psi": 0}, headers=a).status_code == 400
+    assert requests.post(f"{API}/api/truck-checks/air-fills", json={"cylinder_id": cyl["id"], "psi": 7000}, headers=a).status_code == 400
+    assert requests.post(f"{API}/api/truck-checks/air-fills", json={"cylinder_id": cyl["id"], "psi_band": "bogus"}, headers=a).status_code == 400
+    inv = requests.get(f"{API}/api/truck-checks/cylinders", headers=a).json()
+    assert next(c for c in inv["cylinders"] if c["id"] == cyl["id"])["last_fill"]["psi"] == 3800
+    r = requests.get(f"{API}/api/truck-checks/air-fills/pdf", params={"start": "2020-01-01", "end": "2029-12-31", "cylinder_id": cyl["id"]}, headers=a)
+    assert r.status_code == 200 and r.content[:4] == b"%PDF"
+
+
 def test_rig_exposes_cylinder_hydro_due(ctx):
     a, rig, cyl = ctx["a"], ctx["rig"], ctx["cyl"]
     r = requests.get(f"{API}/api/truck-checks/rig", params={"station_id": rig["station_id"], "apparatus_name": rig["apparatus_name"]}, headers=a).json()

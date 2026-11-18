@@ -1339,10 +1339,22 @@ class CylindersBulkIn(BaseModel):
 
 class AirFillIn(BaseModel):
     cylinder_id: str
-    psi_band: str = "4500-4300"
+    psi_band: Optional[str] = None         # quick band, or…
+    psi: Optional[int] = None              # …exact PSI typed / picked on the wheel (band is derived)
     station_id: Optional[str] = None       # where it was filled / which rig it rides on
     apparatus_name: Optional[str] = None
     note: Optional[str] = None
+
+
+PSI_MAX = 6000
+
+
+def _band_of_psi(psi: int) -> str:
+    return "4500-4300" if psi >= 4300 else "4200-4000" if psi >= 4000 else "<4000"
+
+
+def fill_label(f: dict) -> str:
+    return f"{f['psi']} PSI" if f.get("psi") else f"{f.get('psi_band')} PSI"
 
 
 def _cyl_doc(tid, body: CylinderIn) -> dict:
@@ -1459,8 +1471,16 @@ async def delete_cylinder(cyl_id: str, user: dict = Depends(get_current_user)):
 async def log_air_fill(body: AirFillIn, user: dict = Depends(get_current_user)):
     """Quick 'topped off' entry for one cylinder; shows in the rig history and on the cylinder in the inventory."""
     tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
-    if body.psi_band not in FILL_BANDS:
-        raise HTTPException(status_code=400, detail=f"psi_band must be one of {list(FILL_BANDS)}")
+    psi = None
+    if body.psi is not None:
+        psi = int(body.psi)
+        if not 0 < psi <= PSI_MAX:
+            raise HTTPException(status_code=400, detail=f"PSI must be between 1 and {PSI_MAX}")
+        band = _band_of_psi(psi)
+    else:
+        band = body.psi_band or "4500-4300"
+        if band not in FILL_BANDS:
+            raise HTTPException(status_code=400, detail=f"psi_band must be one of {list(FILL_BANDS)}")
     cyl = await db.scba_cylinders.find_one({**scope, "id": body.cylinder_id}, {"_id": 0})
     if not cyl:
         raise HTTPException(status_code=404, detail="Pick a cylinder from the SCBA inventory")
@@ -1468,11 +1488,11 @@ async def log_air_fill(body: AirFillIn, user: dict = Depends(get_current_user)):
     apparatus = (body.apparatus_name or "").strip() or cyl.get("apparatus_name")
     station = await db.stations.find_one({**scope, "id": station_id}, {"_id": 0, "station_number": 1}) if station_id else None
     date = await _local_date(tid)
-    doc = {"id": str(uuid.uuid4()), "tenant_id": tid, "cylinder_id": cyl["id"], "serial": cyl["serial"], "asset_number": cyl.get("asset_number"), "psi_band": body.psi_band,
+    doc = {"id": str(uuid.uuid4()), "tenant_id": tid, "cylinder_id": cyl["id"], "serial": cyl["serial"], "asset_number": cyl.get("asset_number"), "psi_band": band, "psi": psi,
            "station_id": station_id, "station_number": (station or {}).get("station_number"), "apparatus_name": apparatus, "date": date, "shift": get_shift_for_date(date, tid),
            "time": await _local_hhmm(tid), "note": (body.note or "").strip() or None, "by": who(user), "by_id": user.get("id"), "at": now_iso()}
     await db.scba_air_fills.insert_one(dict(doc))
-    await db.scba_cylinders.update_one({"id": cyl["id"]}, {"$set": {"last_fill": {k: doc[k] for k in ("psi_band", "date", "time", "by", "at", "apparatus_name", "note")}}})
+    await db.scba_cylinders.update_one({"id": cyl["id"]}, {"$set": {"last_fill": {k: doc[k] for k in ("psi_band", "psi", "date", "time", "by", "at", "apparatus_name", "note")}}})
     return doc
 
 
@@ -1524,11 +1544,11 @@ async def air_fill_log(start: Optional[str] = None, end: Optional[str] = None, c
     total = await db.scba_air_fills.count_documents(q)
     fills = await db.scba_air_fills.find(q, {"_id": 0}).sort([("date", -1), ("at", -1)]).skip((page - 1) * page_size).to_list(page_size)
     per_cyl: Dict[str, dict] = {}
-    async for f in db.scba_air_fills.find(q, {"_id": 0, "cylinder_id": 1, "serial": 1, "asset_number": 1, "date": 1, "time": 1, "by": 1, "psi_band": 1}):
+    async for f in db.scba_air_fills.find(q, {"_id": 0, "cylinder_id": 1, "serial": 1, "asset_number": 1, "date": 1, "time": 1, "by": 1, "psi_band": 1, "psi": 1}):
         c = per_cyl.setdefault(f["cylinder_id"], {"cylinder_id": f["cylinder_id"], "serial": f.get("serial"), "asset_number": f.get("asset_number"), "fills": 0, "last": None})
         c["fills"] += 1
         if not c["last"] or (f["date"], f.get("time") or "") > (c["last"]["date"], c["last"].get("time") or ""):
-            c["last"] = {"date": f["date"], "time": f.get("time"), "by": f.get("by"), "psi_band": f.get("psi_band")}
+            c["last"] = {"date": f["date"], "time": f.get("time"), "by": f.get("by"), "psi_band": f.get("psi_band"), "psi": f.get("psi")}
     today = await _local_date(tid)
     cyls = await db.scba_cylinders.find(scope, {"_id": 0, "id": 1, "serial": 1, "asset_number": 1, "status": 1, "hydro_due": 1, "station_id": 1, "apparatus_name": 1}).sort("serial", 1).to_list(5000)
     for c in cyls:
@@ -1560,7 +1580,7 @@ async def air_fill_pdf(start: str, end: str, cylinder_id: Optional[str] = None, 
              _p("ALL FILLS (chronological)", 9, True)]
     rows = [[_p(h, 8, True) for h in ("Date", "Time", "Shift", "Serial", "Asset", "Filled to", "Rig", "Filled by", "Note")]]
     for f in fills:
-        rows.append([_p(f["date"]), _p(f.get("time") or ""), _p(f.get("shift") or ""), _p(f.get("serial") or "", 8, True), _p(f.get("asset_number") or ""), _p(f"{f['psi_band']} PSI", 8, True, GREEN),
+        rows.append([_p(f["date"]), _p(f.get("time") or ""), _p(f.get("shift") or ""), _p(f.get("serial") or "", 8, True), _p(f.get("asset_number") or ""), _p(fill_label(f), 8, True, GREEN),
                      _p(f"Sta {f['station_number']} · {f['apparatus_name']}" if f.get("apparatus_name") else "Spare", 8), _p(f.get("by") or "", 8), _p(f.get("note") or "", 7)])
     if len(rows) == 1:
         rows.append([_p("—")] + [_p("")] * 3 + [_p("No fills in this range.", color=colors.grey)] + [_p("")] * 4)
@@ -1579,7 +1599,7 @@ async def air_fill_pdf(start: str, end: str, cylinder_id: Optional[str] = None, 
         story += [_p(f"CYLINDER SN {fl[0].get('serial') or c.get('serial') or '?'} — {len(fl)} fill{'s' if len(fl) != 1 else ''}", 9, True), _p(meta, 8, color=GREY)]
         rows = [[_p(h, 8, True) for h in ("Date", "Time", "Shift", "Filled to", "Rig", "Filled by", "Note")]]
         for f in fl:
-            rows.append([_p(f["date"]), _p(f.get("time") or ""), _p(f.get("shift") or ""), _p(f"{f['psi_band']} PSI", 8, True, GREEN), _p(f"Sta {f['station_number']} · {f['apparatus_name']}" if f.get("apparatus_name") else "Spare", 8), _p(f.get("by") or "", 8), _p(f.get("note") or "", 7)])
+            rows.append([_p(f["date"]), _p(f.get("time") or ""), _p(f.get("shift") or ""), _p(fill_label(f), 8, True, GREEN), _p(f"Sta {f['station_number']} · {f['apparatus_name']}" if f.get("apparatus_name") else "Spare", 8), _p(f.get("by") or "", 8), _p(f.get("note") or "", 7)])
         t = Table(rows, colWidths=[0.8 * inch, 0.5 * inch, 0.5 * inch, 0.9 * inch, 1.6 * inch, 1.6 * inch, 1.6 * inch], repeatRows=1)
         t.setStyle(TableStyle(GRID))
         story += [t, Spacer(1, 8)]

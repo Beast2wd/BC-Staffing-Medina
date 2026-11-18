@@ -14,7 +14,7 @@ import { ArrowLeft, Check, AlertTriangle, Loader2, Plus, Trash2, Pencil, Setting
 import { formatDisplayDateWithDay } from '../../utils/dateUtils';
 import { CADENCES, KINDS, ItemRow, missingStepNotes } from './truckCheckParts';
 import { AuthImage } from '../../components/AuthImage';
-import { AirFillDialog } from './AirFillDialog';
+import { AirFillDialog, fillLabel } from './AirFillDialog';
 import { useTimezone } from '../../context/TimezoneContext';
 
 const fmtTime = (iso, tz) => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: tz || undefined }) : '';
@@ -267,7 +267,7 @@ export default function TruckCheckRigPage() {
         {(rig?.history?.length > 0 || rig?.air_fills?.length > 0) && !editing && (
           <details className="rounded-lg border p-3 text-sm" data-testid="rig-history">
             <summary className="flex cursor-pointer items-center gap-2 font-medium"><History className="h-4 w-4" /> Recent checks &amp; air fills ({(rig.history?.length || 0) + (rig.air_fills?.length || 0)})</summary>
-            {rig.air_fills?.length > 0 && <ul className="mt-2 space-y-1 text-xs" data-testid="rig-air-fills">{rig.air_fills.map(f => <li key={f.id} className="flex items-center gap-1.5 text-sky-700 dark:text-sky-300" data-testid={`rig-air-fill-${f.id}`}><Wind className="h-3 w-3" /> {f.date} {f.time} · Air fill · cyl <span className="font-mono font-semibold">{f.serial}</span> → {f.psi_band} psi · {f.by}{f.note ? ` · ${f.note}` : ''}</li>)}</ul>}
+            {rig.air_fills?.length > 0 && <ul className="mt-2 space-y-1 text-xs" data-testid="rig-air-fills">{rig.air_fills.map(f => <li key={f.id} className="flex items-center gap-1.5 text-sky-700 dark:text-sky-300" data-testid={`rig-air-fill-${f.id}`}><Wind className="h-3 w-3" /> {f.date} {f.time} · Air fill · cyl <span className="font-mono font-semibold">{f.serial}</span> → {fillLabel(f)} · {f.by}{f.note ? ` · ${f.note}` : ''}</li>)}</ul>}
             <ul className="mt-2 space-y-1 text-xs text-muted-foreground">{rig.history.map(h => <li key={h.id}><Link to={`/personnel/truck-checks/history?station_id=${encodeURIComponent(stationId)}&apparatus_name=${encodeURIComponent(apparatusName)}&start=${h.date.slice(0, 4)}-01-01&check=${h.id}`} className="hover:text-foreground hover:underline" data-testid={`rig-history-${h.id}`}>{h.date} · {CADENCES.find(c => c.k === h.cadence)?.l || h.cadence} · {h.by} · {h.pass_count} pass / {h.fail_count} fail{h.readings?.mileage ? ` · ${h.readings.mileage} mi` : ''}</Link></li>)}</ul>
             <Link to={`/personnel/truck-checks/history?station_id=${encodeURIComponent(stationId)}&apparatus_name=${encodeURIComponent(apparatusName)}`} className="mt-2 inline-block text-xs font-medium text-red-600 hover:underline" data-testid="rig-history-all">Full history &amp; PDF reports →</Link>
           </details>
