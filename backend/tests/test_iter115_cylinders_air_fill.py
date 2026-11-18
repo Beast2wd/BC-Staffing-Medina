@@ -96,3 +96,33 @@ def test_hydro_due_flagging(ctx):
     assert h1["hydro_flag"] is False
     r = requests.put(f"{API}/api/truck-checks/cylinders/{h1['id']}", json={"clear_hydro": True}, headers=a)
     assert r.json()["hydro_due"] is None
+
+
+def test_assigned_cylinder_appears_on_rig_checklist(ctx):
+    a, rig = ctx["a"], ctx["rig"]
+    r = requests.post(f"{API}/api/truck-checks/cylinders", json={"serial": "TEST-SYNC-1", "station_id": rig["station_id"], "apparatus_name": rig["apparatus_name"]}, headers=a)
+    assert r.status_code == 200
+    cyl = r.json(); ctx["ids"].append(cyl["id"])
+    rg = requests.get(f"{API}/api/truck-checks/rig", params={"station_id": rig["station_id"], "apparatus_name": rig["apparatus_name"]}, headers=a).json()
+    comp = next(c for c in rg["compartments"] if c["name"] == "SCBA Cylinders")
+    item = next(i for i in comp["items"] if i.get("cylinder_id") == cyl["id"])
+    assert item["kind"] == "scba" and "TEST-SYNC-1" in item["name"] and item["inspection_template_id"] == "none" and comp.get("managed") == "cylinders"
+    # out of service → removed from checklist; back in service → returns
+    requests.put(f"{API}/api/truck-checks/cylinders/{cyl['id']}", json={"status": "out_of_service"}, headers=a)
+    rg = requests.get(f"{API}/api/truck-checks/rig", params={"station_id": rig["station_id"], "apparatus_name": rig["apparatus_name"]}, headers=a).json()
+    assert not any(i.get("cylinder_id") == cyl["id"] for c in rg["compartments"] for i in c["items"])
+    requests.put(f"{API}/api/truck-checks/cylinders/{cyl['id']}", json={"status": "in_service"}, headers=a)
+    # move to another rig → item moves
+    other = next((x for x in requests.get(f"{API}/api/truck-checks/cylinders", headers=a).json()["rigs"] if x["apparatus_name"] != rig["apparatus_name"]), None)
+    if other:
+        requests.put(f"{API}/api/truck-checks/cylinders/{cyl['id']}", json={"station_id": other["station_id"], "apparatus_name": other["apparatus_name"]}, headers=a)
+        rg2 = requests.get(f"{API}/api/truck-checks/rig", params={"station_id": other["station_id"], "apparatus_name": other["apparatus_name"]}, headers=a).json()
+        assert any(i.get("cylinder_id") == cyl["id"] for c in rg2["compartments"] for i in c["items"])
+        rg = requests.get(f"{API}/api/truck-checks/rig", params={"station_id": rig["station_id"], "apparatus_name": rig["apparatus_name"]}, headers=a).json()
+        assert not any(i.get("cylinder_id") == cyl["id"] for c in rg["compartments"] for i in c["items"])
+    # delete cylinder → item gone everywhere
+    requests.delete(f"{API}/api/truck-checks/cylinders/{cyl['id']}", headers=a)
+    ctx["ids"].remove(cyl["id"])
+    for x in ([rig] + ([other] if other else [])):
+        rg = requests.get(f"{API}/api/truck-checks/rig", params={"station_id": x["station_id"], "apparatus_name": x["apparatus_name"]}, headers=a).json()
+        assert not any(i.get("cylinder_id") == cyl["id"] for c in rg["compartments"] for i in c["items"])

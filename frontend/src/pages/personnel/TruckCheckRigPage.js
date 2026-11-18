@@ -77,7 +77,8 @@ const CompartmentHeader = ({ c, editing, api, reload, saved, onSave, saving, ans
           <CardTitle className="font-heading text-sm uppercase tracking-wider">{c.name}</CardTitle>
           <span className="rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">{CADENCES.find(x => x.k === c.cadence)?.l.replace(' (everything)', '') || c.cadence}</span>
           <span className="text-xs text-muted-foreground">· {c.items.length} item{c.items.length === 1 ? '' : 's'}</span>
-          {editing && <span className="ml-auto flex gap-1"><Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setOpen(true)} data-testid={`comp-edit-${c.id}`}><Pencil className="h-3.5 w-3.5" /></Button><Button size="icon" variant="ghost" className="h-7 w-7 text-red-500" onClick={del} data-testid={`comp-delete-${c.id}`}><Trash2 className="h-3.5 w-3.5" /></Button></span>}
+          {editing && !c.managed && <span className="ml-auto flex gap-1"><Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setOpen(true)} data-testid={`comp-edit-${c.id}`}><Pencil className="h-3.5 w-3.5" /></Button><Button size="icon" variant="ghost" className="h-7 w-7 text-red-500" onClick={del} data-testid={`comp-delete-${c.id}`}><Trash2 className="h-3.5 w-3.5" /></Button></span>}
+          {editing && c.managed && <span className="ml-auto text-[11px] text-sky-600 dark:text-sky-300">managed by the SCBA inventory</span>}
           {!editing && saved && <span className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-300" data-testid={`comp-saved-${c.id}`}><Check className="h-3.5 w-3.5" /> Saved {fmtTime(saved.at, effectiveTimezone)} · {saved.by}</span>}
           {!editing && canCheck && answeredHere > 0 && <Button size="sm" variant={saved ? 'outline' : 'default'} className={saved ? '' : 'ml-auto'} onClick={onSave} disabled={saving} data-testid={`comp-submit-${c.id}`}>{saving ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Save className="mr-1 h-3.5 w-3.5" />} Save {saved ? 'again' : 'compartment'} ({answeredHere})</Button>}
         </>)}
@@ -211,8 +212,9 @@ export default function TruckCheckRigPage() {
                 itemEditor?.item?.id === i.id ? <div key={i.id} className="p-3"><ItemEditor item={i} cid={c.id} {...editorProps} /></div> : (
                   <div key={i.id} className="flex items-center gap-3 px-3 py-2 text-sm" data-testid={`edit-item-${i.id}`}>
                     <span className="flex-1">{i.name} <span className="text-xs text-muted-foreground">· {KINDS.find(k => k.k === i.kind)?.l}{i.asset_number ? ` · #${i.asset_number}` : ''}{i.kind === 'quantity' ? ` · min ${i.min_quantity ?? '—'}` : ''}</span>{i.hint && <div className="line-clamp-2 whitespace-pre-wrap text-xs text-muted-foreground" data-testid={`edit-item-desc-${i.id}`}>{i.hint}</div>}</span>
+                    {i.cylinder_id ? <Link to="/settings" className="text-[11px] text-sky-600 hover:underline dark:text-sky-300" data-testid={`inventory-item-${i.id}`}>from SCBA inventory →</Link> : <>
                     <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setItemEditor({ cid: c.id, item: i })} data-testid={`edit-item-btn-${i.id}`}><Pencil className="h-3.5 w-3.5" /></Button>
-                    <Button size="icon" variant="ghost" className="h-7 w-7 text-red-500" onClick={() => delItem(i.id)} data-testid={`delete-item-btn-${i.id}`}><Trash2 className="h-3.5 w-3.5" /></Button>
+                    <Button size="icon" variant="ghost" className="h-7 w-7 text-red-500" onClick={() => delItem(i.id)} data-testid={`delete-item-btn-${i.id}`}><Trash2 className="h-3.5 w-3.5" /></Button></>}
                   </div>
                 )
               ) : <ItemRow key={i.id} item={i} res={results[i.id]} onChange={(r) => setResults(prev => ({ ...prev, [i.id]: r }))} psiBands={rig.psi_bands} rig={rig} api={api} />)}

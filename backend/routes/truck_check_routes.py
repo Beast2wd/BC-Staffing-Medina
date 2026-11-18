@@ -481,6 +481,7 @@ async def get_rig(station_id: str, apparatus_name: str, date: Optional[str] = No
     tid = get_tenant_id(user)
     scope = add_tenant_to_query({}, user)
     date = date or (await _local_date(tid))
+    await _sync_rig_cylinders(scope, tid, station_id, apparatus_name)
     comps = await db.truck_compartments.find(rig_q(scope, station_id, apparatus_name), {"_id": 0}).sort("order", 1).to_list(200)
     items = await db.truck_items.find(rig_q(scope, station_id, apparatus_name), {"_id": 0}).sort("order", 1).to_list(2000)
     for c in comps:
@@ -1372,6 +1373,7 @@ async def add_cylinder(body: CylinderIn, user: dict = Depends(get_current_user))
     if await db.scba_cylinders.find_one({**scope, "serial": doc["serial"]}, {"_id": 1}):
         raise HTTPException(status_code=409, detail=f"Serial {doc['serial']} is already in the inventory")
     await db.scba_cylinders.insert_one(dict(doc))
+    await _sync_cylinder_items(scope, tid, [doc])
     return doc
 
 
@@ -1388,6 +1390,7 @@ async def add_cylinders_bulk(body: CylindersBulkIn, user: dict = Depends(get_cur
             continue
         doc = _cyl_doc(tid, CylinderIn(serial=s, station_id=body.station_id, apparatus_name=body.apparatus_name))
         await db.scba_cylinders.insert_one(dict(doc))
+        await _sync_cylinder_items(scope, tid, [doc])
         added.append(s)
     return {"added": added, "skipped": skipped}
 
@@ -1423,6 +1426,7 @@ async def edit_cylinder(cyl_id: str, body: CylinderPatch, user: dict = Depends(g
     r = await db.scba_cylinders.find_one_and_update({**scope, "id": cyl_id}, {"$set": upd}, projection={"_id": 0}, return_document=True)
     if not r:
         raise HTTPException(status_code=404, detail="Cylinder not found")
+    await _sync_cylinder_items(scope, get_tenant_id(user), [r])
     return r
 
 
@@ -1433,6 +1437,8 @@ async def delete_cylinder(cyl_id: str, user: dict = Depends(get_current_user)):
     r = await db.scba_cylinders.delete_one({**scope, "id": cyl_id})
     if not r.deleted_count:
         raise HTTPException(status_code=404, detail="Cylinder not found")
+    await db.truck_items.delete_many({**scope, "cylinder_id": cyl_id})
+    await _prune_managed(scope)
     return {"deleted": cyl_id}
 
 
@@ -1468,3 +1474,60 @@ async def list_air_fills(cylinder_id: Optional[str] = None, station_id: Optional
         q["apparatus_name"] = apparatus_name
     rows = await db.scba_air_fills.find(q, {"_id": 0}).sort("at", -1).to_list(min(max(limit, 1), 500))
     return {"fills": rows}
+
+
+# ---------- inventory → checklist sync: an in-service cylinder assigned to a rig shows up on that rig's shift check ----------
+
+SCBA_COMP_NAME = "SCBA Cylinders"
+
+
+async def _prune_managed(scope: dict) -> None:
+    """Drop inventory-managed compartments that no longer hold any cylinder."""
+    async for comp in db.truck_compartments.find({**scope, "managed": "cylinders"}, {"_id": 0, "id": 1}):
+        if not await db.truck_items.count_documents({**scope, "compartment_id": comp["id"]}):
+            await db.truck_compartments.delete_one({"id": comp["id"]})
+
+
+async def _sync_cylinder_items(scope: dict, tid, cyls: List[dict]) -> None:
+    await _sync_items(scope, tid, cyls)
+    await _prune_managed(scope)
+
+
+async def _sync_items(scope: dict, tid, cyls: List[dict]) -> None:
+    for cyl in cyls:
+        existing = await db.truck_items.find_one({**scope, "cylinder_id": cyl["id"]}, {"_id": 0})
+        want = cyl.get("status") == "in_service" and cyl.get("station_id") and cyl.get("apparatus_name")
+        if not want:
+            if existing:
+                await db.truck_items.delete_one({"id": existing["id"]})
+            continue
+        if existing and (existing["station_id"] != cyl["station_id"] or existing["apparatus_name"] != cyl["apparatus_name"]):
+            await db.truck_items.delete_one({"id": existing["id"]})
+            existing = None
+        rq = rig_q(scope, cyl["station_id"], cyl["apparatus_name"])
+        comp = await db.truck_compartments.find_one({**rq, "name": SCBA_COMP_NAME}, {"_id": 0})
+        if not comp:
+            comp = {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": cyl["station_id"], "apparatus_name": cyl["apparatus_name"], "name": SCBA_COMP_NAME, "cadence": "shift",
+                    "order": await db.truck_compartments.count_documents(rq), "managed": "cylinders"}
+            await db.truck_compartments.insert_one(dict(comp))
+        name = f"SCBA cylinder SN {cyl['serial']}"
+        if existing:
+            if existing["name"] != name or existing.get("asset_number") != cyl.get("asset_number") or existing["compartment_id"] != comp["id"]:
+                await db.truck_items.update_one({"id": existing["id"]}, {"$set": {"name": name, "asset_number": cyl.get("asset_number"), "cylinder_asset": cyl["serial"], "compartment_id": comp["id"]}})
+        else:
+            await db.truck_items.insert_one({"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": cyl["station_id"], "apparatus_name": cyl["apparatus_name"], "compartment_id": comp["id"], "name": name, "kind": "scba",
+                                             "hint": "From the SCBA inventory — inspect this cylinder step by step", "asset_number": cyl.get("asset_number"), "cylinder_asset": cyl["serial"], "quantity": None, "min_quantity": None,
+                                             "unit": None, "expires_on": None, "psi_min": None, "inspection_template_id": "none", "cylinder_template_id": None, "cylinder_id": cyl["id"],
+                                             "order": await db.truck_items.count_documents({**scope, "compartment_id": comp["id"]})})
+
+
+async def _sync_rig_cylinders(scope: dict, tid, station_id: str, apparatus_name: str) -> None:
+    """Idempotent: called when a rig is opened so assigned cylinders always appear (also picks up older assignments)."""
+    cyls = await db.scba_cylinders.find({**rig_q(scope, station_id, apparatus_name)}, {"_id": 0}).to_list(500)
+    await _sync_items(scope, tid, cyls)
+    # items whose cylinder was deleted or moved elsewhere
+    ids = {c["id"] for c in cyls}
+    async for it in db.truck_items.find({**rig_q(scope, station_id, apparatus_name), "cylinder_id": {"$ne": None}}, {"_id": 0, "id": 1, "cylinder_id": 1}):
+        if it["cylinder_id"] not in ids:
+            await db.truck_items.delete_one({"id": it["id"]})
+    await _prune_managed(scope)
