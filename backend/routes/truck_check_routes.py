@@ -1509,6 +1509,21 @@ async def list_air_fills(cylinder_id: Optional[str] = None, station_id: Optional
     return {"fills": rows}
 
 
+@router.delete("/air-fills/{fill_id}")
+async def delete_air_fill(fill_id: str, user: dict = Depends(get_current_user)):
+    """Admin only: remove a mistaken fill entry and recompute the cylinder's last fill."""
+    if not is_admin(user):
+        raise HTTPException(status_code=403, detail="Only admins can delete air fill entries")
+    scope = add_tenant_to_query({}, user)
+    f = await db.scba_air_fills.find_one({**scope, "id": fill_id}, {"_id": 0})
+    if not f:
+        raise HTTPException(status_code=404, detail="Fill entry not found")
+    await db.scba_air_fills.delete_one({"id": fill_id})
+    last = await db.scba_air_fills.find({**scope, "cylinder_id": f["cylinder_id"]}, {"_id": 0}).sort("at", -1).to_list(1)
+    await db.scba_cylinders.update_one({"id": f["cylinder_id"]}, {"$set": {"last_fill": {k: last[0].get(k) for k in ("psi_band", "psi", "date", "time", "by", "at", "apparatus_name", "note")} if last else None}})
+    return {"deleted": fill_id, "serial": f.get("serial")}
+
+
 # ---------- air fill log (admin): every fill, per-cylinder history, printable record kept 5 / 7 / 10 years ----------
 
 def _fill_q(scope, start, end, cylinder_id, station_id, apparatus_name) -> dict:

@@ -110,6 +110,21 @@ def test_exact_psi_fill(ctx):
     assert r.status_code == 200 and r.content[:4] == b"%PDF"
 
 
+def test_admin_deletes_fill_and_last_fill_recomputed(ctx):
+    a, ff, cyl = ctx["a"], ctx["ff"], ctx["cyl"]
+    first = requests.post(f"{API}/api/truck-checks/air-fills", json={"cylinder_id": cyl["id"], "psi": 4100}, headers=a).json()
+    second = requests.post(f"{API}/api/truck-checks/air-fills", json={"cylinder_id": cyl["id"], "psi": 4400}, headers=a).json()
+    assert requests.delete(f"{API}/api/truck-checks/air-fills/{second['id']}", headers=ff).status_code == 403
+    assert requests.delete(f"{API}/api/truck-checks/air-fills/nope", headers=a).status_code == 404
+    r = requests.delete(f"{API}/api/truck-checks/air-fills/{second['id']}", headers=a)
+    assert r.status_code == 200 and r.json()["deleted"] == second["id"]
+    inv = requests.get(f"{API}/api/truck-checks/cylinders", headers=a).json()
+    lf = next(c for c in inv["cylinders"] if c["id"] == cyl["id"])["last_fill"]
+    assert lf["psi"] == first["psi"] and lf["at"] == first["at"]
+    log = requests.get(f"{API}/api/truck-checks/air-fills/log", params={"cylinder_id": cyl["id"], "start": "2020-01-01", "end": "2099-12-31"}, headers=a).json()
+    assert all(f["id"] != second["id"] for f in log["fills"])
+
+
 def test_rig_exposes_cylinder_hydro_due(ctx):
     a, rig, cyl = ctx["a"], ctx["rig"], ctx["cyl"]
     r = requests.get(f"{API}/api/truck-checks/rig", params={"station_id": rig["station_id"], "apparatus_name": rig["apparatus_name"]}, headers=a).json()

@@ -7,7 +7,8 @@ import { Label } from '../../components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
-import { ArrowLeft, Wind, Printer, Loader2, ChevronLeft, ChevronRight, Cylinder, ShieldAlert, X } from 'lucide-react';
+import { ArrowLeft, Wind, Printer, Loader2, ChevronLeft, ChevronRight, Cylinder, ShieldAlert, X, Trash2 } from 'lucide-react';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../../components/ui/alert-dialog';
 import { shiftBadgeClass } from '../../utils/shiftSchedule';
 import { openPdf } from './TruckCheckHistoryPage';
 import { fillLabel } from './AirFillDialog';
@@ -26,10 +27,17 @@ export default function AirFillLogPage() {
   const [data, setData] = useState(null);
   const [denied, setDenied] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [toDelete, setToDelete] = useState(null);
+  const [reload, setReload] = useState(0);
+  const remove = async () => {
+    const x = toDelete; setToDelete(null);
+    try { await api.delete(`/truck-checks/air-fills/${x.id}`); toast.success(`Removed fill of ${x.serial} on ${x.date}`); setReload(n => n + 1); }
+    catch (e) { toast.error(e.response?.data?.detail || 'Could not delete the entry'); }
+  };
   useEffect(() => {
     const params = { start: f.start, end: f.end, page: f.page, cylinder_id: f.cylinder_id || undefined, station_id: f.station_id || undefined, apparatus_name: f.apparatus_name || undefined };
     api.get('/truck-checks/air-fills/log', { params }).then(r => setData(r.data)).catch(e => { if (e.response?.status === 403) setDenied(true); else toast.error(e.response?.data?.detail || 'Could not load the air fill log'); });
-  }, [sp]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sp, reload]); // eslint-disable-line react-hooks/exhaustive-deps
   const cyl = data?.cylinders.find(c => c.id === f.cylinder_id);
   const rigs = f.station_id ? (data?.rigs || []).filter(r => r.station_id === f.station_id) : (data?.rigs || []);
   const stations = [...new Map((data?.rigs || []).map(r => [r.station_id, r])).values()];
@@ -84,7 +92,7 @@ export default function AirFillLogPage() {
             <div className="grid gap-4 lg:grid-cols-[1fr_280px]">
               <div className="overflow-hidden rounded-xl border" data-testid="air-fill-log-table">
                 <table className="w-full text-sm">
-                  <thead className="bg-muted/50 text-left text-[11px] uppercase tracking-wider text-muted-foreground"><tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Serial</th><th className="px-3 py-2">Filled to</th><th className="px-3 py-2">Filled at</th><th className="hidden px-3 py-2 sm:table-cell">Rig</th><th className="px-3 py-2">Filled by</th></tr></thead>
+                  <thead className="bg-muted/50 text-left text-[11px] uppercase tracking-wider text-muted-foreground"><tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Serial</th><th className="px-3 py-2">Filled to</th><th className="px-3 py-2">Filled at</th><th className="hidden px-3 py-2 sm:table-cell">Rig</th><th className="px-3 py-2">Filled by</th><th className="w-10 px-2 py-2"></th></tr></thead>
                   <tbody className="divide-y">
                     {data.fills.map(x => (
                       <tr key={x.id} className="transition-colors hover:bg-muted/40" data-testid={`air-fill-row-${x.id}`}>
@@ -94,6 +102,7 @@ export default function AirFillLogPage() {
                         <td className="whitespace-nowrap px-3 py-2 font-medium" data-testid={`air-fill-station-${x.id}`}>{x.station_number ? `Station ${x.station_number}` : '—'}</td>
                         <td className="hidden px-3 py-2 text-muted-foreground sm:table-cell">{x.apparatus_name || 'Spare'}</td>
                         <td className="px-3 py-2">{x.by}{x.note && <div className="text-[11px] text-muted-foreground">{x.note}</div>}</td>
+                        <td className="px-2 py-2 text-right"><button type="button" onClick={() => setToDelete(x)} className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-red-500/10 hover:text-red-600" title="Delete this entry" data-testid={`air-fill-delete-${x.id}`}><Trash2 className="h-4 w-4" /></button></td>
                       </tr>
                     ))}
                   </tbody>
@@ -116,6 +125,13 @@ export default function AirFillLogPage() {
             </div>
           )}
         </>)}
+        <AlertDialog open={!!toDelete} onOpenChange={(v) => !v && setToDelete(null)}>
+          <AlertDialogContent data-testid="air-fill-delete-dialog">
+            <AlertDialogHeader><AlertDialogTitle>Delete this fill entry?</AlertDialogTitle>
+              <AlertDialogDescription>{toDelete && <>Cylinder <b>SN {toDelete.serial}</b> · {toDelete.date} {toDelete.time} · {fillLabel(toDelete)} · by {toDelete.by}. This removes it from the 5-year log and the cylinder's last-fill record. It cannot be undone.</>}</AlertDialogDescription></AlertDialogHeader>
+            <AlertDialogFooter><AlertDialogCancel data-testid="air-fill-delete-cancel">Keep it</AlertDialogCancel><AlertDialogAction onClick={remove} className="bg-red-600 text-white hover:bg-red-700" data-testid="air-fill-delete-confirm">Delete entry</AlertDialogAction></AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </main>
     </div>
   );
