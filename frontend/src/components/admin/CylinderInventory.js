@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
@@ -79,7 +80,8 @@ export const CylinderInventory = () => {
                 <td className="px-2 py-1.5"><StatusSelect value={c.status} onChange={(v) => patch(c, { status: v })} testId={`cyl-status-${c.id}`} /></td>
                 <td className="px-2 py-1.5"><div className="flex items-center gap-1"><Input type="date" defaultValue={c.hydro_due || ''} onBlur={(e) => (e.target.value || null) !== (c.hydro_due || null) && patch(c, e.target.value ? { hydro_due: e.target.value } : { clear_hydro: true })} className={`h-8 w-36 text-xs ${c.hydro_flag ? 'border-red-500/60 font-semibold text-red-600 dark:text-red-400' : ''}`} data-testid={`cyl-hydro-${c.id}`} />{c.hydro_flag && <span className="whitespace-nowrap text-[10px] font-bold uppercase text-red-600 dark:text-red-400" data-testid={`cyl-hydro-flag-${c.id}`}>{hydroLabel(c)}</span>}</div></td>
                 <td className="px-2 py-1.5"><RigSelect small value={rigKey(c)} onChange={(v) => patch(c, v === UNASSIGNED ? { unassign: true } : rigOf(v))} testId={`cyl-rig-${c.id}`} /></td>
-                <td className="px-2 py-1.5 text-xs text-muted-foreground" data-testid={`cyl-lastfill-${c.id}`}>{c.last_fill ? <span className="inline-flex items-center gap-1 whitespace-nowrap" title={`${c.last_fill.date} ${c.last_fill.time} · ${c.last_fill.by}`}><Wind className="h-3 w-3 text-sky-500" /> {c.last_fill.psi_band}<span> · {c.last_fill.date} {c.last_fill.time} · {c.last_fill.by}</span></span> : '—'}</td>
+                <td className="px-2 py-1.5 text-xs text-muted-foreground" data-testid={`cyl-lastfill-${c.id}`}>{c.last_fill ? <span className="inline-flex items-center gap-1 whitespace-nowrap" title={`${c.last_fill.date} ${c.last_fill.time} · ${c.last_fill.by}`}><Wind className="h-3 w-3 text-sky-500" /> {c.last_fill.psi_band}<span> · {c.last_fill.date} {c.last_fill.time} · {c.last_fill.by}</span></span> : '—'}
+                  <Link to={`/personnel/truck-checks/air-fills?cylinder_id=${c.id}&start=${new Date(Date.now() - 3650 * 86400000).toISOString().slice(0, 10)}`} className="ml-2 whitespace-nowrap text-sky-600 hover:underline dark:text-sky-300" data-testid={`cyl-fill-history-${c.id}`}>fill history →</Link></td>
                 <td className="py-1.5 pl-0 pr-1 text-right"><Button size="icon" variant="ghost" className="h-7 w-7 text-red-500" onClick={() => del(c)} data-testid={`cyl-delete-${c.id}`}><Trash2 className="h-3.5 w-3.5" /></Button></td>
               </tr>
             ))}

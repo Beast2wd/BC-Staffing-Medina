@@ -43,12 +43,14 @@ const PsiBands = ({ bands, value, onPick, id }) => (
 );
 
 // Step-by-step inspection (pack / cylinder / any equipment) nested under an item
-const StepsPanel = ({ item, steps, res, onChange, psiBands }) => {
+const StepsPanel = ({ item, steps, res, onChange, psiBands, rig }) => {
   const stepRes = res?.steps || {};
   const setStep = (sid, patch) => {
     const next = { ...stepRes, [sid]: { ...(stepRes[sid] || {}), ...patch } };
     onChange({ ...(res || {}), steps: next, status: deriveFromSteps(steps, next) });
   };
+  const cyl = item.cylinder_id ? rig?.cylinders?.find(c => c.id === item.cylinder_id) : null;
+  const hydroDays = cyl?.hydro_due ? daysUntil(cyl.hydro_due, rig?.date) : null;
   let section = null;
   return (
     <div className="w-full divide-y rounded-lg border bg-background/60" data-testid={`steps-${item.id}`}>
@@ -56,6 +58,7 @@ const StepsPanel = ({ item, steps, res, onChange, psiBands }) => {
         const head = s.section !== section ? (section = s.section) : null;
         const r = stepRes[s.id] || {};
         const failed = r.status === 'fail';
+        const hydroStep = s.kind === 'date' && cyl && /hydro/i.test(s.text);
         return (
           <div key={s.id}>
             {head && <div className="bg-muted/50 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{head}</div>}
@@ -63,6 +66,9 @@ const StepsPanel = ({ item, steps, res, onChange, psiBands }) => {
               <div className="min-w-[10rem] flex-1">
                 <div className="text-sm">{s.text}</div>
                 {s.detail && <div className="text-xs text-muted-foreground">{s.detail}</div>}
+                {hydroStep && <div className={`text-xs font-semibold ${hydroDays == null ? 'text-muted-foreground' : hydroDays <= 90 ? 'text-red-600 dark:text-red-400' : 'text-sky-700 dark:text-sky-300'}`} data-testid={`step-hydro-${s.id}`}>
+                  {cyl.hydro_due ? <>Next hydro due {cyl.hydro_due} · {hydroDays < 0 ? `overdue ${-hydroDays}d` : `${hydroDays}d`} <button type="button" className="ml-1 underline" onClick={() => setStep(s.id, { date: cyl.hydro_due, status: hydroDays < 0 ? 'fail' : 'pass' })} data-testid={`step-hydro-use-${s.id}`}>use</button></> : 'No hydro date in the SCBA inventory'}
+                </div>}
               </div>
               {s.kind === 'psi' && <PsiBands bands={psiBands} value={r.psi_band} id={s.id} onPick={(b) => setStep(s.id, { psi_band: b, status: b === undefined ? undefined : (b === '<4000' ? 'fail' : 'pass') })} />}
               {s.kind === 'date' && <Input type="date" value={r.date || ''} onChange={(e) => setStep(s.id, { date: e.target.value, status: e.target.value ? (daysUntil(e.target.value) < 0 ? 'fail' : 'pass') : undefined })} className="h-9 w-40" data-testid={`step-date-${s.id}`} />}
@@ -134,7 +140,7 @@ export const ItemRow = ({ item, res, onChange, psiBands, rig, api }) => {
         ) : <Tri value={res?.status} onChange={(v) => set({ status: v })} id={item.id} />}
         {failed && steps.length === 0 && !(item.kind === 'scba' && res?.psi_band) && !(item.kind === 'quantity' && res?.value != null) && <Input placeholder="What's wrong? (required — goes to the Officer Log)" value={res?.note ?? ''} onChange={(e) => set({ note: e.target.value })} className="h-10 w-full border-red-500/50 sm:w-80" data-testid={`note-${item.id}`} />}
       </div>
-      {open && steps.length > 0 && <div className="mt-2"><StepsPanel item={item} steps={steps} res={res} onChange={onChange} psiBands={psiBands} /></div>}
+      {open && steps.length > 0 && <div className="mt-2"><StepsPanel item={item} steps={steps} res={res} onChange={onChange} psiBands={psiBands} rig={rig} /></div>}
       {failed && api && <div className="mt-2"><FailurePhotos api={api} item={item} res={res} onChange={onChange} /></div>}
     </div>
   );

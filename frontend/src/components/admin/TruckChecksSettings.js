@@ -59,6 +59,16 @@ export const TruckChecksSettings = () => {
           </div>
           <p className="mt-2 text-[11px] text-muted-foreground">{cfg.retention_years ? `Checks older than ${cfg.retention_years} year${cfg.retention_years > 1 ? 's' : ''} are deleted automatically each night. Officer Log items are never removed.` : 'Nothing is deleted — every completed check stays available in History & reports.'}</p>
         </div>
+        <div className="rounded-lg border p-3">
+          <Label className="text-xs">Keep the SCBA air fill log for</Label>
+          <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-fill-retention">
+            {[[5, '5 years'], [7, '7 years'], [10, '10 years']].map(([y, l]) => (
+              <button key={y} type="button" onClick={() => save({ fill_retention_years: y })} className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${(cfg.fill_retention_years || 5) === y ? 'border-sky-500 bg-sky-500/10 text-sky-700 dark:text-sky-300' : 'hover:bg-muted'}`} data-testid={`tc-fill-retention-${y}`}>{l}</button>
+            ))}
+            <Button asChild variant="outline" size="sm" className="ml-auto h-7"><Link to="/personnel/truck-checks/air-fills" data-testid="tc-open-air-fill-log">Open Air Fill Log</Link></Button>
+          </div>
+          <p className="mt-2 text-[11px] text-muted-foreground">Every fill is recorded under the member logged in at the time, with the cylinder serial, PSI, rig and shift. Fills older than {cfg.fill_retention_years || 5} years are removed automatically each night; the log and its PDF are visible to admins only.</p>
+        </div>
         <InspectionTemplatesEditor />
         <CylinderInventory />
         <EquipmentAlertRoster />

@@ -28,7 +28,8 @@ KINDS = ("check", "number", "quantity", "expiration", "scba")   # pass/fail · r
 CADENCES = ("shift", "weekly", "monthly", "asneeded")
 PSI_BANDS = ("4500-4300", "4200-4000", "<4000")
 RETENTION_YEARS = (0, 1, 3, 5, 7, 10)   # 0 = keep forever
-DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0}
+FILL_RETENTION_YEARS = (5, 7, 10)        # air fill log must be kept ≥ 5 years
+DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5}
 CADENCE_LABELS = {"shift": "Shift check", "weekly": "Weekly", "monthly": "Monthly", "asneeded": "As-needed"}
 
 
@@ -73,6 +74,7 @@ class ConfigIn(BaseModel):
     scba_psi_min: Optional[int] = None
     o2_psi_min: Optional[int] = None
     retention_years: Optional[int] = None  # 0 = forever; else checks older than N years are purged nightly
+    fill_retention_years: Optional[int] = None  # air fill log: 5 | 7 | 10 years
 
 
 class CompartmentIn(BaseModel):
@@ -137,6 +139,10 @@ async def set_config(body: ConfigIn, user: dict = Depends(get_current_user)):
         if int(body.retention_years) not in RETENTION_YEARS:
             raise HTTPException(status_code=400, detail=f"retention_years must be one of {list(RETENTION_YEARS)}")
         upd["settings.truck_checks.retention_years"] = int(body.retention_years)
+    if body.fill_retention_years is not None:
+        if int(body.fill_retention_years) not in FILL_RETENTION_YEARS:
+            raise HTTPException(status_code=400, detail=f"fill_retention_years must be one of {list(FILL_RETENTION_YEARS)}")
+        upd["settings.truck_checks.fill_retention_years"] = int(body.fill_retention_years)
     if upd:
         await db.tenants.update_one({"id": get_tenant_id(user)}, {"$set": upd})
     return await config_of(get_tenant_id(user))
@@ -979,15 +985,21 @@ async def history(station_id: Optional[str] = None, apparatus_name: Optional[str
 
 
 async def purge_expired_checks() -> dict:
-    """Nightly: delete checks older than each tenant's retention window (0 = keep forever)."""
-    removed = {}
+    """Nightly: delete checks older than each tenant's retention window (0 = keep forever); air fills older than the fill log window (5/7/10 yrs)."""
+    removed, fills = {}, {}
     async for t in db.tenants.find({"settings.truck_checks.retention_years": {"$gt": 0}}, {"_id": 0, "id": 1, "settings.truck_checks.retention_years": 1}):
         yrs = int(t["settings"]["truck_checks"]["retention_years"])
         cutoff = (datetime.now(timezone.utc) - timedelta(days=365 * yrs)).strftime("%Y-%m-%d")
         r = await db.truck_checks.delete_many({"tenant_id": t["id"], "date": {"$lt": cutoff}})
         if r.deleted_count:
             removed[t["id"]] = r.deleted_count
-    return {"removed": removed, "total": sum(removed.values())}
+    async for t in db.tenants.find({}, {"_id": 0, "id": 1, "settings.truck_checks.fill_retention_years": 1}):
+        yrs = int((((t.get("settings") or {}).get("truck_checks") or {}).get("fill_retention_years")) or DEFAULT_CONFIG["fill_retention_years"])
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=365 * yrs)).strftime("%Y-%m-%d")
+        r = await db.scba_air_fills.delete_many({"tenant_id": t["id"], "date": {"$lt": cutoff}})
+        if r.deleted_count:
+            fills[t["id"]] = r.deleted_count
+    return {"removed": removed, "total": sum(removed.values()), "fills_removed": fills, "fills_total": sum(fills.values())}
 
 
 # ---------- PDF ----------
@@ -1475,6 +1487,107 @@ async def list_air_fills(cylinder_id: Optional[str] = None, station_id: Optional
         q["apparatus_name"] = apparatus_name
     rows = await db.scba_air_fills.find(q, {"_id": 0}).sort("at", -1).to_list(min(max(limit, 1), 500))
     return {"fills": rows}
+
+
+# ---------- air fill log (admin): every fill, per-cylinder history, printable record kept 5 / 7 / 10 years ----------
+
+def _fill_q(scope, start, end, cylinder_id, station_id, apparatus_name) -> dict:
+    q = dict(scope)
+    for v, lbl in ((start, "start"), (end, "end")):
+        if v:
+            try:
+                datetime.strptime(v, "%Y-%m-%d")
+            except ValueError:
+                raise HTTPException(status_code=400, detail=f"{lbl} must be YYYY-MM-DD")
+    if start and end and end < start:
+        raise HTTPException(status_code=400, detail="end must be on or after start")
+    if start or end:
+        q["date"] = {**({"$gte": start} if start else {}), **({"$lte": end} if end else {})}
+    if cylinder_id:
+        q["cylinder_id"] = cylinder_id
+    if station_id:
+        q["station_id"] = station_id
+    if apparatus_name:
+        q["apparatus_name"] = apparatus_name
+    return q
+
+
+@router.get("/air-fills/log")
+async def air_fill_log(start: Optional[str] = None, end: Optional[str] = None, cylinder_id: Optional[str] = None, station_id: Optional[str] = None, apparatus_name: Optional[str] = None,
+                       page: int = 1, page_size: int = 100, user: dict = Depends(get_current_user)):
+    """Admin only: the department's air fill log with filters + per-cylinder totals for the range."""
+    if not is_admin(user):
+        raise HTTPException(status_code=403, detail="Only admins can open the air fill log")
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    q = _fill_q(scope, start, end, cylinder_id, station_id, apparatus_name)
+    page, page_size = max(1, page), min(max(1, page_size), 500)
+    total = await db.scba_air_fills.count_documents(q)
+    fills = await db.scba_air_fills.find(q, {"_id": 0}).sort([("date", -1), ("at", -1)]).skip((page - 1) * page_size).to_list(page_size)
+    per_cyl: Dict[str, dict] = {}
+    async for f in db.scba_air_fills.find(q, {"_id": 0, "cylinder_id": 1, "serial": 1, "asset_number": 1, "date": 1, "time": 1, "by": 1, "psi_band": 1}):
+        c = per_cyl.setdefault(f["cylinder_id"], {"cylinder_id": f["cylinder_id"], "serial": f.get("serial"), "asset_number": f.get("asset_number"), "fills": 0, "last": None})
+        c["fills"] += 1
+        if not c["last"] or (f["date"], f.get("time") or "") > (c["last"]["date"], c["last"].get("time") or ""):
+            c["last"] = {"date": f["date"], "time": f.get("time"), "by": f.get("by"), "psi_band": f.get("psi_band")}
+    today = await _local_date(tid)
+    cyls = await db.scba_cylinders.find(scope, {"_id": 0, "id": 1, "serial": 1, "asset_number": 1, "status": 1, "hydro_due": 1, "station_id": 1, "apparatus_name": 1}).sort("serial", 1).to_list(5000)
+    for c in cyls:
+        c["hydro_days"] = _hydro_days(c, today)
+    cfg = await config_of(tid)
+    return {"total": total, "page": page, "page_size": page_size, "fills": fills, "by_cylinder": sorted(per_cyl.values(), key=lambda c: c["serial"] or ""), "cylinders": cyls, "rigs": await _rig_list(scope),
+            "fill_retention_years": cfg["fill_retention_years"], "today": today}
+
+
+@router.get("/air-fills/pdf")
+async def air_fill_pdf(start: str, end: str, cylinder_id: Optional[str] = None, station_id: Optional[str] = None, apparatus_name: Optional[str] = None, user: dict = Depends(get_current_user)):
+    """Admin only: printable air fill log — every fill in the range, then each cylinder's own fill history."""
+    if not is_admin(user):
+        raise HTTPException(status_code=403, detail="Only admins can print the air fill log")
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    q = _fill_q(scope, start, end, cylinder_id, station_id, apparatus_name)
+    if (datetime.strptime(end, "%Y-%m-%d") - datetime.strptime(start, "%Y-%m-%d")).days > 366 * 10:
+        raise HTTPException(status_code=400, detail="Pick a range of ten years or less")
+    fills = await db.scba_air_fills.find(q, {"_id": 0}).sort([("date", 1), ("at", 1)]).to_list(50000)
+    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0, "name": 1}) if tid else None
+    tname = (tenant or {}).get("name") or "BC Staffing 360"
+    cfg = await config_of(tid)
+    cyl_docs = {c["id"]: c for c in await db.scba_cylinders.find(scope, {"_id": 0}).to_list(5000)}
+    st = await db.stations.find_one({**scope, "id": station_id}, {"_id": 0, "station_number": 1}) if station_id else None
+    only = cyl_docs.get(cylinder_id) if cylinder_id else None
+    scope_txt = " · ".join(x for x in [f"Cylinder SN {only['serial']}" if only else "All cylinders", f"Station {(st or {}).get('station_number', '')}" if station_id else "All stations", apparatus_name or "All rigs"] if x)
+    story = [_p(f"{tname} — SCBA AIR FILL LOG", 13, True, RED), _p(f"{_nice(start)} → {_nice(end)}", 10, True), _p(scope_txt, 8, color=GREY), Spacer(1, 4),
+             _p(f"{len(fills)} fill{'s' if len(fills) != 1 else ''} · {len({f['cylinder_id'] for f in fills})} cylinder{'s' if len({f['cylinder_id'] for f in fills}) != 1 else ''} · log retained {cfg['fill_retention_years']} years", 9, True, GREEN), Spacer(1, 6),
+             _p("ALL FILLS (chronological)", 9, True)]
+    rows = [[_p(h, 8, True) for h in ("Date", "Time", "Shift", "Serial", "Asset", "Filled to", "Rig", "Filled by", "Note")]]
+    for f in fills:
+        rows.append([_p(f["date"]), _p(f.get("time") or ""), _p(f.get("shift") or ""), _p(f.get("serial") or "", 8, True), _p(f.get("asset_number") or ""), _p(f"{f['psi_band']} PSI", 8, True, GREEN),
+                     _p(f"Sta {f['station_number']} · {f['apparatus_name']}" if f.get("apparatus_name") else "Spare", 8), _p(f.get("by") or "", 8), _p(f.get("note") or "", 7)])
+    if len(rows) == 1:
+        rows.append([_p("—")] + [_p("")] * 3 + [_p("No fills in this range.", color=colors.grey)] + [_p("")] * 4)
+    t = Table(rows, colWidths=[0.75 * inch, 0.45 * inch, 0.45 * inch, 1.0 * inch, 0.55 * inch, 0.85 * inch, 1.35 * inch, 1.25 * inch, 0.85 * inch], repeatRows=1)
+    t.setStyle(TableStyle(GRID))
+    story += [t, Spacer(1, 10)]
+    by_cyl: Dict[str, List[dict]] = {}
+    for f in fills:
+        by_cyl.setdefault(f["cylinder_id"], []).append(f)
+    if by_cyl:
+        story += [PageBreak(), _p(f"{tname} — FILL HISTORY BY CYLINDER", 13, True, RED), _p(f"{_nice(start)} → {_nice(end)}", 9, color=GREY), Spacer(1, 6)]
+    for cid, fl in sorted(by_cyl.items(), key=lambda kv: kv[1][0].get("serial") or ""):
+        c = cyl_docs.get(cid) or {}
+        meta = " · ".join(x for x in [f"Asset {c.get('asset_number')}" if c.get("asset_number") else "", (c.get("status") or "").replace("_", " ").title() if c.get("status") else "Removed from inventory",
+                                       f"Hydro due {c['hydro_due']}" if c.get("hydro_due") else "", f"Assigned {c['apparatus_name']}" if c.get("apparatus_name") else ("Spare" if c else "")] if x)
+        story += [_p(f"CYLINDER SN {fl[0].get('serial') or c.get('serial') or '?'} — {len(fl)} fill{'s' if len(fl) != 1 else ''}", 9, True), _p(meta, 8, color=GREY)]
+        rows = [[_p(h, 8, True) for h in ("Date", "Time", "Shift", "Filled to", "Rig", "Filled by", "Note")]]
+        for f in fl:
+            rows.append([_p(f["date"]), _p(f.get("time") or ""), _p(f.get("shift") or ""), _p(f"{f['psi_band']} PSI", 8, True, GREEN), _p(f"Sta {f['station_number']} · {f['apparatus_name']}" if f.get("apparatus_name") else "Spare", 8), _p(f.get("by") or "", 8), _p(f.get("note") or "", 7)])
+        t = Table(rows, colWidths=[0.8 * inch, 0.5 * inch, 0.5 * inch, 0.9 * inch, 1.6 * inch, 1.6 * inch, 1.6 * inch], repeatRows=1)
+        t.setStyle(TableStyle(GRID))
+        story += [t, Spacer(1, 8)]
+    story += [Spacer(1, 6), _p(f"Printed {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} by {who(user)} · fills are recorded under the member logged in at the time of the fill", 7, color=colors.grey)]
+    buf = io.BytesIO()
+    SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.5 * inch, rightMargin=0.5 * inch, topMargin=0.5 * inch, bottomMargin=0.5 * inch, title=f"Air fill log {start} to {end}").build(story)
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="air-fill-log-{start}_{end}.pdf"'})
 
 
 # ---------- inventory → checklist sync: an in-service cylinder assigned to a rig shows up on that rig's shift check ----------
