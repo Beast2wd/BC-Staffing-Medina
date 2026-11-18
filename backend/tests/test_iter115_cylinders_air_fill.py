@@ -104,7 +104,7 @@ def test_assigned_cylinder_appears_on_rig_checklist(ctx):
     assert r.status_code == 200
     cyl = r.json(); ctx["ids"].append(cyl["id"])
     rg = requests.get(f"{API}/api/truck-checks/rig", params={"station_id": rig["station_id"], "apparatus_name": rig["apparatus_name"]}, headers=a).json()
-    comp = next(c for c in rg["compartments"] if c["name"] == "SCBA Cylinders")
+    comp = next(c for c in rg["compartments"] if c["name"] == "Spare Cylinders")
     item = next(i for i in comp["items"] if i.get("cylinder_id") == cyl["id"])
     assert item["kind"] == "scba" and "TEST-SYNC-1" in item["name"] and item["inspection_template_id"] == "none" and comp.get("managed") == "cylinders"
     # out of service → removed from checklist; back in service → returns
@@ -126,3 +126,30 @@ def test_assigned_cylinder_appears_on_rig_checklist(ctx):
     for x in ([rig] + ([other] if other else [])):
         rg = requests.get(f"{API}/api/truck-checks/rig", params={"station_id": x["station_id"], "apparatus_name": x["apparatus_name"]}, headers=a).json()
         assert not any(i.get("cylinder_id") == cyl["id"] for c in rg["compartments"] for i in c["items"])
+
+
+def test_spare_split_and_reorder(ctx):
+    a = ctx["a"]
+    # a seeded rig (Ladder 10 / Engine 11 etc.) gets 'Spare Cylinders' right under 'SCBA' once opened
+    inv = requests.get(f"{API}/api/truck-checks/cylinders", headers=a).json()
+    for r in inv["rigs"]:
+        rg = requests.get(f"{API}/api/truck-checks/rig", params={"station_id": r["station_id"], "apparatus_name": r["apparatus_name"]}, headers=a).json()
+        names = [c["name"] for c in rg["compartments"]]
+        if "SCBA" in names:
+            assert "Spare Cylinders" in names and names.index("Spare Cylinders") == names.index("SCBA") + 1
+            scba = next(c for c in rg["compartments"] if c["name"] == "SCBA")
+            spare = next(c for c in rg["compartments"] if c["name"] == "Spare Cylinders")
+            assert not any("spare" in i["name"].lower() for i in scba["items"]) and any("spare" in i["name"].lower() for i in spare["items"])
+            # reorder: reverse then restore
+            ids = [c["id"] for c in rg["compartments"]]
+            rr = requests.put(f"{API}/api/truck-checks/rig/compartments/order", params={"station_id": r["station_id"], "apparatus_name": r["apparatus_name"]}, json={"ids": ids[::-1]}, headers=a)
+            assert rr.status_code == 200
+            rg2 = requests.get(f"{API}/api/truck-checks/rig", params={"station_id": r["station_id"], "apparatus_name": r["apparatus_name"]}, headers=a).json()
+            assert [c["id"] for c in rg2["compartments"]] == ids[::-1]
+            assert requests.put(f"{API}/api/truck-checks/rig/compartments/order", params={"station_id": r["station_id"], "apparatus_name": r["apparatus_name"]}, json={"ids": ids[:-1]}, headers=a).status_code == 400
+            requests.put(f"{API}/api/truck-checks/rig/compartments/order", params={"station_id": r["station_id"], "apparatus_name": r["apparatus_name"]}, json={"ids": ids}, headers=a)
+            rg3 = requests.get(f"{API}/api/truck-checks/rig", params={"station_id": r["station_id"], "apparatus_name": r["apparatus_name"]}, headers=a).json()
+            assert [c["id"] for c in rg3["compartments"]] == ids
+            break
+    else:
+        pytest.skip("no seeded SCBA rig")

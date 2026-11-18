@@ -148,7 +148,8 @@ SEED = {
                 ("Exterior & Tires", "shift", [("Body / compartment doors — new damage", "check", None), ("Tires — condition & PSI", "check", None), ("Headlights, brake & turn signals", "check", None), ("Emergency lights & siren", "check", None), ("Scene lights", "check", None), ("Mirrors & glass", "check", None), ("Backup camera / alarm", "check", None)])],
     "pump": [("Pump Panel", "shift", [("Pump hours", "number", "hrs"), ("Engage pump — pressure builds", "check", None), ("Tank water level full", "check", None), ("Primer operates", "check", None), ("Relief valve / governor", "check", None), ("Foam level", "check", None), ("Intake & discharge caps / gaskets", "check", None)])],
     "aerial": [("Aerial", "shift", [("Aerial hydraulic fluid", "check", None), ("Outriggers / stabilizers", "check", None), ("Aerial controls & interlocks", "check", None), ("Waterway & monitor", "check", None), ("Ground ladders secured", "check", None)])],
-    "scba": [("SCBA", "shift", [("SCBA Pack 1 + cylinder", "scba", None), ("SCBA Pack 2 + cylinder", "scba", None), ("SCBA Pack 3 + cylinder", "scba", None), ("SCBA Pack 4 + cylinder", "scba", None), ("Spare cylinder 1", "scba", None), ("Spare cylinder 2", "scba", None), ("RIT pack", "scba", None)])],
+    "scba": [("SCBA", "shift", [("SCBA Pack 1 + cylinder", "scba", None), ("SCBA Pack 2 + cylinder", "scba", None), ("SCBA Pack 3 + cylinder", "scba", None), ("SCBA Pack 4 + cylinder", "scba", None), ("RIT pack", "scba", None)]),
+             ("Spare Cylinders", "shift", [("Spare cylinder 1", "scba", None), ("Spare cylinder 2", "scba", None)])],
     "medical": [("Medical", "shift", [("Jump bag — sealed / complete", "check", None), ("O2 main cylinder PSI", "number", "psi"), ("O2 portable cylinder PSI", "number", "psi"), ("AED — green indicator", "check", None), ("Cardiac monitor — self test", "check", None), ("Suction unit", "check", None), ("Narcotics seal intact", "check", None), ("Epinephrine 1 mg/mL", "quantity", "ea"), ("Nitroglycerin spray", "expiration", None), ("Glucose gel", "expiration", None)])],
     "tools": [("Hand Tools & Equipment", "weekly", [("Halligan / flathead (irons)", "check", None), ("Pike poles", "check", None), ("Hand lights charged", "check", None), ("Thermal imaging camera", "check", None), ("Gas meter — bump test", "check", None), ("Extinguishers — gauge in green", "check", None), ("Chainsaw / rotary saw — starts, fuel, chain", "check", None), ("Hydraulic rescue tools", "check", None), ("Rope & webbing", "check", None), ("Salvage covers / tarps", "quantity", "ea")])],
 }
@@ -1478,7 +1479,7 @@ async def list_air_fills(cylinder_id: Optional[str] = None, station_id: Optional
 
 # ---------- inventory → checklist sync: an in-service cylinder assigned to a rig shows up on that rig's shift check ----------
 
-SCBA_COMP_NAME = "SCBA Cylinders"
+SCBA_COMP_NAME = "Spare Cylinders"
 
 
 async def _prune_managed(scope: dict) -> None:
@@ -1504,12 +1505,7 @@ async def _sync_items(scope: dict, tid, cyls: List[dict]) -> None:
         if existing and (existing["station_id"] != cyl["station_id"] or existing["apparatus_name"] != cyl["apparatus_name"]):
             await db.truck_items.delete_one({"id": existing["id"]})
             existing = None
-        rq = rig_q(scope, cyl["station_id"], cyl["apparatus_name"])
-        comp = await db.truck_compartments.find_one({**rq, "name": SCBA_COMP_NAME}, {"_id": 0})
-        if not comp:
-            comp = {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": cyl["station_id"], "apparatus_name": cyl["apparatus_name"], "name": SCBA_COMP_NAME, "cadence": "shift",
-                    "order": await db.truck_compartments.count_documents(rq), "managed": "cylinders"}
-            await db.truck_compartments.insert_one(dict(comp))
+        comp = await _spare_compartment(scope, tid, cyl["station_id"], cyl["apparatus_name"])
         name = f"SCBA cylinder SN {cyl['serial']}"
         if existing:
             if existing["name"] != name or existing.get("asset_number") != cyl.get("asset_number") or existing["compartment_id"] != comp["id"]:
@@ -1521,8 +1517,59 @@ async def _sync_items(scope: dict, tid, cyls: List[dict]) -> None:
                                              "order": await db.truck_items.count_documents({**scope, "compartment_id": comp["id"]})})
 
 
+async def _spare_compartment(scope: dict, tid, station_id: str, apparatus_name: str) -> dict:
+    """The rig's 'Spare Cylinders' section — created right under 'SCBA' when missing."""
+    rq = rig_q(scope, station_id, apparatus_name)
+    comp = await db.truck_compartments.find_one({**rq, "name": SCBA_COMP_NAME}, {"_id": 0})
+    if comp:
+        return comp
+    comps = await db.truck_compartments.find(rq, {"_id": 0, "id": 1, "name": 1, "order": 1}).sort("order", 1).to_list(200)
+    scba = next((c for c in comps if c["name"].strip().lower() == "scba"), None)
+    pos = (comps.index(scba) + 1) if scba else len(comps)
+    comp = {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": station_id, "apparatus_name": apparatus_name, "name": SCBA_COMP_NAME, "cadence": "shift", "order": pos, "managed": "cylinders"}
+    await db.truck_compartments.insert_one(dict(comp))
+    for i, c in enumerate([*comps[:pos], comp, *comps[pos:]]):
+        await db.truck_compartments.update_one({"id": c["id"]}, {"$set": {"order": i}})
+    return comp
+
+
+async def _split_spares(scope: dict, tid, station_id: str, apparatus_name: str) -> None:
+    """One-time tidy for rigs seeded before the split: spare-cylinder items living in 'SCBA' move to 'Spare Cylinders'."""
+    rq = rig_q(scope, station_id, apparatus_name)
+    scba = await db.truck_compartments.find_one({**rq, "name": {"$regex": "^scba$", "$options": "i"}}, {"_id": 0, "id": 1})
+    if not scba:
+        return
+    spares = [i async for i in db.truck_items.find({**rq, "compartment_id": scba["id"], "kind": "scba", "cylinder_id": None}, {"_id": 0, "id": 1, "name": 1})
+              if "cylinder" in i["name"].lower() and "pack" not in i["name"].lower()]
+    if not spares:
+        return
+    comp = await _spare_compartment(scope, tid, station_id, apparatus_name)
+    base = await db.truck_items.count_documents({**scope, "compartment_id": comp["id"]})
+    for k, it in enumerate(spares):
+        await db.truck_items.update_one({"id": it["id"]}, {"$set": {"compartment_id": comp["id"], "order": base + k}})
+
+
+class OrderIn(BaseModel):
+    ids: List[str]
+
+
+@router.put("/rig/compartments/order")
+async def reorder_compartments(body: OrderIn, station_id: str, apparatus_name: str, user: dict = Depends(get_current_user)):
+    """Admin drag-and-drop: ids in the new top-to-bottom order."""
+    _admin(user)
+    scope = add_tenant_to_query({}, user)
+    rq = rig_q(scope, station_id, apparatus_name)
+    have = {c["id"] for c in await db.truck_compartments.find(rq, {"_id": 0, "id": 1}).to_list(200)}
+    if set(body.ids) != have:
+        raise HTTPException(status_code=400, detail="Send every compartment of this rig exactly once")
+    for i, cid in enumerate(body.ids):
+        await db.truck_compartments.update_one({"id": cid}, {"$set": {"order": i}})
+    return {"order": body.ids}
+
+
 async def _sync_rig_cylinders(scope: dict, tid, station_id: str, apparatus_name: str) -> None:
     """Idempotent: called when a rig is opened so assigned cylinders always appear (also picks up older assignments)."""
+    await _split_spares(scope, tid, station_id, apparatus_name)
     cyls = await db.scba_cylinders.find({**rig_q(scope, station_id, apparatus_name)}, {"_id": 0}).to_list(500)
     await _sync_items(scope, tid, cyls)
     # items whose cylinder was deleted or moved elsewhere

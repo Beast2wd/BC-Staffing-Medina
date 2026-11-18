@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../componen
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
-import { ArrowLeft, Check, AlertTriangle, Loader2, Plus, Trash2, Pencil, Settings2, ClipboardCheck, History, Wrench, CalendarClock, Save, Wind } from 'lucide-react';
+import { ArrowLeft, Check, AlertTriangle, Loader2, Plus, Trash2, Pencil, Settings2, ClipboardCheck, History, Wrench, CalendarClock, Save, Wind, GripVertical, ChevronUp, ChevronDown } from 'lucide-react';
 import { formatDisplayDateWithDay } from '../../utils/dateUtils';
 import { CADENCES, KINDS, ItemRow, missingStepNotes } from './truckCheckParts';
 import { AuthImage } from '../../components/AuthImage';
@@ -59,7 +59,7 @@ const ItemEditor = ({ item, cid, api, onDone, onCancel, inspections, defaults })
   );
 };
 
-const CompartmentHeader = ({ c, editing, api, reload, saved, onSave, saving, answeredHere, canCheck }) => {
+const CompartmentHeader = ({ c, editing, api, reload, saved, onSave, saving, answeredHere, canCheck, drag }) => {
   const { effectiveTimezone } = useTimezone();
   const [name, setName] = useState(c.name);
   const [cad, setCad] = useState(c.cadence);
@@ -74,6 +74,10 @@ const CompartmentHeader = ({ c, editing, api, reload, saved, onSave, saving, ans
           <Select value={cad} onValueChange={setCad}><SelectTrigger className="h-8 w-40 text-xs"><SelectValue /></SelectTrigger><SelectContent>{CADENCES.filter(x => x.k !== 'asneeded').map(x => <SelectItem key={x.k} value={x.k}>{x.l}</SelectItem>)}<SelectItem value="asneeded">As-needed only</SelectItem></SelectContent></Select>
           <Button size="sm" onClick={save} data-testid={`comp-save-${c.id}`}>Save</Button><Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
         </>) : (<>
+          {editing && drag && <span className="flex items-center gap-0.5">
+            <button type="button" onPointerDown={(e) => drag.start(c.id, e)} className={`-ml-1 flex h-9 w-8 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground hover:bg-muted active:cursor-grabbing ${drag.active === c.id ? 'bg-red-500/20 text-red-600' : ''}`} title="Press and hold to drag" aria-label="Drag to reorder" data-testid={`comp-drag-${c.id}`}><GripVertical className="h-5 w-5" /></button>
+            <span className="flex flex-col"><button type="button" onClick={() => drag.move(c.id, -1)} disabled={drag.first === c.id} className="h-4 text-muted-foreground disabled:opacity-30" aria-label="Move up" data-testid={`comp-up-${c.id}`}><ChevronUp className="h-4 w-4" /></button><button type="button" onClick={() => drag.move(c.id, 1)} disabled={drag.last === c.id} className="h-4 text-muted-foreground disabled:opacity-30" aria-label="Move down" data-testid={`comp-down-${c.id}`}><ChevronDown className="h-4 w-4" /></button></span>
+          </span>}
           <CardTitle className="font-heading text-sm uppercase tracking-wider">{c.name}</CardTitle>
           <span className="rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">{CADENCES.find(x => x.k === c.cadence)?.l.replace(' (everything)', '') || c.cadence}</span>
           <span className="text-xs text-muted-foreground">· {c.items.length} item{c.items.length === 1 ? '' : 's'}</span>
@@ -147,7 +151,35 @@ export default function TruckCheckRigPage() {
   const load = useCallback(() => api.get('/truck-checks/rig', { params: { station_id: stationId, apparatus_name: apparatusName, date: selectedDate } }).then(r => setRig(r.data)).catch(e => toast.error(e.response?.data?.detail || 'Could not load rig')), [api, stationId, apparatusName, selectedDate]);
   useEffect(() => { load(); }, [load]);
 
-  const comps = useMemo(() => (rig?.compartments || []).filter(c => editing || cadence === 'asneeded' || c.cadence === cadence), [rig, cadence, editing]);
+  const [order, setOrder] = useState(null);        // local id order while editing
+  const [dragId, setDragId] = useState(null);
+  const holdRef = useRef(null);
+  const cardRefs = useRef({});
+  const baseComps = useMemo(() => (rig?.compartments || []).filter(c => editing || cadence === 'asneeded' || c.cadence === cadence), [rig, cadence, editing]);
+  const comps = useMemo(() => order ? order.map(id => baseComps.find(c => c.id === id)).filter(Boolean) : baseComps, [baseComps, order]);
+  useEffect(() => { setOrder(null); }, [rig, editing]);
+  const saveOrder = async (ids) => { try { await api.put('/truck-checks/rig/compartments/order', { ids }, { params: { station_id: stationId, apparatus_name: apparatusName } }); load(); } catch (e) { toast.error(e.response?.data?.detail || 'Could not save the order'); setOrder(null); } };
+  const moveComp = (id, dir) => { const ids = comps.map(c => c.id); const i = ids.indexOf(id); const j = i + dir; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; setOrder(ids); saveOrder(ids); };
+  const startDrag = (id, e) => {
+    e.preventDefault();
+    clearTimeout(holdRef.current);
+    holdRef.current = setTimeout(() => { setDragId(id); if (navigator.vibrate) navigator.vibrate(10); }, 250);   // press and hold
+    const cancel = () => { clearTimeout(holdRef.current); window.removeEventListener('pointerup', cancel); };
+    window.addEventListener('pointerup', cancel, { once: true });
+  };
+  useEffect(() => {
+    if (!dragId) return;
+    const onMove = (e) => {
+      const ids = comps.map(c => c.id);
+      const from = ids.indexOf(dragId);
+      const over = ids.findIndex(id => { const r = cardRefs.current[id]?.getBoundingClientRect(); return r && e.clientY >= r.top && e.clientY <= r.bottom; });
+      if (over >= 0 && over !== from) { const next = [...ids]; next.splice(from, 1); next.splice(over, 0, dragId); setOrder(next); }
+    };
+    const onUp = () => { setDragId(null); saveOrder(comps.map(c => c.id)); };
+    window.addEventListener('pointermove', onMove); window.addEventListener('pointerup', onUp, { once: true });
+    return () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
+  }, [dragId, comps]); // eslint-disable-line react-hooks/exhaustive-deps
+  const drag = { start: startDrag, move: moveComp, active: dragId, first: comps[0]?.id, last: comps[comps.length - 1]?.id };
   const allItems = comps.flatMap(c => c.items);
   const answered = allItems.filter(i => results[i.id]?.status).length;
   const fails = allItems.filter(i => results[i.id]?.status === 'fail');
@@ -204,8 +236,8 @@ export default function TruckCheckRigPage() {
         {rig && rig.compartments.length > 0 && comps.length === 0 && <Card><CardContent className="py-6 text-center text-sm text-muted-foreground">No {CADENCES.find(c => c.k === cadence)?.l.toLowerCase()} compartments on this rig.</CardContent></Card>}
 
         {comps.map(c => (
-          <Card key={c.id} className="overflow-hidden" data-testid={`compartment-${c.id}`}>
-            <CompartmentHeader c={c} editing={editing} api={api} reload={load} saved={cadence !== 'asneeded' ? progress[c.id] : null} canCheck={rig?.can_check}
+          <Card key={c.id} ref={(el) => { cardRefs.current[c.id] = el; }} className={`overflow-hidden transition-shadow ${dragId === c.id ? 'ring-2 ring-red-500 shadow-xl' : ''} ${dragId && dragId !== c.id ? 'opacity-80' : ''}`} data-testid={`compartment-${c.id}`}>
+            <CompartmentHeader c={c} editing={editing} api={api} reload={load} drag={drag} saved={cadence !== 'asneeded' ? progress[c.id] : null} canCheck={rig?.can_check}
               answeredHere={c.items.filter(i => results[i.id]?.status || results[i.id]?.value != null).length} saving={submitting === c.id} onSave={() => submitItems(c.items, c.id)} />
             <CardContent className="divide-y p-0">
               {c.items.map(i => editing ? (
@@ -224,6 +256,7 @@ export default function TruckCheckRigPage() {
           </Card>
         ))}
 
+        {editing && comps.length > 1 && <p className="text-[11px] text-muted-foreground" data-testid="reorder-hint">Press and hold <GripVertical className="inline h-3 w-3" /> on a section to drag it into a new order, or use the arrows.</p>}
         {editing && (
           <div className="flex gap-2" data-testid="add-compartment">
             <Input placeholder="New compartment (e.g. Driver side rear, Cab, Pump panel, Med bag)" value={newComp} onChange={(e) => setNewComp(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addComp()} data-testid="add-compartment-name" />
