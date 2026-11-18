@@ -1353,6 +1353,11 @@ def _band_of_psi(psi: int) -> str:
     return "4500-4300" if psi >= 4300 else "4200-4000" if psi >= 4000 else "<4000"
 
 
+def _fill_where(f: dict) -> str:
+    sta = f"Sta {f['station_number']}" if f.get("station_number") else ""
+    return " · ".join(x for x in (sta, f.get("apparatus_name") or "Spare") if x)
+
+
 def fill_label(f: dict) -> str:
     return f"{f['psi']} PSI" if f.get("psi") else f"{f.get('psi_band')} PSI"
 
@@ -1578,10 +1583,10 @@ async def air_fill_pdf(start: str, end: str, cylinder_id: Optional[str] = None, 
     story = [_p(f"{tname} — SCBA AIR FILL LOG", 13, True, RED), _p(f"{_nice(start)} → {_nice(end)}", 10, True), _p(scope_txt, 8, color=GREY), Spacer(1, 4),
              _p(f"{len(fills)} fill{'s' if len(fills) != 1 else ''} · {len({f['cylinder_id'] for f in fills})} cylinder{'s' if len({f['cylinder_id'] for f in fills}) != 1 else ''} · log retained {cfg['fill_retention_years']} years", 9, True, GREEN), Spacer(1, 6),
              _p("ALL FILLS (chronological)", 9, True)]
-    rows = [[_p(h, 8, True) for h in ("Date", "Time", "Shift", "Serial", "Asset", "Filled to", "Rig", "Filled by", "Note")]]
+    rows = [[_p(h, 8, True) for h in ("Date", "Time", "Shift", "Serial", "Asset", "Filled to", "Filled at · Rig", "Filled by", "Note")]]
     for f in fills:
         rows.append([_p(f["date"]), _p(f.get("time") or ""), _p(f.get("shift") or ""), _p(f.get("serial") or "", 8, True), _p(f.get("asset_number") or ""), _p(fill_label(f), 8, True, GREEN),
-                     _p(f"Sta {f['station_number']} · {f['apparatus_name']}" if f.get("apparatus_name") else "Spare", 8), _p(f.get("by") or "", 8), _p(f.get("note") or "", 7)])
+                     _p(_fill_where(f), 8), _p(f.get("by") or "", 8), _p(f.get("note") or "", 7)])
     if len(rows) == 1:
         rows.append([_p("—")] + [_p("")] * 3 + [_p("No fills in this range.", color=colors.grey)] + [_p("")] * 4)
     t = Table(rows, colWidths=[0.75 * inch, 0.45 * inch, 0.45 * inch, 1.0 * inch, 0.55 * inch, 0.85 * inch, 1.35 * inch, 1.25 * inch, 0.85 * inch], repeatRows=1)
@@ -1597,9 +1602,9 @@ async def air_fill_pdf(start: str, end: str, cylinder_id: Optional[str] = None, 
         meta = " · ".join(x for x in [f"Asset {c.get('asset_number')}" if c.get("asset_number") else "", (c.get("status") or "").replace("_", " ").title() if c.get("status") else "Removed from inventory",
                                        f"Hydro due {c['hydro_due']}" if c.get("hydro_due") else "", f"Assigned {c['apparatus_name']}" if c.get("apparatus_name") else ("Spare" if c else "")] if x)
         story += [_p(f"CYLINDER SN {fl[0].get('serial') or c.get('serial') or '?'} — {len(fl)} fill{'s' if len(fl) != 1 else ''}", 9, True), _p(meta, 8, color=GREY)]
-        rows = [[_p(h, 8, True) for h in ("Date", "Time", "Shift", "Filled to", "Rig", "Filled by", "Note")]]
+        rows = [[_p(h, 8, True) for h in ("Date", "Time", "Shift", "Filled to", "Filled at · Rig", "Filled by", "Note")]]
         for f in fl:
-            rows.append([_p(f["date"]), _p(f.get("time") or ""), _p(f.get("shift") or ""), _p(fill_label(f), 8, True, GREEN), _p(f"Sta {f['station_number']} · {f['apparatus_name']}" if f.get("apparatus_name") else "Spare", 8), _p(f.get("by") or "", 8), _p(f.get("note") or "", 7)])
+            rows.append([_p(f["date"]), _p(f.get("time") or ""), _p(f.get("shift") or ""), _p(fill_label(f), 8, True, GREEN), _p(_fill_where(f), 8), _p(f.get("by") or "", 8), _p(f.get("note") or "", 7)])
         t = Table(rows, colWidths=[0.8 * inch, 0.5 * inch, 0.5 * inch, 0.9 * inch, 1.6 * inch, 1.6 * inch, 1.6 * inch], repeatRows=1)
         t.setStyle(TableStyle(GRID))
         story += [t, Spacer(1, 8)]
