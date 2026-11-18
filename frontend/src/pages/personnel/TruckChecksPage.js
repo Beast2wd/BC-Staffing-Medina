@@ -6,7 +6,8 @@ import { Button } from '../../components/ui/button';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
-import { ClipboardCheck, AlertTriangle, CheckCircle2, Clock, ChevronRight, Loader2, Wrench, History, CalendarClock, Users, BarChart3, Wind, Cylinder } from 'lucide-react';
+import { ClipboardCheck, AlertTriangle, CheckCircle2, Clock, ChevronRight, Loader2, Wrench, History, CalendarClock, Users, BarChart3, Wind, Cylinder, Pill } from 'lucide-react';
+import { useFeatures, featureForPath } from '../../context/FeaturesContext';
 import { formatDisplayDateWithDay } from '../../utils/dateUtils';
 import { shiftBadgeClass } from '../../utils/shiftSchedule';
 import { ShiftTabs, ShiftSummary, RecurringStrip, tourStart } from './truckCheckHeader';
@@ -50,6 +51,8 @@ const RigCard = ({ station, rig }) => (
 
 export default function TruckChecksPage() {
   const { api } = useAuth();
+  const { has } = useFeatures();
+  const on = (path) => has(featureForPath(path));
   const { selectedDate: globalDate } = useStaffing();
   const [selectedDate, setSelectedDate] = useState(globalDate);   // local view date — never moves the Daily Worksheet
   const [data, setData] = useState(null);
@@ -80,6 +83,7 @@ export default function TruckChecksPage() {
             <span className="sr-only" data-testid="truck-checks-due-count">{dueCount} due</span><span className="sr-only" data-testid="truck-checks-alert-count">{totalAlerts} open issues</span>
             <Button size="sm" variant="outline" className="border-sky-500/50 text-sky-700 dark:text-sky-300" onClick={() => setShowFill(true)} data-testid="truck-checks-air-fill"><Wind className="mr-1 h-4 w-4" /> Air fill</Button>
             {data?.is_admin && <Button asChild size="sm" variant="outline"><Link to="/personnel/truck-checks/air-fills" data-testid="truck-checks-air-fill-log-link"><Cylinder className="mr-1 h-4 w-4" /> Air Fill Log</Link></Button>}
+            {on('/personnel/ems-supply') && <Button asChild size="sm" variant="outline" className="border-red-500/40 text-red-700 dark:text-red-300"><Link to="/personnel/ems-supply" data-testid="truck-checks-ems-supply-link"><Pill className="mr-1 h-4 w-4" /> EMS Supply Board</Link></Button>}
             <Button asChild size="sm" variant="outline"><Link to="/personnel/truck-checks/report" data-testid="truck-checks-report-link"><BarChart3 className="mr-1 h-4 w-4" /> Shift comparison</Link></Button>
             <Button asChild size="sm" variant="outline"><Link to="/personnel/truck-checks/history" data-testid="truck-checks-history-link"><History className="mr-1 h-4 w-4" /> History &amp; reports</Link></Button>
             {data?.is_admin && unconfigured && data.can_seed && <Button size="sm" variant="outline" onClick={seed} disabled={seeding} data-testid="truck-checks-seed"> {seeding ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}Add starter checklists</Button>}

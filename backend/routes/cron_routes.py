@@ -250,3 +250,38 @@ async def truck_check_retention_now(authorization: Optional[str] = Header(None))
     from routes.truck_check_routes import purge_expired_checks
     _check_auth(authorization)
     return await asyncio.wait_for(purge_expired_checks(), timeout=60)
+
+
+# ---------- EMS supply alerts: daily digest of expired / ≤30-day / below-par items to the equipment roster ----------
+
+@router.post("/ems-supply-alerts")
+async def ems_supply_alerts(request: Request, background: BackgroundTasks, authorization: Optional[str] = Header(None), x_webhook_id: Optional[str] = Header(None)):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    _check_auth(authorization)
+    try:
+        body = await request.json() if await request.body() else {}
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid JSON body")
+    run_id = x_webhook_id or (body or {}).get("run_id")
+    if run_id:
+        if await db.cron_runs.find_one({"run_id": run_id}):
+            return {"status": "duplicate", "run_id": run_id}
+        await db.cron_runs.insert_one({"run_id": run_id, "job": "ems-supply-alerts", "at": datetime.now(timezone.utc).isoformat()})
+    background.add_task(_safe_supply_alerts)
+    return {"status": "accepted", "run_id": run_id}
+
+
+async def _safe_supply_alerts():
+    from routes.ems_supply_routes import run_supply_alerts
+    try:
+        await run_supply_alerts()
+    except Exception as e:
+        logging.getLogger("cron").exception("ems-supply-alerts failed: %s", e)
+
+
+@router.post("/ems-supply-alerts/run-now")
+async def ems_supply_alerts_now(authorization: Optional[str] = Header(None)):
+    """Synchronous variant for verification/tests (same secret)."""
+    from routes.ems_supply_routes import run_supply_alerts
+    _check_auth(authorization)
+    return await asyncio.wait_for(run_supply_alerts(), timeout=120)

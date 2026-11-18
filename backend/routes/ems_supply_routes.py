@@ -1,0 +1,391 @@
+"""EMS Supply & Expiration Board — department-wide stock with par levels, expiration color bands, controlled-substance sign-out trail."""
+import csv
+import io
+import uuid
+from datetime import datetime, timedelta
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
+from pydantic import BaseModel
+
+from auth import get_current_user, get_shift_for_date
+from database import db
+from features import feature_gate
+from models import UserRole
+from routes.station_log_routes import officer_access, who, now_iso, _local_hhmm
+from services.alerts import dispatch_alert, equipment_roster, roster_recipients
+from tenant_utils import add_tenant_to_query, get_tenant_id
+
+router = APIRouter(prefix="/ems-supply", tags=["EMS Supply"], dependencies=[Depends(feature_gate("ems_supply", writes_only=True))])
+
+CATEGORIES = ("Medication", "Controlled Substance", "Airway / Oxygen", "IV / Fluids", "Cardiac", "Trauma / Bleeding", "Splinting / Immobilization", "Diagnostics", "PPE / Infection Control", "Other")
+KINDS = ("restock", "use", "waste", "adjust", "signout")
+BANDS = (30, 60, 90)
+STARTER = [
+    ("Epinephrine 1 mg/mL (1:1,000)", "Medication", "amp", 4), ("Epinephrine 0.1 mg/mL (1:10,000)", "Medication", "syringe", 6), ("Amiodarone 150 mg", "Medication", "vial", 3),
+    ("Adenosine 6 mg", "Medication", "vial", 4), ("Atropine 1 mg", "Medication", "syringe", 3), ("Naloxone 2 mg", "Medication", "dose", 4), ("Albuterol 2.5 mg", "Medication", "neb", 6),
+    ("Ipratropium 0.5 mg", "Medication", "neb", 4), ("Nitroglycerin 0.4 mg SL", "Medication", "bottle", 2), ("Aspirin 81 mg chewable", "Medication", "bottle", 2), ("Ondansetron 4 mg", "Medication", "vial", 4),
+    ("Dextrose 10% 250 mL", "Medication", "bag", 2), ("Glucagon 1 mg", "Medication", "kit", 2), ("Diphenhydramine 50 mg", "Medication", "vial", 2), ("Methylprednisolone 125 mg", "Medication", "vial", 2),
+    ("Magnesium sulfate 2 g", "Medication", "vial", 2), ("Calcium chloride 1 g", "Medication", "syringe", 2), ("Sodium bicarbonate 50 mEq", "Medication", "syringe", 2), ("Tranexamic acid 1 g", "Medication", "vial", 2),
+    ("Fentanyl 100 mcg", "Controlled Substance", "vial", 4), ("Midazolam 5 mg", "Controlled Substance", "vial", 4), ("Ketamine 500 mg", "Controlled Substance", "vial", 2), ("Morphine 10 mg", "Controlled Substance", "vial", 2),
+    ("i-gel supraglottic airway (adult sizes)", "Airway / Oxygen", "each", 6), ("ET tube 7.5", "Airway / Oxygen", "each", 4), ("Nasopharyngeal airway kit", "Airway / Oxygen", "kit", 2), ("Non-rebreather mask adult", "Airway / Oxygen", "each", 10),
+    ("Nasal cannula adult", "Airway / Oxygen", "each", 10), ("BVM adult", "Airway / Oxygen", "each", 2), ("Suction catheter 14 Fr", "Airway / Oxygen", "each", 6), ("CPAP mask / circuit", "Airway / Oxygen", "each", 2),
+    ("Normal saline 1000 mL", "IV / Fluids", "bag", 8), ("Normal saline 250 mL", "IV / Fluids", "bag", 4), ("IV catheter 18 ga", "IV / Fluids", "each", 10), ("IV catheter 20 ga", "IV / Fluids", "each", 10),
+    ("IV start kit", "IV / Fluids", "kit", 10), ("Macro drip set", "IV / Fluids", "each", 6), ("IO needle 15 mm / 25 mm", "IV / Fluids", "each", 2), ("Saline flush 10 mL", "IV / Fluids", "syringe", 12),
+    ("Defib pads adult", "Cardiac", "set", 4), ("Defib pads pediatric", "Cardiac", "set", 2), ("12-lead electrodes", "Cardiac", "pack", 6), ("Chest decompression needle 14 ga 3.25\"", "Cardiac", "each", 2),
+    ("Tourniquet (CAT)", "Trauma / Bleeding", "each", 4), ("Hemostatic gauze", "Trauma / Bleeding", "pack", 4), ("Chest seal (vented)", "Trauma / Bleeding", "pack", 4), ("Trauma dressing 10x30", "Trauma / Bleeding", "each", 6),
+    ("Gauze 4x4", "Trauma / Bleeding", "pack", 20), ("Kerlix roll", "Trauma / Bleeding", "each", 10), ("Burn sheet", "Trauma / Bleeding", "each", 2), ("Pelvic binder", "Splinting / Immobilization", "each", 1),
+    ("SAM splint", "Splinting / Immobilization", "each", 4), ("C-collar adjustable", "Splinting / Immobilization", "each", 4), ("Traction splint", "Splinting / Immobilization", "each", 1),
+    ("Glucometer test strips", "Diagnostics", "bottle", 2), ("Lancets", "Diagnostics", "box", 1), ("EtCO2 nasal cannula", "Diagnostics", "each", 4), ("SpO2 sensor adult", "Diagnostics", "each", 2),
+    ("Nitrile gloves L", "PPE / Infection Control", "box", 4), ("N95 respirators", "PPE / Infection Control", "box", 2), ("Eye protection", "PPE / Infection Control", "each", 6), ("Sharps container", "PPE / Infection Control", "each", 2),
+]
+
+
+def is_admin(user) -> bool:
+    return bool(user.get("_is_super_admin")) or user.get("role") == UserRole.ADMIN
+
+
+async def can_edit(user) -> bool:
+    return is_admin(user) or (await officer_access(user))["can_view"]
+
+
+async def _editor(user):
+    if not await can_edit(user):
+        raise HTTPException(status_code=403, detail="Only officers and admins can change the EMS supply board")
+
+
+async def _local_date(tid) -> str:
+    from zoneinfo import ZoneInfo
+    t = await db.tenants.find_one({"id": tid}, {"_id": 0, "settings.timezone": 1}) if tid else None
+    return datetime.now(ZoneInfo(((t or {}).get("settings") or {}).get("timezone") or "America/Chicago")).strftime("%Y-%m-%d")
+
+
+def _date(v: Optional[str]) -> Optional[str]:
+    v = (v or "").strip()
+    if not v:
+        return None
+    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y", "%Y-%m"):
+        try:
+            d = datetime.strptime(v, fmt)
+            if fmt == "%Y-%m":   # month-only expirations are good through the end of that month
+                d = (d.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+            return d.strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    raise HTTPException(status_code=400, detail=f"Bad expiration date '{v}' — use YYYY-MM-DD or MM/DD/YYYY")
+
+
+def decorate(item: dict, today: str) -> dict:
+    days = (datetime.strptime(item["expiration"], "%Y-%m-%d") - datetime.strptime(today, "%Y-%m-%d")).days if item.get("expiration") else None
+    level = "none" if days is None else "expired" if days < 0 else next((str(b) for b in BANDS if days <= b), "ok")
+    par, oh = int(item.get("par_level") or 0), int(item.get("on_hand") or 0)
+    return {**item, "days_to_expiry": days, "expiry_level": level, "low": par > 0 and oh < par, "out": oh <= 0, "short_by": max(0, par - oh)}
+
+
+def summarize(items: List[dict]) -> dict:
+    return {"total": len(items), "expired": sum(1 for i in items if i["expiry_level"] == "expired"), "d30": sum(1 for i in items if i["expiry_level"] == "30"),
+            "d60": sum(1 for i in items if i["expiry_level"] == "60"), "d90": sum(1 for i in items if i["expiry_level"] == "90"), "low": sum(1 for i in items if i["low"]),
+            "out": sum(1 for i in items if i["out"]), "controlled": sum(1 for i in items if i.get("controlled"))}
+
+
+async def board_summary(tid: Optional[str]) -> dict:
+    """Used by Apparatus Checks rig pages: what is expired / expiring ≤30d / low department-wide."""
+    today = await _local_date(tid)
+    scope = {"tenant_id": tid} if tid else {}
+    items = [decorate(i, today) for i in await db.ems_supply_items.find(scope, {"_id": 0}).to_list(5000)]
+    s = summarize(items)
+    return {"expired": s["expired"], "d30": s["d30"], "low": s["low"], "out": s["out"], "total": s["total"],
+            "items": [{"name": i["name"], "expiration": i["expiration"], "days_to_expiry": i["days_to_expiry"], "expiry_level": i["expiry_level"], "low": i["low"], "on_hand": i["on_hand"], "par_level": i["par_level"], "unit": i.get("unit")}
+                      for i in items if i["expiry_level"] in ("expired", "30") or i["low"]][:50]}
+
+
+# ---------- models ----------
+
+class ItemIn(BaseModel):
+    name: str
+    category: str = "Other"
+    unit: Optional[str] = None
+    par_level: int = 0
+    on_hand: int = 0
+    expiration: Optional[str] = None
+    lot_number: Optional[str] = None
+    controlled: bool = False
+    location: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class ItemPatch(BaseModel):
+    name: Optional[str] = None
+    category: Optional[str] = None
+    unit: Optional[str] = None
+    par_level: Optional[int] = None
+    on_hand: Optional[int] = None
+    expiration: Optional[str] = None
+    clear_expiration: bool = False
+    lot_number: Optional[str] = None
+    controlled: Optional[bool] = None
+    location: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class AdjustIn(BaseModel):
+    kind: str                       # restock | use | waste | adjust | signout
+    qty: Optional[int] = None       # amount for restock/use/waste/signout
+    set_on_hand: Optional[int] = None  # for adjust (physical count)
+    lot_number: Optional[str] = None
+    expiration: Optional[str] = None
+    witness: Optional[str] = None   # required for controlled signout / waste
+    note: Optional[str] = None
+
+
+class ImportIn(BaseModel):
+    csv: str
+    replace_counts: bool = True
+
+
+def _clean_item(body: ItemIn, tid, user) -> dict:
+    if not body.name.strip():
+        raise HTTPException(status_code=400, detail="Item name is required")
+    cat = body.category if body.category in CATEGORIES else "Other"
+    controlled = bool(body.controlled) or cat == "Controlled Substance"
+    return {"id": str(uuid.uuid4()), "tenant_id": tid, "name": body.name.strip(), "category": cat, "unit": (body.unit or "").strip() or None, "par_level": max(0, int(body.par_level or 0)),
+            "on_hand": max(0, int(body.on_hand or 0)), "expiration": _date(body.expiration), "lot_number": (body.lot_number or "").strip() or None, "controlled": controlled,
+            "location": (body.location or "").strip() or None, "notes": (body.notes or "").strip() or None, "alerted": {}, "created_at": now_iso(), "updated_at": now_iso(), "updated_by": who(user)}
+
+
+async def _log(tid, user, item: dict, kind: str, change: int, note: Optional[str] = None, witness: Optional[str] = None, lot: Optional[str] = None):
+    date = await _local_date(tid)
+    doc = {"id": str(uuid.uuid4()), "tenant_id": tid, "item_id": item["id"], "item_name": item["name"], "controlled": bool(item.get("controlled")), "kind": kind, "change": change,
+           "on_hand_after": item["on_hand"], "lot_number": lot or item.get("lot_number"), "witness": (witness or "").strip() or None, "note": (note or "").strip() or None,
+           "by": who(user), "by_id": user.get("id"), "date": date, "time": await _local_hhmm(tid), "shift": get_shift_for_date(date, tid), "at": now_iso()}
+    await db.ems_supply_log.insert_one(dict(doc))
+    return doc
+
+
+# ---------- board ----------
+
+@router.get("/board")
+async def board(user: dict = Depends(get_current_user)):
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    today = await _local_date(tid)
+    items = [decorate(i, today) for i in await db.ems_supply_items.find(scope, {"_id": 0}).to_list(5000)]
+    order = {"expired": 0, "30": 1, "60": 2, "90": 3, "ok": 4, "none": 5}
+    items.sort(key=lambda i: (not i["out"], not i["low"], order[i["expiry_level"]], i["category"], i["name"].lower()))
+    return {"items": items, "summary": summarize(items), "categories": list(CATEGORIES), "bands": list(BANDS), "can_edit": await can_edit(user), "is_admin": is_admin(user), "today": today,
+            "recent": await db.ems_supply_log.find(scope, {"_id": 0}).sort("at", -1).to_list(12)}
+
+
+@router.post("/items")
+async def add_item(body: ItemIn, user: dict = Depends(get_current_user)):
+    await _editor(user)
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    if await db.ems_supply_items.find_one({**scope, "name": {"$regex": f"^{__import__('re').escape(body.name.strip())}$", "$options": "i"}}):
+        raise HTTPException(status_code=400, detail=f"'{body.name.strip()}' is already on the board — adjust its count instead")
+    doc = _clean_item(body, tid, user)
+    await db.ems_supply_items.insert_one(dict(doc))
+    if doc["on_hand"]:
+        await _log(tid, user, doc, "restock", doc["on_hand"], "Added to board")
+    return decorate(doc, await _local_date(tid))
+
+
+@router.put("/items/{item_id}")
+async def update_item(item_id: str, body: ItemPatch, user: dict = Depends(get_current_user)):
+    await _editor(user)
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    it = await db.ems_supply_items.find_one({**scope, "id": item_id}, {"_id": 0})
+    if not it:
+        raise HTTPException(status_code=404, detail="Item not found")
+    upd = {"updated_at": now_iso(), "updated_by": who(user)}
+    if body.name is not None and body.name.strip():
+        upd["name"] = body.name.strip()
+    if body.category is not None:
+        upd["category"] = body.category if body.category in CATEGORIES else "Other"
+    for k in ("unit", "lot_number", "location", "notes"):
+        v = getattr(body, k)
+        if v is not None:
+            upd[k] = v.strip() or None
+    if body.par_level is not None:
+        upd["par_level"] = max(0, int(body.par_level))
+    if body.controlled is not None:
+        upd["controlled"] = bool(body.controlled)
+    if upd.get("category") == "Controlled Substance":
+        upd["controlled"] = True
+    if body.clear_expiration:
+        upd["expiration"] = None
+    elif body.expiration is not None:
+        upd["expiration"] = _date(body.expiration)
+    if body.on_hand is not None and int(body.on_hand) != int(it["on_hand"]):
+        upd["on_hand"] = max(0, int(body.on_hand))
+    await db.ems_supply_items.update_one({"id": item_id}, {"$set": upd})
+    new = {**it, **upd}
+    if "on_hand" in upd:
+        await _log(tid, user, new, "adjust", new["on_hand"] - it["on_hand"], "Count edited")
+    return decorate(new, await _local_date(tid))
+
+
+@router.delete("/items/{item_id}")
+async def delete_item(item_id: str, user: dict = Depends(get_current_user)):
+    if not is_admin(user):
+        raise HTTPException(status_code=403, detail="Only admins can remove items from the board")
+    scope = add_tenant_to_query({}, user)
+    r = await db.ems_supply_items.delete_one({**scope, "id": item_id})
+    if not r.deleted_count:
+        raise HTTPException(status_code=404, detail="Item not found")
+    return {"deleted": item_id}
+
+
+@router.post("/items/{item_id}/adjust")
+async def adjust_item(item_id: str, body: AdjustIn, user: dict = Depends(get_current_user)):
+    await _editor(user)
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    it = await db.ems_supply_items.find_one({**scope, "id": item_id}, {"_id": 0})
+    if not it:
+        raise HTTPException(status_code=404, detail="Item not found")
+    if body.kind not in KINDS:
+        raise HTTPException(status_code=400, detail=f"kind must be one of {list(KINDS)}")
+    if it.get("controlled") and body.kind in ("signout", "waste") and not (body.witness or "").strip():
+        raise HTTPException(status_code=400, detail="A witness is required to sign out or waste a controlled substance")
+    if body.kind == "adjust":
+        if body.set_on_hand is None:
+            raise HTTPException(status_code=400, detail="Enter the physical count")
+        new_oh = max(0, int(body.set_on_hand))
+    else:
+        qty = int(body.qty or 0)
+        if qty <= 0:
+            raise HTTPException(status_code=400, detail="Quantity must be at least 1")
+        new_oh = it["on_hand"] + qty if body.kind == "restock" else max(0, it["on_hand"] - qty)
+    upd = {"on_hand": new_oh, "updated_at": now_iso(), "updated_by": who(user)}
+    if body.kind == "restock":
+        if body.expiration:
+            upd["expiration"] = _date(body.expiration)
+        if body.lot_number:
+            upd["lot_number"] = body.lot_number.strip()
+    await db.ems_supply_items.update_one({"id": item_id}, {"$set": upd})
+    new = {**it, **upd}
+    log = await _log(tid, user, new, body.kind, new_oh - it["on_hand"], body.note, body.witness, upd.get("lot_number"))
+    return {"item": decorate(new, await _local_date(tid)), "log": log}
+
+
+@router.get("/log")
+async def supply_log(item_id: Optional[str] = None, controlled_only: bool = False, start: Optional[str] = None, end: Optional[str] = None, limit: int = 200, user: dict = Depends(get_current_user)):
+    await _editor(user)
+    q = add_tenant_to_query({}, user)
+    if item_id:
+        q["item_id"] = item_id
+    if controlled_only:
+        q["controlled"] = True
+    if start or end:
+        q["date"] = {**({"$gte": start} if start else {}), **({"$lte": end} if end else {})}
+    return {"entries": await db.ems_supply_log.find(q, {"_id": 0}).sort("at", -1).to_list(min(max(limit, 1), 2000))}
+
+
+# ---------- load: starter catalog, CSV import/export ----------
+
+@router.post("/seed-starter")
+async def seed_starter(user: dict = Depends(get_current_user)):
+    if not is_admin(user):
+        raise HTTPException(status_code=403, detail="Only admins can load the starter catalog")
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    have = {i["name"].lower() for i in await db.ems_supply_items.find(scope, {"_id": 0, "name": 1}).to_list(5000)}
+    docs = [_clean_item(ItemIn(name=n, category=c, unit=u, par_level=p), tid, user) for n, c, u, p in STARTER if n.lower() not in have]
+    if docs:
+        await db.ems_supply_items.insert_many([dict(d) for d in docs])
+    return {"added": len(docs), "skipped": len(STARTER) - len(docs)}
+
+
+CSV_COLS = ("name", "category", "unit", "par_level", "on_hand", "expiration", "lot_number", "controlled", "location", "notes")
+
+
+@router.post("/import")
+async def import_csv(body: ImportIn, user: dict = Depends(get_current_user)):
+    """Paste/upload CSV with a header row (name, category, unit, par_level, on_hand, expiration, lot_number, controlled, location, notes). Upserts by name."""
+    await _editor(user)
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    text = body.csv.strip().lstrip("\ufeff")
+    if not text:
+        raise HTTPException(status_code=400, detail="Paste the CSV text first")
+    rows = list(csv.DictReader(io.StringIO(text)))
+    if not rows or "name" not in {k.strip().lower() for k in rows[0].keys()}:
+        raise HTTPException(status_code=400, detail="The first row must be a header that includes 'name'")
+    existing = {i["name"].lower(): i for i in await db.ems_supply_items.find(scope, {"_id": 0}).to_list(5000)}
+    added, updated, errors = 0, 0, []
+    for n, raw in enumerate(rows, start=2):
+        r = {(k or "").strip().lower().replace(" ", "_"): (v or "").strip() for k, v in raw.items()}
+        name = r.get("name") or r.get("item")
+        if not name:
+            continue
+        try:
+            def _int(v): return int(float(v)) if v not in ("", None) else 0
+            cat = next((c for c in CATEGORIES if c.lower() == (r.get("category") or "").lower()), None) or next((c for c in CATEGORIES if (r.get("category") or "zzz").lower() in c.lower()), "Other")
+            fields = {"category": cat, "unit": r.get("unit") or None, "par_level": max(0, _int(r.get("par_level") or r.get("par"))), "expiration": _date(r.get("expiration") or r.get("exp") or r.get("expires")),
+                      "lot_number": r.get("lot_number") or r.get("lot") or None, "controlled": (r.get("controlled") or "").lower() in ("1", "true", "yes", "y", "x") or cat == "Controlled Substance",
+                      "location": r.get("location") or None, "notes": r.get("notes") or None}
+            oh = max(0, _int(r.get("on_hand") or r.get("qty") or r.get("quantity")))
+            if name.lower() in existing:
+                it = existing[name.lower()]
+                upd = {k: v for k, v in fields.items() if v not in (None, "", 0) or k in ("controlled",)}
+                if body.replace_counts:
+                    upd["on_hand"] = oh
+                upd.update({"updated_at": now_iso(), "updated_by": who(user)})
+                await db.ems_supply_items.update_one({"id": it["id"]}, {"$set": upd})
+                if body.replace_counts and oh != it["on_hand"]:
+                    await _log(tid, user, {**it, **upd}, "adjust", oh - it["on_hand"], "CSV import")
+                updated += 1
+            else:
+                doc = {**_clean_item(ItemIn(name=name, on_hand=oh, **{k: v for k, v in fields.items() if k != "expiration"}), tid, user), "expiration": fields["expiration"]}
+                await db.ems_supply_items.insert_one(dict(doc))
+                existing[name.lower()] = doc
+                added += 1
+        except HTTPException as e:
+            errors.append(f"Row {n} ({name}): {e.detail}")
+        except Exception as e:  # bad number etc.
+            errors.append(f"Row {n} ({name}): {e}")
+    return {"added": added, "updated": updated, "errors": errors[:50]}
+
+
+@router.get("/export")
+async def export_csv(user: dict = Depends(get_current_user)):
+    scope = add_tenant_to_query({}, user)
+    items = await db.ems_supply_items.find(scope, {"_id": 0}).sort([("category", 1), ("name", 1)]).to_list(5000)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(CSV_COLS)
+    for i in items:
+        w.writerow([i.get("name"), i.get("category"), i.get("unit") or "", i.get("par_level", 0), i.get("on_hand", 0), i.get("expiration") or "", i.get("lot_number") or "", "yes" if i.get("controlled") else "", i.get("location") or "", i.get("notes") or ""])
+    return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="ems-supply-board.csv"'})
+
+
+# ---------- daily alert digest (cron): expired / ≤30 days / below par → equipment roster (in-app + email) ----------
+
+async def run_supply_alerts() -> dict:
+    out = {}
+    async for t in db.tenants.find({}, {"_id": 0, "id": 1}):
+        tid = t["id"]
+        today = await _local_date(tid)
+        items = [decorate(i, today) for i in await db.ems_supply_items.find({"tenant_id": tid}, {"_id": 0}).to_list(5000)]
+        due = []
+        for i in items:
+            al = i.get("alerted") or {}
+            exp_key = i["expiry_level"] if i["expiry_level"] in ("expired", "30") else None
+            fresh = (exp_key and al.get(exp_key) != i.get("expiration")) or (i["low"] and al.get("low") != f"{today}:{i['on_hand']}")
+            if fresh:
+                due.append(i)
+        if not due:
+            continue
+        roster = await equipment_roster(tid)
+        recipients = await roster_recipients(tid, None)
+        lines = [f"• {i['name']}: " + ", ".join(x for x in [("EXPIRED" if i["expiry_level"] == "expired" else f"expires {i['expiration']} ({i['days_to_expiry']}d)") if i["expiry_level"] in ("expired", "30") else "",
+                                                             f"{i['on_hand']} on hand / par {i['par_level']}" if i["low"] else ""] if x) for i in due[:40]]
+        title = f"EMS supplies: {sum(1 for i in due if i['expiry_level'] in ('expired', '30'))} expiring/expired · {sum(1 for i in due if i['low'])} below par"
+        res = await dispatch_alert(tid, kind="ems_supply", title=title, message="\n".join(lines), recipients=recipients, channels={**roster["channels"], "sms": False},
+                                   link="/personnel/ems-supply", link_label="Open EMS Supply Board", metadata={"count": len(due)}) if recipients else {"inapp": 0, "email": 0}
+        for i in due:
+            al = dict(i.get("alerted") or {})
+            if i["expiry_level"] in ("expired", "30"):
+                al[i["expiry_level"]] = i.get("expiration")
+            if i["low"]:
+                al["low"] = f"{today}:{i['on_hand']}"
+            await db.ems_supply_items.update_one({"id": i["id"]}, {"$set": {"alerted": al}})
+        out[tid] = {"items": len(due), **{k: res.get(k) for k in ("inapp", "email")}}
+    return out

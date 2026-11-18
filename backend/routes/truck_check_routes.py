@@ -241,6 +241,14 @@ def _due(cadence: str, checks: List[dict], comp_ids: List[str], date: str, tid, 
     return out
 
 
+async def _ems_summary(user) -> Optional[dict]:
+    """Department EMS supply board status for the rig page banner (None when the feature is off)."""
+    if not await feature_on(user, "ems_supply"):
+        return None
+    from routes.ems_supply_routes import board_summary
+    return await board_summary(get_tenant_id(user))
+
+
 def _expiring(items: List[dict], date: str) -> List[dict]:
     out = []
     for i in items:
@@ -514,7 +522,7 @@ async def get_rig(station_id: str, apparatus_name: str, date: Optional[str] = No
     cylinders = await db.scba_cylinders.find({**rig_q(scope, station_id, apparatus_name), "status": "in_service"}, {"_id": 0}).sort("serial", 1).to_list(200)
     return {"station_id": station_id, "apparatus_name": apparatus_name, "type": rig_type(apparatus_name), "date": date, "compartments": comps, "open_alerts": open_alerts, "history": history,
             "config": cfg, "can_check": await can_check(user, station_id, apparatus_name, date), "is_admin": is_admin(user), "psi_bands": list(PSI_BANDS), "air_fills": air_fills, "cylinders": cylinders,
-            "progress": progress, "due": due, "inspections": tmpls, "inspection_defaults": _defaults(tmpls), "expiring": expiring}
+            "progress": progress, "due": due, "inspections": tmpls, "inspection_defaults": _defaults(tmpls), "expiring": expiring, "ems_supply": await _ems_summary(user)}
 
 
 def _admin(user):

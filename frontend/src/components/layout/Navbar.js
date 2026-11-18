@@ -16,7 +16,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuPortal,
 } from '../ui/dropdown-menu';
-import { 
+import { Pill, 
   ChevronDown, 
   LogOut, 
   Sun, 
@@ -356,6 +356,13 @@ export const Navbar = () => {
                 <DropdownMenuItem asChild>
                   <Link to="/personnel/truck-checks" className="flex items-center gap-2" data-testid="nav-truck-checks">
                     <ClipboardCheck className="h-4 w-4" /> Apparatus Checks
+                  </Link>
+                </DropdownMenuItem>
+              )}
+              {on('/personnel/ems-supply') && (
+                <DropdownMenuItem asChild>
+                  <Link to="/personnel/ems-supply" className="flex items-center gap-2" data-testid="nav-ems-supply">
+                    <Pill className="h-4 w-4" /> EMS Supply Board
                   </Link>
                 </DropdownMenuItem>
               )}
@@ -772,6 +779,11 @@ export const Navbar = () => {
             {on('/personnel/truck-checks') && (
               <Link to="/personnel/truck-checks" className="px-4 py-2 hover:bg-muted rounded-md" data-testid="mobile-nav-truck-checks" onClick={() => setMobileMenuOpen(false)}>
                 <ClipboardCheck className="h-4 w-4 inline mr-2" /> Apparatus Checks
+              </Link>
+            )}
+            {on('/personnel/ems-supply') && (
+              <Link to="/personnel/ems-supply" className="px-4 py-2 hover:bg-muted rounded-md" data-testid="mobile-nav-ems-supply" onClick={() => setMobileMenuOpen(false)}>
+                <Pill className="h-4 w-4 inline mr-2" /> EMS Supply Board
               </Link>
             )}
 

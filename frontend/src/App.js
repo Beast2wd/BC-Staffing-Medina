@@ -28,6 +28,7 @@ import TruckChecksPage from "./pages/personnel/TruckChecksPage";
 import TruckCheckRigPage from "./pages/personnel/TruckCheckRigPage";
 import TruckCheckHistoryPage from "./pages/personnel/TruckCheckHistoryPage";
 import AirFillLogPage from "./pages/personnel/AirFillLogPage";
+import EmsSupplyBoardPage from "./pages/personnel/EmsSupplyBoardPage";
 import TruckCheckShiftReportPage from "./pages/personnel/TruckCheckShiftReportPage";
 import { StationDisplaysPage } from "./pages/battalion-chief/StationDisplaysPage";
 import StationDisplayPage from "./pages/StationDisplayPage";
@@ -212,6 +213,9 @@ const AppContent = () => {
           } />
           <Route path="/personnel/truck-checks/air-fills" element={
             <ProtectedRoute><AirFillLogPage /></ProtectedRoute>
+          } />
+          <Route path="/personnel/ems-supply" element={
+            <ProtectedRoute><EmsSupplyBoardPage /></ProtectedRoute>
           } />
           <Route path="/personnel/truck-checks/:stationId/:apparatusName" element={
             <ProtectedRoute><TruckCheckRigPage /></ProtectedRoute>

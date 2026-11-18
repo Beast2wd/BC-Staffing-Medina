@@ -20,3 +20,10 @@ crons:
     method: POST
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true
+  - name: ems-supply-alerts
+    description: "Daily 12:00 UTC: alerts the equipment roster about EMS supplies that are expired, expiring within 30 days or below par"
+    cron: "0 12 * * *"
+    endpoint: "{{BASE_URL}}/api/cron/ems-supply-alerts"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true

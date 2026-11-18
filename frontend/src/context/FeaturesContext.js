@@ -14,6 +14,7 @@ export const ROUTE_FEATURES = {
   '/officer/apparatus': 'apparatus_assignments',
   '/officer/station-log': 'station_log',
   '/personnel/truck-checks': 'truck_checks',
+  '/personnel/ems-supply': 'ems_supply',
   '/battalion-chief/displays': 'station_display',
   '/personnel/deployment-tracker': 'deployments',
   '/battalion-chief/overtime': 'overtime', '/overtime': 'overtime',

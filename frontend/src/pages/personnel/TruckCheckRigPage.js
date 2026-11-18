@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../componen
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
-import { ArrowLeft, Check, AlertTriangle, Loader2, Plus, Trash2, Pencil, Settings2, ClipboardCheck, History, Wrench, CalendarClock, Save, Wind, GripVertical, ChevronUp, ChevronDown } from 'lucide-react';
+import { Pill, ArrowLeft, Check, AlertTriangle, Loader2, Plus, Trash2, Pencil, Settings2, ClipboardCheck, History, Wrench, CalendarClock, Save, Wind, GripVertical, ChevronUp, ChevronDown } from 'lucide-react';
 import { formatDisplayDateWithDay } from '../../utils/dateUtils';
 import { CADENCES, KINDS, ItemRow, missingStepNotes } from './truckCheckParts';
 import { AuthImage } from '../../components/AuthImage';
@@ -284,6 +284,13 @@ export default function TruckCheckRigPage() {
       )}
       {rig && !rig.can_check && !editing && <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 p-3 text-center text-sm text-muted-foreground" data-testid="cannot-check">Only members assigned to this rig or station today can complete checks.</div>}
       {done && <span className="sr-only" data-testid="last-submitted-check">{done.id}</span>}
+      {rig?.ems_supply && (rig.ems_supply.expired + rig.ems_supply.d30 + rig.ems_supply.low) > 0 && (
+        <Link to="/personnel/ems-supply" className="flex flex-wrap items-center gap-2 rounded-xl border border-red-500/50 bg-red-500/5 px-4 py-2.5 text-sm text-red-700 transition-colors hover:bg-red-500/10 dark:text-red-300" data-testid="rig-ems-supply-banner">
+          <Pill className="h-4 w-4" /><b>EMS supplies:</b>
+          {rig.ems_supply.expired > 0 && <span>{rig.ems_supply.expired} expired</span>}{rig.ems_supply.d30 > 0 && <span>{rig.ems_supply.d30} expiring ≤ 30 days</span>}{rig.ems_supply.low > 0 && <span>{rig.ems_supply.low} below par</span>}
+          <span className="ml-auto text-xs underline">Open board →</span>
+        </Link>
+      )}
       {rig && <ExpiringDialog rig={rig} open={showExpiring} onClose={() => setShowExpiring(false)} />}
       {rig && <AirFillDialog api={api} rig={rig} open={showFill} onClose={() => setShowFill(false)} onDone={load} />}
     </div>
