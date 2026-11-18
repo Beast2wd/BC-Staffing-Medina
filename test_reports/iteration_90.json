@@ -1,0 +1,30 @@
+{
+  "summary": "Frontend-only test of the SCBA Air Fill Log feature, logged in as admin 100001. Everything requested works: the Air Fill Log link on Apparatus Checks; the log page with summary, 5 filters (station/rig/cylinder Select options load, station filter updates the URL), table and per-cylinder aside; clicking a serial or aside entry shows the cylinder card (SN 342552, In service, on Ladder 10, hydro due) and adds cylinder_id to the URL; 'All cylinders' clears it; Log PDF -> /api/truck-checks/air-fills/pdf 200 application/pdf. Settings: tc-fill-retention chips 5/7/10. Clicking 7 showed the toast 'Apparatus check settings saved' and highlighted the chip; I set it back to 5 and confirmed it held after a reload. 'Open Air Fill Log' link navigates to the log. Manage inventory -> 'fill history →' opens the log filtered to the cylinder (card shown, start = today minus 10 years). Rig checklist Ladder 10 -> Spare Cylinders -> SCBA cylinder SN 342552 -> Inspect: step-hydro line reads 'Next hydro due 2026-11-26 · 8d' and 'use' fills step-date with 2026-11-26 and auto-marks pass. The check was not saved. Non-admin access not tested: no non-admin login exists in preview.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Hydro days count", "issue": "For the same cylinder and date (hydro_due 2026-11-26), the rig checklist shows '8d' but the Air Fill Log cylinder card and inventory flag show '9d'. truckCheckParts.js counts from rig.date (11/18), while the backend hydro_days uses a different 'today', likely the local department date (11/17 evening ET). Off by one late in the evening.", "affected_selectors": ["step-hydro-<stepId>", "air-fill-cylinder-hydro"]}
+    ],
+    "design_issues": [
+      {"screen": "Settings -> SCBA cylinder inventory dialog", "issues": ["'Last fill' column text ('4500-4300 · 2026-11-17 18:55 · Chief Admin User') is clipped at the right edge of the dialog at 1920px (shows 'Chief Admin Use')"]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Use one 'today' for hydro days on both the rig page and the backend (department timezone), so 8d vs 9d does not happen",
+    "AirFillLogPage isoDaysAgo/default 'end' use toISOString (UTC date). In US evenings the default To date is tomorrow (harmless), but the start date also shifts. Prefer a local-date helper.",
+    "Let the inventory dialog's Last fill column wrap or truncate with ellipsis"
+  ],
+  "critical_code_review_comments": [
+    "AirFillLogPage: set() always writes page=1 into the URL. Harmless but noisy.",
+    "AirFillLogPage: the cylinder card only renders if the cylinder exists in data.cylinders (inventory). Fills for a deleted or renamed cylinder can be filtered by cylinder_id but show no card. Acceptable, but worth noting.",
+    "Load errors other than 403 only toast and leave the 'Loading…' summary plus spinner forever. Consider an error state."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped per request)", "frontend": "100% of requested flows (non-admin flow skipped)"},
+  "seed_data_creation": "None. Retention changed to 7 then restored to 5 (verified after reload). The hydro date was already set (2026-11-26), so no inventory edit was made. No fills logged, no checks submitted.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Cylinder SN 342552 (id a4b0e9f9-5b0a-4037-8201-0c6875793a5e) on Sta 10 Ladder 10, hydro_due 2026-11-26, 3 fills on 2026-11-17. Spare cylinder inspect button: inspect-3b797bd5-42ab-492d-99dd-a1e7a9fe79f9, hydro step 040ab4fc-8e8b-4598-b259-8df5a4bc2b77. Non-admin 'Admins only' view (air-fill-log-denied) still untested: needs a non-admin account."
+}
