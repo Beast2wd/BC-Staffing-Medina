@@ -89,15 +89,16 @@ def summarize(items: List[dict]) -> dict:
             "out": sum(1 for i in items if i["out"]), "controlled": sum(1 for i in items if i.get("controlled"))}
 
 
-async def board_summary(tid: Optional[str]) -> dict:
-    """Used by Apparatus Checks rig pages: what is expired / expiring ≤30d / low department-wide."""
+async def board_summary(tid: Optional[str], station_id: Optional[str] = None) -> dict:
+    """Used by Apparatus Checks rig pages: what is expired / expiring ≤30d / low department-wide, plus this station's own low stock."""
     today = await _local_date(tid)
     scope = {"tenant_id": tid} if tid else {}
     items = [decorate(i, today) for i in await db.ems_supply_items.find(scope, {"_id": 0}).to_list(5000)]
     s = summarize(items)
     return {"expired": s["expired"], "d30": s["d30"], "low": s["low"], "out": s["out"], "total": s["total"],
             "items": [{"name": i["name"], "expiration": i["expiration"], "days_to_expiry": i["days_to_expiry"], "expiry_level": i["expiry_level"], "low": i["low"], "on_hand": i["on_hand"], "par_level": i["par_level"], "unit": i.get("unit")}
-                      for i in items if i["expiry_level"] in ("expired", "30") or i["low"]][:50]}
+                      for i in sorted(items, key=lambda i: ({"expired": 0, "30": 1}.get(i["expiry_level"], 2), i["name"].lower())) if i["expiry_level"] in ("expired", "30") or i["low"]][:200],
+            "station": await station_low(tid, station_id) if station_id else None}
 
 
 # ---------- models ----------
@@ -173,7 +174,7 @@ async def board(user: dict = Depends(get_current_user)):
     order = {"expired": 0, "30": 1, "60": 2, "90": 3, "ok": 4, "none": 5}
     items.sort(key=lambda i: (not i["out"], not i["low"], order[i["expiry_level"]], i["category"], i["name"].lower()))
     return {"items": items, "summary": summarize(items), "categories": list(CATEGORIES), "bands": list(BANDS), "can_edit": await can_edit(user), "is_admin": is_admin(user), "today": today,
-            "recent": await db.ems_supply_log.find(scope, {"_id": 0}).sort("at", -1).to_list(12)}
+            "recent": await db.ems_supply_log.find(scope, {"_id": 0}).sort("at", -1).to_list(12), "open_requests": await db.ems_requests.count_documents({**scope, "status": "open"})}
 
 
 @router.post("/items")
@@ -232,6 +233,7 @@ async def delete_item(item_id: str, user: dict = Depends(get_current_user)):
     r = await db.ems_supply_items.delete_one({**scope, "id": item_id})
     if not r.deleted_count:
         raise HTTPException(status_code=404, detail="Item not found")
+    await db.ems_station_stock.delete_many({**scope, "item_id": item_id})
     return {"deleted": item_id}
 
 
@@ -395,3 +397,216 @@ async def run_supply_alerts() -> dict:
             await db.ems_supply_items.update_one({"id": i["id"]}, {"$set": {"alerted": al}})
         out[tid] = {"items": len(due), **{k: res.get(k) for k in ("inapp", "email")}}
     return out
+
+
+# ---------- issuing to stations: issue slips deduct the board, stations keep their own on-hand, crews log use, stations request restock ----------
+
+class Line(BaseModel):
+    item_id: str
+    qty: int
+
+
+class IssueIn(BaseModel):
+    station_id: str
+    lines: List[Line]
+    note: Optional[str] = None
+    request_id: Optional[str] = None
+
+
+class StationUseIn(BaseModel):
+    item_id: str
+    qty: int = 1
+    note: Optional[str] = None
+
+
+class StationStockPatch(BaseModel):
+    par: Optional[int] = None
+    on_hand: Optional[int] = None
+
+
+class RequestIn(BaseModel):
+    station_id: str
+    lines: List[Line]
+    note: Optional[str] = None
+
+
+async def _station(scope, station_id: str) -> dict:
+    st = await db.stations.find_one({**scope, "id": station_id}, {"_id": 0, "id": 1, "station_number": 1, "name": 1})
+    if not st:
+        raise HTTPException(status_code=404, detail="Station not found")
+    return st
+
+
+def _station_rows(rows: List[dict]) -> List[dict]:
+    for r in rows:
+        par, oh = int(r.get("par") or 0), int(r.get("on_hand") or 0)
+        r["low"], r["out"], r["short_by"] = par > 0 and oh < par, oh <= 0, max(0, par - oh)
+    rows.sort(key=lambda r: (not r["low"], r["item_name"].lower()))
+    return rows
+
+
+async def station_low(tid: Optional[str], station_id: str) -> dict:
+    """For the rig page banner: this station's own stock that is below its par."""
+    scope = {"tenant_id": tid} if tid else {}
+    rows = _station_rows(await db.ems_station_stock.find({**scope, "station_id": station_id}, {"_id": 0}).to_list(2000))
+    return {"count": len(rows), "low": [{"item_name": r["item_name"], "on_hand": r["on_hand"], "par": r.get("par") or 0, "unit": r.get("unit")} for r in rows if r["low"]]}
+
+
+@router.get("/stations")
+async def stations_overview(user: dict = Depends(get_current_user)):
+    scope = add_tenant_to_query({}, user)
+    sts = await db.stations.find(scope, {"_id": 0, "id": 1, "station_number": 1, "name": 1}).to_list(500)
+    sts.sort(key=lambda s: str(s.get("station_number", "")).zfill(4))
+    stock = await db.ems_station_stock.find(scope, {"_id": 0}).to_list(20000)
+    open_req = await db.ems_requests.find({**scope, "status": "open"}, {"_id": 0, "station_id": 1}).to_list(2000)
+    out = []
+    for s in sts:
+        rows = _station_rows([r for r in stock if r["station_id"] == s["id"]])
+        out.append({"station_id": s["id"], "station_number": s.get("station_number"), "name": s.get("name"), "items": len(rows), "low": sum(1 for r in rows if r["low"]), "out": sum(1 for r in rows if r["out"]),
+                    "open_requests": sum(1 for r in open_req if r["station_id"] == s["id"])})
+    return {"stations": out, "can_issue": await can_edit(user), "my_station_id": user.get("station_id")}
+
+
+@router.get("/stations/{station_id}/stock")
+async def station_stock(station_id: str, user: dict = Depends(get_current_user)):
+    scope = add_tenant_to_query({}, user)
+    st = await _station(scope, station_id)
+    rows = _station_rows(await db.ems_station_stock.find({**scope, "station_id": station_id}, {"_id": 0}).to_list(2000))
+    issues = await db.ems_issues.find({**scope, "station_id": station_id}, {"_id": 0}).sort("at", -1).to_list(25)
+    return {"station": st, "rows": rows, "issues": issues, "can_edit": await can_edit(user)}
+
+
+@router.post("/issues")
+async def issue_to_station(body: IssueIn, user: dict = Depends(get_current_user)):
+    """Issue slip: several items to one station; the board deducts, the station's on-hand grows, every line is logged."""
+    await _editor(user)
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    st = await _station(scope, body.station_id)
+    merged: dict = {}
+    for ln in body.lines:
+        if int(ln.qty) <= 0:
+            raise HTTPException(status_code=400, detail="Every quantity must be at least 1")
+        merged[ln.item_id] = merged.get(ln.item_id, 0) + int(ln.qty)
+    if not merged:
+        raise HTTPException(status_code=400, detail="Add at least one item to the slip")
+    items = {i["id"]: i for i in await db.ems_supply_items.find({**scope, "id": {"$in": list(merged)}}, {"_id": 0}).to_list(500)}
+    short = [f"{items[k]['name']} ({items[k]['on_hand']} on hand, {q} requested)" for k, q in merged.items() if k in items and int(items[k]["on_hand"]) < q]
+    missing = [k for k in merged if k not in items]
+    if missing:
+        raise HTTPException(status_code=404, detail="An item on the slip is no longer on the board")
+    if short:
+        raise HTTPException(status_code=400, detail="Not enough on the board: " + "; ".join(short))
+    date = await _local_date(tid)
+    slip = {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": st["id"], "station_number": st.get("station_number"), "lines": [], "note": (body.note or "").strip() or None, "request_id": body.request_id,
+            "by": who(user), "by_id": user.get("id"), "date": date, "time": await _local_hhmm(tid), "shift": get_shift_for_date(date, tid), "at": now_iso()}
+    for item_id, qty in merged.items():
+        it = items[item_id]
+        new_oh = int(it["on_hand"]) - qty
+        await db.ems_supply_items.update_one({"id": item_id}, {"$set": {"on_hand": new_oh, "updated_at": now_iso(), "updated_by": who(user)}})
+        log = await _log(tid, user, {**it, "on_hand": new_oh}, "issue", -qty, f"Issued to Station {st.get('station_number')}" + (f" — {slip['note']}" if slip["note"] else ""))
+        await db.ems_supply_log.update_one({"id": log["id"]}, {"$set": {"station_id": st["id"], "issue_id": slip["id"]}})
+        row = await db.ems_station_stock.find_one({**scope, "station_id": st["id"], "item_id": item_id}, {"_id": 0})
+        if row:
+            await db.ems_station_stock.update_one({"id": row["id"]}, {"$set": {"on_hand": int(row["on_hand"]) + qty, "item_name": it["name"], "unit": it.get("unit"), "category": it["category"], "controlled": bool(it.get("controlled")), "updated_at": now_iso()}})
+        else:
+            await db.ems_station_stock.insert_one({"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": st["id"], "station_number": st.get("station_number"), "item_id": item_id, "item_name": it["name"], "unit": it.get("unit"),
+                                                   "category": it["category"], "controlled": bool(it.get("controlled")), "on_hand": qty, "par": 0, "updated_at": now_iso()})
+        slip["lines"].append({"item_id": item_id, "item_name": it["name"], "unit": it.get("unit"), "qty": qty, "board_after": new_oh})
+    await db.ems_issues.insert_one(dict(slip))
+    if body.request_id:
+        await db.ems_requests.update_one({**scope, "id": body.request_id}, {"$set": {"status": "filled", "filled_by": who(user), "filled_at": now_iso(), "issue_id": slip["id"]}})
+    return slip
+
+
+@router.get("/issues")
+async def list_issues(station_id: Optional[str] = None, limit: int = 100, user: dict = Depends(get_current_user)):
+    q = add_tenant_to_query({}, user)
+    if station_id:
+        q["station_id"] = station_id
+    return {"issues": await db.ems_issues.find(q, {"_id": 0}).sort("at", -1).to_list(min(max(limit, 1), 1000))}
+
+
+@router.post("/stations/{station_id}/use")
+async def station_use(station_id: str, body: StationUseIn, user: dict = Depends(get_current_user)):
+    """Any member: mark items used from the station's stock (no board change)."""
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    st = await _station(scope, station_id)
+    row = await db.ems_station_stock.find_one({**scope, "station_id": station_id, "item_id": body.item_id}, {"_id": 0})
+    if not row:
+        raise HTTPException(status_code=404, detail="That item has not been issued to this station")
+    qty = int(body.qty or 0)
+    if qty <= 0 or qty > int(row["on_hand"]):
+        raise HTTPException(status_code=400, detail=f"Quantity must be 1–{row['on_hand']}")
+    new_oh = int(row["on_hand"]) - qty
+    await db.ems_station_stock.update_one({"id": row["id"]}, {"$set": {"on_hand": new_oh, "updated_at": now_iso()}})
+    date = await _local_date(tid)
+    await db.ems_supply_log.insert_one({"id": str(uuid.uuid4()), "tenant_id": tid, "item_id": row["item_id"], "item_name": row["item_name"], "controlled": bool(row.get("controlled")), "kind": "station_use", "change": -qty,
+                                        "on_hand_after": new_oh, "station_id": station_id, "station_number": st.get("station_number"), "note": (body.note or "").strip() or None, "by": who(user), "by_id": user.get("id"),
+                                        "date": date, "time": await _local_hhmm(tid), "shift": get_shift_for_date(date, tid), "at": now_iso()})
+    return {**row, "on_hand": new_oh}
+
+
+@router.put("/stations/{station_id}/stock/{item_id}")
+async def station_stock_patch(station_id: str, item_id: str, body: StationStockPatch, user: dict = Depends(get_current_user)):
+    """Officers/admins: set a station par or correct its count."""
+    await _editor(user)
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    st = await _station(scope, station_id)
+    row = await db.ems_station_stock.find_one({**scope, "station_id": station_id, "item_id": item_id}, {"_id": 0})
+    if not row:
+        it = await db.ems_supply_items.find_one({**scope, "id": item_id}, {"_id": 0})
+        if not it:
+            raise HTTPException(status_code=404, detail="Item not found")
+        row = {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": station_id, "station_number": st.get("station_number"), "item_id": item_id, "item_name": it["name"], "unit": it.get("unit"), "category": it["category"],
+               "controlled": bool(it.get("controlled")), "on_hand": 0, "par": 0, "updated_at": now_iso()}
+        await db.ems_station_stock.insert_one(dict(row))
+    upd = {"updated_at": now_iso()}
+    if body.par is not None:
+        upd["par"] = max(0, int(body.par))
+    if body.on_hand is not None and int(body.on_hand) != int(row["on_hand"]):
+        upd["on_hand"] = max(0, int(body.on_hand))
+        date = await _local_date(tid)
+        await db.ems_supply_log.insert_one({"id": str(uuid.uuid4()), "tenant_id": tid, "item_id": item_id, "item_name": row["item_name"], "controlled": bool(row.get("controlled")), "kind": "station_adjust", "change": upd["on_hand"] - int(row["on_hand"]),
+                                            "on_hand_after": upd["on_hand"], "station_id": station_id, "station_number": st.get("station_number"), "note": "Station count corrected", "by": who(user), "by_id": user.get("id"),
+                                            "date": date, "time": await _local_hhmm(tid), "shift": get_shift_for_date(date, tid), "at": now_iso()})
+    await db.ems_station_stock.update_one({"id": row["id"]}, {"$set": upd})
+    return _station_rows([{**row, **upd}])[0]
+
+
+@router.post("/requests")
+async def create_request(body: RequestIn, user: dict = Depends(get_current_user)):
+    """Any member: ask the board for supplies for a station."""
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    st = await _station(scope, body.station_id)
+    lines = [ln for ln in body.lines if int(ln.qty) > 0]
+    if not lines:
+        raise HTTPException(status_code=400, detail="Add at least one item")
+    items = {i["id"]: i for i in await db.ems_supply_items.find({**scope, "id": {"$in": [ln.item_id for ln in lines]}}, {"_id": 0, "id": 1, "name": 1, "unit": 1}).to_list(500)}
+    date = await _local_date(tid)
+    doc = {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": st["id"], "station_number": st.get("station_number"), "status": "open", "note": (body.note or "").strip() or None,
+           "lines": [{"item_id": ln.item_id, "item_name": items[ln.item_id]["name"], "unit": items[ln.item_id].get("unit"), "qty": int(ln.qty)} for ln in lines if ln.item_id in items],
+           "by": who(user), "by_id": user.get("id"), "date": date, "time": await _local_hhmm(tid), "shift": get_shift_for_date(date, tid), "at": now_iso()}
+    if not doc["lines"]:
+        raise HTTPException(status_code=404, detail="Those items are not on the board")
+    await db.ems_requests.insert_one(dict(doc))
+    return doc
+
+
+@router.get("/requests")
+async def list_requests(status: str = "open", station_id: Optional[str] = None, limit: int = 200, user: dict = Depends(get_current_user)):
+    q = add_tenant_to_query({}, user)
+    if status != "all":
+        q["status"] = status
+    if station_id:
+        q["station_id"] = station_id
+    return {"requests": await db.ems_requests.find(q, {"_id": 0}).sort("at", -1).to_list(min(max(limit, 1), 1000)), "can_fill": await can_edit(user)}
+
+
+@router.put("/requests/{request_id}/decline")
+async def decline_request(request_id: str, user: dict = Depends(get_current_user)):
+    await _editor(user)
+    scope = add_tenant_to_query({}, user)
+    r = await db.ems_requests.update_one({**scope, "id": request_id, "status": "open"}, {"$set": {"status": "declined", "filled_by": who(user), "filled_at": now_iso()}})
+    if not r.matched_count:
+        raise HTTPException(status_code=404, detail="Open request not found")
+    return {"declined": request_id}

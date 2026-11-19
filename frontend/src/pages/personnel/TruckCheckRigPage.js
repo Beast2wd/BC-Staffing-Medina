@@ -210,10 +210,10 @@ export default function TruckCheckRigPage() {
     <div className="min-h-screen bg-background pb-28">
       <Navbar />
       <main className="mx-auto max-w-4xl px-4 py-6 space-y-4" data-testid="truck-check-rig-page">
-        {rig?.ems_supply && (rig.ems_supply.expired + rig.ems_supply.d30 + rig.ems_supply.low) > 0 && (
+        {rig?.ems_supply && (rig.ems_supply.expired + rig.ems_supply.d30 + rig.ems_supply.low + (rig.ems_supply.station?.low?.length || 0)) > 0 && (
           <Link to="/personnel/ems-supply" className="flex flex-wrap items-center gap-2 rounded-xl border border-red-500/50 bg-red-500/5 px-4 py-2.5 text-sm text-red-700 transition-colors hover:bg-red-500/10 dark:text-red-300" data-testid="rig-ems-supply-banner">
             <Pill className="h-4 w-4" /><b>EMS supplies:</b>
-            {rig.ems_supply.expired > 0 && <span>{rig.ems_supply.expired} expired</span>}{rig.ems_supply.d30 > 0 && <span>{rig.ems_supply.d30} expiring ≤ 30 days</span>}{rig.ems_supply.low > 0 && <span>{rig.ems_supply.low} below par</span>}
+            {rig.ems_supply.expired > 0 && <span>{rig.ems_supply.expired} expired</span>}{rig.ems_supply.d30 > 0 && <span>{rig.ems_supply.d30} expiring ≤ 30 days</span>}{rig.ems_supply.low > 0 && <span>{rig.ems_supply.low} below par</span>}{rig.ems_supply.station?.low?.length > 0 && <span data-testid="rig-ems-station-low">· this station: {rig.ems_supply.station.low.slice(0, 3).map(l => `${l.item_name} ${l.on_hand}/${l.par}`).join(', ')}{rig.ems_supply.station.low.length > 3 ? ` +${rig.ems_supply.station.low.length - 3}` : ''}</span>}
             <span className="ml-auto text-xs underline">Open board →</span>
           </Link>
         )}

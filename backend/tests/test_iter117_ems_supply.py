@@ -28,7 +28,7 @@ def ctx():
     ff = login("900117", "Test-ff-117!")
     c = {"a": a, "ff": ff}
     yield c
-    print(mongo(f"    r=await db.ems_supply_items.delete_many({{'name':{{'$regex':'^{PFX}'}}}}); print('items cleaned',r.deleted_count)\n    r=await db.ems_supply_log.delete_many({{'item_name':{{'$regex':'^{PFX}'}}}}); print('log cleaned',r.deleted_count)\n    r=await db.users.delete_many({{'payroll_number':'900117'}}); print('users cleaned',r.deleted_count)"))
+    print(mongo(f"    r=await db.ems_supply_items.delete_many({{'name':{{'$regex':'^{PFX}'}}}}); print('items cleaned',r.deleted_count)\n    r=await db.ems_supply_log.delete_many({{'item_name':{{'$regex':'^{PFX}'}}}}); print('log cleaned',r.deleted_count)\n    r=await db.users.delete_many({{'payroll_number':'900117'}}); print('users cleaned',r.deleted_count)\n    r=await db.ems_station_stock.delete_many({{'item_name':{{'$regex':'^{PFX}'}}}}); print('stock cleaned',r.deleted_count)\n    r=await db.ems_issues.delete_many({{'lines.item_name':{{'$regex':'^{PFX}'}}}}); print('issues cleaned',r.deleted_count)\n    r=await db.ems_requests.delete_many({{'lines.item_name':{{'$regex':'^{PFX}'}}}}); print('requests cleaned',r.deleted_count)"))
 
 
 def test_board_loads_and_permissions(ctx):
@@ -122,6 +122,44 @@ def test_alert_digest_and_rig_banner(ctx):
     rig = inv["rigs"][0]
     r = requests.get(f"{API}/api/truck-checks/rig", params={"station_id": rig["station_id"], "apparatus_name": rig["apparatus_name"]}, headers=a).json()
     assert r["ems_supply"]["expired"] >= 1 and r["ems_supply"]["low"] >= 1 and any(i["name"] == PFX + "Old" for i in r["ems_supply"]["items"])
+
+
+def test_issue_station_stock_and_requests(ctx):
+    a, ff, epi = ctx["a"], ctx["ff"], ctx["epi"]
+    st = requests.get(f"{API}/api/ems-supply/stations", headers=a).json()
+    assert st["can_issue"] is True and st["stations"]
+    sid = st["stations"][0]["station_id"]
+    oh = next(i for i in requests.get(f"{API}/api/ems-supply/board", headers=a).json()["items"] if i["id"] == epi["id"])["on_hand"]
+    r = requests.post(f"{API}/api/ems-supply/requests", json={"station_id": sid, "lines": [{"item_id": epi["id"], "qty": 2}], "note": "Medic low"}, headers=ff)
+    assert r.status_code == 200 and r.json()["status"] == "open"
+    req = r.json()
+    assert requests.get(f"{API}/api/ems-supply/board", headers=a).json()["open_requests"] >= 1
+    assert requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sid, "lines": [{"item_id": epi["id"], "qty": 1}]}, headers=ff).status_code == 403
+    assert requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sid, "lines": [{"item_id": epi["id"], "qty": oh + 50}]}, headers=a).status_code == 400
+    assert requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sid, "lines": []}, headers=a).status_code == 400
+    r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sid, "lines": [{"item_id": epi["id"], "qty": 2}], "note": "fill", "request_id": req["id"]}, headers=a)
+    assert r.status_code == 200, r.text
+    slip = r.json()
+    assert slip["lines"][0]["qty"] == 2 and slip["lines"][0]["board_after"] == oh - 2
+    assert next(i for i in requests.get(f"{API}/api/ems-supply/board", headers=a).json()["items"] if i["id"] == epi["id"])["on_hand"] == oh - 2
+    assert requests.get(f"{API}/api/ems-supply/requests", params={"status": "filled"}, headers=a).json()["requests"][0]["issue_id"] == slip["id"]
+    stock = requests.get(f"{API}/api/ems-supply/stations/{sid}/stock", headers=ff).json()
+    row = next(x for x in stock["rows"] if x["item_id"] == epi["id"])
+    assert row["on_hand"] == 2 and stock["issues"][0]["id"] == slip["id"]
+    r = requests.put(f"{API}/api/ems-supply/stations/{sid}/stock/{epi['id']}", json={"par": 4}, headers=a)
+    assert r.json()["low"] and r.json()["short_by"] == 2
+    rigs = requests.get(f"{API}/api/truck-checks/cylinders", headers=a).json()["rigs"]
+    rig = next(x for x in rigs if x["station_id"] == sid)
+    rr = requests.get(f"{API}/api/truck-checks/rig", params={"station_id": sid, "apparatus_name": rig["apparatus_name"]}, headers=a).json()
+    assert any(l["item_name"] == epi["name"] and l["on_hand"] == 2 for l in rr["ems_supply"]["station"]["low"])
+    assert requests.post(f"{API}/api/ems-supply/stations/{sid}/use", json={"item_id": epi["id"], "qty": 5}, headers=ff).status_code == 400
+    r = requests.post(f"{API}/api/ems-supply/stations/{sid}/use", json={"item_id": epi["id"], "qty": 1, "note": "Run 9"}, headers=ff)
+    assert r.status_code == 200 and r.json()["on_hand"] == 1
+    log = requests.get(f"{API}/api/ems-supply/log", params={"item_id": epi["id"]}, headers=a).json()["entries"]
+    assert log[0]["kind"] == "station_use" and log[1]["kind"] == "issue" and "Issued to Station" in log[1]["note"]
+    r2 = requests.post(f"{API}/api/ems-supply/requests", json={"station_id": sid, "lines": [{"item_id": epi["id"], "qty": 1}]}, headers=ff).json()
+    assert requests.put(f"{API}/api/ems-supply/requests/{r2['id']}/decline", headers=ff).status_code == 403
+    assert requests.put(f"{API}/api/ems-supply/requests/{r2['id']}/decline", headers=a).status_code == 200
 
 
 def test_delete_admin_only(ctx):

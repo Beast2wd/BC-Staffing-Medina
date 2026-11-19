@@ -1,0 +1,168 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Button } from '../../components/ui/button';
+import { Input } from '../../components/ui/input';
+import { Label } from '../../components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/dialog';
+import { toast } from 'sonner';
+import { Loader2, Plus, Trash2, Truck, Inbox, Check, X, PackageMinus } from 'lucide-react';
+
+const NONE = '__none__';
+
+// Shared "lines" editor: pick an item + qty, several rows
+const LinesEditor = ({ items, lines, setLines, showAvail, testId }) => {
+  const [pick, setPick] = useState(NONE);
+  const [qty, setQty] = useState(1);
+  const add = () => { const it = items.find(i => i.id === pick); if (!it || Number(qty) <= 0) return; setLines([...lines.filter(l => l.item_id !== it.id), { item_id: it.id, item_name: it.name, unit: it.unit, qty: Number(qty), avail: it.on_hand }]); setPick(NONE); setQty(1); };
+  return (
+    <div className="space-y-2" data-testid={testId}>
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="min-w-[14rem] flex-1"><Label className="text-xs">Item</Label>
+          <Select value={pick} onValueChange={setPick}><SelectTrigger className="mt-1 h-9" data-testid={`${testId}-item`}><SelectValue placeholder="Pick an item" /></SelectTrigger>
+            <SelectContent className="max-h-72">{items.map(i => <SelectItem key={i.id} value={i.id}>{i.name}{showAvail ? ` — ${i.on_hand} on board` : ''}</SelectItem>)}</SelectContent></Select></div>
+        <div><Label className="text-xs">Qty</Label><Input type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} className="mt-1 h-9 w-20 font-mono" data-testid={`${testId}-qty`} /></div>
+        <Button type="button" variant="outline" className="h-9" onClick={add} disabled={pick === NONE} data-testid={`${testId}-add`}><Plus className="mr-1 h-4 w-4" /> Add</Button>
+      </div>
+      {lines.length > 0 && <ul className="divide-y rounded-lg border text-sm">{lines.map(l => (
+        <li key={l.item_id} className="flex items-center gap-2 px-3 py-1.5" data-testid={`${testId}-line-${l.item_id}`}>
+          <span className="flex-1">{l.item_name}</span>
+          <Input type="number" min={1} value={l.qty} onChange={(e) => setLines(lines.map(x => x.item_id === l.item_id ? { ...x, qty: Number(e.target.value) } : x))} className={`h-8 w-20 font-mono ${showAvail && l.qty > l.avail ? 'border-red-500 text-red-600' : ''}`} />
+          <span className="w-16 text-xs text-muted-foreground">{l.unit || ''}{showAvail ? ` / ${l.avail}` : ''}</span>
+          <button type="button" onClick={() => setLines(lines.filter(x => x.item_id !== l.item_id))} className="text-muted-foreground hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
+        </li>))}</ul>}
+    </div>
+  );
+};
+
+// Officers/admins: issue several items to one station; the board deducts
+export const IssueDialog = ({ api, open, onClose, items, stations, prefill, onDone }) => {
+  const [station, setStation] = useState(NONE);
+  const [lines, setLines] = useState([]);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open) { setStation(prefill?.station_id || NONE); setLines((prefill?.lines || []).map(l => ({ ...l, avail: items.find(i => i.id === l.item_id)?.on_hand ?? 0 }))); setNote(prefill?.note || ''); } }, [open, prefill]); // eslint-disable-line react-hooks/exhaustive-deps
+  const over = lines.some(l => l.qty > l.avail);
+  const save = async () => {
+    setBusy(true);
+    try { const r = await api.post('/ems-supply/issues', { station_id: station, lines: lines.map(l => ({ item_id: l.item_id, qty: l.qty })), note, request_id: prefill?.request_id || null }); toast.success(`Issued ${r.data.lines.length} item${r.data.lines.length === 1 ? '' : 's'} to Station ${r.data.station_number}`); onDone(); onClose(); }
+    catch (e) { toast.error(e.response?.data?.detail || 'Could not issue'); } finally { setBusy(false); }
+  };
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-xl" data-testid="ems-issue-dialog">
+        <DialogHeader><DialogTitle className="flex items-center gap-2 font-heading uppercase tracking-wider"><Truck className="h-5 w-5 text-sky-500" /> Issue to station</DialogTitle></DialogHeader>
+        <div><Label className="text-xs">Station</Label>
+          <Select value={station} onValueChange={setStation}><SelectTrigger className="mt-1 h-9" data-testid="ems-issue-station"><SelectValue placeholder="Pick the receiving station" /></SelectTrigger>
+            <SelectContent>{stations.map(s => <SelectItem key={s.station_id} value={s.station_id}>Station {s.station_number}</SelectItem>)}</SelectContent></Select></div>
+        <LinesEditor items={items.filter(i => i.on_hand > 0)} lines={lines} setLines={setLines} showAvail testId="ems-issue-lines" />
+        <div><Label className="text-xs">Note</Label><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional — e.g. monthly restock, request from Medic 10" className="mt-1 h-9" data-testid="ems-issue-note" /></div>
+        {over && <p className="text-xs text-red-600">A quantity is more than the board has on hand.</p>}
+        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={busy || station === NONE || lines.length === 0 || over} data-testid="ems-issue-save">{busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Issue {lines.length ? `${lines.reduce((a, l) => a + l.qty, 0)} units` : ''}</Button></div>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+// Any member: ask the board for supplies for a station
+export const RequestDialog = ({ api, open, onClose, items, stations, defaultStation, onDone }) => {
+  const [station, setStation] = useState(NONE);
+  const [lines, setLines] = useState([]);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open) { setStation(defaultStation || NONE); setLines([]); setNote(''); } }, [open, defaultStation]);
+  const save = async () => {
+    setBusy(true);
+    try { await api.post('/ems-supply/requests', { station_id: station, lines: lines.map(l => ({ item_id: l.item_id, qty: l.qty })), note }); toast.success('Request sent to the supply board'); onDone(); onClose(); }
+    catch (e) { toast.error(e.response?.data?.detail || 'Could not send the request'); } finally { setBusy(false); }
+  };
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-xl" data-testid="ems-request-dialog">
+        <DialogHeader><DialogTitle className="flex items-center gap-2 font-heading uppercase tracking-wider"><Inbox className="h-5 w-5 text-amber-500" /> Request supplies</DialogTitle></DialogHeader>
+        <div><Label className="text-xs">For station</Label>
+          <Select value={station} onValueChange={setStation}><SelectTrigger className="mt-1 h-9" data-testid="ems-request-station"><SelectValue placeholder="Pick your station" /></SelectTrigger>
+            <SelectContent>{stations.map(s => <SelectItem key={s.station_id} value={s.station_id}>Station {s.station_number}</SelectItem>)}</SelectContent></Select></div>
+        <LinesEditor items={items} lines={lines} setLines={setLines} testId="ems-request-lines" />
+        <div><Label className="text-xs">Note</Label><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional — what it's for, urgency" className="mt-1 h-9" data-testid="ems-request-note" /></div>
+        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={busy || station === NONE || lines.length === 0} data-testid="ems-request-save">{busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Send request</Button></div>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+// Open requests; officers fill (opens a prefilled issue slip) or decline
+export const RequestsPanel = ({ api, onFill, refreshKey }) => {
+  const [data, setData] = useState(null);
+  const load = () => api.get('/ems-supply/requests', { params: { status: 'open' } }).then(r => setData(r.data)).catch(() => toast.error('Could not load requests'));
+  useEffect(() => { load(); }, [refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const decline = async (r) => { try { await api.put(`/ems-supply/requests/${r.id}/decline`); toast.success('Request declined'); load(); } catch (e) { toast.error(e.response?.data?.detail || 'Could not decline'); } };
+  if (!data) return <Loader2 className="mx-auto h-6 w-6 animate-spin" />;
+  if (data.requests.length === 0) return <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground" data-testid="ems-requests-empty">No open requests.</div>;
+  return (
+    <ul className="grid gap-3 md:grid-cols-2" data-testid="ems-requests-list">
+      {data.requests.map(r => (
+        <li key={r.id} className="rounded-xl border bg-card p-3" data-testid={`ems-request-${r.id}`}>
+          <div className="flex items-center justify-between"><div className="font-heading text-base font-bold uppercase tracking-wider">Station {r.station_number}</div><div className="text-xs text-muted-foreground">{r.date} {r.time} · {r.by}</div></div>
+          <ul className="mt-2 space-y-0.5 text-sm">{r.lines.map(l => <li key={l.item_id} className="flex justify-between"><span>{l.item_name}</span><span className="font-mono">{l.qty}{l.unit ? ` ${l.unit}` : ''}</span></li>)}</ul>
+          {r.note && <p className="mt-1 text-xs text-muted-foreground">{r.note}</p>}
+          {data.can_fill && <div className="mt-3 flex gap-2"><Button size="sm" onClick={() => onFill(r)} data-testid={`ems-request-fill-${r.id}`}><Check className="mr-1 h-4 w-4" /> Fill as issue slip</Button><Button size="sm" variant="ghost" onClick={() => decline(r)} data-testid={`ems-request-decline-${r.id}`}><X className="mr-1 h-4 w-4" /> Decline</Button></div>}
+        </li>
+      ))}
+    </ul>
+  );
+};
+
+// Station stock: what each station has on hand; crews mark used; officers set par / correct counts; issue history
+export const StationsPanel = ({ api, canEdit, refreshKey, onIssue, onRequest }) => {
+  const [ov, setOv] = useState(null);
+  const [sel, setSel] = useState(null);
+  const [stock, setStock] = useState(null);
+  const loadOv = () => api.get('/ems-supply/stations').then(r => { setOv(r.data); if (!sel) setSel(r.data.my_station_id && r.data.stations.some(s => s.station_id === r.data.my_station_id) ? r.data.my_station_id : r.data.stations[0]?.station_id || null); }).catch(() => toast.error('Could not load stations'));
+  const loadStock = () => sel && api.get(`/ems-supply/stations/${sel}/stock`).then(r => setStock(r.data)).catch(() => toast.error('Could not load station stock'));
+  useEffect(() => { loadOv(); }, [refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setStock(null); loadStock(); }, [sel, refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const use = async (row) => { const q = window.prompt(`How many ${row.item_name} were used at Station ${stock.station.station_number}? (${row.on_hand} on hand)`, '1'); if (q == null) return; try { await api.post(`/ems-supply/stations/${sel}/use`, { item_id: row.item_id, qty: Number(q) }); toast.success('Logged'); loadStock(); loadOv(); } catch (e) { toast.error(e.response?.data?.detail || 'Could not log'); } };
+  const patch = async (row, body) => { try { await api.put(`/ems-supply/stations/${sel}/stock/${row.item_id}`, body); loadStock(); loadOv(); } catch (e) { toast.error(e.response?.data?.detail || 'Could not save'); } };
+  const cur = useMemo(() => ov?.stations.find(s => s.station_id === sel), [ov, sel]);
+  if (!ov) return <Loader2 className="mx-auto h-6 w-6 animate-spin" />;
+  return (
+    <div className="grid gap-4 lg:grid-cols-[240px_1fr]" data-testid="ems-stations-panel">
+      <ul className="space-y-1" data-testid="ems-station-list">
+        {ov.stations.map(s => (
+          <li key={s.station_id}><button type="button" onClick={() => setSel(s.station_id)} className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-sm transition-colors ${sel === s.station_id ? 'border-sky-500 bg-sky-500/10' : 'hover:bg-muted/50'}`} data-testid={`ems-station-${s.station_id}`}>
+            <span className="font-heading font-bold uppercase tracking-wider">Station {s.station_number}</span>
+            <span className="flex items-center gap-1 text-xs">{s.low > 0 && <span className="rounded-full bg-orange-500/15 px-1.5 py-0.5 font-bold text-orange-600">{s.low} low</span>}{s.open_requests > 0 && <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 font-bold text-amber-600">{s.open_requests} req</span>}<span className="text-muted-foreground">{s.items}</span></span>
+          </button></li>
+        ))}
+      </ul>
+      <div className="space-y-3">
+        {cur && <div className="flex flex-wrap items-center gap-2">
+          <h2 className="font-heading text-xl font-bold uppercase tracking-wider">Station {cur.station_number} stock</h2>
+          <span className="text-sm text-muted-foreground">{cur.items} item{cur.items === 1 ? '' : 's'}{cur.low ? ` · ${cur.low} below station par` : ''}</span>
+          <div className="ml-auto flex gap-2"><Button size="sm" variant="outline" onClick={() => onRequest(sel)} data-testid="ems-station-request"><Inbox className="mr-1 h-4 w-4" /> Request supplies</Button>{canEdit && <Button size="sm" onClick={() => onIssue(sel)} data-testid="ems-station-issue"><Truck className="mr-1 h-4 w-4" /> Issue to this station</Button>}</div>
+        </div>}
+        {!stock ? <Loader2 className="mx-auto h-6 w-6 animate-spin" /> : stock.rows.length === 0 ? <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground" data-testid="ems-station-empty">Nothing issued to this station yet.</div> : (
+          <div className="overflow-x-auto rounded-xl border" data-testid="ems-station-table">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 text-left text-[11px] uppercase tracking-wider text-muted-foreground"><tr><th className="px-3 py-2">Item</th><th className="px-3 py-2">On hand</th><th className="px-3 py-2">Station par</th><th className="px-2 py-2"></th></tr></thead>
+              <tbody className="divide-y">{stock.rows.map(r => (
+                <tr key={r.id} className={r.out ? 'bg-red-500/5' : ''} data-testid={`ems-station-row-${r.item_id}`}>
+                  <td className="px-3 py-2">{r.item_name}{r.controlled && <span className="ml-2 rounded bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-purple-700 dark:text-purple-300">Controlled</span>}</td>
+                  <td className="px-3 py-2"><span className={`font-mono text-base font-bold ${r.out ? 'text-red-700' : r.low ? 'text-orange-500' : ''}`} data-testid={`ems-station-onhand-${r.item_id}`}>{r.on_hand}</span><span className="text-xs text-muted-foreground">{r.unit ? ` ${r.unit}` : ''}</span>{r.low && <span className="ml-2 rounded-full bg-orange-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-orange-600">{r.out ? 'OUT' : `short ${r.short_by}`}</span>}</td>
+                  <td className="px-3 py-2">{canEdit ? <Input type="number" min={0} defaultValue={r.par || 0} onBlur={(e) => Number(e.target.value) !== (r.par || 0) && patch(r, { par: Number(e.target.value) })} className="h-8 w-20 font-mono" data-testid={`ems-station-par-${r.item_id}`} /> : <span className="font-mono">{r.par || 0}</span>}</td>
+                  <td className="whitespace-nowrap px-2 py-2 text-right">
+                    <Button size="sm" variant="outline" className="h-7 px-2" onClick={() => use(r)} disabled={r.on_hand <= 0} data-testid={`ems-station-use-${r.item_id}`}><PackageMinus className="mr-1 h-3.5 w-3.5" /> Used</Button>
+                    {canEdit && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => { const q = window.prompt('Counted on hand at this station', String(r.on_hand)); if (q != null) patch(r, { on_hand: Number(q) }); }} data-testid={`ems-station-count-${r.item_id}`}>Count</Button>}
+                  </td>
+                </tr>))}</tbody>
+            </table>
+          </div>
+        )}
+        {stock?.issues?.length > 0 && <div className="rounded-xl border bg-card p-3" data-testid="ems-station-issues">
+          <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Recent issue slips</div>
+          <ul className="divide-y text-sm">{stock.issues.map(s => <li key={s.id} className="py-1.5"><span className="font-medium">{s.date} {s.time}</span> <span className="text-xs text-muted-foreground">{s.shift} · {s.by}</span><div className="text-xs text-muted-foreground">{s.lines.map(l => `${l.qty}× ${l.item_name}`).join(', ')}{s.note ? ` — ${s.note}` : ''}</div></li>)}</ul>
+        </div>}
+      </div>
+    </div>
+  );
+};

@@ -124,7 +124,7 @@ export const ImportDialog = ({ api, open, onClose, onSaved }) => {
 export const LogDialog = ({ api, open, onClose, item, controlledOnly }) => {
   const [rows, setRows] = useState(null);
   useEffect(() => { if (!open) return; setRows(null); api.get('/ems-supply/log', { params: { item_id: item?.id, controlled_only: controlledOnly || undefined, limit: 300 } }).then(r => setRows(r.data.entries)).catch(() => toast.error('Could not load history')); }, [open, item, controlledOnly, api]);
-  const kindLabel = { restock: 'Restock', use: 'Used', waste: 'Wasted', adjust: 'Count', signout: 'Sign-out' };
+  const kindLabel = { restock: 'Restock', use: 'Used', waste: 'Wasted', adjust: 'Count', signout: 'Sign-out', issue: 'Issued', station_use: 'Used at station', station_adjust: 'Station count' };
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto" data-testid="ems-log-dialog">

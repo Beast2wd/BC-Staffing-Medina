@@ -6,8 +6,9 @@ import { Input } from '../../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
-import { Pill, Plus, Upload, Download, Loader2, Search, Pencil, Trash2, History, ShieldCheck, Sparkles, ClipboardCheck, ArrowUpDown } from 'lucide-react';
+import { Pill, Plus, Upload, Download, Loader2, Search, Pencil, Trash2, History, ShieldCheck, Sparkles, ClipboardCheck, ArrowUpDown, Truck, Inbox, Warehouse } from 'lucide-react';
 import { ItemDialog, AdjustDialog, ImportDialog, LogDialog, levelClass, expiryText } from './emsSupplyParts';
+import { IssueDialog, RequestDialog, RequestsPanel, StationsPanel } from './emsSupplyStations';
 
 const ALL = '__all__';
 const FILTERS = [['all', 'All'], ['attention', 'Needs attention'], ['expired', 'Expired'], ['30', '≤ 30 days'], ['60', '≤ 60 days'], ['90', '≤ 90 days'], ['low', 'Below par'], ['controlled', 'Controlled']];
@@ -27,7 +28,10 @@ export default function EmsSupplyBoardPage() {
   const [filter, setFilter] = useState('attention');
   const [dlg, setDlg] = useState(null); // { type: 'item'|'adjust'|'import'|'log'|'clog', item }
   const [busy, setBusy] = useState(false);
-  const load = () => api.get('/ems-supply/board').then(r => setData(r.data)).catch(e => toast.error(e.response?.data?.detail || 'Could not load the supply board'));
+  const [view, setView] = useState('board'); // board | stations | requests
+  const [stations, setStations] = useState([]);
+  const [tick, setTick] = useState(0);
+  const load = () => { setTick(n => n + 1); api.get('/ems-supply/stations').then(r => setStations(r.data.stations)).catch(() => {}); return api.get('/ems-supply/board').then(r => setData(r.data)).catch(e => toast.error(e.response?.data?.detail || 'Could not load the supply board')); };
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const items = useMemo(() => {
     if (!data) return [];
@@ -51,6 +55,8 @@ export default function EmsSupplyBoardPage() {
           </div>
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline" size="sm"><Link to="/personnel/truck-checks" data-testid="ems-to-checks"><ClipboardCheck className="mr-1 h-4 w-4" /> Apparatus Checks</Link></Button>
+            <Button variant="outline" size="sm" onClick={() => setDlg({ type: 'request' })} data-testid="ems-request"><Inbox className="mr-1 h-4 w-4" /> Request supplies</Button>
+            {edit && <Button variant="outline" size="sm" className="border-sky-500/50 text-sky-700 dark:text-sky-300" onClick={() => setDlg({ type: 'issue' })} data-testid="ems-issue"><Truck className="mr-1 h-4 w-4" /> Issue to station</Button>}
             {edit && <Button variant="outline" size="sm" onClick={() => setDlg({ type: 'clog' })} data-testid="ems-controlled-log"><ShieldCheck className="mr-1 h-4 w-4" /> Controlled log</Button>}
             <Button variant="outline" size="sm" onClick={exportCsv} data-testid="ems-export"><Download className="mr-1 h-4 w-4" /> CSV</Button>
             {edit && <Button variant="outline" size="sm" onClick={() => setDlg({ type: 'import' })} data-testid="ems-import"><Upload className="mr-1 h-4 w-4" /> Import CSV</Button>}
@@ -58,7 +64,16 @@ export default function EmsSupplyBoardPage() {
           </div>
         </div>
 
-        {data && (
+        <div className="flex gap-1 rounded-lg border bg-muted/30 p-1 w-fit" data-testid="ems-views">
+          {[['board', 'Supply board', Pill], ['stations', 'Station stock', Warehouse], ['requests', `Requests${data?.open_requests ? ` (${data.open_requests})` : ''}`, Inbox]].map(([k, l, I]) => (
+            <button key={k} type="button" onClick={() => setView(k)} className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${view === k ? 'bg-background shadow' : 'text-muted-foreground hover:text-foreground'}`} data-testid={`ems-view-${k}`}><I className="h-4 w-4" /> {l}</button>
+          ))}
+        </div>
+
+        {view === 'stations' && <StationsPanel api={api} canEdit={edit} refreshKey={tick} onIssue={(sid) => setDlg({ type: 'issue', prefill: { station_id: sid } })} onRequest={(sid) => setDlg({ type: 'request', station: sid })} />}
+        {view === 'requests' && <RequestsPanel api={api} refreshKey={tick} onFill={(r) => setDlg({ type: 'issue', prefill: { station_id: r.station_id, lines: r.lines, note: r.note || `Request from Station ${r.station_number}`, request_id: r.id } })} />}
+
+        {view === 'board' && data && (
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-8" data-testid="ems-stats">
             <Stat label="Items" value={s.total} tone="" active={filter === 'all'} onClick={() => setFilter('all')} testId="ems-stat-all" />
             <Stat label="Expired" value={s.expired} tone="text-red-600" active={filter === 'expired'} onClick={() => setFilter('expired')} testId="ems-stat-expired" />
@@ -71,13 +86,13 @@ export default function EmsSupplyBoardPage() {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2" data-testid="ems-filters">
+        {view === 'board' && <div className="flex flex-wrap items-center gap-2" data-testid="ems-filters">
           <div className="relative"><Search className="pointer-events-none absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, lot, location…" className="h-9 w-60 pl-8" data-testid="ems-search" /></div>
           <Select value={cat} onValueChange={setCat}><SelectTrigger className="h-9 w-56" data-testid="ems-category"><SelectValue /></SelectTrigger><SelectContent><SelectItem value={ALL}>All categories</SelectItem>{data?.categories.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent></Select>
           <div className="flex flex-wrap gap-1">{FILTERS.map(([k, l]) => <button key={k} type="button" onClick={() => setFilter(k)} className={`rounded-full border px-2.5 py-1 text-xs font-medium ${filter === k ? 'border-sky-500 bg-sky-500/10 text-sky-700 dark:text-sky-300' : 'hover:bg-muted'}`} data-testid={`ems-filter-${k}`}>{l}</button>)}</div>
-        </div>
+        </div>}
 
-        {!data ? <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin" /></div> : data.items.length === 0 ? (
+        {view !== 'board' ? null : !data ? <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin" /></div> : data.items.length === 0 ? (
           <div className="rounded-xl border border-dashed p-10 text-center" data-testid="ems-empty">
             <Pill className="mx-auto mb-2 h-8 w-8 text-muted-foreground" /><div className="font-heading text-lg font-bold uppercase tracking-wider">Nothing on the board yet</div>
             <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">Load the ALS/BLS starter catalog and set your par levels and dates, import a CSV from your current spreadsheet, or add items one at a time.</p>
@@ -107,12 +122,14 @@ export default function EmsSupplyBoardPage() {
             </table>
           </div>
         )}
-        {data && data.items.length > 0 && data.is_admin && <div className="text-right"><Button variant="ghost" size="sm" onClick={seed} disabled={busy} className="text-xs text-muted-foreground" data-testid="ems-seed-more"><Sparkles className="mr-1 h-3.5 w-3.5" /> Add missing starter items</Button></div>}
+        {view === 'board' && data && data.items.length > 0 && data.is_admin && <div className="text-right"><Button variant="ghost" size="sm" onClick={seed} disabled={busy} className="text-xs text-muted-foreground" data-testid="ems-seed-more"><Sparkles className="mr-1 h-3.5 w-3.5" /> Add missing starter items</Button></div>}
 
         <ItemDialog api={api} open={dlg?.type === 'item'} item={dlg?.item} categories={data?.categories || []} onClose={() => setDlg(null)} onSaved={load} />
         <AdjustDialog api={api} open={dlg?.type === 'adjust'} item={dlg?.item} onClose={() => setDlg(null)} onSaved={load} />
         <ImportDialog api={api} open={dlg?.type === 'import'} onClose={() => setDlg(null)} onSaved={load} />
         <LogDialog api={api} open={dlg?.type === 'log' || dlg?.type === 'clog'} item={dlg?.item} controlledOnly={dlg?.type === 'clog'} onClose={() => setDlg(null)} />
+        <IssueDialog api={api} open={dlg?.type === 'issue'} items={data?.items || []} stations={stations} prefill={dlg?.prefill} onClose={() => setDlg(null)} onDone={load} />
+        <RequestDialog api={api} open={dlg?.type === 'request'} items={data?.items || []} stations={stations} defaultStation={dlg?.station} onClose={() => setDlg(null)} onDone={load} />
       </main>
     </div>
   );
