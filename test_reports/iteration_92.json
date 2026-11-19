@@ -1,0 +1,32 @@
+{
+  "summary": "Frontend E2E test of the EMS Supply 'issue to stations' workflow (admin 100001). Everything in the review request works: creating ZZTEST items, the 3 view tabs, the Issue slip (2 lines, 'Issue 5 units', toast 'Issued 2 items to Station 10', board goes 10->7 and 5->3, too-high qty turns the input red and disables Save), Station stock (list count, rows, station par 5 shows 'short 2' and '1 low', Used prompt 2->1, Count prompt 4 shows 'short 1', recent slip text correct), the rig banner on Ladder 10 ('this station: ZZTEST Gauze 4/5'), Requests (toast, tab '(1)', card content, Fill opens a prefilled slip with qty 4 over the 3 available (red + disabled), qty 3 saves, request moves to the empty state, Saline board 0), Decline removes the card, Gauze history (Issued -3 'Issued to Station 10 — test slip', Station count, +10), Controlled log not affected, and cleanup (Station 10 count back to 0). Found 1 small bug: the Requests tab count stays stale after a decline. The 62 real items were not touched (summary back to 62 items).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "RequestsPanel decline (emsSupplyStations.js line 98)", "issue": "After Decline, the tab still reads 'Requests (1)' while the list shows 'No open requests'. decline() reloads only the panel, not the parent board data that holds open_requests, and the station list 'N req' badge is stale too. Fill does not have this problem because it calls onDone=load. Fix: pass an onChanged/load callback into RequestsPanel and call it after a decline.", "selector": "[data-testid='ems-view-requests']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Issue / Request dialogs (LinesEditor)", "issues": ["The item Select resets to the value '__none__', so the trigger is blank instead of showing the 'Pick an item' placeholder. Use '' or undefined so the placeholder shows.", "The qty inputs on each line have no data-testid (tests used [data-testid='ems-issue-lines-line-<id>'] input).", "A line qty of 0 or an empty value (Number('')=0) is not blocked on the client side."]},
+      {"screen": "Board item History", "issues": ["'Station count' and 'Used at station' rows put the STATION on-hand in the 'After' column (e.g. Gauze 'Station count +1 After 4' while the board has 7). This is easy to misread as the board balance. Show a station label or leave 'After' blank for station entries."]},
+      {"screen": "Station stock", "issues": ["After the stock rows are gone, the panel shows 'Nothing issued to this station yet.' above a 'Recent issue slips' list. The wording contradicts the list.", "The item count in the station list is a bare number with no label."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "RequestsPanel: after a decline, refresh the parent board and stations too (call load) so the 'Requests (n)' tab and the station 'req' badge update",
+    "LinesEditor: show the placeholder after adding a line, add a data-testid to the line qty inputs, and block qty <= 0",
+    "History dialog: label station-scope entries so 'After' is not mistaken for the board balance"
+  ],
+  "critical_code_review_comments": [
+    "Deleting an item removes its ems_station_stock but leaves its issue slips, requests and log entries behind as orphans. The station panel then lists slips for items that no longer exist. Decide whether that is wanted (audit trail) or should be cleaned up or flagged.",
+    "Station par input uses defaultValue keyed by r.id, so it will not reflect a par changed elsewhere until the row remounts. Acceptable, but note it."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "not tested (frontend only)", "frontend": "~97% (all requested steps pass; 1 low-priority stale-count bug)"},
+  "seed_data_creation": "Created ZZTEST Gauze (55839b76-...) and ZZTEST Saline (b70134e8-...), 2 issue slips and 2 requests (d9c46142-..., 2a4ea0f2-...). All were removed: the items via the UI delete, and the slips, requests and 7 log entries by exact id in Mongo. The 62 real starter items were not touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login button testid is 'login-button' (not 'submit'). Board default filter is 'attention'; click ems-filter-all and search 'ZZTEST' to see non-low test items. Station 10 id = sta-10. Line qty inputs: [data-testid='ems-issue-lines-line-<itemId>'] input. Handle prompt/confirm through page.on('dialog').",
+  "test_credentials": "100001 / admin123 (admin) works"
+}

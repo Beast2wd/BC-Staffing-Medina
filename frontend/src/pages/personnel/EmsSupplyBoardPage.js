@@ -71,7 +71,7 @@ export default function EmsSupplyBoardPage() {
         </div>
 
         {view === 'stations' && <StationsPanel api={api} canEdit={edit} refreshKey={tick} onIssue={(sid) => setDlg({ type: 'issue', prefill: { station_id: sid } })} onRequest={(sid) => setDlg({ type: 'request', station: sid })} />}
-        {view === 'requests' && <RequestsPanel api={api} refreshKey={tick} onFill={(r) => setDlg({ type: 'issue', prefill: { station_id: r.station_id, lines: r.lines, note: r.note || `Request from Station ${r.station_number}`, request_id: r.id } })} />}
+        {view === 'requests' && <RequestsPanel api={api} refreshKey={tick} onChanged={load} onFill={(r) => setDlg({ type: 'issue', prefill: { station_id: r.station_id, lines: r.lines, note: r.note || `Request from Station ${r.station_number}`, request_id: r.id } })} />}
 
         {view === 'board' && data && (
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-8" data-testid="ems-stats">
