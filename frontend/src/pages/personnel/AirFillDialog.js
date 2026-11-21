@@ -14,7 +14,7 @@ const bandOf = (psi) => psi >= 4300 ? '4500-4300' : psi >= 4000 ? '4200-4000' : 
 const PSI_OK = (v) => v != null && v >= 0 && v <= 6000;
 
 // Batch air fill: pick one or more cylinders, record each bottle's starting PSI, one ending PSI (wheel or typed), issues → alert, station used to fill, notes
-export const AirFillDialog = ({ api, open, onClose, rig, onDone }) => {
+export const AirFillDialog = ({ api, open, onClose, rig, onDone, preselect }) => {
   const [inv, setInv] = useState(null);
   const [q, setQ] = useState('');
   const [picking, setPicking] = useState(true);
@@ -25,7 +25,7 @@ export const AirFillDialog = ({ api, open, onClose, rig, onDone }) => {
   const [note, setNote] = useState('');
   const [stationId, setStationId] = useState('');
   const [saving, setSaving] = useState(false);
-  useEffect(() => { if (!open) return; setSel([]); setPicking(true); setQ(''); setNote(''); setPsi(null); setIssue(false); setIssueNote(''); setStationId(rig?.station_id || ''); api.get('/truck-checks/cylinders').then(r => setInv(r.data)).catch(() => toast.error('Could not load the SCBA inventory')); }, [open, api]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!open) return; setSel([]); setPicking(true); setQ(''); setNote(''); setPsi(null); setIssue(false); setIssueNote(''); setStationId(rig?.station_id || ''); api.get('/truck-checks/cylinders').then(r => { setInv(r.data); const pre = r.data.cylinders.filter(c => c.status === 'in_service' && (preselect || []).includes(c.id)); if (pre.length) { setSel(pre.map(c => ({ ...c, start: null }))); setPicking(false); } }).catch(() => toast.error('Could not load the SCBA inventory')); }, [open, api]); // eslint-disable-line react-hooks/exhaustive-deps
   const list = useMemo(() => {
     if (!inv) return [];
     const onRig = (c) => rig && c.station_id === rig.station_id && c.apparatus_name === rig.apparatus_name;

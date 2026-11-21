@@ -147,6 +147,8 @@ export default function TruckCheckRigPage() {
   const [done, setDone] = useState(null);
   const [showExpiring, setShowExpiring] = useState(false);
   const [showFill, setShowFill] = useState(false);
+  const [fillPreselect, setFillPreselect] = useState(null);
+  const openFill = (ids) => { setFillPreselect(ids || null); setShowFill(true); };
 
   const load = useCallback(() => api.get('/truck-checks/rig', { params: { station_id: stationId, apparatus_name: apparatusName, date: selectedDate } }).then(r => setRig(r.data)).catch(e => toast.error(e.response?.data?.detail || 'Could not load rig')), [api, stationId, apparatusName, selectedDate]);
   useEffect(() => { load(); }, [load]);
@@ -256,7 +258,12 @@ export default function TruckCheckRigPage() {
                     <Button size="icon" variant="ghost" className="h-7 w-7 text-red-500" onClick={() => delItem(i.id)} data-testid={`delete-item-btn-${i.id}`}><Trash2 className="h-3.5 w-3.5" /></Button></>}
                   </div>
                 )
-              ) : <ItemRow key={i.id} item={i} res={results[i.id]} onChange={(r) => setResults(prev => ({ ...prev, [i.id]: r }))} psiBands={rig.psi_bands} rig={rig} api={api} />)}
+              ) : <ItemRow key={i.id} item={i} res={results[i.id]} onChange={(r) => setResults(prev => ({ ...prev, [i.id]: r }))} psiBands={rig.psi_bands} rig={rig} api={api} onFill={openFill} />)}
+              {!editing && rig?.can_check && c.items.some(i => i.cylinder_id || i.kind === 'scba') && (
+                <button type="button" onClick={() => openFill(c.items.filter(i => i.cylinder_id).map(i => i.cylinder_id))} className="flex w-full items-center justify-center gap-2 border-t px-3 py-2.5 text-sm font-semibold text-sky-700 transition-colors hover:bg-sky-500/10 dark:text-sky-300" data-testid={`fill-section-${c.id}`}>
+                  <Wind className="h-4 w-4" /> Log air fill — {c.items.filter(i => i.cylinder_id).length > 0 ? `${c.items.filter(i => i.cylinder_id).length} inventory cylinder${c.items.filter(i => i.cylinder_id).length === 1 ? '' : 's'} in ${c.name}` : `cylinders in ${c.name}`}
+                </button>
+              )}
               {editing && (itemEditor?.cid === c.id && !itemEditor.item ? <div className="p-3"><ItemEditor cid={c.id} {...editorProps} /></div>
                 : <button type="button" onClick={() => setItemEditor({ cid: c.id })} className="flex w-full items-center gap-2 px-3 py-2 text-sm text-muted-foreground hover:bg-muted" data-testid={`add-item-${c.id}`}><Plus className="h-4 w-4" /> Add item / equipment</button>)}
             </CardContent>
@@ -292,7 +299,7 @@ export default function TruckCheckRigPage() {
       {rig && !rig.can_check && !editing && <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 p-3 text-center text-sm text-muted-foreground" data-testid="cannot-check">Only members assigned to this rig or station today can complete checks.</div>}
       {done && <span className="sr-only" data-testid="last-submitted-check">{done.id}</span>}
       {rig && <ExpiringDialog rig={rig} open={showExpiring} onClose={() => setShowExpiring(false)} />}
-      {rig && <AirFillDialog api={api} rig={rig} open={showFill} onClose={() => setShowFill(false)} onDone={load} />}
+      {rig && <AirFillDialog api={api} rig={rig} open={showFill} preselect={fillPreselect} onClose={() => { setShowFill(false); setFillPreselect(null); }} onDone={load} />}
     </div>
   );
 }

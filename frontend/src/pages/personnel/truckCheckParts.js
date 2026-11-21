@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Input } from '../../components/ui/input';
 import { toast } from 'sonner';
-import { Check, X, Minus, ChevronDown, ChevronUp, ListChecks, Camera, Loader2, Trash2 } from 'lucide-react';
+import { Check, X, Minus, ChevronDown, ChevronUp, ListChecks, Camera, Loader2, Trash2, Wind } from 'lucide-react';
 import { AuthImage } from '../../components/AuthImage';
 
 export const CADENCES = [{ k: 'shift', l: 'Shift check' }, { k: 'weekly', l: 'Weekly' }, { k: 'monthly', l: 'Monthly' }, { k: 'asneeded', l: 'As-needed (everything)' }];
@@ -111,7 +111,7 @@ export const FailurePhotos = ({ api, item, res, onChange }) => {
 };
 
 // One checklist item while performing a check
-export const ItemRow = ({ item, res, onChange, psiBands, rig, api }) => {
+export const ItemRow = ({ item, res, onChange, psiBands, rig, api, onFill }) => {
   const set = (patch) => onChange({ ...(res || {}), ...patch });
   const failed = res?.status === 'fail';
   const steps = stepsFor(item, rig);
@@ -140,7 +140,9 @@ export const ItemRow = ({ item, res, onChange, psiBands, rig, api }) => {
         ) : <Tri value={res?.status} onChange={(v) => set({ status: v })} id={item.id} />}
         {failed && steps.length === 0 && !(item.kind === 'scba' && res?.psi_band) && !(item.kind === 'quantity' && res?.value != null) && <Input placeholder="What's wrong? (required — goes to the Officer Log)" value={res?.note ?? ''} onChange={(e) => set({ note: e.target.value })} className="h-10 w-full border-red-500/50 sm:w-80" data-testid={`note-${item.id}`} />}
       </div>
-      {open && steps.length > 0 && <div className="mt-2"><StepsPanel item={item} steps={steps} res={res} onChange={onChange} psiBands={psiBands} rig={rig} /></div>}
+      {open && steps.length > 0 && <div className="mt-2"><StepsPanel item={item} steps={steps} res={res} onChange={onChange} psiBands={psiBands} rig={rig} />
+        {(item.cylinder_id || item.kind === 'scba') && onFill && <button type="button" onClick={() => onFill(item.cylinder_id ? [item.cylinder_id] : [])} className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-lg border border-sky-500/50 px-3 text-xs font-semibold text-sky-700 transition-colors hover:bg-sky-500/10 dark:text-sky-300" data-testid={`fill-cyl-${item.id}`}><Wind className="h-4 w-4" /> {item.cylinder_id ? 'Log air fill for this cylinder' : 'Log air fill for this pack\'s cylinder'}</button>}
+      </div>}
       {failed && api && <div className="mt-2"><FailurePhotos api={api} item={item} res={res} onChange={onChange} /></div>}
     </div>
   );
