@@ -127,7 +127,8 @@ def test_admin_deletes_fill_and_last_fill_recomputed(ctx):
 
 def test_cylinder_durations_setting_and_size(ctx):
     a, ff, cyl = ctx["a"], ctx["ff"], ctx["cyl"]
-    assert requests.get(f"{API}/api/truck-checks/config", headers=a).json()["cylinder_durations"] == []
+    before = requests.get(f"{API}/api/truck-checks/config", headers=a).json()["cylinder_durations"]
+    assert all(d in (30, 45, 60) for d in before)
     assert requests.put(f"{API}/api/truck-checks/config", json={"cylinder_durations": [30, 90]}, headers=a).status_code == 400
     assert requests.put(f"{API}/api/truck-checks/config", json={"cylinder_durations": [45]}, headers=ff).status_code == 403
     r = requests.put(f"{API}/api/truck-checks/config", json={"cylinder_durations": [60, 45, 45]}, headers=a)
@@ -144,7 +145,7 @@ def test_cylinder_durations_setting_and_size(ctx):
     requests.delete(f"{API}/api/truck-checks/cylinders/{r.json()['id']}", headers=a)
     r = requests.put(f"{API}/api/truck-checks/cylinders/{cyl['id']}", json={"clear_duration": True}, headers=a)
     assert r.json()["duration_min"] is None
-    requests.put(f"{API}/api/truck-checks/config", json={"cylinder_durations": []}, headers=a)
+    requests.put(f"{API}/api/truck-checks/config", json={"cylinder_durations": before}, headers=a)
 
 
 def test_rig_exposes_cylinder_hydro_due(ctx):
@@ -153,3 +154,34 @@ def test_rig_exposes_cylinder_hydro_due(ctx):
     mine = next(c for c in r["cylinders"] if c["id"] == cyl["id"])
     assert mine["hydro_due"] == "2030-06-01"
     assert any(i.get("cylinder_id") == cyl["id"] for c in r["compartments"] for i in c["items"])
+
+
+def test_batch_fill_start_psi_and_issue_alert(ctx):
+    a, cyl = ctx["a"], ctx["cyl"]
+    r = requests.post(f"{API}/api/truck-checks/cylinders", json={"serial": "TEST-LOG3"}, headers=a)
+    c2 = r.json()
+    try:
+        body = {"lines": [{"cylinder_id": cyl["id"], "start_psi": 3900}, {"cylinder_id": c2["id"], "start_psi": 4100}], "psi": 4500, "note": "batch"}
+        r = requests.post(f"{API}/api/truck-checks/air-fills/batch", json=body, headers=a)
+        assert r.status_code == 200, r.text
+        fills = r.json()["fills"]
+        assert r.json()["count"] == 2 and fills[0]["start_psi"] == 3900 and fills[1]["start_psi"] == 4100 and all(f["psi"] == 4500 and f["issue"] is False for f in fills)
+        assert requests.post(f"{API}/api/truck-checks/air-fills/batch", json={"lines": [{"cylinder_id": cyl["id"], "start_psi": 4600}], "psi": 4500}, headers=a).status_code == 400   # start > end
+        assert requests.post(f"{API}/api/truck-checks/air-fills/batch", json={"lines": [], "psi": 4500}, headers=a).status_code == 400
+        assert requests.post(f"{API}/api/truck-checks/air-fills/batch", json={"lines": [{"cylinder_id": cyl["id"]}], "psi": 4500, "issue": True}, headers=a).status_code == 400   # issue needs a note
+        r = requests.post(f"{API}/api/truck-checks/air-fills/batch", json={"lines": [{"cylinder_id": c2["id"], "start_psi": 2000}], "psi": 4400, "issue": True, "issue_note": "valve leaking"}, headers=a)
+        assert r.status_code == 200, r.text
+        f = r.json()["fills"][0]
+        assert f["issue"] is True and f["issue_note"] == "valve leaking" and f["log_entry_id"] and "alert" in f
+        entry = mongo(f"    e=await db.station_log_entries.find_one({{'id':'{f['log_entry_id']}'}},{{'_id':0,'text':1,'category':1,'source':1,'resolved':1}}); print(e)").strip()
+        assert "valve leaking" in entry and "'air_fill'" in entry and "TEST-LOG3" in entry
+        inv = requests.get(f"{API}/api/truck-checks/cylinders", headers=a).json()
+        me = next(c for c in inv["cylinders"] if c["id"] == c2["id"])
+        assert me["last_fill"]["start_psi"] == 2000 and me["last_fill"]["issue"] is True and me["issue_flag"]["note"] == "valve leaking"
+        log = requests.get(f"{API}/api/truck-checks/air-fills/log", params={"cylinder_id": c2["id"], "start": "2020-01-01", "end": "2029-12-31"}, headers=a).json()
+        assert log["fills"][0]["issue"] is True
+        pdf = requests.get(f"{API}/api/truck-checks/air-fills/pdf", params={"start": "2020-01-01", "end": "2029-12-31", "cylinder_id": c2["id"]}, headers=a)
+        assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
+    finally:
+        requests.delete(f"{API}/api/truck-checks/cylinders/{c2['id']}", headers=a)
+        mongo("    r=await db.station_log_entries.delete_many({'source.type':'air_fill','source.serial':{'$regex':'^TEST-'}}); print('log entries cleaned', r.deleted_count)")

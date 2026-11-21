@@ -1368,6 +1368,9 @@ class AirFillIn(BaseModel):
     cylinder_id: str
     psi_band: Optional[str] = None         # quick band, or…
     psi: Optional[int] = None              # …exact PSI typed / picked on the wheel (band is derived)
+    start_psi: Optional[int] = None        # gauge reading before the fill
+    issue: bool = False
+    issue_note: Optional[str] = None
     station_id: Optional[str] = None       # where it was filled / which rig it rides on
     apparatus_name: Optional[str] = None
     note: Optional[str] = None
@@ -1381,7 +1384,8 @@ def _band_of_psi(psi: int) -> str:
 
 
 def fill_label(f: dict) -> str:
-    return f"{f['psi']} PSI" if f.get("psi") else f"{f.get('psi_band')} PSI"
+    end = f"{f['psi']} PSI" if f.get("psi") else f"{f.get('psi_band')} PSI"
+    return (f"{f['start_psi']} → " if f.get("start_psi") is not None else "") + end + (" ⚠" if f.get("issue") else "")
 
 
 def _cyl_doc(tid, body: CylinderIn) -> dict:
@@ -1500,33 +1504,108 @@ async def delete_cylinder(cyl_id: str, user: dict = Depends(get_current_user)):
     return {"deleted": cyl_id}
 
 
+class FillLine(BaseModel):
+    cylinder_id: str
+    start_psi: Optional[int] = None      # gauge reading BEFORE the fill
+    psi: Optional[int] = None            # per-cylinder ending PSI (defaults to the batch's)
+
+
+class AirFillBatchIn(BaseModel):
+    lines: List[FillLine]
+    psi: Optional[int] = None            # ending PSI for every line unless overridden
+    station_id: Optional[str] = None     # cascade / station used to fill
+    apparatus_name: Optional[str] = None
+    note: Optional[str] = None
+    issue: bool = False                  # problems noticed while filling → Officer Log item + equipment roster alert per bottle
+    issue_note: Optional[str] = None
+
+
+def _psi(v: Optional[int], label: str = "PSI") -> Optional[int]:
+    if v is None:
+        return None
+    v = int(v)
+    if not 0 <= v <= PSI_MAX:
+        raise HTTPException(status_code=400, detail=f"{label} must be between 0 and {PSI_MAX}")
+    return v
+
+
+async def _record_fill(user, tid, scope, cyl: dict, psi: Optional[int], band: str, start_psi: Optional[int], station_id, apparatus, station, note, issue: bool, issue_note: Optional[str]) -> dict:
+    date = await _local_date(tid)
+    doc = {"id": str(uuid.uuid4()), "tenant_id": tid, "cylinder_id": cyl["id"], "serial": cyl["serial"], "asset_number": cyl.get("asset_number"), "psi_band": band, "psi": psi, "start_psi": start_psi,
+           "station_id": station_id, "station_number": (station or {}).get("station_number"), "apparatus_name": apparatus, "date": date, "shift": get_shift_for_date(date, tid),
+           "time": await _local_hhmm(tid), "note": (note or "").strip() or None, "issue": bool(issue), "issue_note": (issue_note or "").strip() or None, "by": who(user), "by_id": user.get("id"), "at": now_iso()}
+    if issue:
+        text = f"SCBA cylinder SN {cyl['serial']}" + (f" (asset {cyl['asset_number']})" if cyl.get("asset_number") else "") + f" — issue noted during air fill: {doc['issue_note'] or 'see fill log'}"
+        log = {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": station_id, "date": date, "shift": doc["shift"], "time": doc["time"], "category": "equipment", "text": text, "author_id": user.get("id"), "author": who(user),
+               "created_at": now_iso(), "updated_at": None, "edited_by": None, "resolved": False, "resolved_at": None, "resolved_by": None, "photos": [],
+               "source": {"type": "air_fill", "fill_id": doc["id"], "cylinder_id": cyl["id"], "serial": cyl["serial"], "station_id": station_id, "apparatus_name": apparatus}}
+        await db.station_log_entries.insert_one(log)
+        doc["log_entry_id"] = log["id"]
+    await db.scba_air_fills.insert_one(dict(doc))
+    cyl_upd = {"last_fill": {k: doc[k] for k in ("psi_band", "psi", "start_psi", "date", "time", "by", "at", "apparatus_name", "note", "issue")}}
+    if issue:
+        cyl_upd["issue_flag"] = {"note": doc["issue_note"], "at": now_iso(), "by": who(user), "fill_id": doc["id"], "log_entry_id": doc["log_entry_id"]}
+    await db.scba_cylinders.update_one({"id": cyl["id"]}, {"$set": cyl_upd})
+    return doc
+
+
+async def _alert_fill_issues(tid, user, station_id, station, fills: List[dict]) -> dict:
+    roster = await equipment_roster(tid)
+    recipients = await roster_recipients(tid, station_id, exclude_user_id=user.get("id"))
+    lines = [f"• SN {f['serial']}" + (f" (asset {f['asset_number']})" if f.get("asset_number") else "") + f": {f.get('issue_note') or 'issue noted'}" + (f" · {f['start_psi']} → {f['psi']} PSI" if f.get("start_psi") is not None and f.get("psi") else "") for f in fills]
+    msg = f"Station {(station or {}).get('station_number', '')} · {fills[0]['date']} {fills[0]['shift']} Shift · reported by {who(user)} during air fill\n" + "\n".join(lines)
+    return await dispatch_alert(tid, kind="equipment_alert", title=f"SCBA cylinder issue during air fill: {len(fills)} bottle{'s' if len(fills) != 1 else ''}", message=msg, recipients=recipients, channels=roster["channels"],
+                                link="/personnel/truck-checks/air-fills", link_label="Open Air Fill Log", metadata={"fill_ids": [f["id"] for f in fills], "station_id": station_id})
+
+
+async def _fill_batch(user, lines: List[FillLine], psi_default: Optional[int], band_default: Optional[str], station_id_in, apparatus_in, note, issue, issue_note) -> List[dict]:
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    if not lines:
+        raise HTTPException(status_code=400, detail="Pick at least one cylinder")
+    if issue and not (issue_note or "").strip():
+        raise HTTPException(status_code=400, detail="Describe the issue noticed while filling")
+    ids = [ln.cylinder_id for ln in lines]
+    cyls = {c["id"]: c for c in await db.scba_cylinders.find({**scope, "id": {"$in": ids}}, {"_id": 0}).to_list(200)}
+    if len(cyls) != len(set(ids)):
+        raise HTTPException(status_code=404, detail="Pick cylinders from the SCBA inventory")
+    out = []
+    first = cyls[ids[0]]
+    station_id = station_id_in or first.get("station_id")
+    station = await db.stations.find_one({**scope, "id": station_id}, {"_id": 0, "station_number": 1}) if station_id else None
+    for ln in lines:
+        cyl = cyls[ln.cylinder_id]
+        psi = _psi(ln.psi if ln.psi is not None else psi_default, "Ending PSI")
+        start = _psi(ln.start_psi, "Starting PSI")
+        if psi is not None and psi <= 0:
+            raise HTTPException(status_code=400, detail="Ending PSI must be above 0")
+        if psi is not None and start is not None and start > psi:
+            raise HTTPException(status_code=400, detail=f"SN {cyl['serial']}: starting PSI ({start}) can't be higher than the ending PSI ({psi})")
+        if psi is not None:
+            band = _band_of_psi(psi)
+        else:
+            band = band_default or "4500-4300"
+            if band not in FILL_BANDS:
+                raise HTTPException(status_code=400, detail=f"psi_band must be one of {list(FILL_BANDS)}")
+        apparatus = (apparatus_in or "").strip() or cyl.get("apparatus_name")
+        out.append(await _record_fill(user, tid, scope, cyl, psi, band, start, station_id, apparatus, station, note, issue, issue_note))
+    if issue:
+        alert = await _alert_fill_issues(tid, user, station_id, station, out)
+        for f in out:
+            f["alert"] = alert
+    return out
+
+
 @router.post("/air-fills")
 async def log_air_fill(body: AirFillIn, user: dict = Depends(get_current_user)):
-    """Quick 'topped off' entry for one cylinder; shows in the rig history and on the cylinder in the inventory."""
-    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
-    psi = None
-    if body.psi is not None:
-        psi = int(body.psi)
-        if not 0 < psi <= PSI_MAX:
-            raise HTTPException(status_code=400, detail=f"PSI must be between 1 and {PSI_MAX}")
-        band = _band_of_psi(psi)
-    else:
-        band = body.psi_band or "4500-4300"
-        if band not in FILL_BANDS:
-            raise HTTPException(status_code=400, detail=f"psi_band must be one of {list(FILL_BANDS)}")
-    cyl = await db.scba_cylinders.find_one({**scope, "id": body.cylinder_id}, {"_id": 0})
-    if not cyl:
-        raise HTTPException(status_code=404, detail="Pick a cylinder from the SCBA inventory")
-    station_id = body.station_id or cyl.get("station_id")
-    apparatus = (body.apparatus_name or "").strip() or cyl.get("apparatus_name")
-    station = await db.stations.find_one({**scope, "id": station_id}, {"_id": 0, "station_number": 1}) if station_id else None
-    date = await _local_date(tid)
-    doc = {"id": str(uuid.uuid4()), "tenant_id": tid, "cylinder_id": cyl["id"], "serial": cyl["serial"], "asset_number": cyl.get("asset_number"), "psi_band": band, "psi": psi,
-           "station_id": station_id, "station_number": (station or {}).get("station_number"), "apparatus_name": apparatus, "date": date, "shift": get_shift_for_date(date, tid),
-           "time": await _local_hhmm(tid), "note": (body.note or "").strip() or None, "by": who(user), "by_id": user.get("id"), "at": now_iso()}
-    await db.scba_air_fills.insert_one(dict(doc))
-    await db.scba_cylinders.update_one({"id": cyl["id"]}, {"$set": {"last_fill": {k: doc[k] for k in ("psi_band", "psi", "date", "time", "by", "at", "apparatus_name", "note")}}})
-    return doc
+    """One cylinder; shows in the rig history, the cylinder's inventory row and the admin Air Fill Log."""
+    return (await _fill_batch(user, [FillLine(cylinder_id=body.cylinder_id, start_psi=body.start_psi)], body.psi, body.psi_band, body.station_id, body.apparatus_name, body.note, body.issue, body.issue_note))[0]
+
+
+@router.post("/air-fills/batch")
+async def log_air_fill_batch(body: AirFillBatchIn, user: dict = Depends(get_current_user)):
+    """Several cylinders in one go — each with its own starting PSI, shared ending PSI / station / notes / issue flag."""
+    fills = await _fill_batch(user, body.lines, body.psi, None, body.station_id, body.apparatus_name, body.note, body.issue, body.issue_note)
+    return {"fills": fills, "count": len(fills)}
 
 
 @router.get("/air-fills")
@@ -1553,7 +1632,7 @@ async def delete_air_fill(fill_id: str, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Fill entry not found")
     await db.scba_air_fills.delete_one({"id": fill_id})
     last = await db.scba_air_fills.find({**scope, "cylinder_id": f["cylinder_id"]}, {"_id": 0}).sort("at", -1).to_list(1)
-    await db.scba_cylinders.update_one({"id": f["cylinder_id"]}, {"$set": {"last_fill": {k: last[0].get(k) for k in ("psi_band", "psi", "date", "time", "by", "at", "apparatus_name", "note")} if last else None}})
+    await db.scba_cylinders.update_one({"id": f["cylinder_id"]}, {"$set": {"last_fill": {k: last[0].get(k) for k in ("psi_band", "psi", "start_psi", "date", "time", "by", "at", "apparatus_name", "note", "issue")} if last else None}})
     return {"deleted": fill_id, "serial": f.get("serial")}
 
 
@@ -1629,7 +1708,7 @@ async def air_fill_pdf(start: str, end: str, cylinder_id: Optional[str] = None, 
     rows = [[_p(h, 8, True) for h in ("Date", "Time", "Shift", "Serial", "Asset", "Filled to", "Filled at", "Rig", "Filled by", "Note")]]
     for f in fills:
         rows.append([_p(f["date"]), _p(f.get("time") or ""), _p(f.get("shift") or ""), _p(f.get("serial") or "", 8, True), _p(f.get("asset_number") or ""), _p(fill_label(f), 8, True, GREEN),
-                     _p(f"Station {f['station_number']}" if f.get("station_number") else "—", 8, True), _p(f.get("apparatus_name") or "Spare", 8), _p(f.get("by") or "", 8), _p(f.get("note") or "", 7)])
+                     _p(f"Station {f['station_number']}" if f.get("station_number") else "—", 8, True), _p(f.get("apparatus_name") or "Spare", 8), _p(f.get("by") or "", 8), _p(" · ".join(x for x in [f"ISSUE: {f['issue_note']}" if f.get("issue") else "", f.get("note") or ""] if x), 7, bool(f.get("issue")), RED if f.get("issue") else colors.black)])
     if len(rows) == 1:
         rows.append([_p("—")] + [_p("")] * 3 + [_p("No fills in this range.", color=colors.grey)] + [_p("")] * 5)
     t = Table(rows, colWidths=[0.85 * inch, 0.5 * inch, 0.45 * inch, 0.9 * inch, 0.55 * inch, 0.7 * inch, 0.7 * inch, 0.8 * inch, 1.1 * inch, 0.95 * inch], repeatRows=1)
@@ -1647,7 +1726,7 @@ async def air_fill_pdf(start: str, end: str, cylinder_id: Optional[str] = None, 
         story += [_p(f"CYLINDER SN {fl[0].get('serial') or c.get('serial') or '?'} — {len(fl)} fill{'s' if len(fl) != 1 else ''}", 9, True), _p(meta, 8, color=GREY)]
         rows = [[_p(h, 8, True) for h in ("Date", "Time", "Shift", "Filled to", "Filled at", "Rig", "Filled by", "Note")]]
         for f in fl:
-            rows.append([_p(f["date"]), _p(f.get("time") or ""), _p(f.get("shift") or ""), _p(fill_label(f), 8, True, GREEN), _p(f"Station {f['station_number']}" if f.get("station_number") else "—", 8, True), _p(f.get("apparatus_name") or "Spare", 8), _p(f.get("by") or "", 8), _p(f.get("note") or "", 7)])
+            rows.append([_p(f["date"]), _p(f.get("time") or ""), _p(f.get("shift") or ""), _p(fill_label(f), 8, True, GREEN), _p(f"Station {f['station_number']}" if f.get("station_number") else "—", 8, True), _p(f.get("apparatus_name") or "Spare", 8), _p(f.get("by") or "", 8), _p(" · ".join(x for x in [f"ISSUE: {f['issue_note']}" if f.get("issue") else "", f.get("note") or ""] if x), 7, bool(f.get("issue")), RED if f.get("issue") else colors.black)])
         t = Table(rows, colWidths=[0.85 * inch, 0.5 * inch, 0.45 * inch, 0.8 * inch, 0.9 * inch, 1.2 * inch, 1.4 * inch, 1.4 * inch], repeatRows=1)
         t.setStyle(TableStyle(GRID))
         story += [t, Spacer(1, 8)]
