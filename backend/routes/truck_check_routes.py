@@ -30,7 +30,7 @@ PSI_BANDS = ("4500-4300", "4200-4000", "<4000")
 RETENTION_YEARS = (0, 1, 3, 5, 7, 10)   # 0 = keep forever
 FILL_RETENTION_YEARS = (5, 7, 10)        # air fill log must be kept ≥ 5 years
 CYLINDER_DURATIONS = (30, 45, 60)        # SCBA cylinder sizes (minutes) a department may turn on
-DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": []}
+DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": [], "scba_all_pass": False}
 CADENCE_LABELS = {"shift": "Shift check", "weekly": "Weekly", "monthly": "Monthly", "asneeded": "As-needed"}
 
 
@@ -77,6 +77,7 @@ class ConfigIn(BaseModel):
     retention_years: Optional[int] = None  # 0 = forever; else checks older than N years are purged nightly
     fill_retention_years: Optional[int] = None  # air fill log: 5 | 7 | 10 years
     cylinder_durations: Optional[List[int]] = None  # which SCBA cylinder sizes (30/45/60 min) are in use
+    scba_all_pass: Optional[bool] = None  # show an "All pass" shortcut inside an opened SCBA seat
 
 
 class CompartmentIn(BaseModel):
@@ -150,6 +151,8 @@ async def set_config(body: ConfigIn, user: dict = Depends(get_current_user)):
         if any(d not in CYLINDER_DURATIONS for d in durs):
             raise HTTPException(status_code=400, detail=f"cylinder_durations must be from {list(CYLINDER_DURATIONS)}")
         upd["settings.truck_checks.cylinder_durations"] = durs
+    if body.scba_all_pass is not None:
+        upd["settings.truck_checks.scba_all_pass"] = bool(body.scba_all_pass)
     if upd:
         await db.tenants.update_one({"id": get_tenant_id(user)}, {"$set": upd})
     return await config_of(get_tenant_id(user))
@@ -218,6 +221,16 @@ def _coverage(checks: List[dict], cadence: str, comp_ids: List[str], date: str, 
         for cid in covered:
             if cid in comp_ids:
                 cov[cid] = {"by": c.get("by"), "at": c.get("completed_at"), "date": c["date"], "check_id": c["id"]}
+    return cov
+
+
+def _item_coverage(checks: List[dict], cadence: str, date: str, tid, cfg) -> dict:
+    """Per-item latest save inside the window: {item_id: {by, at, check_id}} — lets each SCBA seat show its own 'logged' state."""
+    start = _window_start(cadence, date, tid, cfg)
+    cov = {}
+    for c in sorted((x for x in checks if x["cadence"] == cadence and start <= x["date"] <= date), key=lambda x: x["completed_at"]):
+        for iid in (c.get("item_ids") or list((c.get("results") or {}).keys())):
+            cov[iid] = {"by": c.get("by"), "at": c.get("completed_at"), "check_id": c["id"]}
     return cov
 
 
@@ -512,8 +525,13 @@ async def get_rig(station_id: str, apparatus_name: str, date: Optional[str] = No
     history = await db.truck_checks.find(rig_q(scope, station_id, apparatus_name), {"_id": 0, "results": 0}).sort("completed_at", -1).to_list(20)
     cfg = await config_of(tid)
     since = (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=40)).strftime("%Y-%m-%d")
-    recent = await db.truck_checks.find({**rig_q(scope, station_id, apparatus_name), "date": {"$gte": since, "$lte": date}}, {"_id": 0, "id": 1, "cadence": 1, "date": 1, "completed_at": 1, "by": 1, "compartment_ids": 1}).to_list(2000)
+    recent = await db.truck_checks.find({**rig_q(scope, station_id, apparatus_name), "date": {"$gte": since, "$lte": date}}, {"_id": 0, "id": 1, "cadence": 1, "date": 1, "completed_at": 1, "by": 1, "compartment_ids": 1, "item_ids": 1}).to_list(2000)
+    legacy = [c["id"] for c in recent if c.get("item_ids") is None]
+    if legacy:
+        async for c in db.truck_checks.find({"id": {"$in": legacy}}, {"_id": 0, "id": 1, "results": 1}):
+            next(x for x in recent if x["id"] == c["id"])["item_ids"] = list((c.get("results") or {}).keys())
     progress = {cad: _coverage(recent, cad, [c["id"] for c in comps if c["cadence"] == cad], date, tid, cfg) for cad in ("shift", "weekly", "monthly")}
+    saved_items = {cad: _item_coverage(recent, cad, date, tid, cfg) for cad in ("shift", "weekly", "monthly")}
     due = {cad: _due(cad, recent, [c["id"] for c in comps if c["cadence"] == cad], date, tid, cfg) for cad in ("shift", "weekly", "monthly") if any(c["cadence"] == cad for c in comps)}
     tmpls = await ensure_templates(tid, scope)
     comp_names = {c["id"]: c["name"] for c in comps}
@@ -522,7 +540,7 @@ async def get_rig(station_id: str, apparatus_name: str, date: Optional[str] = No
     cylinders = await db.scba_cylinders.find({**rig_q(scope, station_id, apparatus_name), "status": "in_service"}, {"_id": 0}).sort("serial", 1).to_list(200)
     return {"station_id": station_id, "apparatus_name": apparatus_name, "type": rig_type(apparatus_name), "date": date, "compartments": comps, "open_alerts": open_alerts, "history": history,
             "config": cfg, "can_check": await can_check(user, station_id, apparatus_name, date), "is_admin": is_admin(user), "psi_bands": list(PSI_BANDS), "air_fills": air_fills, "cylinders": cylinders,
-            "progress": progress, "due": due, "inspections": tmpls, "inspection_defaults": _defaults(tmpls), "expiring": expiring, "ems_supply": await _ems_summary(user, station_id)}
+            "progress": progress, "saved_items": saved_items, "due": due, "inspections": tmpls, "inspection_defaults": _defaults(tmpls), "expiring": expiring, "ems_supply": await _ems_summary(user, station_id)}
 
 
 def _admin(user):
@@ -770,7 +788,7 @@ async def submit_check(station_id: str, apparatus_name: str, body: CheckIn, user
         if photos:
             await db.truck_check_photos.update_many({**scope, "id": {"$in": photos}}, {"$set": {"check_id": check_id, "log_entry_id": doc["id"], "item_id": item["id"]}})
     doc = {"id": check_id, "tenant_id": tid, "station_id": station_id, "station_number": (station or {}).get("station_number"), "apparatus_name": apparatus_name, "date": date, "shift": get_shift_for_date(date, tid), "cadence": body.cadence,
-           "compartment_ids": sorted({items[iid]["compartment_id"] for iid in results}),
+           "compartment_ids": sorted({items[iid]["compartment_id"] for iid in results}), "item_ids": sorted(results),
            "readings": readings, "results": results, "pass_count": sum(1 for r in results.values() if r["status"] == "pass"), "fail_count": len(failures),
            "na_count": sum(1 for r in results.values() if r["status"] == "na"), "failures": [{"item_id": i["id"], "item": i["name"], "note": r["note"], "photo_ids": (r.get("photo_ids") or [])[:PHOTO_LIMIT]} for i, r in failures], "log_entry_ids": log_ids,
            "by": who(user), "by_id": user.get("id"), "completed_at": now_iso()}

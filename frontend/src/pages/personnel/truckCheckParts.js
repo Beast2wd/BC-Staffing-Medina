@@ -45,9 +45,12 @@ const PsiBands = ({ bands, value, onPick, id }) => (
 // Step-by-step inspection (pack / cylinder / any equipment) nested under an item
 const StepsPanel = ({ item, steps, res, onChange, psiBands, rig }) => {
   const stepRes = res?.steps || {};
+  const latest = useRef(res); latest.current = res;
   const setStep = (sid, patch) => {
-    const next = { ...stepRes, [sid]: { ...(stepRes[sid] || {}), ...patch } };
-    onChange({ ...(res || {}), steps: next, status: deriveFromSteps(steps, next) });
+    const cur = latest.current || {};
+    const next = { ...(cur.steps || {}), [sid]: { ...((cur.steps || {})[sid] || {}), ...patch } };
+    latest.current = { ...cur, steps: next, status: deriveFromSteps(steps, next) };
+    onChange(latest.current);
   };
   const cyl = item.cylinder_id ? rig?.cylinders?.find(c => c.id === item.cylinder_id) : null;
   const hydroDays = cyl?.hydro_due ? daysUntil(cyl.hydro_due, rig?.date) : null;

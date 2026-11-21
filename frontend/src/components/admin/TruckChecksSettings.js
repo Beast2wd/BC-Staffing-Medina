@@ -70,6 +70,13 @@ export const TruckChecksSettings = () => {
           <p className="mt-2 text-[11px] text-muted-foreground">{(cfg.cylinder_durations || []).length ? `Turned on: ${[...cfg.cylinder_durations].sort((a, b) => a - b).join(' / ')} min. Admins pick the size when adding a cylinder to the inventory; it shows on the rig checklist and the air fill log.` : 'Turn on the sizes your department carries to tag each cylinder as 30, 45 or 60 minute when adding it to the inventory.'}</p>
         </div>
         <div className="rounded-lg border p-3">
+          <Label className="text-xs">SCBA seat inspection shortcut</Label>
+          <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-scba-all-pass">
+            <Choice value={false} current={!!cfg.scba_all_pass} onPick={() => save({ scba_all_pass: false })} title="Answer every row" desc="Members tap pass / fail on each pack and cylinder step before logging the seat." testId="tc-scba-all-pass-off" />
+            <Choice value={true} current={!!cfg.scba_all_pass} onPick={() => save({ scba_all_pass: true })} title="Show an “All pass” button" desc="One tap marks every row pass; members can still flag any single row as failed before logging." testId="tc-scba-all-pass-on" />
+          </div>
+        </div>
+        <div className="rounded-lg border p-3">
           <Label className="text-xs">Keep the SCBA air fill log for</Label>
           <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-fill-retention">
             {[[5, '5 years'], [7, '7 years'], [10, '10 years']].map(([y, l]) => (

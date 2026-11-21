@@ -248,8 +248,8 @@ export default function TruckCheckRigPage() {
         {rig && !editing && (() => {
           const scbaComps = comps.filter(c => /^(scba|spare cylinders)$/i.test(c.name));
           const items = scbaComps.flatMap(c => c.items);
-          return <RigScbaPanel api={api} rig={rig} onChanged={load} check={{ items, results, setResult: (id, r) => setResults(prev => ({ ...prev, [id]: r })), onSave: () => submitItems(items, 'scba'), saving: submitting === 'scba',
-            saved: cadence !== 'asneeded' ? scbaComps.map(c => progress[c.id]).filter(Boolean) : [], canCheck: rig?.can_check, openFill, psiBands: rig.psi_bands, cadence }} />;
+          return <RigScbaPanel api={api} rig={rig} onChanged={load} check={{ items, results, setResult: (id, r) => setResults(prev => ({ ...prev, [id]: r })), submit: submitItems, submitting,
+            savedItems: cadence !== 'asneeded' ? (rig.saved_items?.[cadence] || {}) : {}, canCheck: rig?.can_check, openFill, psiBands: rig.psi_bands, cadence, allPass: !!rig.config?.scba_all_pass }} />;
         })()}
 
         {comps.filter(c => editing || !/^(scba|spare cylinders)$/i.test(c.name)).map(c => (
