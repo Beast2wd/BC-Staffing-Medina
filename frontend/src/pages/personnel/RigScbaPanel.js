@@ -76,10 +76,12 @@ export const RigScbaPanel = ({ api, rig, onChanged, check }) => {
   const items = check?.items || [];
   const results = check?.results || {};
   const savedItems = check?.savedItems || {};
-  const seatItems = (s) => [s.pack && items.find(i => i.pack_id === s.pack.id), s.cylinder && items.find(i => i.cylinder_id === s.cylinder.id)].filter(Boolean);
+  // inventory pack + cylinder rows when both are seated; otherwise the seat's linked template row (e.g. "SCBA Pack 1 + cylinder")
+  const seatItems = (s) => { const inv = [s.pack && items.find(i => i.pack_id === s.pack.id), s.cylinder && items.find(i => i.cylinder_id === s.cylinder.id)].filter(Boolean); if (inv.length === 2) return inv; const t = s.template_item_id && items.find(i => i.id === s.template_item_id); return t ? [t] : []; };
   const seatCylIds = new Set(d.seats.map(s => s.cylinder?.id).filter(Boolean));
+  const seatTmplIds = new Set(d.seats.map(s => s.template_item_id).filter(Boolean));
   const spareItems = items.filter(i => i.cylinder_id && !seatCylIds.has(i.cylinder_id));
-  const otherItems = items.filter(i => !i.cylinder_id && !i.pack_id);
+  const otherItems = items.filter(i => !i.cylinder_id && !i.pack_id && !seatTmplIds.has(i.id));
   const cylIds = items.filter(i => i.cylinder_id).map(i => i.cylinder_id);
   const loggedAll = (grp) => grp.length > 0 && grp.every(i => savedItems[i.id]);
   const loggedBy = (grp) => grp.map(i => savedItems[i.id]).filter(Boolean).sort((a, b) => (a.at < b.at ? 1 : -1))[0];
@@ -93,30 +95,36 @@ export const RigScbaPanel = ({ api, rig, onChanged, check }) => {
         <ShieldCheck className="h-4 w-4" /><span className="font-heading text-sm font-bold uppercase tracking-wider">SCBA on {rig.apparatus_name}</span>
         <span className="text-xs text-sky-200">{d.seats.length} seats · {d.spares.length}/{d.spare_count} spares</span>
         {check && items.length > 0 && <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${inspected === items.length ? 'bg-emerald-500 text-white' : 'bg-white/15'}`} data-testid="scba-overall">{inspected}/{items.length} inspected</span>}
-        {d.is_admin && !edit && <Button size="sm" variant="ghost" className="ml-auto h-7 text-white hover:bg-white/10" onClick={() => setEdit({ seats: d.seats.map(s => ({ id: s.id, name: s.name })), spare_count: d.spare_count })} data-testid="scba-edit-seats"><Pencil className="mr-1 h-3.5 w-3.5" /> Edit seats</Button>}
+        {d.is_admin && !edit && <Button size="sm" variant="ghost" className="ml-auto h-7 text-white hover:bg-white/10" onClick={() => setEdit({ seats: d.seats.map(s => ({ id: s.id, name: s.name, item_id: s.template_item_id || 'none' })), spare_count: d.spare_count })} data-testid="scba-edit-seats"><Pencil className="mr-1 h-3.5 w-3.5" /> Edit seats</Button>}
       </div>
       {edit ? (
         <div className="space-y-2 p-3" data-testid="scba-seats-editor">
-          {edit.seats.map((s, i) => <div key={s.id || i} className="flex items-center gap-2"><Input value={s.name} onChange={(e) => setEdit({ ...edit, seats: edit.seats.map((x, j) => j === i ? { ...x, name: e.target.value } : x) })} className="h-9" data-testid={`scba-seat-name-${i}`} /><Button size="icon" variant="ghost" className="h-8 w-8 text-red-500" onClick={() => setEdit({ ...edit, seats: edit.seats.filter((_, j) => j !== i) })} data-testid={`scba-seat-remove-${i}`}><Trash2 className="h-4 w-4" /></Button></div>)}
+          <div className="grid gap-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem]"><span>Seat</span><span className="hidden sm:block">Checklist item when no pack / cylinder is seated</span></div>
+          {edit.seats.map((s, i) => <div key={s.id || i} className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem]"><Input value={s.name} onChange={(e) => setEdit({ ...edit, seats: edit.seats.map((x, j) => j === i ? { ...x, name: e.target.value } : x) })} className="h-9" placeholder="Seat name" data-testid={`scba-seat-name-${i}`} />
+            <Select value={s.item_id || 'none'} onValueChange={(v) => setEdit({ ...edit, seats: edit.seats.map((x, j) => j === i ? { ...x, item_id: v } : x) })}>
+              <SelectTrigger className="h-9 min-w-0 text-sm [&>span]:truncate" data-testid={`scba-seat-item-${i}`}><SelectValue placeholder="Checklist item" /></SelectTrigger>
+              <SelectContent className="max-h-72"><SelectItem value="none">— none —</SelectItem>{(d.template_options || []).map(o => <SelectItem key={o.id} value={o.id} disabled={edit.seats.some((x, j) => j !== i && x.item_id === o.id)}>{o.name}</SelectItem>)}</SelectContent>
+            </Select><Button size="icon" variant="ghost" className="h-8 w-8 text-red-500" onClick={() => setEdit({ ...edit, seats: edit.seats.filter((_, j) => j !== i) })} data-testid={`scba-seat-remove-${i}`}><Trash2 className="h-4 w-4" /></Button></div>)}
           <div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="outline" onClick={() => setEdit({ ...edit, seats: [...edit.seats, { name: '' }] })} data-testid="scba-seat-add"><Plus className="mr-1 h-4 w-4" /> Add seat</Button>
             <label className="ml-auto flex items-center gap-2 text-sm">Spare cylinders carried <Input type="number" min={0} max={20} value={edit.spare_count} onChange={(e) => setEdit({ ...edit, spare_count: e.target.value })} className="h-9 w-16" data-testid="scba-spare-count" /></label></div>
-          <p className="text-[11px] text-muted-foreground">Removing a seat moves its pack and cylinder to this rig's spares. Delete any old "SCBA Pack 1–4" template items from the SCBA section once seats carry real serials.</p>
+          <p className="text-[11px] text-muted-foreground">Each seat inspects its linked checklist item (SCBA Pack 1 + cylinder → Driver, Pack 2 → Officer, …) until a real pack and cylinder from the inventory are seated — then those serials are inspected instead. Removing a seat moves its pack and cylinder to this rig's spares.</p>
           <div className="flex justify-end gap-2"><Button size="sm" variant="ghost" onClick={() => setEdit(null)}><X className="mr-1 h-4 w-4" /> Cancel</Button><Button size="sm" onClick={saveSeats} disabled={busy} data-testid="scba-seats-save"><Check className="mr-1 h-4 w-4" /> Save seats</Button></div>
         </div>
       ) : (
         <div className="divide-y">
           {d.seats.map(s => {
             const grp = seatItems(s);
-            const ready = !!(s.pack && s.cylinder && grp.length === 2);
+            const ready = grp.length > 0;
+            const usingTmpl = ready && !grp[0].pack_id && !grp[0].cylinder_id;
             const logged = loggedAll(grp);
             return (
             <div key={s.id} className={logged && open !== s.id ? 'bg-emerald-500/5' : ''} data-testid={`scba-seat-${s.id}`}>
               <div className="grid gap-2 px-3 py-2 sm:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center">
-                <div className="min-w-0"><div className="font-semibold">{s.name}</div><Logged grp={grp} testId={`scba-seat-logged-${s.id}`} /></div>
+                <div className="min-w-0"><div className="font-semibold">{s.name}</div>{usingTmpl && <div className="truncate text-[11px] text-muted-foreground" data-testid={`scba-seat-template-${s.id}`}>{grp[0].name}</div>}<Logged grp={grp} testId={`scba-seat-logged-${s.id}`} /></div>
                 <div className="flex min-w-0 items-center gap-2"><span className="w-14 shrink-0 text-xs text-muted-foreground">Pack</span><Picker value={s.pack?.id} options={d.packs_available} disabled={!d.can_assign || busy} placeholder="Pick a pack" testId={`scba-pack-${s.id}`} onPick={(id) => assign({ seat_id: s.id, pack_id: id })} onClear={() => assign({ seat_id: s.id, clear_pack: true })} /></div>
                 <div className="flex min-w-0 items-center gap-2"><span className="w-14 shrink-0 text-xs text-muted-foreground">Cylinder</span><Picker value={s.cylinder?.id} options={d.cylinders_available} disabled={!d.can_assign || busy} placeholder="Pick a cylinder" testId={`scba-cyl-${s.id}`} onPick={(id) => assign({ seat_id: s.id, cylinder_id: id })} onClear={() => assign({ seat_id: s.id, clear_cylinder: true })} />
                   {s.cylinder?.hydro_days != null && s.cylinder.hydro_days <= 90 && <span className="shrink-0 text-[10px] font-bold uppercase text-red-600">hydro {s.cylinder.hydro_days < 0 ? 'overdue' : `${s.cylinder.hydro_days}d`}</span>}</div>
-                {check && <InspectButton open={open === s.id} onToggle={() => toggle(s.id)} count={countOf(grp, results, rig)} logged={logged} disabled={!ready} hint={s.pack && s.cylinder ? 'Loading inspection rows…' : 'Pick a pack and a cylinder first'} testId={`scba-inspect-${s.id}`} />}
+                {check && <InspectButton open={open === s.id} onToggle={() => toggle(s.id)} count={countOf(grp, results, rig)} logged={logged} disabled={!ready} hint={s.pack && s.cylinder ? 'Loading inspection rows…' : 'Pick a pack and a cylinder, or link a checklist item in Edit seats'} testId={`scba-inspect-${s.id}`} />}
               </div>
               {check && open === s.id && ready && <GroupBody items={grp} check={check} rig={rig} api={api} name={s.name} testKey={s.id} />}
             </div>);

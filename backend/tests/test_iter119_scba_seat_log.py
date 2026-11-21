@@ -75,3 +75,30 @@ def test_scba_all_pass_setting(ctx):
     assert requests.get(f"{API}/api/truck-checks/rig", params=ctx["q"], headers=a).json()["config"]["scba_all_pass"] is True
     r = requests.put(f"{API}/api/truck-checks/config", json={"scba_all_pass": False}, headers=a)
     assert r.status_code == 200 and r.json()["scba_all_pass"] is False
+
+
+def test_seat_template_link(ctx):
+    a, q = ctx["a"], ctx["q"]
+    d = requests.get(f"{API}/api/truck-checks/rig-scba", params=q, headers=a).json()
+    assert "template_options" in d and all("template_item_id" in s for s in d["seats"])
+    opts = d["template_options"]
+    if not opts:
+        pytest.skip("rig has no template SCBA rows")
+    seats = [{"id": s["id"], "name": s["name"], "item_id": s.get("item_id")} for s in d["seats"]]
+    try:
+        # link the first template row to the LAST seat explicitly, first seat → none
+        new = [dict(s) for s in seats]
+        new[0]["item_id"] = "none"
+        new[-1]["item_id"] = opts[0]["id"]
+        r = requests.put(f"{API}/api/truck-checks/rig-scba", json={**q, "seats": new}, headers=a)
+        assert r.status_code == 200, r.text
+        d2 = requests.get(f"{API}/api/truck-checks/rig-scba", params=q, headers=a).json()
+        assert d2["seats"][0]["template_item_id"] is None
+        assert d2["seats"][-1]["template_item_id"] == opts[0]["id"]
+        # same row on two seats is rejected
+        dup = [dict(s) for s in seats]
+        dup[0]["item_id"] = opts[0]["id"]
+        dup[-1]["item_id"] = opts[0]["id"]
+        assert requests.put(f"{API}/api/truck-checks/rig-scba", json={**q, "seats": dup}, headers=a).status_code == 400
+    finally:
+        requests.put(f"{API}/api/truck-checks/rig-scba", json={**q, "seats": seats}, headers=a)

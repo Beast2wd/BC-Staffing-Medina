@@ -1,5 +1,6 @@
 """Apparatus Checks: per-rig compartments + inventory, shift/weekly/monthly/as-needed checks, failures → Officer Log open items."""
 import io
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
@@ -2053,9 +2054,23 @@ async def rig_scba(station_id: str, apparatus_name: str, user: dict = Depends(ge
         c["hydro_days"] = _hydro_days(c, today)
     on_rig = lambda x: x.get("station_id") == station_id and x.get("apparatus_name") == apparatus_name  # noqa: E731
     seats = [{**s, "pack": next((p for p in packs if on_rig(p) and p.get("seat") == s["name"]), None), "cylinder": next((c for c in cyls if on_rig(c) and c.get("seat") == s["name"]), None)} for s in d["seats"]]
+    # template checklist rows (e.g. "SCBA Pack 1 + cylinder") that a seat can carry when no inventory pack/cylinder is seated
+    tmpl_items = [i async for i in db.truck_items.find({**rig_q(scope, station_id, apparatus_name), "kind": "scba", "pack_id": None, "cylinder_id": None}, {"_id": 0, "id": 1, "name": 1, "compartment_id": 1, "order": 1}).sort("order", 1)]
+    comp_order = {c["id"]: c.get("order", 0) async for c in db.truck_compartments.find(rig_q(scope, station_id, apparatus_name), {"_id": 0, "id": 1, "order": 1})}
+    tmpl_items.sort(key=lambda i: (comp_order.get(i["compartment_id"], 0), i.get("order", 0)))
+    tmpl_ids = {i["id"] for i in tmpl_items}
+    taken = {s.get("item_id") for s in seats if s.get("item_id") and s.get("item_id") in tmpl_ids}
+    auto = [i["id"] for i in tmpl_items if i["id"] not in taken and re.search(r"pack\s*\d", i["name"], re.I)]
+    for s in seats:   # explicit link, 'none' = no template, else default Pack 1 → seat 1, Pack 2 → seat 2 …
+        if s.get("item_id") == "none":
+            s["template_item_id"] = None
+        elif s.get("item_id") in tmpl_ids:
+            s["template_item_id"] = s["item_id"]
+        else:
+            s["template_item_id"] = auto.pop(0) if auto else None
     spares = [c for c in cyls if on_rig(c) and not c.get("seat")]
     lbl = lambda x: {"id": x["id"], "serial": x["serial"], "asset_number": x.get("asset_number"), "where": (f"Sta {x.get('station_id', '')[-2:]} · {x['apparatus_name']}" + (f" · {x['seat']}" if x.get("seat") else " · spare")) if x.get("apparatus_name") else "unassigned", "duration_min": x.get("duration_min"), "hydro_days": x.get("hydro_days")}  # noqa: E731
-    return {"seats": seats, "spares": spares, "spare_count": d.get("spare_count", 2), "packs_available": sorted([lbl(p) for p in packs], key=lambda p: (p["where"] != "unassigned", p["serial"])),
+    return {"seats": seats, "spares": spares, "spare_count": d.get("spare_count", 2), "template_options": [{"id": i["id"], "name": i["name"]} for i in tmpl_items], "packs_available": sorted([lbl(p) for p in packs], key=lambda p: (p["where"] != "unassigned", p["serial"])),
             "cylinders_available": sorted([lbl(c) for c in cyls], key=lambda c: (c["where"] != "unassigned", c["serial"])), "is_admin": is_admin(user), "can_assign": await can_check(user, station_id, apparatus_name, today)}
 
 
@@ -2066,9 +2081,14 @@ async def rig_scba_config(body: SeatsIn, user: dict = Depends(get_current_user))
     d = await _seats_doc(scope, tid, body.station_id, body.apparatus_name)
     upd = {}
     if body.seats is not None:
-        seats = [{"id": s.get("id") or str(uuid.uuid4()), "name": (s.get("name") or "").strip()} for s in body.seats if (s.get("name") or "").strip()]
+        seats = [{"id": s.get("id") or str(uuid.uuid4()), "name": (s.get("name") or "").strip(), "item_id": (s.get("item_id") or None)} for s in body.seats if (s.get("name") or "").strip()]
         if len({s["name"].lower() for s in seats}) != len(seats):
             raise HTTPException(status_code=400, detail="Seat names must be unique")
+        linked = [s["item_id"] for s in seats if s["item_id"] and s["item_id"] != "none"]
+        if len(set(linked)) != len(linked):
+            raise HTTPException(status_code=400, detail="A checklist item can only be linked to one seat")
+        if linked and await db.truck_items.count_documents({**rig_q(scope, body.station_id, body.apparatus_name), "id": {"$in": linked}}) != len(linked):
+            raise HTTPException(status_code=400, detail="Linked checklist item is not on this rig")
         old = {s["id"]: s["name"] for s in d["seats"]}
         for s in seats:   # renamed seat keeps its pack / cylinder
             if s["id"] in old and old[s["id"]] != s["name"]:
