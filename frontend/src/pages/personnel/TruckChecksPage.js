@@ -95,16 +95,16 @@ export default function TruckChecksPage() {
         <ShiftTabs data={data} selectedDate={selectedDate} onPickDate={setSelectedDate} />
         {data && <div className="flex flex-wrap items-center gap-2" data-testid="station-picker">
           <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Station</Label>
-          <Select value={stationFilter || data.my_station_id || '__all__'} onValueChange={(v) => { setStationFilter(v); localStorage.setItem('tc_station', v); }}>
+          <Select value={(() => { const sid = stationFilter || data.my_station_id || '__all__'; return sid === '__all__' || data.stations.some(s => s.id === sid) ? sid : '__all__'; })()} onValueChange={(v) => { setStationFilter(v); localStorage.setItem('tc_station', v); }}>
             <SelectTrigger className="h-9 w-56" data-testid="station-select"><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem value="__all__">All stations</SelectItem>{data.stations.map(st => <SelectItem key={st.id} value={st.id}>Station {st.station_number}{st.id === data.my_station_id ? ' · mine' : ''}</SelectItem>)}</SelectContent>
           </Select>
-          <span className="text-xs text-muted-foreground">{(() => { const sid = stationFilter || data.my_station_id || '__all__'; const st = data.stations.find(s => s.id === sid); return st ? `${st.rigs.length} unit${st.rigs.length === 1 ? '' : 's'}` : `${data.stations.reduce((a, s) => a + s.rigs.length, 0)} units`; })()}</span>
+          <span className="text-xs text-muted-foreground">{(() => { const sid = stationFilter || data.my_station_id || '__all__'; const st = data.stations.find(s => s.id === sid); if (sid !== '__all__' && !st) return `${data.stations.reduce((a, s) => a + s.rigs.length, 0)} units`; return st ? `${st.rigs.length} unit${st.rigs.length === 1 ? '' : 's'}` : `${data.stations.reduce((a, s) => a + s.rigs.length, 0)} units`; })()}</span>
         </div>}
         <ShiftSummary data={data} />
         <RecurringStrip api={api} data={data} reload={load} />
         {!data && <div className="flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin" /></div>}
-        {data?.stations.filter(st => { const sid = stationFilter || data.my_station_id || '__all__'; return sid === '__all__' || st.id === sid; }).map(st => (
+        {data?.stations.filter(st => { const sid = stationFilter || data.my_station_id || '__all__'; return sid === '__all__' || !data.stations.some(s => s.id === sid) || st.id === sid; }).map(st => (
           <section key={st.id} data-testid={`truck-checks-station-${st.station_number}`}>
             <div className="mb-2 flex items-center gap-3">
               <h2 className="font-heading text-lg font-bold uppercase tracking-wider">Station {st.station_number}</h2>

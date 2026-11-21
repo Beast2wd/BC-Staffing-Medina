@@ -1,0 +1,34 @@
+{
+  "summary": "Frontend-only test of the station-first Apparatus Checks page, the SCBA pack inventory in Settings, and the Ladder 10 SCBA seat panel (pack/cylinder pickers, spares, edit seats). All requested flows PASS. Everything was put back as it was: ZZPK1 deleted, the 4 default seats with original ids, spare_count 2, 342552 a spare (1 of 2), station = All stations. No check was submitted.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "RigScbaPanel seat row", "issue": "When a long label is chosen (e.g. '342552 — Sta 10 · Ladder 10 · Driver SCBA') the Cylinder SelectTrigger plus the HYDRO badge spill past the panel's right edge (trigger right=1535px vs panel right=1392px at 1920 width). The trigger text does not truncate and the grid cells have no min-w-0.", "selector": "[data-testid^='scba-cyl-']", "priority": "MEDIUM"},
+      {"component": "RigScbaPanel Picker", "issue": "Placeholders never show. Picker passes value={value || '__none__'}, so empty pickers and the spare-add picker show '— none —' instead of 'Pick a pack' / 'Pick a cylinder' / 'Add a spare cylinder…'. The spare-add control looks like an empty value, not a call to action.", "selector": "[data-testid='scba-spare-add'], [data-testid^='scba-pack-']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/personnel/truck-checks with Station 10 filter", "issues": ["The summary chips (13 due, 1 expiring) and the Weekly strip (0/6 rigs) still count all stations while the picker says 'Station 10 · 2 units'"]},
+      {"screen": "Rig page SCBA section", "issues": ["The seat-generated items ('Driver SCBA — pack SN…', '— cylinder SN…') sit alongside the old template items 'SCBA Pack 1–4 + cylinder', so the same equipment is listed twice. The cylinder item appears near the top and the pack item near the bottom instead of together.", "The cylinder item showed '/ cyl #342552' with no '· 45 min'. The cylinder record seems to have no duration_min, so this is a data issue, not code."]},
+      {"screen": "Pack inventory dialog", "issues": ["Flow-test date fields use the browser's native date input instead of the shadcn Calendar"]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "RigScbaPanel: add min-w-0 to the grid cells and truncate to the SelectTrigger/SelectValue so long pack/cylinder labels stay inside the panel; or show a shorter label in the trigger (serial only)",
+    "RigScbaPanel Picker: pass undefined when there is no value so the placeholder renders, and keep '— none —' only as a menu option",
+    "Optional: when a station is selected, make ShiftSummary and RecurringStrip count only that station",
+    "Optional: auto-hide or auto-remove the template 'SCBA Pack 1–4 + cylinder' items once seats hold real serials"
+  ],
+  "critical_code_review_comments": [
+    "TruckChecksPage: tc_station in localStorage is not scoped per user and not checked against data.stations. A stale or deleted station id shows no sections and the picker shows a blank value.",
+    "PackInventory: RigSelect is defined inside render, so it remounts on every render (fine now, but avoid this pattern)",
+    "PackInventory: the asset and flow inputs use defaultValue + onBlur, so edits are lost if the dialog is closed without blurring (Escape)"
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "100% of requested flows (2 minor UI defects)"},
+  "seed_data_creation": "Created pack ZZPK1 (id 0a160e7b-b653-4259-b89e-1d6c944a68ba) and deleted it at the end. Seats renamed/added and then restored. Cylinder 342552 moved between seat, unassigned and spare, then restored as a spare.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Ladder 10 seat ids: Driver 18933f0d-896a-4169-aca4-87b779415472, Officer cc0ff0d4-9683-4625-8b5c-e319d7e2b98f, BS Driver 5cdf00c4-f55b-4097-a657-1515680c0ba5, BS Officer 79304d54-f62a-49f1-af41-3c742748a423. Cylinder 342552 id a4b0e9f9-5b0a-4037-8201-0c6875793a5e. Seat ids are kept through the edit-seats save. In compartments, the pack item gets 11-step Inspect and the cylinder item 6-step."
+}

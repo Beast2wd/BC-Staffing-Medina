@@ -9,9 +9,9 @@ const NONE = '__none__';
 const label = (x) => `${x.serial}${x.asset_number ? ` · #${x.asset_number}` : ''}${x.duration_min ? ` · ${x.duration_min} min` : ''} — ${x.where}`;
 
 const Picker = ({ value, options, onPick, onClear, placeholder, testId, disabled }) => (
-  <div className="flex items-center gap-1">
-    <Select value={value || NONE} onValueChange={(v) => v === NONE ? onClear() : onPick(v)} disabled={disabled}>
-      <SelectTrigger className="h-9 flex-1 text-sm" data-testid={testId}><SelectValue placeholder={placeholder} /></SelectTrigger>
+  <div className="flex min-w-0 flex-1 items-center gap-1">
+    <Select value={value || ''} onValueChange={(v) => v === NONE ? onClear() : onPick(v)} disabled={disabled}>
+      <SelectTrigger className="h-9 min-w-0 flex-1 text-sm [&>span]:truncate" data-testid={testId}><SelectValue placeholder={placeholder} /></SelectTrigger>
       <SelectContent className="max-h-72"><SelectItem value={NONE}>— none —</SelectItem>{options.map(o => <SelectItem key={o.id} value={o.id}>{label(o)}</SelectItem>)}</SelectContent>
     </Select>
   </div>
@@ -48,11 +48,11 @@ export const RigScbaPanel = ({ api, rig, onChanged }) => {
       ) : (
         <div className="divide-y">
           {d.seats.map(s => (
-            <div key={s.id} className="grid gap-2 px-3 py-2 sm:grid-cols-[11rem_1fr_1fr] sm:items-center" data-testid={`scba-seat-${s.id}`}>
+            <div key={s.id} className="grid gap-2 px-3 py-2 sm:grid-cols-[11rem_minmax(0,1fr)_minmax(0,1fr)] sm:items-center" data-testid={`scba-seat-${s.id}`}>
               <div className="font-semibold">{s.name}</div>
-              <div className="flex items-center gap-2"><span className="w-14 text-xs text-muted-foreground">Pack</span><Picker value={s.pack?.id} options={d.packs_available} disabled={!d.can_assign || busy} placeholder="Pick a pack" testId={`scba-pack-${s.id}`} onPick={(id) => assign({ seat_id: s.id, pack_id: id })} onClear={() => assign({ seat_id: s.id, clear_pack: true })} /></div>
-              <div className="flex items-center gap-2"><span className="w-14 text-xs text-muted-foreground">Cylinder</span><Picker value={s.cylinder?.id} options={d.cylinders_available} disabled={!d.can_assign || busy} placeholder="Pick a cylinder" testId={`scba-cyl-${s.id}`} onPick={(id) => assign({ seat_id: s.id, cylinder_id: id })} onClear={() => assign({ seat_id: s.id, clear_cylinder: true })} />
-                {s.cylinder?.hydro_days != null && s.cylinder.hydro_days <= 90 && <span className="text-[10px] font-bold uppercase text-red-600">hydro {s.cylinder.hydro_days < 0 ? 'overdue' : `${s.cylinder.hydro_days}d`}</span>}</div>
+              <div className="flex min-w-0 items-center gap-2"><span className="w-14 shrink-0 text-xs text-muted-foreground">Pack</span><Picker value={s.pack?.id} options={d.packs_available} disabled={!d.can_assign || busy} placeholder="Pick a pack" testId={`scba-pack-${s.id}`} onPick={(id) => assign({ seat_id: s.id, pack_id: id })} onClear={() => assign({ seat_id: s.id, clear_pack: true })} /></div>
+              <div className="flex min-w-0 items-center gap-2"><span className="w-14 shrink-0 text-xs text-muted-foreground">Cylinder</span><Picker value={s.cylinder?.id} options={d.cylinders_available} disabled={!d.can_assign || busy} placeholder="Pick a cylinder" testId={`scba-cyl-${s.id}`} onPick={(id) => assign({ seat_id: s.id, cylinder_id: id })} onClear={() => assign({ seat_id: s.id, clear_cylinder: true })} />
+                {s.cylinder?.hydro_days != null && s.cylinder.hydro_days <= 90 && <span className="shrink-0 text-[10px] font-bold uppercase text-red-600">hydro {s.cylinder.hydro_days < 0 ? 'overdue' : `${s.cylinder.hydro_days}d`}</span>}</div>
             </div>
           ))}
           <div className="px-3 py-2" data-testid="scba-spares">

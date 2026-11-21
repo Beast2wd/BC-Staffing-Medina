@@ -1769,12 +1769,16 @@ async def _sync_items(scope: dict, tid, cyls: List[dict]) -> None:
         name = (f"{cyl['seat']} — cylinder SN {cyl['serial']}" if cyl.get("seat") else f"SCBA cylinder SN {cyl['serial']}") + (f" · {cyl['duration_min']} min" if cyl.get("duration_min") else "")
         if existing:
             if existing["name"] != name or existing.get("asset_number") != cyl.get("asset_number") or existing["compartment_id"] != comp["id"]:
-                await db.truck_items.update_one({"id": existing["id"]}, {"$set": {"name": name, "asset_number": cyl.get("asset_number"), "cylinder_asset": cyl["serial"], "compartment_id": comp["id"]}})
+                order = (await _seat_order(scope, cyl, 1)) if cyl.get("seat") else await db.truck_items.count_documents({**scope, "compartment_id": comp["id"]})
+                await db.truck_items.update_one({"id": existing["id"]}, {"$set": {"name": name, "asset_number": cyl.get("asset_number"), "cylinder_asset": cyl["serial"], "compartment_id": comp["id"], "order": order}})
+                await _reorder_seat_items(scope, comp["id"])
         else:
             await db.truck_items.insert_one({"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": cyl["station_id"], "apparatus_name": cyl["apparatus_name"], "compartment_id": comp["id"], "name": name, "kind": "scba",
                                              "hint": "From the SCBA inventory — inspect this cylinder step by step", "asset_number": cyl.get("asset_number"), "cylinder_asset": cyl["serial"], "quantity": None, "min_quantity": None,
                                              "unit": None, "expires_on": None, "psi_min": None, "inspection_template_id": "none", "cylinder_template_id": None, "cylinder_id": cyl["id"],
-                                             "order": await db.truck_items.count_documents({**scope, "compartment_id": comp["id"]})})
+                                             "order": (await _seat_order(scope, cyl, 1)) if cyl.get("seat") else await db.truck_items.count_documents({**scope, "compartment_id": comp["id"]})})
+        if cyl.get("seat"):
+            await _reorder_seat_items(scope, comp["id"])
 
 
 async def _spare_compartment(scope: dict, tid, station_id: str, apparatus_name: str) -> dict:
@@ -1991,7 +1995,22 @@ async def _sync_pack_items(scope: dict, tid, packs: List[dict]) -> None:
             await db.truck_items.insert_one({"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": p["station_id"], "apparatus_name": p["apparatus_name"], "compartment_id": comp["id"], "name": name,
                                              "hint": "From the SCBA pack inventory — inspect this pack step by step", "kind": "scba", "asset_number": p.get("asset_number"), "quantity": None, "min_quantity": None,
                                              "unit": None, "expires_on": None, "psi_min": None, "inspection_template_id": None, "cylinder_template_id": "none", "pack_id": p["id"],
-                                             "order": await db.truck_items.count_documents({**scope, "compartment_id": comp["id"]})})
+                                             "order": await _seat_order(scope, p, 0)})
+        await _reorder_seat_items(scope, comp["id"])
+
+
+async def _seat_order(scope, unit: dict, sub: int) -> int:
+    d = await db.truck_rig_scba.find_one(rig_q(scope, unit["station_id"], unit["apparatus_name"]), {"_id": 0, "seats": 1})
+    idx = next((i for i, s in enumerate((d or {}).get("seats", [])) if s["name"] == unit.get("seat")), 99)
+    return -1000 + idx * 2 + sub   # seat gear sits at the top of the SCBA section: pack, then its cylinder
+
+
+async def _reorder_seat_items(scope, comp_id: str) -> None:
+    items = await db.truck_items.find({**scope, "compartment_id": comp_id}, {"_id": 0, "id": 1, "order": 1, "pack_id": 1, "cylinder_id": 1, "name": 1}).to_list(500)
+    items.sort(key=lambda i: (i.get("order", 0), i["name"]))
+    for n, it in enumerate(items):
+        if it.get("order") != n:
+            await db.truck_items.update_one({"id": it["id"]}, {"$set": {"order": n}})
 
 
 async def _seats_doc(scope, tid, station_id, apparatus_name) -> dict:
