@@ -300,7 +300,7 @@ async def overview(date: Optional[str] = None, user: dict = Depends(get_current_
     from shift_schedule import cached_settings, schedule_of, shifts_in
     tour = get_tour_info(date, tid)
     return {"date": date, "shift": get_shift_for_date(date, tid), "shifts": shifts_in(schedule_of(cached_settings(tid))), "tour_day": tour["day"], "tour_length": tour["length"],
-            "config": cfg, "is_admin": is_admin(user), "can_seed": await feature_on(user, "truck_checks_templates"), "stations": out,
+            "config": cfg, "is_admin": is_admin(user), "can_seed": await feature_on(user, "truck_checks_templates"), "stations": out, "my_station_id": user.get("station_id"),
             "recurring": sorted(recurring.values(), key=lambda r: (r["cadence"] != "weekly", r["name"]))}
 
 
@@ -1765,8 +1765,8 @@ async def _sync_items(scope: dict, tid, cyls: List[dict]) -> None:
         if existing and (existing["station_id"] != cyl["station_id"] or existing["apparatus_name"] != cyl["apparatus_name"]):
             await db.truck_items.delete_one({"id": existing["id"]})
             existing = None
-        comp = await _spare_compartment(scope, tid, cyl["station_id"], cyl["apparatus_name"])
-        name = f"SCBA cylinder SN {cyl['serial']}" + (f" · {cyl['duration_min']} min" if cyl.get("duration_min") else "")
+        comp = await (_scba_compartment if cyl.get("seat") else _spare_compartment)(scope, tid, cyl["station_id"], cyl["apparatus_name"])
+        name = (f"{cyl['seat']} — cylinder SN {cyl['serial']}" if cyl.get("seat") else f"SCBA cylinder SN {cyl['serial']}") + (f" · {cyl['duration_min']} min" if cyl.get("duration_min") else "")
         if existing:
             if existing["name"] != name or existing.get("asset_number") != cyl.get("asset_number") or existing["compartment_id"] != comp["id"]:
                 await db.truck_items.update_one({"id": existing["id"]}, {"$set": {"name": name, "asset_number": cyl.get("asset_number"), "cylinder_asset": cyl["serial"], "compartment_id": comp["id"]}})
@@ -1838,3 +1838,269 @@ async def _sync_rig_cylinders(scope: dict, tid, station_id: str, apparatus_name:
         if it["cylinder_id"] not in ids:
             await db.truck_items.delete_one({"id": it["id"]})
     await _prune_managed(scope)
+
+
+# ---------- SCBA packs inventory + seat positions (Driver / Officer / Backseat …) with pack + cylinder pickers, spares at the bottom ----------
+
+DEFAULT_SEATS = {"medic": ["Driver SCBA", "Officer SCBA"], "ambulance": ["Driver SCBA", "Officer SCBA"], "battalion": ["Chief SCBA"], "utility": ["Driver SCBA"],
+                 "_": ["Driver SCBA", "Officer SCBA", "Backseat Driver Side SCBA", "Backseat Officer Side SCBA"]}
+PACK_STATUSES = ("in_service", "out_of_service")
+
+
+class PackIn(BaseModel):
+    serial: str
+    asset_number: Optional[str] = None
+    status: str = "in_service"
+    flow_test_due: Optional[str] = None
+    station_id: Optional[str] = None
+    apparatus_name: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class PackPatch(BaseModel):
+    asset_number: Optional[str] = None
+    status: Optional[str] = None
+    flow_test_due: Optional[str] = None
+    clear_flow: bool = False
+    station_id: Optional[str] = None
+    apparatus_name: Optional[str] = None
+    unassign: bool = False
+    notes: Optional[str] = None
+
+
+class SeatsIn(BaseModel):
+    station_id: str
+    apparatus_name: str
+    seats: Optional[List[dict]] = None     # [{id?, name}]
+    spare_count: Optional[int] = None
+
+
+class AssignIn(BaseModel):
+    station_id: str
+    apparatus_name: str
+    seat_id: Optional[str] = None
+    pack_id: Optional[str] = None          # "" / None with clear_pack → empty the seat's pack
+    cylinder_id: Optional[str] = None
+    clear_pack: bool = False
+    clear_cylinder: bool = False
+    spare_cylinder_ids: Optional[List[str]] = None
+
+
+def _pack_doc(tid, body: PackIn, user) -> dict:
+    if body.status not in PACK_STATUSES:
+        raise HTTPException(status_code=400, detail="status must be in_service or out_of_service")
+    if not body.serial.strip():
+        raise HTTPException(status_code=400, detail="Serial is required")
+    return {"id": str(uuid.uuid4()), "tenant_id": tid, "equip_type": "pack", "serial": body.serial.strip(), "asset_number": (body.asset_number or "").strip() or None, "status": body.status,
+            "flow_test_due": _hydro_date(body.flow_test_due), "station_id": body.station_id or None, "apparatus_name": (body.apparatus_name or "").strip() or None, "seat": None,
+            "notes": (body.notes or "").strip() or None, "created_at": now_iso(), "created_by": who(user)}
+
+
+@router.get("/packs")
+async def list_packs(user: dict = Depends(get_current_user)):
+    scope, tid = add_tenant_to_query({}, user), get_tenant_id(user)
+    today = await _local_date(tid)
+    packs = await db.scba_packs.find(scope, {"_id": 0}).to_list(5000)
+    for p in packs:
+        p["flow_days"] = _hydro_days({"hydro_due": p.get("flow_test_due")}, today)
+        p["flow_flag"] = p["flow_days"] is not None and p["flow_days"] <= HYDRO_WARN_DAYS
+    packs.sort(key=lambda p: (p["status"] != "in_service", p["serial"]))
+    return {"packs": packs, "rigs": await _rig_list(scope), "is_admin": is_admin(user), "today": today, "flow_warn_days": HYDRO_WARN_DAYS}
+
+
+@router.post("/packs")
+async def add_pack(body: PackIn, user: dict = Depends(get_current_user)):
+    _admin(user)
+    scope, tid = add_tenant_to_query({}, user), get_tenant_id(user)
+    if await db.scba_packs.find_one({**scope, "serial": body.serial.strip()}):
+        raise HTTPException(status_code=400, detail=f"Pack serial {body.serial.strip()} is already in the inventory")
+    doc = _pack_doc(tid, body, user)
+    await db.scba_packs.insert_one(dict(doc))
+    await _sync_pack_items(scope, tid, [doc])
+    return doc
+
+
+@router.put("/packs/{pack_id}")
+async def update_pack(pack_id: str, body: PackPatch, user: dict = Depends(get_current_user)):
+    _admin(user)
+    scope, tid = add_tenant_to_query({}, user), get_tenant_id(user)
+    p = await db.scba_packs.find_one({**scope, "id": pack_id}, {"_id": 0})
+    if not p:
+        raise HTTPException(status_code=404, detail="Pack not found")
+    upd = {}
+    if body.asset_number is not None:
+        upd["asset_number"] = body.asset_number.strip() or None
+    if body.status is not None:
+        if body.status not in PACK_STATUSES:
+            raise HTTPException(status_code=400, detail="status must be in_service or out_of_service")
+        upd["status"] = body.status
+    if body.clear_flow:
+        upd["flow_test_due"] = None
+    elif body.flow_test_due is not None:
+        upd["flow_test_due"] = _hydro_date(body.flow_test_due)
+    if body.notes is not None:
+        upd["notes"] = body.notes.strip() or None
+    if body.unassign:
+        upd.update({"station_id": None, "apparatus_name": None, "seat": None})
+    elif body.station_id is not None or body.apparatus_name is not None:
+        upd.update({"station_id": body.station_id or p.get("station_id"), "apparatus_name": (body.apparatus_name or "").strip() or None})
+        if upd["apparatus_name"] != p.get("apparatus_name"):
+            upd["seat"] = None
+    await db.scba_packs.update_one({"id": pack_id}, {"$set": upd})
+    new = {**p, **upd}
+    await _sync_pack_items(scope, tid, [new])
+    return new
+
+
+@router.delete("/packs/{pack_id}")
+async def delete_pack(pack_id: str, user: dict = Depends(get_current_user)):
+    _admin(user)
+    scope = add_tenant_to_query({}, user)
+    r = await db.scba_packs.delete_one({**scope, "id": pack_id})
+    if not r.deleted_count:
+        raise HTTPException(status_code=404, detail="Pack not found")
+    await db.truck_items.delete_many({**scope, "pack_id": pack_id})
+    return {"deleted": pack_id}
+
+
+async def _scba_compartment(scope: dict, tid, station_id: str, apparatus_name: str) -> dict:
+    rq = rig_q(scope, station_id, apparatus_name)
+    comp = await db.truck_compartments.find_one({**rq, "name": {"$regex": "^scba$", "$options": "i"}}, {"_id": 0})
+    if comp:
+        return comp
+    comps = await db.truck_compartments.find(rq, {"_id": 0, "id": 1}).to_list(200)
+    comp = {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": station_id, "apparatus_name": apparatus_name, "name": "SCBA", "cadence": "shift", "order": len(comps)}
+    await db.truck_compartments.insert_one(dict(comp))
+    return comp
+
+
+async def _sync_pack_items(scope: dict, tid, packs: List[dict]) -> None:
+    """A seated, in-service pack becomes a checklist item in the rig's SCBA section (pack inspection steps)."""
+    for p in packs:
+        existing = await db.truck_items.find_one({**scope, "pack_id": p["id"]}, {"_id": 0})
+        want = p.get("status") == "in_service" and p.get("station_id") and p.get("apparatus_name") and p.get("seat")
+        if not want:
+            if existing:
+                await db.truck_items.delete_one({"id": existing["id"]})
+            continue
+        comp = await _scba_compartment(scope, tid, p["station_id"], p["apparatus_name"])
+        name = f"{p['seat']} — pack SN {p['serial']}"
+        if existing:
+            await db.truck_items.update_one({"id": existing["id"]}, {"$set": {"name": name, "asset_number": p.get("asset_number"), "compartment_id": comp["id"], "station_id": p["station_id"], "apparatus_name": p["apparatus_name"]}})
+        else:
+            await db.truck_items.insert_one({"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": p["station_id"], "apparatus_name": p["apparatus_name"], "compartment_id": comp["id"], "name": name,
+                                             "hint": "From the SCBA pack inventory — inspect this pack step by step", "kind": "scba", "asset_number": p.get("asset_number"), "quantity": None, "min_quantity": None,
+                                             "unit": None, "expires_on": None, "psi_min": None, "inspection_template_id": None, "cylinder_template_id": "none", "pack_id": p["id"],
+                                             "order": await db.truck_items.count_documents({**scope, "compartment_id": comp["id"]})})
+
+
+async def _seats_doc(scope, tid, station_id, apparatus_name) -> dict:
+    d = await db.truck_rig_scba.find_one(rig_q(scope, station_id, apparatus_name), {"_id": 0})
+    if d:
+        return d
+    names = DEFAULT_SEATS.get(rig_type(apparatus_name), DEFAULT_SEATS["_"])
+    d = {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": station_id, "apparatus_name": apparatus_name, "seats": [{"id": str(uuid.uuid4()), "name": n} for n in names], "spare_count": 2}
+    await db.truck_rig_scba.insert_one(dict(d))
+    return d
+
+
+@router.get("/rig-scba")
+async def rig_scba(station_id: str, apparatus_name: str, user: dict = Depends(get_current_user)):
+    """Seats with their pack + cylinder, spares on the rig, and what is available in inventory to swap in."""
+    scope, tid = add_tenant_to_query({}, user), get_tenant_id(user)
+    d = await _seats_doc(scope, tid, station_id, apparatus_name)
+    today = await _local_date(tid)
+    packs = await db.scba_packs.find({**scope, "status": "in_service"}, {"_id": 0}).to_list(5000)
+    cyls = await db.scba_cylinders.find({**scope, "status": "in_service"}, {"_id": 0}).to_list(5000)
+    for c in cyls:
+        c["hydro_days"] = _hydro_days(c, today)
+    on_rig = lambda x: x.get("station_id") == station_id and x.get("apparatus_name") == apparatus_name  # noqa: E731
+    seats = [{**s, "pack": next((p for p in packs if on_rig(p) and p.get("seat") == s["name"]), None), "cylinder": next((c for c in cyls if on_rig(c) and c.get("seat") == s["name"]), None)} for s in d["seats"]]
+    spares = [c for c in cyls if on_rig(c) and not c.get("seat")]
+    lbl = lambda x: {"id": x["id"], "serial": x["serial"], "asset_number": x.get("asset_number"), "where": (f"Sta {x.get('station_id', '')[-2:]} · {x['apparatus_name']}" + (f" · {x['seat']}" if x.get("seat") else " · spare")) if x.get("apparatus_name") else "unassigned", "duration_min": x.get("duration_min"), "hydro_days": x.get("hydro_days")}  # noqa: E731
+    return {"seats": seats, "spares": spares, "spare_count": d.get("spare_count", 2), "packs_available": sorted([lbl(p) for p in packs], key=lambda p: (p["where"] != "unassigned", p["serial"])),
+            "cylinders_available": sorted([lbl(c) for c in cyls], key=lambda c: (c["where"] != "unassigned", c["serial"])), "is_admin": is_admin(user), "can_assign": await can_check(user, station_id, apparatus_name, today)}
+
+
+@router.put("/rig-scba")
+async def rig_scba_config(body: SeatsIn, user: dict = Depends(get_current_user)):
+    _admin(user)
+    scope, tid = add_tenant_to_query({}, user), get_tenant_id(user)
+    d = await _seats_doc(scope, tid, body.station_id, body.apparatus_name)
+    upd = {}
+    if body.seats is not None:
+        seats = [{"id": s.get("id") or str(uuid.uuid4()), "name": (s.get("name") or "").strip()} for s in body.seats if (s.get("name") or "").strip()]
+        if len({s["name"].lower() for s in seats}) != len(seats):
+            raise HTTPException(status_code=400, detail="Seat names must be unique")
+        old = {s["id"]: s["name"] for s in d["seats"]}
+        for s in seats:   # renamed seat keeps its pack / cylinder
+            if s["id"] in old and old[s["id"]] != s["name"]:
+                for coll in (db.scba_packs, db.scba_cylinders):
+                    await coll.update_many({**rig_q(scope, body.station_id, body.apparatus_name), "seat": old[s["id"]]}, {"$set": {"seat": s["name"]}})
+        gone = [old[i] for i in old if i not in {s["id"] for s in seats}]
+        if gone:   # removed seat → its gear becomes spare on the rig
+            for coll in (db.scba_packs, db.scba_cylinders):
+                await coll.update_many({**rig_q(scope, body.station_id, body.apparatus_name), "seat": {"$in": gone}}, {"$set": {"seat": None}})
+        upd["seats"] = seats
+    if body.spare_count is not None:
+        upd["spare_count"] = max(0, min(20, int(body.spare_count)))
+    await db.truck_rig_scba.update_one({"id": d["id"]}, {"$set": upd})
+    await _sync_pack_items(scope, tid, await db.scba_packs.find({**scope, "station_id": body.station_id}, {"_id": 0}).to_list(500))
+    await _sync_items(scope, tid, await db.scba_cylinders.find({**scope, "station_id": body.station_id}, {"_id": 0}).to_list(500))
+    return {**d, **upd}
+
+
+@router.post("/rig-scba/assign")
+async def rig_scba_assign(body: AssignIn, user: dict = Depends(get_current_user)):
+    """Crew swap: put a pack / cylinder on a seat (or set the rig's spares). Inventory follows; whatever is on the seat stays until swapped again."""
+    scope, tid = add_tenant_to_query({}, user), get_tenant_id(user)
+    if not await can_check(user, body.station_id, body.apparatus_name, await _local_date(tid)):
+        raise HTTPException(status_code=403, detail="You're not allowed to change SCBA assignments on this rig")
+    d = await _seats_doc(scope, tid, body.station_id, body.apparatus_name)
+    rq = rig_q(scope, body.station_id, body.apparatus_name)
+    touched_p, touched_c = [], []
+
+    async def place(coll, item_id, seat_name, touched):
+        it = await coll.find_one({**scope, "id": item_id}, {"_id": 0})
+        if not it or it.get("status") != "in_service":
+            raise HTTPException(status_code=404, detail="Pick an in-service unit from the inventory")
+        prev = await coll.find_one({**rq, "seat": seat_name}, {"_id": 0}) if seat_name else None
+        if prev and prev["id"] != item_id:   # whoever was on the seat becomes a spare on this rig
+            await coll.update_one({"id": prev["id"]}, {"$set": {"seat": None}})
+            touched.append({**prev, "seat": None})
+        await coll.update_one({"id": item_id}, {"$set": {"station_id": body.station_id, "apparatus_name": body.apparatus_name, "seat": seat_name}})
+        touched.append({**it, "station_id": body.station_id, "apparatus_name": body.apparatus_name, "seat": seat_name})
+        await db.scba_assign_log.insert_one({"id": str(uuid.uuid4()), "tenant_id": tid, "kind": "pack" if coll is db.scba_packs else "cylinder", "item_id": item_id, "serial": it["serial"], "station_id": body.station_id,
+                                             "apparatus_name": body.apparatus_name, "seat": seat_name, "from": {k: it.get(k) for k in ("station_id", "apparatus_name", "seat")}, "by": who(user), "by_id": user.get("id"), "at": now_iso()})
+
+    if body.seat_id:
+        seat = next((s for s in d["seats"] if s["id"] == body.seat_id), None)
+        if not seat:
+            raise HTTPException(status_code=404, detail="Seat not found")
+        if body.clear_pack:
+            prev = await db.scba_packs.find_one({**rq, "seat": seat["name"]}, {"_id": 0})
+            if prev:
+                await db.scba_packs.update_one({"id": prev["id"]}, {"$set": {"seat": None}})
+                touched_p.append({**prev, "seat": None})
+        elif body.pack_id:
+            await place(db.scba_packs, body.pack_id, seat["name"], touched_p)
+        if body.clear_cylinder:
+            prev = await db.scba_cylinders.find_one({**rq, "seat": seat["name"]}, {"_id": 0})
+            if prev:
+                await db.scba_cylinders.update_one({"id": prev["id"]}, {"$set": {"seat": None}})
+                touched_c.append({**prev, "seat": None})
+        elif body.cylinder_id:
+            await place(db.scba_cylinders, body.cylinder_id, seat["name"], touched_c)
+    if body.spare_cylinder_ids is not None:
+        cur = await db.scba_cylinders.find({**rq, "seat": None}, {"_id": 0}).to_list(200)
+        for c in cur:   # spares no longer on the rig go back to the station as unassigned
+            if c["id"] not in body.spare_cylinder_ids:
+                await db.scba_cylinders.update_one({"id": c["id"]}, {"$set": {"apparatus_name": None, "seat": None}})
+                touched_c.append({**c, "apparatus_name": None, "seat": None})
+        for cid in body.spare_cylinder_ids:
+            await place(db.scba_cylinders, cid, None, touched_c)
+    if touched_p:
+        await _sync_pack_items(scope, tid, touched_p)
+    if touched_c:
+        await _sync_items(scope, tid, touched_c)
+    return await rig_scba(body.station_id, body.apparatus_name, user)

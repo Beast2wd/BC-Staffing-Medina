@@ -10,6 +10,7 @@ import { ClipboardCheck, Loader2 } from 'lucide-react';
 import { InspectionTemplatesEditor } from './InspectionTemplatesEditor';
 import { EquipmentAlertRoster } from './EquipmentAlertRoster';
 import { CylinderInventory } from './CylinderInventory';
+import { PackInventory } from './PackInventory';
 
 const Choice = ({ value, current, onPick, title, desc, testId }) => (
   <button type="button" onClick={() => onPick(value)} className={`rounded-lg border p-3 text-left text-sm ${current === value ? 'border-red-500 bg-red-500/5' : ''}`} data-testid={testId}>
@@ -80,6 +81,7 @@ export const TruckChecksSettings = () => {
         </div>
         <InspectionTemplatesEditor />
         <CylinderInventory />
+        <PackInventory />
         <EquipmentAlertRoster />
         <p className="text-[11px] text-muted-foreground">{cfg.can_seed ? 'Starter checklists are available to your department — use "Add starter checklists" on the Apparatus Checks page for any rig without one.' : 'Starter checklists are not enabled for your department; build compartments on each rig or ask BC Staffing 360 to enable them.'}</p>
       </CardContent>
