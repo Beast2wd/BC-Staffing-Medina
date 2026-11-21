@@ -245,9 +245,14 @@ export default function TruckCheckRigPage() {
         {rig && rig.compartments.length === 0 && <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">No compartments yet.{rig.is_admin ? ' Tap "Edit setup" to add compartments and inventory, or use "Add starter checklists" on the Apparatus Checks page.' : ' Ask an admin to set up this rig.'}</CardContent></Card>}
         {rig && rig.compartments.length > 0 && comps.length === 0 && <Card><CardContent className="py-6 text-center text-sm text-muted-foreground">No {CADENCES.find(c => c.k === cadence)?.l.toLowerCase()} compartments on this rig.</CardContent></Card>}
 
-        {rig && !editing && cadence !== 'asneeded' && <RigScbaPanel api={api} rig={rig} onChanged={load} />}
+        {rig && !editing && (() => {
+          const scbaComps = comps.filter(c => /^(scba|spare cylinders)$/i.test(c.name));
+          const items = scbaComps.flatMap(c => c.items);
+          return <RigScbaPanel api={api} rig={rig} onChanged={load} check={{ items, results, setResult: (id, r) => setResults(prev => ({ ...prev, [id]: r })), onSave: () => submitItems(items, 'scba'), saving: submitting === 'scba',
+            saved: cadence !== 'asneeded' ? scbaComps.map(c => progress[c.id]).filter(Boolean) : [], canCheck: rig?.can_check, openFill, psiBands: rig.psi_bands, cadence }} />;
+        })()}
 
-        {comps.map(c => (
+        {comps.filter(c => editing || !/^(scba|spare cylinders)$/i.test(c.name)).map(c => (
           <Card key={c.id} ref={(el) => { cardRefs.current[c.id] = el; }} className={`overflow-hidden transition-shadow ${dragId === c.id ? 'ring-2 ring-red-500 shadow-xl' : ''} ${dragId && dragId !== c.id ? 'opacity-80' : ''}`} data-testid={`compartment-${c.id}`}>
             <CompartmentHeader c={c} editing={editing} api={api} reload={load} drag={drag} saved={cadence !== 'asneeded' ? progress[c.id] : null} canCheck={rig?.can_check}
               answeredHere={c.items.filter(i => results[i.id]?.status || results[i.id]?.value != null).length} saving={submitting === c.id} onSave={() => submitItems(c.items, c.id)} />

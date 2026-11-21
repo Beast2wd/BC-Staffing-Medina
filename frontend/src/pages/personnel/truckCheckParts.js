@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Input } from '../../components/ui/input';
 import { toast } from 'sonner';
 import { Check, X, Minus, ChevronDown, ChevronUp, ListChecks, Camera, Loader2, Trash2, Wind } from 'lucide-react';
@@ -111,11 +111,12 @@ export const FailurePhotos = ({ api, item, res, onChange }) => {
 };
 
 // One checklist item while performing a check
-export const ItemRow = ({ item, res, onChange, psiBands, rig, api, onFill }) => {
+export const ItemRow = ({ item, res, onChange, psiBands, rig, api, onFill, forceOpen }) => {
   const set = (patch) => onChange({ ...(res || {}), ...patch });
   const failed = res?.status === 'fail';
   const steps = stepsFor(item, rig);
   const [open, setOpen] = useState(false);
+  useEffect(() => { if (forceOpen) setOpen(true); }, [forceOpen]);
   const stepsAnswered = steps.filter(s => res?.steps?.[s.id]?.status).length;
   const expDays = item.kind === 'expiration' ? daysUntil(res?.expires_on || item.expires_on, rig?.date) : null;
   const expiring = expDays != null && expDays <= 30;
