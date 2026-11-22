@@ -31,7 +31,7 @@ PSI_BANDS = ("4500-4300", "4200-4000", "<4000")
 RETENTION_YEARS = (0, 1, 3, 5, 7, 10)   # 0 = keep forever
 FILL_RETENTION_YEARS = (5, 7, 10)        # air fill log must be kept ≥ 5 years
 CYLINDER_DURATIONS = (30, 45, 60)        # SCBA cylinder sizes (minutes) a department may turn on
-DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": [], "scba_all_pass": False}
+DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": [], "scba_all_pass": False, "flow_test_months": 12, "hydro_years": 5}
 CADENCE_LABELS = {"shift": "Shift check", "weekly": "Weekly", "monthly": "Monthly", "asneeded": "As-needed"}
 
 
@@ -79,6 +79,8 @@ class ConfigIn(BaseModel):
     fill_retention_years: Optional[int] = None  # air fill log: 5 | 7 | 10 years
     cylinder_durations: Optional[List[int]] = None  # which SCBA cylinder sizes (30/45/60 min) are in use
     scba_all_pass: Optional[bool] = None  # show an "All pass" shortcut inside an opened SCBA seat
+    flow_test_months: Optional[int] = None  # pack flow test interval: 12 (annual) or 6 (semi-annual)
+    hydro_years: Optional[int] = None  # cylinder hydrostatic test interval: 3, 5 or 7 years
 
 
 class CompartmentIn(BaseModel):
@@ -154,6 +156,14 @@ async def set_config(body: ConfigIn, user: dict = Depends(get_current_user)):
         upd["settings.truck_checks.cylinder_durations"] = durs
     if body.scba_all_pass is not None:
         upd["settings.truck_checks.scba_all_pass"] = bool(body.scba_all_pass)
+    if body.flow_test_months is not None:
+        if body.flow_test_months not in (6, 12):
+            raise HTTPException(status_code=400, detail="flow_test_months must be 6 or 12")
+        upd["settings.truck_checks.flow_test_months"] = body.flow_test_months
+    if body.hydro_years is not None:
+        if body.hydro_years not in (3, 5, 7):
+            raise HTTPException(status_code=400, detail="hydro_years must be 3, 5 or 7")
+        upd["settings.truck_checks.hydro_years"] = body.hydro_years
     if upd:
         await db.tenants.update_one({"id": get_tenant_id(user)}, {"$set": upd})
     return await config_of(get_tenant_id(user))
@@ -285,6 +295,9 @@ async def overview(date: Optional[str] = None, user: dict = Depends(get_current_
     checks = await db.truck_checks.find({**scope, "date": {"$gte": since, "$lte": date}}, {"_id": 0, "id": 1, "station_id": 1, "apparatus_name": 1, "cadence": 1, "date": 1, "completed_at": 1, "by": 1, "fail_count": 1, "compartment_ids": 1}).to_list(5000)
     comps = await db.truck_compartments.find(scope, {"_id": 0, "id": 1, "name": 1, "station_id": 1, "apparatus_name": 1, "cadence": 1}).to_list(5000)
     exp_items = await db.truck_items.find({**scope, "kind": "expiration", "expires_on": {"$ne": None}}, {"_id": 0, "id": 1, "name": 1, "kind": 1, "compartment_id": 1, "expires_on": 1, "station_id": 1, "apparatus_name": 1}).to_list(5000)
+    t_packs = await db.scba_packs.find({**scope, "status": "in_service", "flow_test_due": {"$ne": None}}, {"_id": 0}).to_list(5000)
+    t_cyls = await db.scba_cylinders.find({**scope, "status": "in_service", "hydro_due": {"$ne": None}}, {"_id": 0}).to_list(5000)
+    same_rig = lambda x, sid, name: x.get("station_id") == sid and x.get("apparatus_name") == name  # noqa: E731
     alerts = await db.station_log_entries.find({**scope, "category": {"$in": ["equipment", "apparatus"]}, "resolved": False, "source.type": "truck_check"}, {"_id": 0, "source": 1}).to_list(5000)
     out = []
     recurring: Dict[tuple, dict] = {}
@@ -308,7 +321,7 @@ async def overview(date: Optional[str] = None, user: dict = Depends(get_current_
                     r["done"] += 1 if rc["id"] in _coverage(mine, rc["cadence"], [rc["id"]], date, tid, cfg) else 0
             rigs.append({"apparatus_name": name, "type": rig_type(name), "configured": bool(cads), "due": due, "contributors": contributors,
                          "alerts": sum(1 for a in alerts if (a.get("source") or {}).get("station_id") == st["id"] and a["source"].get("apparatus_name") == name),
-                         "expiring": len(_expiring([i for i in exp_items if i["station_id"] == st["id"] and i["apparatus_name"] == name], date)),
+                         "expiring": len(_expiring([i for i in exp_items if i["station_id"] == st["id"] and i["apparatus_name"] == name], date)) + len(_test_expiring([p for p in t_packs if same_rig(p, st["id"], name)], [c for c in t_cyls if same_rig(c, st["id"], name)], date)),
                          "last_check": max(mine, key=lambda x: x["completed_at"]) if mine else None})
         out.append({"id": st["id"], "station_number": st.get("station_number"), "name": st.get("name"), "rigs": rigs})
     from shift_schedule import cached_settings, schedule_of, shifts_in
@@ -537,6 +550,7 @@ async def get_rig(station_id: str, apparatus_name: str, date: Optional[str] = No
     tmpls = await ensure_templates(tid, scope)
     comp_names = {c["id"]: c["name"] for c in comps}
     expiring = [{**e, "compartment": comp_names.get(e["compartment_id"])} for e in _expiring(items, date)]
+    expiring = sorted(expiring + _test_expiring(await db.scba_packs.find(rig_q(scope, station_id, apparatus_name), {"_id": 0}).to_list(200), await db.scba_cylinders.find(rig_q(scope, station_id, apparatus_name), {"_id": 0}).to_list(200), date), key=lambda x: x["days"])
     air_fills = await db.scba_air_fills.find(rig_q(scope, station_id, apparatus_name), {"_id": 0}).sort("at", -1).to_list(10)
     cylinders = await db.scba_cylinders.find({**rig_q(scope, station_id, apparatus_name), "status": "in_service"}, {"_id": 0}).sort("serial", 1).to_list(200)
     return {"station_id": station_id, "apparatus_name": apparatus_name, "type": rig_type(apparatus_name), "date": date, "compartments": comps, "open_alerts": open_alerts, "history": history,
@@ -1368,6 +1382,34 @@ def _hydro_days(c: dict, today: str) -> Optional[int]:
     return (datetime.strptime(c["hydro_due"], "%Y-%m-%d") - datetime.strptime(today, "%Y-%m-%d")).days if c.get("hydro_due") else None
 
 
+def _add_months(date: str, months: int) -> str:
+    d = datetime.strptime(date, "%Y-%m-%d")
+    y, m = divmod(d.month - 1 + months, 12)
+    y, m = d.year + y, m + 1
+    last = (datetime(y + (m == 12), (m % 12) + 1, 1) - timedelta(days=1)).day
+    return datetime(y, m, min(d.day, last)).strftime("%Y-%m-%d")
+
+
+def _test_expiring(packs: List[dict], cyls: List[dict], date: str) -> List[dict]:
+    """Pack flow tests and cylinder hydro tests due within the warning window, shaped like checklist expirations."""
+    out = []
+    for p in packs:
+        if p.get("status") == "in_service" and p.get("flow_test_due"):
+            days = _hydro_days({"hydro_due": p["flow_test_due"]}, date)
+            if days <= HYDRO_WARN_DAYS:
+                out.append({"item_id": f"flow-{p['id']}", "kind": "flow", "name": f"SCBA pack {p['serial']} — flow test", "expires_on": p["flow_test_due"], "days": days, "asset_number": p.get("asset_number"), "compartment": p.get("seat") or "SCBA pack", "equip_id": p["id"]})
+    for c in cyls:
+        if c.get("status") == "in_service" and c.get("hydro_due"):
+            days = _hydro_days(c, date)
+            if days <= HYDRO_WARN_DAYS:
+                out.append({"item_id": f"hydro-{c['id']}", "kind": "hydro", "name": f"Cylinder {c['serial']} — hydrostatic test", "expires_on": c["hydro_due"], "days": days, "asset_number": c.get("asset_number"), "compartment": c.get("seat") or "Spare cylinder", "equip_id": c["id"]})
+    return sorted(out, key=lambda x: x["days"])
+
+
+class TestedIn(BaseModel):
+    date: Optional[str] = None  # test date (YYYY-MM-DD); defaults to today
+
+
 class CylindersBulkIn(BaseModel):
     serials: List[str]
     station_id: Optional[str] = None
@@ -1438,7 +1480,7 @@ async def list_cylinders(user: dict = Depends(get_current_user)):
         c["hydro_days"] = _hydro_days(c, today)
         c["hydro_flag"] = c["hydro_days"] is not None and c["hydro_days"] <= HYDRO_WARN_DAYS
     return {"cylinders": cyls, "rigs": await _rig_list(scope), "is_admin": is_admin(user), "fill_bands": list(FILL_BANDS), "hydro_warn_days": HYDRO_WARN_DAYS, "today": today,
-            "cylinder_durations": (await config_of(tid))["cylinder_durations"],
+            "cylinder_durations": (await config_of(tid))["cylinder_durations"], "hydro_years": (await config_of(tid))["hydro_years"],
             "hydro_due_count": sum(1 for c in cyls if c["hydro_flag"] and c["status"] == "in_service")}
 
 
@@ -1508,6 +1550,20 @@ async def edit_cylinder(cyl_id: str, body: CylinderPatch, user: dict = Depends(g
     if not r:
         raise HTTPException(status_code=404, detail="Cylinder not found")
     await _sync_cylinder_items(scope, get_tenant_id(user), [r])
+    return r
+
+
+@router.post("/cylinders/{cyl_id}/tested")
+async def cylinder_tested(cyl_id: str, body: TestedIn, user: dict = Depends(get_current_user)):
+    """Reset after a hydrostatic test: records the test date and rolls hydro_due forward by the department's 3/5/7-year interval."""
+    _admin(user)
+    scope, tid = add_tenant_to_query({}, user), get_tenant_id(user)
+    date = _hydro_date(body.date) or await _local_date(tid)
+    due = _add_months(date, 12 * (await config_of(tid))["hydro_years"])
+    r = await db.scba_cylinders.find_one_and_update({**scope, "id": cyl_id}, {"$set": {"last_hydro": date, "hydro_due": due}}, projection={"_id": 0}, return_document=True)
+    if not r:
+        raise HTTPException(status_code=404, detail="Cylinder not found")
+    await _sync_cylinder_items(scope, tid, [r])
     return r
 
 
@@ -1928,7 +1984,9 @@ async def list_packs(user: dict = Depends(get_current_user)):
         p["flow_days"] = _hydro_days({"hydro_due": p.get("flow_test_due")}, today)
         p["flow_flag"] = p["flow_days"] is not None and p["flow_days"] <= HYDRO_WARN_DAYS
     packs.sort(key=lambda p: (p["status"] != "in_service", p["serial"]))
-    return {"packs": packs, "rigs": await _rig_list(scope), "is_admin": is_admin(user), "today": today, "flow_warn_days": HYDRO_WARN_DAYS}
+    cfg = await config_of(tid)
+    return {"packs": packs, "rigs": await _rig_list(scope), "is_admin": is_admin(user), "today": today, "flow_warn_days": HYDRO_WARN_DAYS, "flow_test_months": cfg["flow_test_months"], "hydro_years": cfg["hydro_years"],
+            "flow_due_count": sum(1 for p in packs if p["flow_flag"] and p["status"] == "in_service")}
 
 
 @router.post("/packs")
@@ -1941,6 +1999,45 @@ async def add_pack(body: PackIn, user: dict = Depends(get_current_user)):
     await db.scba_packs.insert_one(dict(doc))
     await _sync_pack_items(scope, tid, [doc])
     return doc
+
+
+class PacksBulkIn(BaseModel):
+    serials: List[str]
+    station_id: Optional[str] = None
+    apparatus_name: Optional[str] = None
+    flow_test_due: Optional[str] = None
+
+
+@router.post("/packs/bulk")
+async def add_packs_bulk(body: PacksBulkIn, user: dict = Depends(get_current_user)):
+    """Paste a list of pack serials (one per line); serials already in the inventory are skipped."""
+    _admin(user)
+    scope, tid = add_tenant_to_query({}, user), get_tenant_id(user)
+    have = {p["serial"] for p in await db.scba_packs.find(scope, {"_id": 0, "serial": 1}).to_list(10000)}
+    added, skipped = [], 0
+    for s in dict.fromkeys(x.strip() for x in body.serials if x.strip()):
+        if s in have:
+            skipped += 1
+            continue
+        doc = _pack_doc(tid, PackIn(serial=s, station_id=body.station_id, apparatus_name=body.apparatus_name, flow_test_due=body.flow_test_due), user)
+        await db.scba_packs.insert_one(dict(doc))
+        await _sync_pack_items(scope, tid, [doc])
+        added.append(s)
+    return {"added": added, "skipped": skipped}
+
+
+@router.post("/packs/{pack_id}/tested")
+async def pack_tested(pack_id: str, body: TestedIn, user: dict = Depends(get_current_user)):
+    """Reset after a flow test: records the test date and rolls flow_test_due forward by the annual / semi-annual interval."""
+    _admin(user)
+    scope, tid = add_tenant_to_query({}, user), get_tenant_id(user)
+    date = _hydro_date(body.date) or await _local_date(tid)
+    due = _add_months(date, (await config_of(tid))["flow_test_months"])
+    r = await db.scba_packs.find_one_and_update({**scope, "id": pack_id}, {"$set": {"last_flow_test": date, "flow_test_due": due}}, projection={"_id": 0}, return_document=True)
+    if not r:
+        raise HTTPException(status_code=404, detail="Pack not found")
+    await _sync_pack_items(scope, tid, [r])
+    return r
 
 
 @router.put("/packs/{pack_id}")
@@ -2052,6 +2149,8 @@ async def rig_scba(station_id: str, apparatus_name: str, user: dict = Depends(ge
     cyls = await db.scba_cylinders.find({**scope, "status": "in_service"}, {"_id": 0}).to_list(5000)
     for c in cyls:
         c["hydro_days"] = _hydro_days(c, today)
+    for p in packs:
+        p["flow_days"] = _hydro_days({"hydro_due": p.get("flow_test_due")}, today)
     on_rig = lambda x: x.get("station_id") == station_id and x.get("apparatus_name") == apparatus_name  # noqa: E731
     seats = [{**s, "pack": next((p for p in packs if on_rig(p) and p.get("seat") == s["name"]), None), "cylinder": next((c for c in cyls if on_rig(c) and c.get("seat") == s["name"]), None)} for s in d["seats"]]
     # template checklist rows (e.g. "SCBA Pack 1 + cylinder") that a seat can carry when no inventory pack/cylinder is seated
@@ -2069,7 +2168,7 @@ async def rig_scba(station_id: str, apparatus_name: str, user: dict = Depends(ge
         else:
             s["template_item_id"] = auto.pop(0) if auto else None
     spares = [c for c in cyls if on_rig(c) and not c.get("seat")]
-    lbl = lambda x: {"id": x["id"], "serial": x["serial"], "asset_number": x.get("asset_number"), "where": (f"Sta {x.get('station_id', '')[-2:]} · {x['apparatus_name']}" + (f" · {x['seat']}" if x.get("seat") else " · spare")) if x.get("apparatus_name") else "unassigned", "duration_min": x.get("duration_min"), "hydro_days": x.get("hydro_days")}  # noqa: E731
+    lbl = lambda x: {"id": x["id"], "serial": x["serial"], "asset_number": x.get("asset_number"), "where": (f"Sta {x.get('station_id', '')[-2:]} · {x['apparatus_name']}" + (f" · {x['seat']}" if x.get("seat") else " · spare")) if x.get("apparatus_name") else "unassigned", "duration_min": x.get("duration_min"), "hydro_days": x.get("hydro_days"), "flow_days": x.get("flow_days")}  # noqa: E731
     return {"seats": seats, "spares": spares, "spare_count": d.get("spare_count", 2), "template_options": [{"id": i["id"], "name": i["name"]} for i in tmpl_items], "packs_available": sorted([lbl(p) for p in packs], key=lambda p: (p["where"] != "unassigned", p["serial"])),
             "cylinders_available": sorted([lbl(c) for c in cyls], key=lambda c: (c["where"] != "unassigned", c["serial"])), "is_admin": is_admin(user), "can_assign": await can_check(user, station_id, apparatus_name, today)}
 

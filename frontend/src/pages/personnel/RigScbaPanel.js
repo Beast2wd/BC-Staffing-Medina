@@ -3,12 +3,20 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { toast } from 'sonner';
-import { Loader2, ShieldCheck, Pencil, Plus, Trash2, Check, X, ListChecks, Wind, Save, ChevronDown, ChevronUp, CheckCheck, CheckCircle2 } from 'lucide-react';
+import { Loader2, ShieldCheck, Pencil, Plus, Trash2, Check, X, ListChecks, Wind, Save, ChevronDown, ChevronUp, CheckCheck, CheckCircle2, RotateCcw } from 'lucide-react';
 import { ItemRow, stepsFor } from './truckCheckParts';
 
 const NONE = '__none__';
 const label = (x) => `${x.serial}${x.asset_number ? ` · #${x.asset_number}` : ''}${x.duration_min ? ` · ${x.duration_min} min` : ''} — ${x.where}`;
 const fmtAt = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+const dueText = (days) => days < 0 ? `overdue ${-days}d` : days === 0 ? 'due today' : `${days}d`;
+
+// red flow-test / hydro warning on a seat, with an admin-only reset once the test is done
+const TestDue = ({ days, what, onReset, testId }) => days == null || days > 90 ? null : (
+  <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-bold uppercase text-red-600 dark:text-red-400" data-testid={testId}>{what} {dueText(days)}
+    {onReset && <button type="button" onClick={onReset} title={`${what} test done — reset due date`} className="rounded border border-emerald-500/60 px-1 py-0.5 normal-case text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300" data-testid={`${testId}-reset`}><RotateCcw className="inline h-3 w-3" /> tested</button>}
+  </span>
+);
 
 const Picker = ({ value, options, onPick, onClear, placeholder, testId, disabled }) => (
   <div className="flex min-w-0 flex-1 items-center gap-1">
@@ -70,6 +78,7 @@ export const RigScbaPanel = ({ api, rig, onChanged, check }) => {
   const load = () => api.get('/truck-checks/rig-scba', { params: q }).then(r => setD(r.data)).catch(() => toast.error('Could not load SCBA seats'));
   useEffect(() => { load(); }, [rig.station_id, rig.apparatus_name]); // eslint-disable-line react-hooks/exhaustive-deps
   const assign = async (body) => { setBusy(true); try { const r = await api.post('/truck-checks/rig-scba/assign', { ...q, ...body }); setD(r.data); onChanged?.(); } catch (e) { toast.error(e.response?.data?.detail || 'Could not update'); } finally { setBusy(false); } };
+  const tested = async (kind, x) => { if (!window.confirm(`Mark ${kind === 'pack' ? 'pack' : 'cylinder'} ${x.serial} ${kind === 'pack' ? 'flow' : 'hydro'}-tested today?`)) return; try { await api.post(`/truck-checks/${kind === 'pack' ? 'packs' : 'cylinders'}/${x.id}/tested`, {}); toast.success('Test logged — due date reset'); await load(); onChanged?.(); } catch (e) { toast.error(e.response?.data?.detail || 'Could not reset'); } };
   const saveSeats = async () => { setBusy(true); try { await api.put('/truck-checks/rig-scba', { ...q, seats: edit.seats, spare_count: Number(edit.spare_count) }); setEdit(null); await load(); onChanged?.(); toast.success('Seats saved'); } catch (e) { toast.error(e.response?.data?.detail || 'Could not save seats'); } finally { setBusy(false); } };
   if (!d) return <div className="flex justify-center py-4"><Loader2 className="h-5 w-5 animate-spin" /></div>;
   const spareIds = d.spares.map(c => c.id);
@@ -121,9 +130,10 @@ export const RigScbaPanel = ({ api, rig, onChanged, check }) => {
             <div key={s.id} className={logged && open !== s.id ? 'bg-emerald-500/5' : ''} data-testid={`scba-seat-${s.id}`}>
               <div className="grid gap-2 px-3 py-2 sm:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center">
                 <div className="min-w-0"><div className="font-semibold">{s.name}</div>{usingTmpl && <div className="truncate text-[11px] text-muted-foreground" data-testid={`scba-seat-template-${s.id}`}>{grp[0].name}</div>}<Logged grp={grp} testId={`scba-seat-logged-${s.id}`} /></div>
-                <div className="flex min-w-0 items-center gap-2"><span className="w-14 shrink-0 text-xs text-muted-foreground">Pack</span><Picker value={s.pack?.id} options={d.packs_available} disabled={!d.can_assign || busy} placeholder="Pick a pack" testId={`scba-pack-${s.id}`} onPick={(id) => assign({ seat_id: s.id, pack_id: id })} onClear={() => assign({ seat_id: s.id, clear_pack: true })} /></div>
+                <div className="flex min-w-0 items-center gap-2"><span className="w-14 shrink-0 text-xs text-muted-foreground">Pack</span><Picker value={s.pack?.id} options={d.packs_available} disabled={!d.can_assign || busy} placeholder="Pick a pack" testId={`scba-pack-${s.id}`} onPick={(id) => assign({ seat_id: s.id, pack_id: id })} onClear={() => assign({ seat_id: s.id, clear_pack: true })} />
+                  {s.pack && <TestDue days={s.pack.flow_days} what="flow" onReset={d.is_admin ? () => tested('pack', s.pack) : null} testId={`scba-flow-${s.id}`} />}</div>
                 <div className="flex min-w-0 items-center gap-2"><span className="w-14 shrink-0 text-xs text-muted-foreground">Cylinder</span><Picker value={s.cylinder?.id} options={d.cylinders_available} disabled={!d.can_assign || busy} placeholder="Pick a cylinder" testId={`scba-cyl-${s.id}`} onPick={(id) => assign({ seat_id: s.id, cylinder_id: id })} onClear={() => assign({ seat_id: s.id, clear_cylinder: true })} />
-                  {s.cylinder?.hydro_days != null && s.cylinder.hydro_days <= 90 && <span className="shrink-0 text-[10px] font-bold uppercase text-red-600">hydro {s.cylinder.hydro_days < 0 ? 'overdue' : `${s.cylinder.hydro_days}d`}</span>}</div>
+                  {s.cylinder && <TestDue days={s.cylinder.hydro_days} what="hydro" onReset={d.is_admin ? () => tested('cylinder', s.cylinder) : null} testId={`scba-hydro-${s.id}`} />}</div>
                 {check && <InspectButton open={open === s.id} onToggle={() => toggle(s.id)} count={countOf(grp, results, rig)} logged={logged} disabled={!ready} hint={s.pack && s.cylinder ? 'Loading inspection rows…' : 'Pick a pack and a cylinder, or link a checklist item in Edit seats'} testId={`scba-inspect-${s.id}`} />}
               </div>
               {check && open === s.id && ready && <GroupBody items={grp} check={check} rig={rig} api={api} name={s.name} testKey={s.id} />}
@@ -135,7 +145,7 @@ export const RigScbaPanel = ({ api, rig, onChanged, check }) => {
               {check && spareItems.length > 0 && <div className="ml-auto"><InspectButton open={open === 'spares'} onToggle={() => toggle('spares')} count={countOf(spareItems, results, rig)} logged={loggedAll(spareItems)} testId="scba-inspect-spares" /></div>}
             </div>
             <div className="flex flex-wrap gap-1.5 px-3 pb-2">
-              {d.spares.map(c => <span key={c.id} className="inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 font-mono text-xs" data-testid={`scba-spare-${c.id}`}>{c.serial}{c.duration_min ? ` · ${c.duration_min}m` : ''}{d.can_assign && <button type="button" onClick={() => assign({ spare_cylinder_ids: spareIds.filter(x => x !== c.id) })} className="text-muted-foreground hover:text-red-600" data-testid={`scba-spare-remove-${c.id}`}><X className="h-3 w-3" /></button>}</span>)}
+              {d.spares.map(c => <span key={c.id} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-xs ${c.hydro_days != null && c.hydro_days <= 90 ? 'border-red-500/60 bg-red-500/10' : 'border-sky-500/40 bg-sky-500/10'}`} data-testid={`scba-spare-${c.id}`}>{c.serial}{c.duration_min ? ` · ${c.duration_min}m` : ''}<TestDue days={c.hydro_days} what="hydro" onReset={d.is_admin ? () => tested('cylinder', c) : null} testId={`scba-spare-hydro-${c.id}`} />{d.can_assign && <button type="button" onClick={() => assign({ spare_cylinder_ids: spareIds.filter(x => x !== c.id) })} className="text-muted-foreground hover:text-red-600" data-testid={`scba-spare-remove-${c.id}`}><X className="h-3 w-3" /></button>}</span>)}
               {d.can_assign && <div className="min-w-[14rem]"><Picker value={null} options={spareOptions.filter(c => !spareIds.includes(c.id))} disabled={busy} placeholder={d.spares.length < d.spare_count ? 'Add a spare cylinder…' : 'Add another spare…'} testId="scba-spare-add" onPick={(id) => assign({ spare_cylinder_ids: [...spareIds, id] })} onClear={() => {}} /></div>}
             </div>
             {check && open === 'spares' && spareItems.length > 0 && <GroupBody items={spareItems} check={check} rig={rig} api={api} name="Spares" testKey="spares" />}

@@ -70,6 +70,20 @@ export const TruckChecksSettings = () => {
           <p className="mt-2 text-[11px] text-muted-foreground">{(cfg.cylinder_durations || []).length ? `Turned on: ${[...cfg.cylinder_durations].sort((a, b) => a - b).join(' / ')} min. Admins pick the size when adding a cylinder to the inventory; it shows on the rig checklist and the air fill log.` : 'Turn on the sizes your department carries to tag each cylinder as 30, 45 or 60 minute when adding it to the inventory.'}</p>
         </div>
         <div className="rounded-lg border p-3">
+          <Label className="text-xs">SCBA pack flow test interval</Label>
+          <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-flow-interval">
+            <Choice value={12} current={cfg.flow_test_months ?? 12} onPick={() => save({ flow_test_months: 12 })} title="Annual" desc="“Flow test done” rolls the due date 12 months ahead." testId="tc-flow-12" />
+            <Choice value={6} current={cfg.flow_test_months ?? 12} onPick={() => save({ flow_test_months: 6 })} title="Semi-annual" desc="“Flow test done” rolls the due date 6 months ahead." testId="tc-flow-6" />
+          </div>
+        </div>
+        <div className="rounded-lg border p-3">
+          <Label className="text-xs">Cylinder hydrostatic test interval</Label>
+          <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-hydro-interval">
+            {[3, 5, 7].map(y => <Choice key={y} value={y} current={cfg.hydro_years ?? 5} onPick={() => save({ hydro_years: y })} title={`Every ${y} years`} desc={y === 5 ? 'Typical for aluminum / steel cylinders.' : y === 3 ? 'Typical for composite (carbon-fiber) cylinders.' : 'Where allowed by the cylinder’s DOT exemption.'} testId={`tc-hydro-${y}`} />)}
+          </div>
+          <p className="mt-2 text-[11px] text-muted-foreground">“Hydro done” on a cylinder records the test date and rolls the due date forward by this interval. Both tests turn red on the inventory, the rig's Expiring list and the seat row 90 days before they are due.</p>
+        </div>
+        <div className="rounded-lg border p-3">
           <Label className="text-xs">SCBA seat inspection shortcut</Label>
           <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-scba-all-pass">
             <Choice value={false} current={!!cfg.scba_all_pass} onPick={() => save({ scba_all_pass: false })} title="Answer every row" desc="Members tap pass / fail on each pack and cylinder step before logging the seat." testId="tc-scba-all-pass-off" />

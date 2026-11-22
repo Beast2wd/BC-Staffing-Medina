@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { fillLabel } from '../../pages/personnel/AirFillDialog';
-import { Cylinder, Plus, Trash2, Loader2, Wind, ClipboardPaste, AlertTriangle } from 'lucide-react';
+import { Cylinder, Plus, Trash2, Loader2, Wind, ClipboardPaste, AlertTriangle, RotateCcw } from 'lucide-react';
 
 const UNASSIGNED = '__none__';
 const rigKey = (c) => c.station_id && c.apparatus_name ? `${c.station_id}|${c.apparatus_name}` : UNASSIGNED;
@@ -41,6 +41,7 @@ export const CylinderInventory = () => {
     catch (e) { toast.error(e.response?.data?.detail || 'Could not add'); } finally { setBusy(false); }
   };
   const del = async (c) => { if (!window.confirm(`Remove cylinder ${c.serial} from the inventory?`)) return; await api.delete(`/truck-checks/cylinders/${c.id}`); load(); };
+  const tested = async (c) => { if (!window.confirm(`Mark cylinder ${c.serial} hydro-tested today? The due date moves ${data.hydro_years} years ahead.`)) return; try { await api.post(`/truck-checks/cylinders/${c.id}/tested`, {}); toast.success(`Hydro test logged — next due in ${data.hydro_years} years`); load(); } catch (e) { toast.error(e.response?.data?.detail || 'Could not reset'); } };
   const RigSelect = ({ value, onChange, testId, small }) => (
     <Select value={value} onValueChange={onChange}><SelectTrigger className={small ? 'h-8 w-48 text-xs' : 'h-9'} data-testid={testId}><SelectValue /></SelectTrigger>
       <SelectContent><SelectItem value={UNASSIGNED}>Spare / not on a rig</SelectItem>{data.rigs.map(r => <SelectItem key={`${r.station_id}|${r.apparatus_name}`} value={`${r.station_id}|${r.apparatus_name}`}>Sta {r.station_number} · {r.apparatus_name}</SelectItem>)}</SelectContent></Select>
@@ -87,7 +88,9 @@ export const CylinderInventory = () => {
                 <td className="px-2 py-1.5"><Input defaultValue={c.asset_number || ''} placeholder="—" onBlur={(e) => (e.target.value.trim() || null) !== (c.asset_number || null) && patch(c, { asset_number: e.target.value })} className="h-8 w-16 text-xs" data-testid={`cyl-asset-${c.id}`} /></td>
                 <td className="px-2 py-1.5"><Input defaultValue={c.serial} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== c.serial && patch(c, { serial: e.target.value })} className="h-8 w-28 font-mono text-xs font-semibold" data-testid={`cyl-serial-${c.id}`} /></td>
                 <td className="px-2 py-1.5"><StatusSelect value={c.status} onChange={(v) => patch(c, { status: v })} testId={`cyl-status-${c.id}`} /></td>
-                <td className="px-2 py-1.5"><div className="flex items-center gap-1"><Input type="date" defaultValue={c.hydro_due || ''} onBlur={(e) => (e.target.value || null) !== (c.hydro_due || null) && patch(c, e.target.value ? { hydro_due: e.target.value } : { clear_hydro: true })} className={`h-8 w-36 text-xs ${c.hydro_flag ? 'border-red-500/60 font-semibold text-red-600 dark:text-red-400' : ''}`} data-testid={`cyl-hydro-${c.id}`} />{c.hydro_flag && <span className="whitespace-nowrap text-[10px] font-bold uppercase text-red-600 dark:text-red-400" data-testid={`cyl-hydro-flag-${c.id}`}>{hydroLabel(c)}</span>}</div></td>
+                <td className="px-2 py-1.5"><div className="flex items-center gap-1"><Input type="date" defaultValue={c.hydro_due || ''} onBlur={(e) => (e.target.value || null) !== (c.hydro_due || null) && patch(c, e.target.value ? { hydro_due: e.target.value } : { clear_hydro: true })} className={`h-8 w-36 text-xs ${c.hydro_flag ? 'border-red-500/60 font-semibold text-red-600 dark:text-red-400' : ''}`} data-testid={`cyl-hydro-${c.id}`} />{c.hydro_flag && <span className="whitespace-nowrap text-[10px] font-bold uppercase text-red-600 dark:text-red-400" data-testid={`cyl-hydro-flag-${c.id}`}>{hydroLabel(c)}</span>}
+                  <Button size="sm" variant="outline" className={`h-7 px-2 text-[11px] ${c.hydro_flag ? 'border-emerald-500/60 text-emerald-700 dark:text-emerald-300' : ''}`} onClick={() => tested(c)} title="Hydro test done — reset the due date" data-testid={`cyl-tested-${c.id}`}><RotateCcw className="mr-1 h-3 w-3" /> Tested</Button></div>
+                  {c.last_hydro && <div className="text-[10px] text-muted-foreground">last hydro {c.last_hydro}</div>}</td>
                 <td className="px-2 py-1.5"><RigSelect small value={rigKey(c)} onChange={(v) => patch(c, v === UNASSIGNED ? { unassign: true } : rigOf(v))} testId={`cyl-rig-${c.id}`} /></td>
                 <td className="px-2 py-1.5 text-xs text-muted-foreground" data-testid={`cyl-lastfill-${c.id}`}>{c.last_fill ? <span className="inline-flex items-center gap-1 whitespace-nowrap" title={`${c.last_fill.date} ${c.last_fill.time} · ${c.last_fill.by}`}><Wind className="h-3 w-3 text-sky-500" /> {fillLabel(c.last_fill)}<span> · {c.last_fill.date} {c.last_fill.time} · {c.last_fill.by}</span></span> : '—'}
                   <Link to={`/personnel/truck-checks/air-fills?cylinder_id=${c.id}&start=${new Date(Date.now() - 3650 * 86400000).toISOString().slice(0, 10)}`} className="ml-2 whitespace-nowrap text-sky-600 hover:underline dark:text-sky-300" data-testid={`cyl-fill-history-${c.id}`}>fill history →</Link></td>
