@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Input } from '../../components/ui/input';
 import { toast } from 'sonner';
-import { Check, X, Minus, ChevronDown, ChevronUp, ListChecks, Camera, ImagePlus, FolderOpen, Loader2, Trash2, Wind } from 'lucide-react';
+import { Check, X, Minus, ChevronDown, ChevronUp, ListChecks, Camera, FolderOpen, Loader2, Trash2, Wind } from 'lucide-react';
 import { AuthImage } from '../../components/AuthImage';
 
 export const CADENCES = [{ k: 'shift', l: 'Shift check' }, { k: 'weekly', l: 'Weekly' }, { k: 'monthly', l: 'Monthly' }, { k: 'asneeded', l: 'As-needed (everything)' }];
@@ -110,8 +110,7 @@ export const FailurePhotos = ({ api, item, res, onChange }) => {
         <input ref={ref} type="file" accept="image/*" capture="environment" className="hidden" onChange={pick} data-testid={`photo-input-${item.id}`} />
         <input ref={libRef} type="file" accept="image/*,.heic,.heif" className="hidden" onChange={pick} data-testid={`photo-library-input-${item.id}`} />
         <span className="inline-flex h-9 items-stretch overflow-hidden rounded-lg border border-dashed border-red-500/60 text-xs font-medium text-red-600 dark:text-red-300" data-testid={`photo-add-${item.id}`}>
-          <span className="inline-flex items-center gap-1.5 pl-3 pr-2">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />} {ids.length ? 'Add another photo' : 'Add photo of damage'}</span>
-          <button type="button" onClick={() => ref.current?.click()} disabled={busy} className="inline-flex items-center gap-1 border-l border-red-500/40 px-2.5 hover:bg-red-500/10" title="Take a photo with the camera" data-testid={`photo-camera-${item.id}`}><Camera className="h-3.5 w-3.5" /> Camera</button>
+          <button type="button" onClick={() => ref.current?.click()} disabled={busy} className="inline-flex items-center gap-1 px-2.5 hover:bg-red-500/10" title="Take a photo of the damage with the camera" data-testid={`photo-camera-${item.id}`}>{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Camera className="h-3.5 w-3.5" />} Camera</button>
           <button type="button" onClick={() => libRef.current?.click()} disabled={busy} className="inline-flex items-center gap-1 border-l border-red-500/40 px-2.5 hover:bg-red-500/10" title="Choose from the photo album or a file" data-testid={`photo-library-${item.id}`}><FolderOpen className="h-3.5 w-3.5" /> Album / file</button>
         </span>
       </>}
