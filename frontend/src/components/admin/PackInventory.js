@@ -54,9 +54,10 @@ export const PackInventory = () => {
       <p className="mt-1 text-[11px] text-muted-foreground">Seats on each rig (Driver, Officer, Backseat…) pick a pack and a cylinder from inventory; a seated pack appears in the rig's SCBA section with the pack inspection steps.</p>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[85vh] max-w-5xl overflow-y-auto" data-testid="pack-inventory-dialog">
-          <DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2 font-heading uppercase tracking-wider">SCBA pack inventory
+          <DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2 pr-8 font-heading uppercase tracking-wider">SCBA pack inventory
             <span className="text-xs font-normal normal-case tracking-normal text-muted-foreground">{data.packs.length} · {inSvc} in service · flow test every {data.flow_test_months} months</span>
-            <Button size="sm" variant="outline" className="ml-auto h-8" onClick={() => setBulk(bulk ? null : { text: '', rig: UNASSIGNED, flow_test_due: '' })} data-testid="pack-bulk-toggle"><ClipboardPaste className="mr-1 h-3.5 w-3.5" /> Paste a list</Button></DialogTitle></DialogHeader>
+          </DialogTitle></DialogHeader>
+          <div className="flex justify-end"><Button size="sm" variant="outline" className="h-8" onClick={() => setBulk(bulk ? null : { text: '', rig: UNASSIGNED, flow_test_due: '' })} data-testid="pack-bulk-toggle"><ClipboardPaste className="mr-1 h-3.5 w-3.5" /> Paste a list</Button></div>
           {bulk && (
             <div className="grid gap-2 rounded-md border border-dashed p-2 sm:grid-cols-[1fr_auto]" data-testid="pack-bulk">
               <Textarea rows={4} placeholder={"One pack serial per line\nPK-2001\nPK-2002"} value={bulk.text} onChange={(e) => setBulk({ ...bulk, text: e.target.value })} data-testid="pack-bulk-text" />

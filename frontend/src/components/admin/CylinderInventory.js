@@ -70,9 +70,10 @@ export const CylinderInventory = () => {
       </div>
       <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-h-[90vh] max-w-6xl overflow-y-auto" data-testid="cylinder-inventory-dialog">
-      <DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2 font-heading uppercase tracking-wider"><Cylinder className="h-5 w-5 text-sky-500" /> SCBA cylinder inventory
+      <DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2 pr-8 font-heading uppercase tracking-wider"><Cylinder className="h-5 w-5 text-sky-500" /> SCBA cylinder inventory
         <span className="text-xs font-normal normal-case tracking-normal text-muted-foreground">{data.cylinders.length} · {inSvc} in service</span>
-        <Button size="sm" variant="outline" className="ml-auto h-8" onClick={() => setBulk(bulk ? null : { text: '', rig: UNASSIGNED, duration: '' })} data-testid="cyl-bulk-toggle"><ClipboardPaste className="mr-1 h-3.5 w-3.5" /> Paste a list</Button></DialogTitle></DialogHeader>
+      </DialogTitle></DialogHeader>
+      <div className="flex justify-end"><Button size="sm" variant="outline" className="h-8" onClick={() => setBulk(bulk ? null : { text: '', rig: UNASSIGNED, duration: '' })} data-testid="cyl-bulk-toggle"><ClipboardPaste className="mr-1 h-3.5 w-3.5" /> Paste a list</Button></div>
       {bulk && (
         <div className="mt-2 grid gap-2 rounded-md border border-dashed p-2 sm:grid-cols-[1fr_auto]" data-testid="cyl-bulk">
           <Textarea rows={4} placeholder={"One serial per line\nSN-10001\nSN-10002"} value={bulk.text} onChange={(e) => setBulk({ ...bulk, text: e.target.value })} data-testid="cyl-bulk-text" />
