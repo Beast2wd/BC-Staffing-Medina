@@ -158,7 +158,7 @@ export default function TruckCheckRigPage() {
   const [dragId, setDragId] = useState(null);
   const holdRef = useRef(null);
   const cardRefs = useRef({});
-  const baseComps = useMemo(() => (rig?.compartments || []).filter(c => editing || cadence === 'asneeded' || c.cadence === cadence), [rig, cadence, editing]);
+  const baseComps = useMemo(() => (rig?.compartments || []).filter(c => (editing || cadence === 'asneeded' || c.cadence === cadence) && (editing || rig?.scba_enabled || !/^(scba|spare cylinders)$/i.test(c.name))), [rig, cadence, editing]);
   const comps = useMemo(() => order ? order.map(id => baseComps.find(c => c.id === id)).filter(Boolean) : baseComps, [baseComps, order]);
   useEffect(() => { setOrder(null); }, [rig, editing]);
   const saveOrder = async (ids) => { try { await api.put('/truck-checks/rig/compartments/order', { ids }, { params: { station_id: stationId, apparatus_name: apparatusName } }); load(); } catch (e) { toast.error(e.response?.data?.detail || 'Could not save the order'); setOrder(null); } };
@@ -245,7 +245,7 @@ export default function TruckCheckRigPage() {
         {rig && rig.compartments.length === 0 && <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">No compartments yet.{rig.is_admin ? ' Tap "Edit setup" to add compartments and inventory, or use "Add starter checklists" on the Apparatus Checks page.' : ' Ask an admin to set up this rig.'}</CardContent></Card>}
         {rig && rig.compartments.length > 0 && comps.length === 0 && <Card><CardContent className="py-6 text-center text-sm text-muted-foreground">No {CADENCES.find(c => c.k === cadence)?.l.toLowerCase()} compartments on this rig.</CardContent></Card>}
 
-        {rig && !editing && (() => {
+        {rig && !editing && rig.scba_enabled && (() => {
           const scbaComps = comps.filter(c => /^(scba|spare cylinders)$/i.test(c.name));
           const items = scbaComps.flatMap(c => c.items);
           return <RigScbaPanel api={api} rig={rig} onChanged={load} check={{ items, results, setResult: (id, r) => setResults(prev => ({ ...prev, [id]: r })), submit: submitItems, submitting,

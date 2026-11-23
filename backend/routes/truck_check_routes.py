@@ -31,16 +31,31 @@ PSI_BANDS = ("4500-4300", "4200-4000", "<4000")
 RETENTION_YEARS = (0, 1, 3, 5, 7, 10)   # 0 = keep forever
 FILL_RETENTION_YEARS = (5, 7, 10)        # air fill log must be kept ≥ 5 years
 CYLINDER_DURATIONS = (30, 45, 60)        # SCBA cylinder sizes (minutes) a department may turn on
-DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": [], "scba_all_pass": False, "flow_test_months": 12, "hydro_years": 5}
+DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": [], "scba_all_pass": False, "flow_test_months": 12, "hydro_years": 5, "scba_rig_groups": []}
 CADENCE_LABELS = {"shift": "Shift check", "weekly": "Weekly", "monthly": "Monthly", "asneeded": "As-needed"}
 
 
 def rig_type(name: str) -> str:
     n = name.lower()
-    for k in ("engine", "ladder", "quint", "truck", "medic", "ambulance", "brush", "tender", "tanker", "rescue", "squad", "battalion", "boat", "utility"):
+    for k in ("engine", "ladder", "quint", "truck", "medic", "ambulance", "brush", "tender", "tanker", "rescue", "squad", "battalion", "chief", "boat", "utility"):
         if k in n:
             return k
     return "other"
+
+
+# rigs that always carry SCBA checks, and the admin-switchable groups for everything else
+SCBA_ALWAYS = {"engine", "ladder", "quint", "truck", "rescue", "squad"}
+SCBA_GROUPS = {"medic": {"medic", "ambulance"}, "brush": {"brush"}, "tender": {"tender", "tanker"}, "support": {"battalion", "chief", "utility", "boat", "other"}}
+
+
+def scba_group(name: str) -> Optional[str]:
+    t = rig_type(name)
+    return None if t in SCBA_ALWAYS else next((g for g, types in SCBA_GROUPS.items() if t in types), "support")
+
+
+def scba_enabled(cfg: dict, name: str) -> bool:
+    g = scba_group(name)
+    return g is None or g in (cfg.get("scba_rig_groups") or [])
 
 
 async def config_of(tid) -> dict:
@@ -81,6 +96,7 @@ class ConfigIn(BaseModel):
     scba_all_pass: Optional[bool] = None  # show an "All pass" shortcut inside an opened SCBA seat
     flow_test_months: Optional[int] = None  # pack flow test interval: 12 (annual) or 6 (semi-annual)
     hydro_years: Optional[int] = None  # cylinder hydrostatic test interval: 3, 5 or 7 years
+    scba_rig_groups: Optional[List[str]] = None  # SCBA pack + cylinder checks also on: medic | brush | tender | support
 
 
 class CompartmentIn(BaseModel):
@@ -164,6 +180,11 @@ async def set_config(body: ConfigIn, user: dict = Depends(get_current_user)):
         if body.hydro_years not in (3, 5, 7):
             raise HTTPException(status_code=400, detail="hydro_years must be 3, 5 or 7")
         upd["settings.truck_checks.hydro_years"] = body.hydro_years
+    if body.scba_rig_groups is not None:
+        bad = [g for g in body.scba_rig_groups if g not in SCBA_GROUPS]
+        if bad:
+            raise HTTPException(status_code=400, detail=f"scba_rig_groups must be from {sorted(SCBA_GROUPS)}")
+        upd["settings.truck_checks.scba_rig_groups"] = sorted(set(body.scba_rig_groups))
     if upd:
         await db.tenants.update_one({"id": get_tenant_id(user)}, {"$set": upd})
     return await config_of(get_tenant_id(user))
@@ -199,7 +220,10 @@ async def seed_templates(user: dict = Depends(get_current_user)):
             if await db.truck_compartments.count_documents(rig_q(scope, st["id"], name)) > 0:
                 continue
             order = 0
-            for group in SEED_BY_TYPE.get(rig_type(name), ["vehicle"]):
+            groups = list(SEED_BY_TYPE.get(rig_type(name), ["vehicle"]))
+            if "scba" not in groups and scba_enabled(await config_of(tid), name):
+                groups.append("scba")
+            for group in groups:
                 for cname, cad, items in SEED[group]:
                     cid = str(uuid.uuid4())
                     await db.truck_compartments.insert_one({"id": cid, "tenant_id": tid, "station_id": st["id"], "apparatus_name": name, "name": cname, "cadence": cad, "order": order})
@@ -531,13 +555,16 @@ async def get_rig(station_id: str, apparatus_name: str, date: Optional[str] = No
     scope = add_tenant_to_query({}, user)
     date = date or (await _local_date(tid))
     await _sync_rig_cylinders(scope, tid, station_id, apparatus_name)
+    cfg = await config_of(tid)
+    scba_on = scba_enabled(cfg, apparatus_name)
+    if scba_on and scba_group(apparatus_name):
+        await _ensure_scba_sections(scope, tid, station_id, apparatus_name)
     comps = await db.truck_compartments.find(rig_q(scope, station_id, apparatus_name), {"_id": 0}).sort("order", 1).to_list(200)
     items = await db.truck_items.find(rig_q(scope, station_id, apparatus_name), {"_id": 0}).sort("order", 1).to_list(2000)
     for c in comps:
         c["items"] = [i for i in items if i["compartment_id"] == c["id"]]
     open_alerts = await db.station_log_entries.find({**scope, "category": {"$in": ["equipment", "apparatus"]}, "resolved": False, "source.type": "truck_check", "source.station_id": station_id, "source.apparatus_name": apparatus_name}, {"_id": 0}).sort("date", -1).to_list(200)
     history = await db.truck_checks.find(rig_q(scope, station_id, apparatus_name), {"_id": 0, "results": 0}).sort("completed_at", -1).to_list(20)
-    cfg = await config_of(tid)
     since = (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=40)).strftime("%Y-%m-%d")
     recent = await db.truck_checks.find({**rig_q(scope, station_id, apparatus_name), "date": {"$gte": since, "$lte": date}}, {"_id": 0, "id": 1, "cadence": 1, "date": 1, "completed_at": 1, "by": 1, "compartment_ids": 1, "item_ids": 1}).to_list(2000)
     legacy = [c["id"] for c in recent if c.get("item_ids") is None]
@@ -553,7 +580,7 @@ async def get_rig(station_id: str, apparatus_name: str, date: Optional[str] = No
     expiring = sorted(expiring + _test_expiring(await db.scba_packs.find(rig_q(scope, station_id, apparatus_name), {"_id": 0}).to_list(200), await db.scba_cylinders.find(rig_q(scope, station_id, apparatus_name), {"_id": 0}).to_list(200), date), key=lambda x: x["days"])
     air_fills = await db.scba_air_fills.find(rig_q(scope, station_id, apparatus_name), {"_id": 0}).sort("at", -1).to_list(10)
     cylinders = await db.scba_cylinders.find({**rig_q(scope, station_id, apparatus_name), "status": "in_service"}, {"_id": 0}).sort("serial", 1).to_list(200)
-    return {"station_id": station_id, "apparatus_name": apparatus_name, "type": rig_type(apparatus_name), "date": date, "compartments": comps, "open_alerts": open_alerts, "history": history,
+    return {"station_id": station_id, "apparatus_name": apparatus_name, "type": rig_type(apparatus_name), "scba_enabled": scba_on, "scba_group": scba_group(apparatus_name), "date": date, "compartments": comps, "open_alerts": open_alerts, "history": history,
             "config": cfg, "can_check": await can_check(user, station_id, apparatus_name, date), "is_admin": is_admin(user), "psi_bands": list(PSI_BANDS), "air_fills": air_fills, "cylinders": cylinders,
             "progress": progress, "saved_items": saved_items, "due": due, "inspections": tmpls, "inspection_defaults": _defaults(tmpls), "expiring": expiring, "ems_supply": await _ems_summary(user, station_id)}
 
@@ -1935,7 +1962,8 @@ async def _sync_rig_cylinders(scope: dict, tid, station_id: str, apparatus_name:
 
 # ---------- SCBA packs inventory + seat positions (Driver / Officer / Backseat …) with pack + cylinder pickers, spares at the bottom ----------
 
-DEFAULT_SEATS = {"medic": ["Driver SCBA", "Officer SCBA"], "ambulance": ["Driver SCBA", "Officer SCBA"], "battalion": ["Chief SCBA"], "utility": ["Driver SCBA"],
+DEFAULT_SEATS = {"medic": ["Driver SCBA", "Officer SCBA"], "ambulance": ["Driver SCBA", "Officer SCBA"], "battalion": ["Chief SCBA"], "chief": ["Chief SCBA"], "utility": ["Driver SCBA"],
+                 "brush": ["Driver SCBA", "Officer SCBA"], "tender": ["Driver SCBA", "Officer SCBA"], "tanker": ["Driver SCBA", "Officer SCBA"], "boat": ["Driver SCBA"], "other": ["Driver SCBA"],
                  "_": ["Driver SCBA", "Officer SCBA", "Backseat Driver Side SCBA", "Backseat Officer Side SCBA"]}
 PACK_STATUSES = ("in_service", "out_of_service")
 
@@ -2207,6 +2235,24 @@ async def delete_pack(pack_id: str, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Pack not found")
     await db.truck_items.delete_many({**scope, "pack_id": pack_id})
     return {"deleted": pack_id}
+
+
+async def _ensure_scba_sections(scope: dict, tid, station_id: str, apparatus_name: str) -> None:
+    """When an admin switches SCBA on for a rig group, rigs in it get the starter SCBA + Spare Cylinders sections once (only if the rig already has a checklist)."""
+    rq = rig_q(scope, station_id, apparatus_name)
+    n = await db.truck_compartments.count_documents(rq)
+    if n == 0 or await db.truck_compartments.count_documents({**rq, "name": {"$regex": "^(scba|spare cylinders)$", "$options": "i"}}):
+        return
+    seats = len(DEFAULT_SEATS.get(rig_type(apparatus_name), DEFAULT_SEATS["_"]))
+    sections = [("SCBA", "shift", [(f"SCBA Pack {i + 1} + cylinder", "scba", None) for i in range(seats)]),
+                ("Spare Cylinders", "shift", [(f"Spare cylinder {i + 1}", "scba", None) for i in range(1 if scba_group(apparatus_name) == "support" else 2)])]
+    for cname, cad, items in sections:
+        cid = str(uuid.uuid4())
+        await db.truck_compartments.insert_one({"id": cid, "tenant_id": tid, "station_id": station_id, "apparatus_name": apparatus_name, "name": cname, "cadence": cad, "order": n})
+        n += 1
+        for i, (iname, kind, unit) in enumerate(items):
+            await db.truck_items.insert_one({"id": str(uuid.uuid4()), "tenant_id": tid, "compartment_id": cid, "station_id": station_id, "apparatus_name": apparatus_name, "name": iname, "kind": kind, "unit": unit,
+                                             "hint": None, "asset_number": None, "cylinder_asset": None, "quantity": None, "min_quantity": None, "expires_on": None, "psi_min": None, "order": i})
 
 
 async def _scba_compartment(scope: dict, tid, station_id: str, apparatus_name: str) -> dict:

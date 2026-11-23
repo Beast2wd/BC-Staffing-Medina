@@ -70,6 +70,15 @@ export const TruckChecksSettings = () => {
           <p className="mt-2 text-[11px] text-muted-foreground">{(cfg.cylinder_durations || []).length ? `Turned on: ${[...cfg.cylinder_durations].sort((a, b) => a - b).join(' / ')} min. Admins pick the size when adding a cylinder to the inventory; it shows on the rig checklist and the air fill log.` : 'Turn on the sizes your department carries to tag each cylinder as 30, 45 or 60 minute when adding it to the inventory.'}</p>
         </div>
         <div className="rounded-lg border p-3">
+          <Label className="text-xs">SCBA pack + cylinder checks on other apparatus</Label>
+          <p className="mt-1 text-[11px] text-muted-foreground">Engines, ladders, quints, rescues and squads always carry SCBA checks. Switch them on for the rest of the fleet — each rig gets the SCBA and Spare Cylinders sections and the seat-by-seat pack / cylinder inspection.</p>
+          <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-scba-groups">
+            {[['medic', 'Medic / ambulance units'], ['brush', 'Brush trucks'], ['tender', 'Tenders / tankers'], ['support', 'Support vehicles (BC, Chief, Asst. / Deputy Chief, utility)']].map(([g, l]) => { const on = (cfg.scba_rig_groups || []).includes(g); return (
+              <button key={g} type="button" onClick={() => save({ scba_rig_groups: on ? (cfg.scba_rig_groups || []).filter(x => x !== g) : [...(cfg.scba_rig_groups || []), g] })} className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${on ? 'border-sky-500 bg-sky-500/10 text-sky-700 dark:text-sky-300' : 'hover:bg-muted'}`} aria-pressed={on} data-testid={`tc-scba-group-${g}`}>{on ? '✓ ' : ''}{l}</button>
+            ); })}
+          </div>
+        </div>
+        <div className="rounded-lg border p-3">
           <Label className="text-xs">SCBA pack flow test interval</Label>
           <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-flow-interval">
             <Choice value={12} current={cfg.flow_test_months ?? 12} onPick={() => save({ flow_test_months: 12 })} title="Annual" desc="“Flow test done” rolls the due date 12 months ahead." testId="tc-flow-12" />
