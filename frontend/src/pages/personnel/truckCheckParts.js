@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Input } from '../../components/ui/input';
 import { toast } from 'sonner';
-import { Check, X, Minus, ChevronDown, ChevronUp, ListChecks, Camera, Loader2, Trash2, Wind } from 'lucide-react';
+import { Check, X, Minus, ChevronDown, ChevronUp, ListChecks, Camera, ImagePlus, FolderOpen, Loader2, Trash2, Wind } from 'lucide-react';
 import { AuthImage } from '../../components/AuthImage';
 
 export const CADENCES = [{ k: 'shift', l: 'Shift check' }, { k: 'weekly', l: 'Weekly' }, { k: 'monthly', l: 'Monthly' }, { k: 'asneeded', l: 'As-needed (everything)' }];
@@ -90,6 +90,7 @@ const StepsPanel = ({ item, steps, res, onChange, psiBands, rig }) => {
 export const FailurePhotos = ({ api, item, res, onChange }) => {
   const ref = useRef(null);
   const [busy, setBusy] = useState(false);
+  const libRef = useRef(null);
   const ids = res?.photo_ids || [];
   const pick = async (e) => {
     const file = e.target.files?.[0];
@@ -107,7 +108,12 @@ export const FailurePhotos = ({ api, item, res, onChange }) => {
       {ids.map(id => <span key={id} className="relative"><AuthImage src={`/truck-checks/photos/${id}`} className="h-16 w-16 rounded-md border" testId={`photo-thumb-${id}`} /><button type="button" onClick={() => onChange({ ...res, photo_ids: ids.filter(x => x !== id) })} className="absolute -right-1.5 -top-1.5 rounded-full bg-red-600 p-0.5 text-white" aria-label="Remove photo" data-testid={`photo-remove-${id}`}><Trash2 className="h-3 w-3" /></button></span>)}
       {ids.length < 3 && <>
         <input ref={ref} type="file" accept="image/*" capture="environment" className="hidden" onChange={pick} data-testid={`photo-input-${item.id}`} />
-        <button type="button" onClick={() => ref.current?.click()} disabled={busy} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-dashed border-red-500/60 px-3 text-xs font-medium text-red-600 hover:bg-red-500/5 dark:text-red-300" data-testid={`photo-add-${item.id}`}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />} {ids.length ? 'Add another photo' : 'Add photo of damage'}</button>
+        <input ref={libRef} type="file" accept="image/*,.heic,.heif" className="hidden" onChange={pick} data-testid={`photo-library-input-${item.id}`} />
+        <span className="inline-flex h-9 items-stretch overflow-hidden rounded-lg border border-dashed border-red-500/60 text-xs font-medium text-red-600 dark:text-red-300" data-testid={`photo-add-${item.id}`}>
+          <span className="inline-flex items-center gap-1.5 pl-3 pr-2">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />} {ids.length ? 'Add another photo' : 'Add photo of damage'}</span>
+          <button type="button" onClick={() => ref.current?.click()} disabled={busy} className="inline-flex items-center gap-1 border-l border-red-500/40 px-2.5 hover:bg-red-500/10" title="Take a photo with the camera" data-testid={`photo-camera-${item.id}`}><Camera className="h-3.5 w-3.5" /> Camera</button>
+          <button type="button" onClick={() => libRef.current?.click()} disabled={busy} className="inline-flex items-center gap-1 border-l border-red-500/40 px-2.5 hover:bg-red-500/10" title="Choose from the photo album or a file" data-testid={`photo-library-${item.id}`}><FolderOpen className="h-3.5 w-3.5" /> Album / file</button>
+        </span>
       </>}
     </div>
   );
