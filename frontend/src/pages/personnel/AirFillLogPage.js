@@ -7,7 +7,8 @@ import { Label } from '../../components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
-import { ArrowLeft, Wind, Printer, Loader2, ChevronLeft, ChevronRight, Cylinder, ShieldAlert, X, Trash2 } from 'lucide-react';
+import { ArrowLeft, Printer, Loader2, ChevronLeft, ChevronRight, ShieldAlert, X, Trash2 } from 'lucide-react';
+import { ScbaBottle } from '../../components/icons/ScbaBottle';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../../components/ui/alert-dialog';
 import { shiftBadgeClass } from '../../utils/shiftSchedule';
 import { openPdf } from './TruckCheckHistoryPage';
@@ -53,7 +54,7 @@ export default function AirFillLogPage() {
         ) : (<>
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h1 className="flex items-center gap-2 font-heading text-3xl font-bold uppercase tracking-wider"><Wind className="h-7 w-7 text-sky-500" /> Air Fill Log</h1>
+              <h1 className="flex items-center gap-2 font-heading text-3xl font-bold uppercase tracking-wider"><ScbaBottle className="h-7 w-7 text-sky-500" /> Air Fill Log</h1>
               <p className="mt-1 text-sm text-muted-foreground" data-testid="air-fill-log-summary">{data ? `${data.total} fill${data.total === 1 ? '' : 's'} · ${data.by_cylinder.length} cylinder${data.by_cylinder.length === 1 ? '' : 's'} in range · log kept ${data.fill_retention_years} years` : 'Loading…'}</p>
             </div>
             <Button onClick={() => openPdf(api, pdfParams, `air-fill-log-${f.start}_${f.end}.pdf`, setBusy, '/truck-checks/air-fills/pdf')} disabled={busy || !data} data-testid="air-fill-log-pdf">{busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />} Log PDF</Button>
@@ -75,7 +76,7 @@ export default function AirFillLogPage() {
 
           {cyl && (
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-sky-500/40 bg-sky-500/5 px-4 py-3 text-sm" data-testid="air-fill-cylinder-card">
-              <Cylinder className="h-5 w-5 text-sky-500" />
+              <ScbaBottle className="h-5 w-5 text-sky-500" />
               <span className="font-mono text-base font-bold">SN {cyl.serial}</span>
               {cyl.duration_min && <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-xs font-bold text-sky-700 dark:text-sky-300" data-testid="air-fill-cylinder-size">{cyl.duration_min} min</span>}{cyl.asset_number && <span className="text-muted-foreground">Asset #{cyl.asset_number}</span>}
               <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${cyl.status === 'in_service' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-red-500/15 text-red-600'}`}>{cyl.status === 'in_service' ? 'In service' : 'Out of service'}</span>
