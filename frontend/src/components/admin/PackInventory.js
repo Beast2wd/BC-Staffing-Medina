@@ -49,7 +49,7 @@ export const PackInventory = () => {
         <span className="text-xs text-muted-foreground" data-testid="pack-summary">{data.packs.length} pack{data.packs.length === 1 ? '' : 's'} · {inSvc} in service</span>
         {flow > 0 && <span className="inline-flex items-center gap-1 rounded-full border border-red-500/40 bg-red-500/10 px-2 py-0.5 text-xs font-semibold text-red-600 dark:text-red-400" data-testid="pack-flow-count"><AlertTriangle className="h-3 w-3" /> {flow} flow test due within {data.flow_warn_days} days</span>}
         <Button asChild size="sm" variant="ghost" className="ml-auto h-7 text-xs"><Link to="/personnel/truck-checks/test-log?kind=flow" data-testid="pack-test-log-link">Test record</Link></Button>
-        <Button size="sm" variant="outline" className="h-7" onClick={() => setOpen(true)} data-testid="pack-open">Manage packs</Button>
+        <Button size="sm" className="h-8" onClick={() => setOpen(true)} data-testid="pack-open"><ShieldCheck className="mr-1 h-3.5 w-3.5" /> Manage pack inventory</Button>
       </div>
       <p className="mt-1 text-[11px] text-muted-foreground">Seats on each rig (Driver, Officer, Backseat…) pick a pack and a cylinder from inventory; a seated pack appears in the rig's SCBA section with the pack inspection steps.</p>
       <Dialog open={open} onOpenChange={setOpen}>
