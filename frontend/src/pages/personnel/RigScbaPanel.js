@@ -5,6 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { toast } from 'sonner';
 import { Loader2, ShieldCheck, Pencil, Plus, Trash2, Check, X, ListChecks, Wind, Save, ChevronDown, ChevronUp, CheckCheck, CheckCircle2, RotateCcw } from 'lucide-react';
 import { ItemRow, stepsFor } from './truckCheckParts';
+import { TestedDialog } from '../../components/admin/TestedDialog';
 
 const NONE = '__none__';
 const label = (x) => `${x.serial}${x.asset_number ? ` · #${x.asset_number}` : ''}${x.duration_min ? ` · ${x.duration_min} min` : ''} — ${x.where}`;
@@ -78,7 +79,8 @@ export const RigScbaPanel = ({ api, rig, onChanged, check }) => {
   const load = () => api.get('/truck-checks/rig-scba', { params: q }).then(r => setD(r.data)).catch(() => toast.error('Could not load SCBA seats'));
   useEffect(() => { load(); }, [rig.station_id, rig.apparatus_name]); // eslint-disable-line react-hooks/exhaustive-deps
   const assign = async (body) => { setBusy(true); try { const r = await api.post('/truck-checks/rig-scba/assign', { ...q, ...body }); setD(r.data); onChanged?.(); } catch (e) { toast.error(e.response?.data?.detail || 'Could not update'); } finally { setBusy(false); } };
-  const tested = async (kind, x) => { if (!window.confirm(`Mark ${kind === 'pack' ? 'pack' : 'cylinder'} ${x.serial} ${kind === 'pack' ? 'flow' : 'hydro'}-tested today?`)) return; try { await api.post(`/truck-checks/${kind === 'pack' ? 'packs' : 'cylinders'}/${x.id}/tested`, {}); toast.success('Test logged — due date reset'); await load(); onChanged?.(); } catch (e) { toast.error(e.response?.data?.detail || 'Could not reset'); } };
+  const [testing, setTesting] = useState(null);
+  const tested = (kind, x) => setTesting({ kind, id: x.id, serial: x.serial });
   const saveSeats = async () => { setBusy(true); try { await api.put('/truck-checks/rig-scba', { ...q, seats: edit.seats, spare_count: Number(edit.spare_count) }); setEdit(null); await load(); onChanged?.(); toast.success('Seats saved'); } catch (e) { toast.error(e.response?.data?.detail || 'Could not save seats'); } finally { setBusy(false); } };
   if (!d) return <div className="flex justify-center py-4"><Loader2 className="h-5 w-5 animate-spin" /></div>;
   const spareIds = d.spares.map(c => c.id);
@@ -100,6 +102,7 @@ export const RigScbaPanel = ({ api, rig, onChanged, check }) => {
   const Logged = ({ grp, testId }) => { const l = loggedBy(grp); return l ? <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300" data-testid={testId}><Check className="h-3.5 w-3.5" /> Logged {fmtAt(l.at)} · {l.by}</span> : null; };
   return (
     <div className="rounded-xl border bg-card" data-testid="rig-scba-panel">
+      <TestedDialog api={api} target={testing} onClose={() => setTesting(null)} onDone={() => { load(); onChanged?.(); }} />
       <div className="flex flex-wrap items-center gap-2 border-b bg-sky-900/90 px-3 py-2 text-white dark:bg-sky-950">
         <ShieldCheck className="h-4 w-4" /><span className="font-heading text-sm font-bold uppercase tracking-wider">SCBA on {rig.apparatus_name}</span>
         <span className="text-xs text-sky-200">{d.seats.length} seats · {d.spares.length}/{d.spare_count} spares</span>

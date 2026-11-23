@@ -1408,6 +1408,18 @@ def _test_expiring(packs: List[dict], cyls: List[dict], date: str) -> List[dict]
 
 class TestedIn(BaseModel):
     date: Optional[str] = None  # test date (YYYY-MM-DD); defaults to today
+    note: Optional[str] = None  # tester / vendor / result for the inspector's log
+
+
+async def _log_test(scope: dict, tid, user: dict, kind: str, equip: dict, date: str, due: str, interval: str, note: Optional[str]) -> dict:
+    """Permanent dated entry for every flow / hydro test reset (printable for ISO or the state inspector)."""
+    st = await db.stations.find_one({**scope, "id": equip.get("station_id")}, {"_id": 0, "station_number": 1}) if equip.get("station_id") else None
+    entry = {"id": str(uuid.uuid4()), "tenant_id": tid, "kind": kind, "equip_id": equip["id"], "serial": equip.get("serial"), "asset_number": equip.get("asset_number"),
+             "station_id": equip.get("station_id"), "station_number": (st or {}).get("station_number"), "apparatus_name": equip.get("apparatus_name"), "seat": equip.get("seat"),
+             "duration_min": equip.get("duration_min"), "test_date": date, "next_due": due, "interval": interval, "note": (note or "").strip() or None,
+             "by": who(user), "by_id": user.get("id"), "at": datetime.now(timezone.utc).isoformat()}
+    await db.scba_test_log.insert_one(dict(entry))
+    return entry
 
 
 class CylindersBulkIn(BaseModel):
@@ -1559,11 +1571,13 @@ async def cylinder_tested(cyl_id: str, body: TestedIn, user: dict = Depends(get_
     _admin(user)
     scope, tid = add_tenant_to_query({}, user), get_tenant_id(user)
     date = _hydro_date(body.date) or await _local_date(tid)
-    due = _add_months(date, 12 * (await config_of(tid))["hydro_years"])
+    years = (await config_of(tid))["hydro_years"]
+    due = _add_months(date, 12 * years)
     r = await db.scba_cylinders.find_one_and_update({**scope, "id": cyl_id}, {"$set": {"last_hydro": date, "hydro_due": due}}, projection={"_id": 0}, return_document=True)
     if not r:
         raise HTTPException(status_code=404, detail="Cylinder not found")
     await _sync_cylinder_items(scope, tid, [r])
+    r["log"] = await _log_test(scope, tid, user, "hydro", r, date, due, f"{years} yr", body.note)
     return r
 
 
@@ -2032,12 +2046,124 @@ async def pack_tested(pack_id: str, body: TestedIn, user: dict = Depends(get_cur
     _admin(user)
     scope, tid = add_tenant_to_query({}, user), get_tenant_id(user)
     date = _hydro_date(body.date) or await _local_date(tid)
-    due = _add_months(date, (await config_of(tid))["flow_test_months"])
+    months = (await config_of(tid))["flow_test_months"]
+    due = _add_months(date, months)
     r = await db.scba_packs.find_one_and_update({**scope, "id": pack_id}, {"$set": {"last_flow_test": date, "flow_test_due": due}}, projection={"_id": 0}, return_document=True)
     if not r:
         raise HTTPException(status_code=404, detail="Pack not found")
     await _sync_pack_items(scope, tid, [r])
+    r["log"] = await _log_test(scope, tid, user, "flow", r, date, due, "annual" if months == 12 else "semi-annual", body.note)
     return r
+
+
+# ---------- flow / hydro test log (admin): filterable list + printable PDF ----------
+
+def _test_log_q(scope: dict, start: str, end: str, kind: Optional[str], equip_id: Optional[str]) -> dict:
+    for d in (start, end):
+        if not _hydro_date(d):
+            raise HTTPException(status_code=400, detail="start and end must be YYYY-MM-DD")
+    if kind and kind not in ("flow", "hydro"):
+        raise HTTPException(status_code=400, detail="kind must be flow or hydro")
+    q = {**scope, "test_date": {"$gte": start, "$lte": end}}
+    if kind:
+        q["kind"] = kind
+    if equip_id:
+        q["equip_id"] = equip_id
+    return q
+
+
+@router.get("/test-log")
+async def test_log(start: str, end: str, kind: Optional[str] = None, equip_id: Optional[str] = None, page: int = 1, user: dict = Depends(get_current_user)):
+    if not is_admin(user):
+        raise HTTPException(status_code=403, detail="Only admins can view the test log")
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    q = _test_log_q(scope, start, end, kind, equip_id)
+    size = 100
+    total = await db.scba_test_log.count_documents(q)
+    entries = await db.scba_test_log.find(q, {"_id": 0}).sort([("test_date", -1), ("at", -1)]).skip(max(page - 1, 0) * size).limit(size).to_list(size)
+    by: Dict[str, dict] = {}
+    async for e in db.scba_test_log.find(q, {"_id": 0, "equip_id": 1, "kind": 1, "serial": 1, "test_date": 1, "next_due": 1}).sort("test_date", 1):
+        b = by.setdefault(e["equip_id"], {"equip_id": e["equip_id"], "kind": e["kind"], "serial": e["serial"], "tests": 0, "last": None, "next_due": None})
+        b["tests"] += 1
+        b["last"], b["next_due"] = e["test_date"], e["next_due"]
+    today = await _local_date(tid)
+    cfg = await config_of(tid)
+    packs = [{"id": p["id"], "serial": p["serial"], "asset_number": p.get("asset_number"), "kind": "flow", "status": p.get("status"), "due": p.get("flow_test_due"), "last": p.get("last_flow_test")} for p in await db.scba_packs.find(scope, {"_id": 0}).sort("serial", 1).to_list(5000)]
+    cyls = [{"id": c["id"], "serial": c["serial"], "asset_number": c.get("asset_number"), "kind": "hydro", "status": c.get("status"), "due": c.get("hydro_due"), "last": c.get("last_hydro")} for c in await db.scba_cylinders.find(scope, {"_id": 0}).sort("serial", 1).to_list(5000)]
+    for x in packs + cyls:
+        x["days"] = _hydro_days({"hydro_due": x["due"]}, today) if x["due"] else None
+    return {"entries": entries, "total": total, "page": page, "page_size": size, "by_equipment": sorted(by.values(), key=lambda b: (b["kind"], b["serial"] or "")),
+            "equipment": packs + cyls, "today": today, "flow_test_months": cfg["flow_test_months"], "hydro_years": cfg["hydro_years"]}
+
+
+@router.delete("/test-log/{entry_id}")
+async def delete_test_log(entry_id: str, user: dict = Depends(get_current_user)):
+    """Admin: remove a mistaken log entry (does not change the equipment's current due date)."""
+    _admin(user)
+    r = await db.scba_test_log.delete_one({**add_tenant_to_query({}, user), "id": entry_id})
+    if not r.deleted_count:
+        raise HTTPException(status_code=404, detail="Entry not found")
+    return {"deleted": entry_id}
+
+
+@router.get("/test-log/pdf")
+async def test_log_pdf(start: str, end: str, kind: Optional[str] = None, equip_id: Optional[str] = None, user: dict = Depends(get_current_user)):
+    """Admin only: printable flow / hydro test record — every test in the range, then each pack's / cylinder's own history, then current due dates."""
+    if not is_admin(user):
+        raise HTTPException(status_code=403, detail="Only admins can print the test log")
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    q = _test_log_q(scope, start, end, kind, equip_id)
+    entries = await db.scba_test_log.find(q, {"_id": 0}).sort([("test_date", 1), ("at", 1)]).to_list(50000)
+    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0, "name": 1}) if tid else None
+    tname = (tenant or {}).get("name") or "BC Staffing 360"
+    cfg = await config_of(tid)
+    kind_txt = {"flow": "SCBA pack flow tests", "hydro": "Cylinder hydrostatic tests", None: "SCBA pack flow tests and cylinder hydrostatic tests"}[kind]
+    label = lambda e: "Flow test" if e["kind"] == "flow" else "Hydro test"  # noqa: E731
+    story = [_p(f"{tname} — SCBA TEST RECORD", 13, True, RED), _p(f"{_nice(start)} → {_nice(end)}", 10, True), _p(kind_txt, 8, color=GREY), Spacer(1, 4),
+             _p(f"{len(entries)} test{'s' if len(entries) != 1 else ''} · {len({e['equip_id'] for e in entries})} unit{'s' if len({e['equip_id'] for e in entries}) != 1 else ''} · flow tests every {cfg['flow_test_months']} months · hydro every {cfg['hydro_years']} years", 9, True, GREEN), Spacer(1, 6),
+             _p("ALL TESTS (chronological)", 9, True)]
+    rows = [[_p(h, 8, True) for h in ("Test date", "Test", "Serial", "Asset", "Location", "Next due", "Interval", "Logged by", "Note")]]
+    for e in entries:
+        loc = " · ".join(x for x in [f"Sta {e['station_number']}" if e.get("station_number") else "", e.get("apparatus_name") or "", e.get("seat") or ""] if x) or "Unassigned"
+        rows.append([_p(e["test_date"], 8, True), _p(label(e), 8, True, GREEN if e["kind"] == "flow" else colors.HexColor("#0369a1")), _p(e.get("serial") or "", 8, True), _p(e.get("asset_number") or ""), _p(loc, 7), _p(e.get("next_due") or "", 8), _p(e.get("interval") or "", 7), _p(e.get("by") or "", 7), _p(e.get("note") or "", 7)])
+    if len(rows) == 1:
+        rows.append([_p("—")] + [_p("")] * 3 + [_p("No tests in this range.", color=colors.grey)] + [_p("")] * 4)
+    t = Table(rows, colWidths=[0.75 * inch, 0.7 * inch, 0.9 * inch, 0.55 * inch, 1.3 * inch, 0.75 * inch, 0.7 * inch, 1.0 * inch, 0.85 * inch], repeatRows=1)
+    t.setStyle(TableStyle(GRID))
+    story += [t, Spacer(1, 10)]
+    by: Dict[str, List[dict]] = {}
+    for e in entries:
+        by.setdefault(e["equip_id"], []).append(e)
+    if by:
+        story += [PageBreak(), _p(f"{tname} — TEST HISTORY BY UNIT", 13, True, RED), _p(f"{_nice(start)} → {_nice(end)}", 9, color=GREY), Spacer(1, 6)]
+    for eid, el in sorted(by.items(), key=lambda kv: (kv[1][0]["kind"], kv[1][0].get("serial") or "")):
+        story += [_p(f"{'SCBA PACK' if el[0]['kind'] == 'flow' else 'CYLINDER'} SN {el[0].get('serial') or '?'} — {len(el)} {label(el[0]).lower()}{'s' if len(el) != 1 else ''}", 9, True)]
+        rows = [[_p(h, 8, True) for h in ("Test date", "Next due", "Interval", "Location", "Logged by", "Note")]]
+        for e in el:
+            loc = " · ".join(x for x in [f"Sta {e['station_number']}" if e.get("station_number") else "", e.get("apparatus_name") or "", e.get("seat") or ""] if x) or "Unassigned"
+            rows.append([_p(e["test_date"], 8, True), _p(e.get("next_due") or "", 8), _p(e.get("interval") or "", 7), _p(loc, 7), _p(e.get("by") or "", 7), _p(e.get("note") or "", 7)])
+        t = Table(rows, colWidths=[0.9 * inch, 0.9 * inch, 0.8 * inch, 1.8 * inch, 1.3 * inch, 1.8 * inch], repeatRows=1)
+        t.setStyle(TableStyle(GRID))
+        story += [t, Spacer(1, 8)]
+    today = await _local_date(tid)
+    units = [("Pack", p) for p in await db.scba_packs.find({**scope, "status": "in_service"}, {"_id": 0}).sort("serial", 1).to_list(5000) if kind != "hydro"] + [("Cylinder", c) for c in await db.scba_cylinders.find({**scope, "status": "in_service"}, {"_id": 0}).sort("serial", 1).to_list(5000) if kind != "flow"]
+    if units and not equip_id:
+        story += [PageBreak(), _p(f"{tname} — CURRENT TEST STATUS (in-service inventory as of {_nice(today)})", 13, True, RED), Spacer(1, 6)]
+        rows = [[_p(h, 8, True) for h in ("Unit", "Serial", "Asset", "Location", "Last test", "Next due", "Status")]]
+        for u, x in units:
+            due = x.get("flow_test_due") if u == "Pack" else x.get("hydro_due")
+            days = _hydro_days({"hydro_due": due}, today) if due else None
+            status = "No due date" if days is None else (f"OVERDUE {-days}d" if days < 0 else (f"Due in {days}d" if days <= HYDRO_WARN_DAYS else "Current"))
+            loc = " · ".join(y for y in [f"Sta {x.get('station_id', '')[-2:]}" if x.get("station_id") else "", x.get("apparatus_name") or "", x.get("seat") or ""] if y) or "Unassigned"
+            rows.append([_p(u, 8, True), _p(x.get("serial") or "", 8, True), _p(x.get("asset_number") or ""), _p(loc, 7), _p((x.get("last_flow_test") if u == "Pack" else x.get("last_hydro")) or "—", 8), _p(due or "—", 8), _p(status, 8, days is not None and days <= HYDRO_WARN_DAYS, RED if days is not None and days <= HYDRO_WARN_DAYS else GREEN)])
+        t = Table(rows, colWidths=[0.7 * inch, 1.0 * inch, 0.6 * inch, 1.9 * inch, 0.9 * inch, 0.9 * inch, 1.5 * inch], repeatRows=1)
+        t.setStyle(TableStyle(GRID))
+        story += [t]
+    story += [Spacer(1, 6), _p(f"Printed {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} by {who(user)} · each entry is recorded under the admin logged in when the test was entered", 7, color=colors.grey)]
+    buf = io.BytesIO()
+    SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.5 * inch, rightMargin=0.5 * inch, topMargin=0.5 * inch, bottomMargin=0.5 * inch, title=f"SCBA test record {start} to {end}").build(story)
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="scba-test-record-{start}_{end}.pdf"'})
 
 
 @router.put("/packs/{pack_id}")

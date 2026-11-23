@@ -32,6 +32,7 @@ def ctx():
         requests.delete(f"{API}/api/truck-checks/packs/{pid}", headers=a)
     for cid in state["cyls"]:
         requests.delete(f"{API}/api/truck-checks/cylinders/{cid}", headers=a)
+    mongo("    r=await db.scba_test_log.delete_many({'serial':{'$regex':'^T120-'}}); print('test log cleaned',r.deleted_count)")
     requests.put(f"{API}/api/truck-checks/config", json={"flow_test_months": cfg0.get("flow_test_months", 12), "hydro_years": cfg0.get("hydro_years", 5)}, headers=a)
     mongo("    await db.users.delete_many({'payroll_number':'900120'})")
 
@@ -94,3 +95,39 @@ def test_cylinder_hydro_reset(ctx):
     crew = login("900120", "Test-ff-120!")
     assert requests.post(f"{API}/api/truck-checks/cylinders/{c['id']}/tested", json={}, headers=crew).status_code == 403
     assert requests.post(f"{API}/api/truck-checks/packs/bulk", json={"serials": ["X"]}, headers=crew).status_code == 403
+
+
+def test_test_log_entries_and_pdf(ctx):
+    a, q = ctx["a"], ctx["q"]
+    cyl_id = ctx["cyls"][0]
+    pk = ctx["packs"][0]
+    # one more hydro test with a note; log must hold all resets from this module
+    r = requests.post(f"{API}/api/truck-checks/cylinders/{cyl_id}/tested", json={"date": "2025-06-15", "note": "Acme Hydro, cert 77"}, headers=a)
+    assert r.status_code == 200 and r.json()["log"]["kind"] == "hydro" and r.json()["log"]["note"] == "Acme Hydro, cert 77" and r.json()["log"]["interval"] == "3 yr"
+    log = requests.get(f"{API}/api/truck-checks/test-log", params={"start": "2020-01-01", "end": "2030-12-31"}, headers=a).json()
+    mine = [e for e in log["entries"] if e["equip_id"] in (cyl_id, pk)]
+    assert any(e["kind"] == "hydro" and e["test_date"] == "2025-06-15" and e["next_due"] == "2028-06-15" and e["serial"] == "T120-CYL1" for e in mine)
+    assert any(e["kind"] == "flow" and e["equip_id"] == pk and e["interval"] == "semi-annual" for e in mine)
+    assert log["entries"] == sorted(log["entries"], key=lambda e: (e["test_date"], e["at"]), reverse=True)
+    by = next(b for b in log["by_equipment"] if b["equip_id"] == cyl_id)
+    assert by["tests"] >= 2 and by["kind"] == "hydro"
+    assert any(e["id"] == cyl_id and e["kind"] == "hydro" for e in log["equipment"])
+    # filters
+    only = requests.get(f"{API}/api/truck-checks/test-log", params={"start": "2020-01-01", "end": "2030-12-31", "kind": "flow", "equip_id": pk}, headers=a).json()
+    assert only["total"] >= 1 and all(e["kind"] == "flow" and e["equip_id"] == pk for e in only["entries"])
+    assert requests.get(f"{API}/api/truck-checks/test-log", params={"start": "2020-01-01", "end": "2030-12-31", "kind": "x"}, headers=a).status_code == 400
+    # pdf
+    pdf = requests.get(f"{API}/api/truck-checks/test-log/pdf", params={"start": "2020-01-01", "end": "2030-12-31"}, headers=a)
+    assert pdf.status_code == 200 and pdf.headers["content-type"].startswith("application/pdf") and pdf.content[:4] == b"%PDF"
+    import io
+    from pypdf import PdfReader
+    text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf.content)).pages)
+    assert "SCBA TEST RECORD" in text and "T120-CYL1" in text and "Acme Hydro" in text and "CURRENT TEST STATUS" in text
+    # crew cannot read; admin can delete an entry (due date unchanged)
+    crew = login("900120", "Test-ff-120!")
+    assert requests.get(f"{API}/api/truck-checks/test-log", params={"start": "2020-01-01", "end": "2030-12-31"}, headers=crew).status_code == 403
+    victim = next(e for e in mine if e["kind"] == "hydro" and e["test_date"] == "2025-06-15")
+    assert requests.delete(f"{API}/api/truck-checks/test-log/{victim['id']}", headers=a).status_code == 200
+    assert requests.delete(f"{API}/api/truck-checks/test-log/{victim['id']}", headers=a).status_code == 404
+    still = requests.get(f"{API}/api/truck-checks/cylinders", headers=a).json()["cylinders"]
+    assert next(c for c in still if c["id"] == cyl_id)["hydro_due"] == "2028-06-15"
