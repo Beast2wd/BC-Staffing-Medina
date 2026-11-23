@@ -3,7 +3,8 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { toast } from 'sonner';
-import { Loader2, ShieldCheck, Pencil, Plus, Trash2, Check, X, ListChecks, Wind, Save, ChevronDown, ChevronUp, CheckCheck, CheckCircle2, RotateCcw } from 'lucide-react';
+import { Loader2, Pencil, Plus, Trash2, Check, X, ListChecks, Wind, Save, ChevronDown, ChevronUp, CheckCheck, CheckCircle2, RotateCcw } from 'lucide-react';
+import { ScbaBottle } from '../../components/icons/ScbaBottle';
 import { ItemRow, stepsFor } from './truckCheckParts';
 import { TestedDialog } from '../../components/admin/TestedDialog';
 
@@ -104,7 +105,7 @@ export const RigScbaPanel = ({ api, rig, onChanged, check }) => {
     <div className="rounded-xl border bg-card" data-testid="rig-scba-panel">
       <TestedDialog api={api} target={testing} onClose={() => setTesting(null)} onDone={() => { load(); onChanged?.(); }} />
       <div className="flex flex-wrap items-center gap-2 border-b bg-sky-900/90 px-3 py-2 text-white dark:bg-sky-950">
-        <ShieldCheck className="h-4 w-4" /><span className="font-heading text-sm font-bold uppercase tracking-wider">SCBA on {rig.apparatus_name}</span>
+        <ScbaBottle className="h-5 w-5" /><span className="font-heading text-sm font-bold uppercase tracking-wider">SCBA on {rig.apparatus_name}</span>
         <span className="text-xs text-sky-200">{d.seats.length} seats · {d.spares.length}/{d.spare_count} spares</span>
         {check && items.length > 0 && <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${inspected === items.length ? 'bg-emerald-500 text-white' : 'bg-white/15'}`} data-testid="scba-overall">{inspected}/{items.length} inspected</span>}
         {d.is_admin && !edit && <Button size="sm" variant="ghost" className="ml-auto h-7 text-white hover:bg-white/10" onClick={() => setEdit({ seats: d.seats.map(s => ({ id: s.id, name: s.name, item_id: s.template_item_id || 'none' })), spare_count: d.spare_count })} data-testid="scba-edit-seats"><Pencil className="mr-1 h-3.5 w-3.5" /> Edit seats</Button>}
