@@ -79,7 +79,7 @@ export const TruckChecksSettings = () => {
         <div className="rounded-lg border p-3">
           <Label className="text-xs">Cylinder hydrostatic test interval</Label>
           <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-hydro-interval">
-            {[3, 5, 7].map(y => <Choice key={y} value={y} current={cfg.hydro_years ?? 5} onPick={() => save({ hydro_years: y })} title={`Every ${y} years`} desc={y === 5 ? 'Typical for aluminum / steel cylinders.' : y === 3 ? 'Typical for composite (carbon-fiber) cylinders.' : 'Where allowed by the cylinder’s DOT exemption.'} testId={`tc-hydro-${y}`} />)}
+            {[3, 5, 7].map(y => <Choice key={y} value={y} current={cfg.hydro_years ?? 5} onPick={() => save({ hydro_years: y })} title={`Every ${y} years`} desc={y === 5 ? 'Typical for composite, aluminum and steel cylinders.' : y === 3 ? 'Typical for older composite (carbon-fiber) cylinders.' : 'Where allowed by the cylinder’s DOT exemption.'} testId={`tc-hydro-${y}`} />)}
           </div>
           <p className="mt-2 text-[11px] text-muted-foreground">“Hydro done” on a cylinder records the test date and rolls the due date forward by this interval. Both tests turn red on the inventory, the rig's Expiring list and the seat row 90 days before they are due.</p>
         </div>
