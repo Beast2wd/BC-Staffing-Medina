@@ -8,8 +8,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { fillLabel } from '../../pages/personnel/AirFillDialog';
-import { Cylinder, Plus, Trash2, Loader2, Wind, ClipboardPaste, AlertTriangle, RotateCcw } from 'lucide-react';
+import { Plus, Trash2, Loader2, Wind, ClipboardPaste, AlertTriangle, RotateCcw } from 'lucide-react';
 import { TestedDialog } from './TestedDialog';
+import { ScbaBottle } from '../icons/ScbaBottle';
 
 const UNASSIGNED = '__none__';
 const rigKey = (c) => c.station_id && c.apparatus_name ? `${c.station_id}|${c.apparatus_name}` : UNASSIGNED;
@@ -62,15 +63,15 @@ export const CylinderInventory = () => {
   return (
     <div className="rounded-lg border p-3" data-testid="cylinder-inventory">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="flex items-center gap-2 text-sm font-medium"><Cylinder className="h-4 w-4 text-sky-500" /> SCBA cylinder inventory</span>
+        <span className="flex items-center gap-2 text-sm font-medium"><ScbaBottle className="h-5 w-5 text-sky-500" /> SCBA cylinder inventory</span>
         <span className="text-xs text-muted-foreground">{data.cylinders.length} cylinder{data.cylinders.length === 1 ? '' : 's'} · {inSvc} in service. Crews pick from this list when they log an air fill.</span>
         {data.hydro_due_count > 0 && <span className="inline-flex items-center gap-1 rounded-full border border-red-500/40 bg-red-500/10 px-2 py-0.5 text-xs font-semibold text-red-600 dark:text-red-400" data-testid="cyl-hydro-count"><AlertTriangle className="h-3 w-3" /> {data.hydro_due_count} hydro due within {data.hydro_warn_days} days</span>}
         <Button asChild size="sm" variant="ghost" className="ml-auto h-8 text-xs"><Link to="/personnel/truck-checks/test-log?kind=hydro" data-testid="cyl-test-log-link">Test record</Link></Button>
-        <Button size="sm" className="h-8" onClick={() => setOpen(true)} data-testid="cyl-open"><Cylinder className="mr-1 h-3.5 w-3.5" /> Manage cylinder inventory</Button>
+        <Button size="sm" className="h-8" onClick={() => setOpen(true)} data-testid="cyl-open"><ScbaBottle className="mr-1 h-4 w-4" /> Manage cylinder inventory</Button>
       </div>
       <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-h-[90vh] max-w-6xl overflow-y-auto" data-testid="cylinder-inventory-dialog">
-      <DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2 pr-8 font-heading uppercase tracking-wider"><Cylinder className="h-5 w-5 text-sky-500" /> SCBA cylinder inventory
+      <DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2 pr-8 font-heading uppercase tracking-wider"><ScbaBottle className="h-5 w-5 text-sky-500" /> SCBA cylinder inventory
         <span className="text-xs font-normal normal-case tracking-normal text-muted-foreground">{data.cylinders.length} · {inSvc} in service</span>
       </DialogTitle></DialogHeader>
       <div className="flex justify-end"><Button size="sm" variant="outline" className="h-8" onClick={() => setBulk(bulk ? null : { text: '', rig: UNASSIGNED, duration: '' })} data-testid="cyl-bulk-toggle"><ClipboardPaste className="mr-1 h-3.5 w-3.5" /> Paste a list</Button></div>
