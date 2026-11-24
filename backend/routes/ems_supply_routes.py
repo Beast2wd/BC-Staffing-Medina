@@ -508,6 +508,13 @@ async def station_stock(station_id: str, user: dict = Depends(get_current_user))
     st = await _station(scope, station_id)
     rows = _station_rows(await db.ems_station_stock.find({**scope, "station_id": station_id}, {"_id": 0}).to_list(2000))
     issues = await db.ems_issues.find({**scope, "station_id": station_id}, {"_id": 0}).sort("at", -1).to_list(25)
+    # controlled rows: which rigs at this station carry the drug (from the custody check-off assignments)
+    rigs = await db.narcotic_rig_items.find({**scope, "station_id": station_id}, {"_id": 0, "apparatus_name": 1, "items": 1}).to_list(200)
+    for r in rows:
+        if not r.get("controlled"):
+            continue
+        r["apparatus"] = [{"apparatus_name": g.get("apparatus_name"), "assigned": int(a.get("expected") or 0), "control_number": a.get("control_number"), "lot": a.get("lot"), "asset_number": a.get("asset_number")}
+                          for g in rigs for k, a in (g.get("items") or {}).items() if k == r["item_id"] and a.get("carried")]
     return {"station": st, "rows": rows, "issues": issues, "can_edit": await can_edit(user)}
 
 
