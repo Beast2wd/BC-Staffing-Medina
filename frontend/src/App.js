@@ -29,6 +29,7 @@ import TruckCheckRigPage from "./pages/personnel/TruckCheckRigPage";
 import TruckCheckHistoryPage from "./pages/personnel/TruckCheckHistoryPage";
 import AirFillLogPage from "./pages/personnel/AirFillLogPage";
 import TestLogPage from "./pages/personnel/TestLogPage";
+import StationSupplyPage from "./pages/personnel/StationSupplyPage";
 import NarcoticLogPage from "./pages/personnel/NarcoticLogPage";
 import EmsSupplyBoardPage from "./pages/personnel/EmsSupplyBoardPage";
 import TruckCheckShiftReportPage from "./pages/personnel/TruckCheckShiftReportPage";
@@ -221,6 +222,9 @@ const AppContent = () => {
           } />
           <Route path="/personnel/truck-checks/narcotics" element={
             <ProtectedRoute><NarcoticLogPage /></ProtectedRoute>
+          } />
+          <Route path="/personnel/truck-checks/station/:stationId/supply" element={
+            <ProtectedRoute><StationSupplyPage /></ProtectedRoute>
           } />
           <Route path="/personnel/ems-supply" element={
             <ProtectedRoute><EmsSupplyBoardPage /></ProtectedRoute>

@@ -31,7 +31,7 @@ PSI_BANDS = ("4500-4300", "4200-4000", "<4000")
 RETENTION_YEARS = (0, 1, 3, 5, 7, 10)   # 0 = keep forever
 FILL_RETENTION_YEARS = (5, 7, 10)        # air fill log must be kept ≥ 5 years
 CYLINDER_DURATIONS = (30, 45, 60)        # SCBA cylinder sizes (minutes) a department may turn on
-DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": [], "scba_all_pass": False, "flow_test_months": 12, "hydro_years": 5, "scba_rig_groups": [], "narcotic_enabled": False, "narcotic_cadence": "tour", "narcotic_numbers": ["control", "lot"]}
+DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": [], "scba_all_pass": False, "flow_test_months": 12, "hydro_years": 5, "scba_rig_groups": [], "narcotic_enabled": False, "narcotic_cadence": "tour", "narcotic_numbers": ["control", "lot"], "narcotic_location": "apparatus", "narcotic_station_modes": {}}
 CADENCE_LABELS = {"shift": "Shift check", "weekly": "Weekly", "monthly": "Monthly", "asneeded": "As-needed"}
 
 
@@ -67,6 +67,16 @@ def is_admin(user) -> bool:
     return bool(user.get("_is_super_admin")) or user.get("role") == UserRole.ADMIN
 
 
+NARC_MODES = ["apparatus", "station", "none"]
+
+
+def narcotic_mode(cfg: dict, station_id: str) -> str:
+    """Where this station keeps controlled substances: apparatus | station (safe + rigs issued drugs) | none."""
+    if not cfg.get("narcotic_enabled"):
+        return "none"
+    return (cfg.get("narcotic_station_modes") or {}).get(station_id) or cfg.get("narcotic_location") or "apparatus"
+
+
 async def can_check(user: dict, station_id: str, apparatus_name: str, date: str) -> bool:
     if (await officer_access(user))["can_view"]:
         return True
@@ -100,6 +110,8 @@ class ConfigIn(BaseModel):
     narcotic_enabled: Optional[bool] = None  # controlled-substance custody check-off on every apparatus
     narcotic_cadence: Optional[str] = None  # tour (first day of tour) | shift (every shift)
     narcotic_numbers: Optional[List[str]] = None  # which numbers admins fix on each unit at issue: control | lot (one or both)
+    narcotic_location: Optional[str] = None  # department default: apparatus (drugs ride on rigs) | station (station safe + any rig issued drugs)
+    narcotic_station_modes: Optional[Dict[str, str]] = None  # per-station override {station_id: apparatus | station | none | default}
 
 
 class CompartmentIn(BaseModel):
@@ -199,6 +211,20 @@ async def set_config(body: ConfigIn, user: dict = Depends(get_current_user)):
         if not nums:
             raise HTTPException(status_code=400, detail="Pick Control #, Lot # or both")
         upd["settings.truck_checks.narcotic_numbers"] = sorted(set(nums))
+    if body.narcotic_location is not None:
+        if body.narcotic_location not in NARC_MODES[:2]:
+            raise HTTPException(status_code=400, detail="narcotic_location must be apparatus or station")
+        upd["settings.truck_checks.narcotic_location"] = body.narcotic_location
+    if body.narcotic_station_modes is not None:
+        cur = dict((await config_of(get_tenant_id(user))).get("narcotic_station_modes") or {})
+        for sid, m in body.narcotic_station_modes.items():
+            if m not in NARC_MODES + ["default"]:
+                raise HTTPException(status_code=400, detail="station mode must be apparatus, station, none or default")
+            if m == "default":
+                cur.pop(sid, None)
+            else:
+                cur[sid] = m
+        upd["settings.truck_checks.narcotic_station_modes"] = cur
     if upd:
         await db.tenants.update_one({"id": get_tenant_id(user)}, {"$set": upd})
     return await config_of(get_tenant_id(user))

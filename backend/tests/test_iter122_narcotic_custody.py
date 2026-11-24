@@ -72,7 +72,7 @@ def test_narcotic_checkoff_flow(ctx):
     q = {"station_id": sid, "apparatus_name": name}
     # off → rig says disabled; posting is refused
     requests.put(f"{API}/api/truck-checks/config", json={"narcotic_enabled": False}, headers=a)
-    assert requests.get(f"{API}/api/truck-checks/rig", params=q, headers=a).json()["narcotic"] == {"enabled": False}
+    assert requests.get(f"{API}/api/truck-checks/rig", params=q, headers=a).json()["narcotic"]["enabled"] is False
     assert requests.put(f"{API}/api/truck-checks/config", json={"narcotic_cadence": "weekly"}, headers=a).status_code == 400
     r = requests.put(f"{API}/api/truck-checks/config", json={"narcotic_enabled": True, "narcotic_cadence": "shift"}, headers=a)
     assert r.status_code == 200 and r.json()["narcotic_enabled"] is True and r.json()["narcotic_cadence"] == "shift"

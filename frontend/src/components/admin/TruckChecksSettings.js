@@ -18,6 +18,36 @@ const Choice = ({ value, current, onPick, title, desc, testId }) => (
   </button>
 );
 
+const MODE_LABEL = { apparatus: 'On the apparatus', station: 'Station safe', none: 'No controlled substances here' };
+
+// per-station override of the department default (one main-supply station may hold the safe while others carry nothing)
+const NarcoticStationOverrides = ({ cfg, save }) => {
+  const { api } = useAuth();
+  const [stations, setStations] = useState([]);
+  useEffect(() => { api.get('/stations').then(r => setStations([...r.data].sort((a, b) => String(a.station_number).padStart(4, '0').localeCompare(String(b.station_number).padStart(4, '0'))))).catch(() => {}); }, [api]);
+  const modes = cfg.narcotic_station_modes || {};
+  const def = cfg.narcotic_location || 'apparatus';
+  if (!stations.length) return null;
+  return (
+    <div className="mt-3" data-testid="tc-narcotic-stations">
+      <div className="text-[11px] text-muted-foreground">Per-station override — leave on "Department default" unless a station differs (e.g. only the main-supply station keeps a safe, or a station carries no controlled substances).</div>
+      <div className="mt-2 grid gap-1.5 lg:grid-cols-2">
+        {stations.map(s => (
+          <label key={s.id} className="flex items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-xs" data-testid={`tc-narcotic-station-${s.station_number}`}>
+            <span className="shrink-0 font-heading font-bold uppercase tracking-wider">Station {s.station_number}</span>
+            <select value={modes[s.id] || 'default'} onChange={(e) => save({ narcotic_station_modes: { [s.id]: e.target.value } })} className={`h-7 min-w-0 flex-1 rounded border bg-background px-1 text-xs ${modes[s.id] ? 'border-purple-500 text-purple-700 dark:text-purple-300' : ''}`} data-testid={`tc-narcotic-station-mode-${s.station_number}`}>
+              <option value="default">Department default ({MODE_LABEL[def]})</option>
+              <option value="apparatus">{MODE_LABEL.apparatus}</option>
+              <option value="station">{MODE_LABEL.station}</option>
+              <option value="none">{MODE_LABEL.none}</option>
+            </select>
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+};
+
 // Tools → Admin Settings: who may run apparatus checks, shift cadence, department PSI minimums, starter templates
 export const TruckChecksSettings = () => {
   const { api } = useAuth();
@@ -74,7 +104,7 @@ export const TruckChecksSettings = () => {
           <p className="mt-1 text-[11px] text-muted-foreground">Adds a count-and-sign section to every apparatus check: personnel count each controlled item, print their name and e-sign. A change of custody needs both signatures. Items come from the EMS Supply Board (marked Controlled); admins set what each rig carries.</p>
           <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-narcotic-enabled">
             <Choice value={false} current={!!cfg.narcotic_enabled} onPick={() => save({ narcotic_enabled: false })} title="Off" desc="No controlled substance section on rig checks." testId="tc-narcotic-off" />
-            <Choice value={true} current={!!cfg.narcotic_enabled} onPick={() => save({ narcotic_enabled: true })} title="On — every apparatus" desc="Count + e-signature section shows on every rig." testId="tc-narcotic-on" />
+            <Choice value={true} current={!!cfg.narcotic_enabled} onPick={() => save({ narcotic_enabled: true })} title="On" desc="Count + e-signature check-off — choose below whether drugs live on the apparatus or in a station safe." testId="tc-narcotic-on" />
           </div>
           {cfg.narcotic_enabled && <div className="mt-2" data-testid="tc-narcotic-numbers">
             <div className="text-[11px] text-muted-foreground">Numbers the admin fixes on each unit when the drug is issued (crews see them, cannot change them) — pick one or both:</div>
@@ -84,6 +114,14 @@ export const TruckChecksSettings = () => {
           {cfg.narcotic_enabled && <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-narcotic-cadence">
             <Choice value="tour" current={cfg.narcotic_cadence || 'tour'} onPick={() => save({ narcotic_cadence: 'tour' })} title="First day of the tour" desc="Due once per tour; still available any time custody changes." testId="tc-narcotic-tour" />
             <Choice value="shift" current={cfg.narcotic_cadence || 'tour'} onPick={() => save({ narcotic_cadence: 'shift' })} title="Every shift" desc="Due every shift day." testId="tc-narcotic-shift" />
+          </div>}
+          {cfg.narcotic_enabled && <div className="mt-3 border-t pt-3" data-testid="tc-narcotic-location">
+            <div className="text-xs font-medium">Where controlled substances are kept — department default</div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Choice value="apparatus" current={cfg.narcotic_location || 'apparatus'} onPick={() => save({ narcotic_location: 'apparatus' })} title="On the apparatus" desc="Every rig gets the count-and-sign section; drugs are issued to each unit." testId="tc-narcotic-loc-apparatus" />
+              <Choice value="station" current={cfg.narcotic_location || 'apparatus'} onPick={() => save({ narcotic_location: 'station' })} title="Station safe" desc="The Station Supply gets the count-and-sign check-off; only rigs that were issued drugs get one too." testId="tc-narcotic-loc-station" />
+            </div>
+            <NarcoticStationOverrides cfg={cfg} save={save} />
           </div>}
         </div>
         <div className="rounded-lg border p-3">

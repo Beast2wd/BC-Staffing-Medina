@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/dialog';
 import { toast } from 'sonner';
-import { Loader2, Plus, Trash2, Truck, Inbox, Check, X, PackageMinus } from 'lucide-react';
+import { Loader2, Plus, Trash2, Truck, Inbox, Check, X, PackageMinus, Lock } from 'lucide-react';
 import { SignaturePad } from '../../components/SignaturePad';
 
 const NONE = '__none__';
@@ -161,7 +162,7 @@ export const StationsPanel = ({ api, canEdit, refreshKey, onIssue, onRequest, in
         {cur && <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-heading text-xl font-bold uppercase tracking-wider">Station {cur.station_number} stock</h2>
           <span className="text-sm text-muted-foreground">{cur.items} item{cur.items === 1 ? '' : 's'}{cur.low ? ` · ${cur.low} below station par` : ''}</span>
-          <div className="ml-auto flex gap-2"><Button size="sm" variant="outline" onClick={() => onRequest(sel)} data-testid="ems-station-request"><Inbox className="mr-1 h-4 w-4" /> Request supplies</Button>{canEdit && <Button size="sm" onClick={() => onIssue(sel)} data-testid="ems-station-issue"><Truck className="mr-1 h-4 w-4" /> Issue to this station</Button>}</div>
+          <div className="ml-auto flex gap-2">{stock?.station?.narcotic_mode === 'station' && <Button asChild size="sm" variant="outline" className="border-purple-500/50 text-purple-700 dark:text-purple-300"><Link to={`/personnel/truck-checks/station/${sel}/supply`} data-testid="ems-station-safe-link"><Lock className="mr-1 h-4 w-4" /> Station safe count</Link></Button>}<Button size="sm" variant="outline" onClick={() => onRequest(sel)} data-testid="ems-station-request"><Inbox className="mr-1 h-4 w-4" /> Request supplies</Button>{canEdit && <Button size="sm" onClick={() => onIssue(sel)} data-testid="ems-station-issue"><Truck className="mr-1 h-4 w-4" /> Issue to this station</Button>}</div>
         </div>}
         {!stock ? <Loader2 className="mx-auto h-6 w-6 animate-spin" /> : stock.rows.length === 0 ? <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground" data-testid="ems-station-empty">Nothing currently on hand at this station.</div> : (
           <div className="overflow-x-auto rounded-xl border" data-testid="ems-station-table">
@@ -169,9 +170,9 @@ export const StationsPanel = ({ api, canEdit, refreshKey, onIssue, onRequest, in
               <thead className="bg-muted/50 text-left text-[11px] uppercase tracking-wider text-muted-foreground"><tr><th className="px-3 py-2">Item</th><th className="px-3 py-2">On hand</th><th className="px-3 py-2">Station par</th><th className="px-2 py-2"></th></tr></thead>
               <tbody className="divide-y">{stock.rows.map(r => (
                 <tr key={r.id} className={r.out ? 'bg-red-500/5' : ''} data-testid={`ems-station-row-${r.item_id}`}>
-                  <td className="px-3 py-2">{r.item_name}{r.controlled && <span className="ml-2 rounded bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-purple-700 dark:text-purple-300">Controlled</span>}
+                  <td className="px-3 py-2">{r.item_name}{r.controlled && <span className="ml-2 rounded bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-purple-700 dark:text-purple-300">Controlled</span>}{r.template_only && <span className="ml-2 rounded bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-teal-700 dark:text-teal-300" data-testid={`ems-station-template-${r.item_id}`}>not stocked yet</span>}
                     {r.controlled && <div className="mt-1 flex flex-wrap gap-1" data-testid={`ems-station-rigs-${r.item_id}`}>
-                      {(r.apparatus || []).length === 0 ? <span className="text-[11px] text-muted-foreground">Not assigned to an apparatus</span> : r.apparatus.map(a => (
+                      {(r.apparatus || []).length === 0 ? <span className="text-[11px] text-muted-foreground">{stock.station?.narcotic_mode === 'station' ? 'Kept in the station safe' : 'Not assigned to an apparatus'}</span> : r.apparatus.map(a => (
                         <span key={a.apparatus_name} className="inline-flex items-center gap-1 rounded-md border border-purple-500/30 bg-purple-500/10 px-1.5 py-0.5 text-[11px]" data-testid={`ems-station-rig-${r.item_id}-${a.apparatus_name}`}>
                           <Truck className="h-3 w-3 text-purple-600 dark:text-purple-300" /><span className="font-semibold">{a.apparatus_name}</span><span className="font-mono">{a.assigned} assigned</span>
                           {a.control_number && <span className="text-muted-foreground">· Control # {a.control_number}</span>}{a.lot && <span className="text-muted-foreground">· Lot # {a.lot}</span>}{a.asset_number && <span className="text-muted-foreground">· Asset # {a.asset_number}</span>}
@@ -179,7 +180,7 @@ export const StationsPanel = ({ api, canEdit, refreshKey, onIssue, onRequest, in
                     </div>}
                   </td>
                   <td className="px-3 py-2"><span className={`font-mono text-base font-bold ${r.out ? 'text-red-700' : r.low ? 'text-orange-500' : ''}`} data-testid={`ems-station-onhand-${r.item_id}`}>{r.on_hand}</span><span className="text-xs text-muted-foreground">{r.unit ? ` ${r.unit}` : ''}</span>{r.low && <span className="ml-2 rounded-full bg-orange-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-orange-600">{r.out ? 'OUT' : `short ${r.short_by}`}</span>}</td>
-                  <td className="px-3 py-2">{canEdit ? <Input type="number" min={0} defaultValue={r.par || 0} onBlur={(e) => Number(e.target.value) !== (r.par || 0) && patch(r, { par: Number(e.target.value) })} className="h-8 w-20 font-mono" data-testid={`ems-station-par-${r.item_id}`} /> : <span className="font-mono">{r.par || 0}</span>}</td>
+                  <td className="px-3 py-2"><div className="flex items-center gap-1.5">{canEdit ? <Input type="number" min={0} key={`${r.item_id}-${r.par}`} defaultValue={r.par || 0} onBlur={(e) => Number(e.target.value) !== (r.par || 0) && patch(r, { par: Number(e.target.value) })} className={`h-8 w-20 font-mono ${r.par_from_template ? 'border-teal-500/50 text-teal-700 dark:text-teal-300' : ''}`} data-testid={`ems-station-par-${r.item_id}`} /> : <span className="font-mono">{r.par || 0}</span>}{r.par_from_template && <span className="text-[10px] uppercase tracking-wider text-teal-700 dark:text-teal-300" title="From the department par template — type a par to override" data-testid={`ems-station-par-tmpl-${r.item_id}`}>template</span>}</div></td>
                   <td className="whitespace-nowrap px-2 py-2 text-right">
                     <Button size="sm" variant="outline" className="h-7 px-2" onClick={() => use(r)} disabled={r.on_hand <= 0} data-testid={`ems-station-use-${r.item_id}`}><PackageMinus className="mr-1 h-3.5 w-3.5" /> Used</Button>
                     {canEdit && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => { const q = window.prompt('Counted on hand at this station', String(r.on_hand)); if (q != null) patch(r, { on_hand: Number(q) }); }} data-testid={`ems-station-count-${r.item_id}`}>Count</Button>}

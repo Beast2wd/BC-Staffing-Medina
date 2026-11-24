@@ -480,11 +480,64 @@ def _station_rows(rows: List[dict]) -> List[dict]:
     return rows
 
 
+async def _par_template(scope) -> List[dict]:
+    return await db.ems_supply_items.find({**scope, "station_par": {"$gt": 0}}, {"_id": 0, "id": 1, "name": 1, "unit": 1, "category": 1, "controlled": 1, "station_par": 1}).to_list(2000)
+
+
+def _apply_template(rows: List[dict], tmpl: List[dict], station_id: str, mode: str) -> List[dict]:
+    """Department par template: fills any station par left at 0 and lists template items the station has not stocked yet.
+    Controlled items only apply to stations that keep a controlled-substance safe (mode == station)."""
+    have = {r["item_id"]: r for r in rows}
+    for t in tmpl:
+        if t.get("controlled") and mode != "station":
+            continue
+        r = have.get(t["id"])
+        if r:
+            if not int(r.get("par") or 0):
+                r["par"], r["par_from_template"] = int(t["station_par"]), True
+        else:
+            rows.append({"id": f"tmpl-{t['id']}", "station_id": station_id, "item_id": t["id"], "item_name": t["name"], "unit": t.get("unit"), "category": t["category"], "controlled": bool(t.get("controlled")),
+                         "on_hand": 0, "par": int(t["station_par"]), "par_from_template": True, "template_only": True})
+    return _station_rows(rows)
+
+
+async def _station_rows_full(tid, scope, station_id: str, rows: List[dict], tmpl: Optional[List[dict]] = None, cfg: Optional[dict] = None) -> List[dict]:
+    from routes.truck_check_routes import config_of, narcotic_mode
+    cfg = cfg if cfg is not None else await config_of(tid)
+    tmpl = tmpl if tmpl is not None else await _par_template(scope)
+    return _apply_template(rows, tmpl, station_id, narcotic_mode(cfg, station_id))
+
+
 async def station_low(tid: Optional[str], station_id: str) -> dict:
     """For the rig page banner: this station's own stock that is below its par."""
     scope = {"tenant_id": tid} if tid else {}
-    rows = _station_rows(await db.ems_station_stock.find({**scope, "station_id": station_id}, {"_id": 0}).to_list(2000))
+    rows = await _station_rows_full(tid, scope, station_id, await db.ems_station_stock.find({**scope, "station_id": station_id}, {"_id": 0}).to_list(2000))
     return {"count": len(rows), "low": [{"item_name": r["item_name"], "on_hand": r["on_hand"], "par": r.get("par") or 0, "unit": r.get("unit")} for r in rows if r["low"]]}
+
+
+class ParTemplateIn(BaseModel):
+    pars: dict  # {item_id: station par every station inherits (0 clears)}
+
+
+@router.get("/par-template")
+async def get_par_template(user: dict = Depends(get_current_user)):
+    """Department-wide station par template: every station inherits these pars unless it sets its own."""
+    await _editor(user)
+    scope = add_tenant_to_query({}, user)
+    items = await db.ems_supply_items.find(scope, {"_id": 0, "id": 1, "name": 1, "unit": 1, "category": 1, "controlled": 1, "station_par": 1}).sort([("category", 1), ("name", 1)]).to_list(5000)
+    return {"items": [{**i, "station_par": int(i.get("station_par") or 0)} for i in items], "stations": await db.stations.count_documents(scope), "is_admin": is_admin(user)}
+
+
+@router.put("/par-template")
+async def set_par_template(body: ParTemplateIn, user: dict = Depends(get_current_user)):
+    if not is_admin(user):
+        raise HTTPException(status_code=403, detail="Only admins set the station par template")
+    scope = add_tenant_to_query({}, user)
+    n = 0
+    for item_id, par in (body.pars or {}).items():
+        r = await db.ems_supply_items.update_one({**scope, "id": item_id}, {"$set": {"station_par": max(0, int(par or 0)), "updated_at": now_iso(), "updated_by": who(user)}})
+        n += r.matched_count
+    return {"updated": n}
 
 
 @router.get("/stations")
@@ -494,11 +547,17 @@ async def stations_overview(user: dict = Depends(get_current_user)):
     sts.sort(key=lambda s: str(s.get("station_number", "")).zfill(4))
     stock = await db.ems_station_stock.find(scope, {"_id": 0}).to_list(20000)
     open_req = await db.ems_requests.find({**scope, "status": "open"}, {"_id": 0, "station_id": 1}).to_list(2000)
+    from routes.narcotic_routes import STATION_UNIT, rig_summary
+    from routes.truck_check_routes import config_of, narcotic_mode
+    tid = get_tenant_id(user)
+    cfg, tmpl, today = await config_of(tid), await _par_template(scope), await _local_date(tid)
     out = []
     for s in sts:
-        rows = _station_rows([r for r in stock if r["station_id"] == s["id"]])
-        out.append({"station_id": s["id"], "station_number": s.get("station_number"), "name": s.get("name"), "apparatus": s.get("apparatus") or [], "items": len(rows), "low": sum(1 for r in rows if r["low"]), "out": sum(1 for r in rows if r["out"]),
-                    "open_requests": sum(1 for r in open_req if r["station_id"] == s["id"])})
+        mode = narcotic_mode(cfg, s["id"])
+        rows = _apply_template([r for r in stock if r["station_id"] == s["id"]], tmpl, s["id"], mode)
+        narc = await rig_summary(scope, tid, cfg, s["id"], STATION_UNIT, today)
+        out.append({"station_id": s["id"], "station_number": s.get("station_number"), "name": s.get("name"), "apparatus": s.get("apparatus") or [], "items": sum(1 for r in rows if int(r.get("on_hand") or 0) > 0), "low": sum(1 for r in rows if r["low"]), "out": sum(1 for r in rows if r["out"]),
+                    "open_requests": sum(1 for r in open_req if r["station_id"] == s["id"]), "narcotic_mode": mode, "narcotic": narc})
     return {"stations": out, "can_issue": await can_edit(user), "my_station_id": user.get("station_id")}
 
 
@@ -506,7 +565,10 @@ async def stations_overview(user: dict = Depends(get_current_user)):
 async def station_stock(station_id: str, user: dict = Depends(get_current_user)):
     scope = add_tenant_to_query({}, user)
     st = await _station(scope, station_id)
-    rows = _station_rows(await db.ems_station_stock.find({**scope, "station_id": station_id}, {"_id": 0}).to_list(2000))
+    from routes.truck_check_routes import config_of, narcotic_mode
+    cfg = await config_of(get_tenant_id(user))
+    rows = await _station_rows_full(get_tenant_id(user), scope, station_id, await db.ems_station_stock.find({**scope, "station_id": station_id}, {"_id": 0}).to_list(2000), cfg=cfg)
+    st["narcotic_mode"] = narcotic_mode(cfg, station_id)
     issues = await db.ems_issues.find({**scope, "station_id": station_id}, {"_id": 0}).sort("at", -1).to_list(25)
     # controlled rows: which rigs at this station carry the drug (from the custody check-off assignments)
     rigs = await db.narcotic_rig_items.find({**scope, "station_id": station_id}, {"_id": 0, "apparatus_name": 1, "items": 1}).to_list(200)

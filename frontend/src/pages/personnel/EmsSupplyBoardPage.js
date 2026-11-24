@@ -6,9 +6,10 @@ import { Input } from '../../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
-import { Pill, Plus, Upload, Download, Loader2, Search, Pencil, Trash2, History, ShieldCheck, Sparkles, ClipboardCheck, ArrowUpDown, Truck, Inbox, Warehouse } from 'lucide-react';
+import { Pill, Plus, Upload, Download, Loader2, Search, Pencil, Trash2, History, ShieldCheck, Sparkles, ClipboardCheck, ArrowUpDown, Truck, Inbox, Warehouse, SlidersHorizontal } from 'lucide-react';
 import { ItemDialog, AdjustDialog, ImportDialog, LogDialog, levelClass, expiryText } from './emsSupplyParts';
 import { IssueDialog, RequestDialog, RequestsPanel, StationsPanel } from './emsSupplyStations';
+import { ParTemplateDialog } from './emsParTemplate';
 
 const ALL = '__all__';
 const FILTERS = [['all', 'All'], ['attention', 'Needs attention'], ['expired', 'Expired'], ['30', '≤ 30 days'], ['60', '≤ 60 days'], ['90', '≤ 90 days'], ['low', 'Below par'], ['controlled', 'Controlled']];
@@ -59,6 +60,7 @@ export default function EmsSupplyBoardPage() {
             <Button asChild variant="outline" size="sm"><Link to="/personnel/truck-checks" data-testid="ems-to-checks"><ClipboardCheck className="mr-1 h-4 w-4" /> Apparatus Checks</Link></Button>
             <Button variant="outline" size="sm" onClick={() => setDlg({ type: 'request' })} data-testid="ems-request"><Inbox className="mr-1 h-4 w-4" /> Request supplies</Button>
             {edit && <Button variant="outline" size="sm" className="border-sky-500/50 text-sky-700 dark:text-sky-300" onClick={() => setDlg({ type: 'issue' })} data-testid="ems-issue"><Truck className="mr-1 h-4 w-4" /> Issue to apparatus &amp; station</Button>}
+            {edit && <Button variant="outline" size="sm" className="border-teal-500/50 text-teal-700 dark:text-teal-300" onClick={() => setDlg({ type: 'partmpl' })} data-testid="ems-par-template"><SlidersHorizontal className="mr-1 h-4 w-4" /> Station par template</Button>}
             {edit && <Button variant="outline" size="sm" onClick={() => setDlg({ type: 'clog' })} data-testid="ems-controlled-log"><ShieldCheck className="mr-1 h-4 w-4" /> Controlled log</Button>}
             <Button variant="outline" size="sm" onClick={exportCsv} data-testid="ems-export"><Download className="mr-1 h-4 w-4" /> CSV</Button>
             {edit && <Button variant="outline" size="sm" onClick={() => setDlg({ type: 'import' })} data-testid="ems-import"><Upload className="mr-1 h-4 w-4" /> Import CSV</Button>}
@@ -130,6 +132,7 @@ export default function EmsSupplyBoardPage() {
         <AdjustDialog api={api} open={dlg?.type === 'adjust'} item={dlg?.item} onClose={() => setDlg(null)} onSaved={load} />
         <ImportDialog api={api} open={dlg?.type === 'import'} onClose={() => setDlg(null)} onSaved={load} />
         <LogDialog api={api} open={dlg?.type === 'log' || dlg?.type === 'clog'} item={dlg?.item} controlledOnly={dlg?.type === 'clog'} onClose={() => setDlg(null)} />
+        <ParTemplateDialog api={api} open={dlg?.type === 'partmpl'} onClose={() => setDlg(null)} onSaved={load} />
         <IssueDialog api={api} open={dlg?.type === 'issue'} items={data?.items || []} stations={stations} prefill={dlg?.prefill} onClose={() => setDlg(null)} onDone={load} />
         <RequestDialog api={api} open={dlg?.type === 'request'} items={data?.items || []} stations={stations} defaultStation={dlg?.station} onClose={() => setDlg(null)} onDone={load} />
       </main>

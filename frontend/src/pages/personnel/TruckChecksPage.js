@@ -31,20 +31,26 @@ const DueChip = ({ label, d, testId }) => {
 // Every station carries its own medical equipment supply — shown beside the station's apparatus, driven by the stations list so new stations get one automatically
 const StationSupplyCard = ({ station, sup }) => {
   const bad = (sup?.out || 0) + (sup?.low || 0);
+  const narc = sup?.narcotic;
   return (
-    <Link to={`/personnel/ems-supply?view=stations&station=${station.id}`} className={`group block rounded-xl border p-4 transition-colors hover:bg-muted/30 ${bad ? 'border-orange-500/50 bg-orange-500/5 hover:border-orange-500' : 'border-teal-500/40 bg-teal-500/5 hover:border-teal-500'}`} data-testid={`station-supply-card-${station.station_number}`}>
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0"><div className="flex items-center gap-2 font-heading text-base font-bold uppercase tracking-wider"><Warehouse className="h-4 w-4 text-teal-500" /> Station Supply</div><div className="text-xs text-muted-foreground">Medical equipment &amp; supplies kept at Station {station.station_number}</div></div>
-        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
-      </div>
-      <div className="mt-3 flex flex-wrap gap-1.5 text-xs">
-        <span className="rounded-full border px-2 py-0.5" data-testid={`station-supply-items-${station.station_number}`}>{sup ? `${sup.items} item${sup.items === 1 ? '' : 's'} stocked` : 'Loading…'}</span>
-        {sup?.out > 0 && <span className="rounded-full bg-red-500/15 px-2 py-0.5 font-bold text-red-600 dark:text-red-400">{sup.out} out</span>}
-        {sup?.low > 0 && <span className="rounded-full bg-orange-500/15 px-2 py-0.5 font-bold text-orange-600 dark:text-orange-400">{sup.low} low</span>}
-        {sup?.open_requests > 0 && <span className="rounded-full bg-sky-500/15 px-2 py-0.5 font-bold text-sky-700 dark:text-sky-300">{sup.open_requests} request{sup.open_requests === 1 ? '' : 's'} open</span>}
-        {sup && sup.items === 0 && <span className="text-muted-foreground">nothing issued yet — tap to stock</span>}
-      </div>
-    </Link>
+    <div className={`rounded-xl border transition-colors ${bad ? 'border-orange-500/50 bg-orange-500/5' : 'border-teal-500/40 bg-teal-500/5'}`} data-testid={`station-supply-card-${station.station_number}`}>
+      <Link to={`/personnel/ems-supply?view=stations&station=${station.id}`} className="group block p-4 hover:bg-muted/30" data-testid={`station-supply-link-${station.station_number}`}>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0"><div className="flex items-center gap-2 font-heading text-base font-bold uppercase tracking-wider"><Warehouse className="h-4 w-4 text-teal-500" /> Station Supply</div><div className="text-xs text-muted-foreground">Medical equipment &amp; supplies kept at Station {station.station_number}</div></div>
+          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+        </div>
+        <div className="mt-3 flex flex-wrap gap-1.5 text-xs">
+          <span className="rounded-full border px-2 py-0.5" data-testid={`station-supply-items-${station.station_number}`}>{sup ? `${sup.items} item${sup.items === 1 ? '' : 's'} stocked` : 'Loading…'}</span>
+          {sup?.out > 0 && <span className="rounded-full bg-red-500/15 px-2 py-0.5 font-bold text-red-600 dark:text-red-400">{sup.out} out</span>}
+          {sup?.low > 0 && <span className="rounded-full bg-orange-500/15 px-2 py-0.5 font-bold text-orange-600 dark:text-orange-400">{sup.low} low</span>}
+          {sup?.open_requests > 0 && <span className="rounded-full bg-sky-500/15 px-2 py-0.5 font-bold text-sky-700 dark:text-sky-300">{sup.open_requests} request{sup.open_requests === 1 ? '' : 's'} open</span>}
+          {sup && sup.items === 0 && !bad && <span className="text-muted-foreground">nothing issued yet — tap to stock</span>}
+        </div>
+      </Link>
+      {narc?.enabled && <Link to={`/personnel/truck-checks/station/${station.id}/supply`} className={`flex items-center gap-2 border-t px-4 py-2 text-xs font-semibold hover:bg-muted/30 ${narc.due ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400'}`} data-testid={`station-supply-custody-${station.station_number}`}>
+        <Lock className="h-3.5 w-3.5" /> Controlled substance safe · {narc.due ? 'count & signature due' : `✓ signed · ${narc.covered_by?.oncoming_name}`}<ChevronRight className="ml-auto h-3.5 w-3.5" />
+      </Link>}
+    </div>
   );
 };
 

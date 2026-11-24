@@ -16,7 +16,7 @@ from reportlab.platypus import Image as RLImage, PageBreak, SimpleDocTemplate, S
 from auth import get_current_user, get_shift_for_date
 from database import db
 from routes.station_log_routes import who, now_iso, _local_hhmm, _p
-from routes.truck_check_routes import GREEN, GREY, GRID, RED, _admin, _hydro_date, _local_date, _nice, config_of, is_admin, rig_q, rig_type
+from routes.truck_check_routes import GREEN, GREY, GRID, RED, _admin, _hydro_date, _local_date, _nice, config_of, is_admin, narcotic_mode, rig_q, rig_type
 from services.alerts import dispatch_alert, roster_recipients
 from shift_schedule import get_tour_info
 from tenant_utils import add_tenant_to_query, get_tenant_id
@@ -24,6 +24,7 @@ from tenant_utils import add_tenant_to_query, get_tenant_id
 router = APIRouter(prefix="/truck-checks/narcotics", tags=["Narcotic custody"])
 
 SIG_MIN, SIG_MAX = 200, 300_000
+STATION_UNIT = "Station Supply"  # pseudo-apparatus: the station's own controlled-substance safe
 
 
 def _sig_ok(sig: Optional[str], label: str) -> None:
@@ -42,21 +43,46 @@ def _window_start(cfg: dict, date: str, tid) -> str:
 
 
 async def _controlled_items(scope: dict) -> List[dict]:
-    return await db.ems_supply_items.find({**scope, "controlled": True}, {"_id": 0, "id": 1, "name": 1, "unit": 1, "category": 1, "lot_number": 1, "expiration": 1}).sort("name", 1).to_list(500)
+    return await db.ems_supply_items.find({**scope, "controlled": True}, {"_id": 0, "id": 1, "name": 1, "unit": 1, "category": 1, "lot_number": 1, "control_number": 1, "expiration": 1}).sort("name", 1).to_list(500)
 
 
 async def _rig_cfg(scope: dict, station_id: str, apparatus_name: str) -> dict:
+    """What this unit should have on board. For the station safe it is the station's controlled stock (count = on hand, numbers from the catalog)."""
+    if apparatus_name == STATION_UNIT:
+        rows = await db.ems_station_stock.find({**scope, "station_id": station_id, "controlled": True}, {"_id": 0, "item_id": 1, "on_hand": 1}).to_list(500)
+        cat = {i["id"]: i for i in await db.ems_supply_items.find({**scope, "id": {"$in": [r["item_id"] for r in rows]}}, {"_id": 0, "id": 1, "control_number": 1, "lot_number": 1}).to_list(500)}
+        on_rigs: dict = {}  # station stock includes what rides on the rigs; the safe holds the rest
+        for g in await db.narcotic_rig_items.find({**scope, "station_id": station_id}, {"_id": 0, "items": 1}).to_list(200):
+            for k, v in (g.get("items") or {}).items():
+                if v.get("carried"):
+                    on_rigs[k] = on_rigs.get(k, 0) + int(v.get("expected") or 0)
+        items = {}
+        for r in rows:
+            safe = max(0, int(r.get("on_hand") or 0) - on_rigs.get(r["item_id"], 0))
+            items[r["item_id"]] = {"carried": safe > 0, "expected": safe, "on_rigs": on_rigs.get(r["item_id"], 0), "control_number": cat.get(r["item_id"], {}).get("control_number"), "lot": cat.get(r["item_id"], {}).get("lot_number"), "asset_number": None}
+        return {"station": True, "default_carried": False, "items": items}
     return await db.narcotic_rig_items.find_one(rig_q(scope, station_id, apparatus_name), {"_id": 0}) or {"items": {}}
+
+
+def _carries(rc: dict) -> bool:
+    return any(v.get("carried") for v in (rc.get("items") or {}).values())
 
 
 async def rig_summary(scope: dict, tid, cfg: dict, station_id: str, apparatus_name: str, date: str) -> dict:
     """Small block for GET /rig and the overview: enabled, due, last check."""
-    if not cfg.get("narcotic_enabled"):
-        return {"enabled": False}
+    mode = narcotic_mode(cfg, station_id)
+    if apparatus_name == STATION_UNIT:
+        on = mode == "station"
+    elif mode == "station":
+        on = _carries(await _rig_cfg(scope, station_id, apparatus_name))  # only rigs that were issued drugs
+    else:
+        on = mode == "apparatus"
+    if not on:
+        return {"enabled": False, "mode": mode}
     start = _window_start(cfg, date, tid)
     last = await db.narcotic_checks.find_one(rig_q(scope, station_id, apparatus_name), {"_id": 0, "signatures": 0, "items": 0}, sort=[("completed_at", -1)])
     covered = await db.narcotic_checks.find_one({**rig_q(scope, station_id, apparatus_name), "date": {"$gte": start, "$lte": date}}, {"_id": 0, "id": 1, "by": 1, "oncoming_name": 1, "completed_at": 1, "discrepancy": 1}, sort=[("completed_at", -1)])
-    return {"enabled": True, "cadence": cfg.get("narcotic_cadence", "tour"), "due": covered is None, "covered_by": covered, "last": last}
+    return {"enabled": True, "mode": mode, "cadence": cfg.get("narcotic_cadence", "tour"), "due": covered is None, "covered_by": covered, "last": last}
 
 
 @router.get("/rig")
@@ -71,10 +97,10 @@ async def narcotic_rig(station_id: str, apparatus_name: str, date: Optional[str]
     out = []
     for it in items:
         c = rc["items"].get(it["id"], {})
-        out.append({**it, "carried": c.get("carried", True), "expected": c.get("expected"), "unit_control_number": c.get("control_number"), "unit_asset_number": c.get("asset_number"), "unit_lot": c.get("lot"),
+        out.append({**it, "carried": c.get("carried", rc.get("default_carried", True)), "expected": c.get("expected"), "unit_control_number": c.get("control_number"), "unit_asset_number": c.get("asset_number"), "unit_lot": c.get("lot"), "on_rigs": c.get("on_rigs"),
                     "last_count": last_counts.get(it["id"], {}).get("count"), "last_lot": last_counts.get(it["id"], {}).get("lot"), "last_control": last_counts.get(it["id"], {}).get("control_number")})
     recent = await db.narcotic_checks.find(rig_q(scope, station_id, apparatus_name), {"_id": 0, "signatures": 0}).sort("completed_at", -1).to_list(10)
-    return {**(await rig_summary(scope, tid, cfg, station_id, apparatus_name, date)), "date": date, "items": out, "recent": recent, "is_admin": is_admin(user), "type": rig_type(apparatus_name),
+    return {**(await rig_summary(scope, tid, cfg, station_id, apparatus_name, date)), "date": date, "items": out, "recent": recent, "is_admin": is_admin(user), "type": "station" if rc.get("station") else rig_type(apparatus_name), "station": bool(rc.get("station")),
             "has_catalog": len(items) > 0, "numbers": cfg.get("narcotic_numbers") or ["control", "lot"]}
 
 
@@ -88,6 +114,8 @@ class RigItemsIn(BaseModel):
 async def set_rig_items(body: RigItemsIn, user: dict = Depends(get_current_user)):
     """Admin: which controlled items this rig carries and the count that should be on board."""
     _admin(user)
+    if body.apparatus_name == STATION_UNIT:
+        raise HTTPException(status_code=400, detail="The station safe follows the station's stock — issue or count it on the EMS Supply Board")
     tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
     clean = {}
     for k, v in (body.items or {}).items():
@@ -128,6 +156,9 @@ async def log_check(body: CheckIn, user: dict = Depends(get_current_user)):
     cfg = await config_of(tid)
     if not cfg.get("narcotic_enabled"):
         raise HTTPException(status_code=400, detail="Controlled substance check-off is turned off in settings")
+    date = _hydro_date(body.date) or await _local_date(tid)
+    if not (await rig_summary(scope, tid, cfg, body.station_id, body.apparatus_name, date)).get("enabled"):
+        raise HTTPException(status_code=400, detail="Controlled substances are not kept on this unit under the department's settings")
     if body.reason not in ("shift", "custody"):
         raise HTTPException(status_code=400, detail="reason must be shift or custody")
     if not (body.oncoming_name or "").strip():
@@ -139,12 +170,11 @@ async def log_check(body: CheckIn, user: dict = Depends(get_current_user)):
         _sig_ok(body.offgoing_signature, "The person handing off custody")
     items = {i["id"]: i for i in await _controlled_items(scope)}
     rc = await _rig_cfg(scope, body.station_id, body.apparatus_name)
-    carried = [iid for iid in items if rc["items"].get(iid, {}).get("carried", True)]
+    carried = [iid for iid in items if rc["items"].get(iid, {}).get("carried", rc.get("default_carried", True))]
     counted = {c.item_id: c for c in body.items}
     missing = [items[i]["name"] for i in carried if i not in counted]
     if missing:
         raise HTTPException(status_code=400, detail="Count every item: " + ", ".join(missing))
-    date = _hydro_date(body.date) or await _local_date(tid)
     rows, discrepancy = [], False
     for iid, c in counted.items():
         if iid not in items:
@@ -174,7 +204,8 @@ async def log_check(body: CheckIn, user: dict = Depends(get_current_user)):
     await db.narcotic_checks.insert_one(dict(doc))
     if discrepancy:
         bad = ", ".join(f"{r['name']} {r['count']}/{r['expected']}" for r in rows if r["discrepancy"])
-        await dispatch_alert(tid, kind="narcotic_discrepancy", title=f"Controlled substance count off — {body.apparatus_name}", message=f"{doc['oncoming_name']} counted {bad} on {body.apparatus_name} ({date} {doc['shift']}). {doc['note'] or ''}".strip(),
+        label = f"Station {doc['station_number']} supply" if body.apparatus_name == STATION_UNIT else body.apparatus_name
+        await dispatch_alert(tid, kind="narcotic_discrepancy", title=f"Controlled substance count off — {label}", message=f"{doc['oncoming_name']} counted {bad} on {label} ({date} {doc['shift']}). {doc['note'] or ''}".strip(),
                              recipients=await roster_recipients(tid, body.station_id, exclude_user_id=None), channels={"inapp": True, "email": True, "sms": False}, link="/personnel/truck-checks/narcotics", link_label="Open custody log")
     doc.pop("signatures")
     return doc
