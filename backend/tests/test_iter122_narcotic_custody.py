@@ -84,7 +84,7 @@ def test_narcotic_checkoff_flow(ctx):
     items_cfg = {i["id"]: {"carried": i["id"] == it["id"], "expected": 2 if i["id"] == it["id"] else None} for i in d["items"]}
     assert requests.put(f"{API}/api/truck-checks/narcotics/rig-items", json={**q, "items": items_cfg}, headers=a).status_code == 200
     crew = login("900122", "Test-ff-122!")
-    body = {**q, "reason": "shift", "items": [{"item_id": it["id"], "count": 2, "lot": "L1"}], "seal_number": "S-77", "oncoming_name": "Test FF 122"}
+    body = {**q, "reason": "shift", "items": [{"item_id": it["id"], "count": 2, "lot": "L1", "accounted": True}], "seal_number": "S-77", "oncoming_name": "Test FF 122"}
     r = requests.post(f"{API}/api/truck-checks/narcotics/checks", json={**body, "oncoming_signature": "x"}, headers=crew)
     assert r.status_code == 400 and "sign" in r.json()["detail"].lower()
     r = requests.post(f"{API}/api/truck-checks/narcotics/checks", json={**body, "oncoming_signature": SIG}, headers=crew)
@@ -97,11 +97,13 @@ def test_narcotic_checkoff_flow(ctx):
     cust = {**q, "reason": "custody", "items": [{"item_id": it["id"], "count": 1}], "oncoming_name": "B Shift Medic", "oncoming_signature": SIG, "offgoing_name": "Test FF 122"}
     assert requests.post(f"{API}/api/truck-checks/narcotics/checks", json=cust, headers=crew).status_code == 400
     r = requests.post(f"{API}/api/truck-checks/narcotics/checks", json={**cust, "offgoing_signature": SIG}, headers=crew)
+    assert r.status_code == 400 and "must match" in r.json()["detail"].lower()
+    r = requests.post(f"{API}/api/truck-checks/narcotics/checks", json={**cust, "offgoing_signature": SIG, "items": [{"item_id": it["id"], "count": 1, "accounted": False}]}, headers=crew)
     assert r.status_code == 400 and "note" in r.json()["detail"].lower()
-    r = requests.post(f"{API}/api/truck-checks/narcotics/checks", json={**cust, "offgoing_signature": SIG, "items": [{"item_id": it["id"], "count": 1, "note": "one vial used run 44, waste logged"}]}, headers=crew)
+    r = requests.post(f"{API}/api/truck-checks/narcotics/checks", json={**cust, "offgoing_signature": SIG, "items": [{"item_id": it["id"], "count": 1, "accounted": False, "note": "one vial used run 44, waste logged"}]}, headers=crew)
     assert r.status_code == 200, r.text
     ctx["checks"].append(r.json()["id"])
-    assert r.json()["discrepancy"] is True and r.json()["items"][0]["discrepancy"] is True
+    assert r.json()["discrepancy"] is True and r.json()["items"][0]["discrepancy"] is True and r.json()["items"][0]["accounted"] is False
     # admin log, signatures, pdf; crew denied
     today = requests.get(f"{API}/api/truck-checks/rig", params=q, headers=a).json()["date"]
     lst = requests.get(f"{API}/api/truck-checks/narcotics/checks", params={"start": today, "end": today, "apparatus_name": name}, headers=a).json()
@@ -143,3 +145,28 @@ def test_controlled_waste_needs_witness_signature_lot_and_control(ctx):
     assert r.json()["items"][0]["control_number"] == "CS-0099"
     d = requests.get(f"{API}/api/truck-checks/narcotics/rig", params={"station_id": sid, "apparatus_name": name}, headers=a).json()
     assert next(i for i in d["items"] if i["id"] == it["id"])["last_control"] == "CS-0099"
+
+
+def test_fixed_unit_numbers(ctx):
+    a, it = ctx["a"], ctx["item"]
+    sid, name = ctx["rig"]
+    q = {"station_id": sid, "apparatus_name": name}
+    cfg0 = requests.get(f"{API}/api/truck-checks/overview", headers=a).json()["config"]
+    try:
+        requests.put(f"{API}/api/truck-checks/config", json={"narcotic_enabled": True, "narcotic_track_numbers": True}, headers=a)
+        d = requests.get(f"{API}/api/truck-checks/narcotics/rig", params=q, headers=a).json()
+        assert d["track_numbers"] is True
+        items_cfg = {i["id"]: {"carried": i["id"] == it["id"], "expected": 2 if i["id"] == it["id"] else None, "control_number": "CS-UNIT-1", "asset_number": "A-77", "lot": "LOT-Z"} for i in d["items"]}
+        requests.put(f"{API}/api/truck-checks/narcotics/rig-items", json={**q, "items": items_cfg}, headers=a)
+        d = requests.get(f"{API}/api/truck-checks/narcotics/rig", params=q, headers=a).json()
+        mine = next(i for i in d["items"] if i["id"] == it["id"])
+        assert mine["unit_control_number"] == "CS-UNIT-1" and mine["unit_asset_number"] == "A-77" and mine["unit_lot"] == "LOT-Z"
+        crew = login("900122", "Test-ff-122!")
+        # the crew's typed control # is ignored — the unit's fixed numbers are recorded
+        r = requests.post(f"{API}/api/truck-checks/narcotics/checks", json={**q, "reason": "shift", "items": [{"item_id": it["id"], "count": 2, "accounted": True, "control_number": "TYPED", "lot": "TYPED"}], "oncoming_name": "Test FF 122", "oncoming_signature": SIG}, headers=crew)
+        assert r.status_code == 200, r.text
+        ctx["checks"].append(r.json()["id"])
+        row = r.json()["items"][0]
+        assert row["control_number"] == "CS-UNIT-1" and row["asset_number"] == "A-77" and row["lot"] == "LOT-Z" and row["accounted"] is True
+    finally:
+        requests.put(f"{API}/api/truck-checks/config", json={"narcotic_track_numbers": bool(cfg0.get("narcotic_track_numbers"))}, headers=a)

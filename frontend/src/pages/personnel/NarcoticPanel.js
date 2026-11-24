@@ -5,23 +5,30 @@ import { Label } from '../../components/ui/label';
 import { toast } from 'sonner';
 import { Loader2, Lock, Pencil, Check, X, AlertTriangle, ChevronDown, ChevronUp, ClipboardSignature } from 'lucide-react';
 import { SignaturePad } from '../../components/SignaturePad';
+import { SwipeToggle } from '../../components/SwipeToggle';
 import { useAuth } from '../../context/AuthContext';
 
 const fmtAt = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
 
 // Admin: which controlled items this rig carries + expected count
 const ItemsEditor = ({ api, rig, d, onDone, onCancel }) => {
-  const [rows, setRows] = useState(Object.fromEntries(d.items.map(i => [i.id, { carried: i.carried, expected: i.expected ?? '' }])));
+  const [rows, setRows] = useState(Object.fromEntries(d.items.map(i => [i.id, { carried: i.carried, expected: i.expected ?? '', control_number: i.unit_control_number || '', asset_number: i.unit_asset_number || '', lot: i.unit_lot || '' }])));
+  const cols = d.track_numbers ? 'grid-cols-[1fr_5rem_7rem_7rem_7rem]' : 'grid-cols-[1fr_6rem]';
   const [busy, setBusy] = useState(false);
   const save = async () => { setBusy(true); try { await api.put('/truck-checks/narcotics/rig-items', { station_id: rig.station_id, apparatus_name: rig.apparatus_name, items: rows }); toast.success('Controlled items saved'); onDone(); } catch (e) { toast.error(e.response?.data?.detail || 'Could not save'); } finally { setBusy(false); } };
   return (
     <div className="space-y-2 p-3" data-testid="narc-items-editor">
-      <div className="grid grid-cols-[1fr_6rem] gap-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"><span>Carried on {rig.apparatus_name}</span><span>Expected</span></div>
-      {d.items.map(i => <div key={i.id} className="grid grid-cols-[1fr_6rem] items-center gap-2">
+      <div className={`grid ${cols} gap-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground`}><span>Assigned to {rig.apparatus_name}</span><span>Count</span>{d.track_numbers && <><span>Control #</span><span>Asset #</span><span>Lot #</span></>}</div>
+      {d.items.map(i => <div key={i.id} className={`grid ${cols} items-center gap-2`}>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={rows[i.id].carried} onChange={(e) => setRows({ ...rows, [i.id]: { ...rows[i.id], carried: e.target.checked } })} className="h-4 w-4 accent-purple-600" data-testid={`narc-carried-${i.id}`} /> {i.name}{i.unit && <span className="text-xs text-muted-foreground">· {i.unit}</span>}</label>
         <Input type="number" min={0} value={rows[i.id].expected} disabled={!rows[i.id].carried} onChange={(e) => setRows({ ...rows, [i.id]: { ...rows[i.id], expected: e.target.value } })} placeholder="—" className="h-8 text-center font-mono" data-testid={`narc-expected-${i.id}`} />
+        {d.track_numbers && <>
+          <Input value={rows[i.id].control_number} disabled={!rows[i.id].carried} onChange={(e) => setRows({ ...rows, [i.id]: { ...rows[i.id], control_number: e.target.value } })} placeholder="Control #" className="h-8 text-xs" data-testid={`narc-unit-control-${i.id}`} />
+          <Input value={rows[i.id].asset_number} disabled={!rows[i.id].carried} onChange={(e) => setRows({ ...rows, [i.id]: { ...rows[i.id], asset_number: e.target.value } })} placeholder="Asset #" className="h-8 text-xs" data-testid={`narc-unit-asset-${i.id}`} />
+          <Input value={rows[i.id].lot} disabled={!rows[i.id].carried} onChange={(e) => setRows({ ...rows, [i.id]: { ...rows[i.id], lot: e.target.value } })} placeholder="Lot #" className="h-8 text-xs" data-testid={`narc-unit-lot-${i.id}`} />
+        </>}
       </div>)}
-      <p className="text-[11px] text-muted-foreground">A count that differs from the expected number must carry a note and alerts the Equipment Alert Roster.</p>
+      <p className="text-[11px] text-muted-foreground">The crew's count must match the count assigned here. {d.track_numbers ? 'Control #, asset # and lot # are fixed on the unit when issued — crews see them but cannot change them.' : ''} Anything swiped red or off-count needs a note and alerts the Equipment Alert Roster.</p>
       <div className="flex justify-end gap-2"><Button size="sm" variant="ghost" onClick={onCancel}><X className="mr-1 h-4 w-4" /> Cancel</Button><Button size="sm" onClick={save} disabled={busy} data-testid="narc-items-save"><Check className="mr-1 h-4 w-4" /> Save</Button></div>
     </div>
   );
@@ -37,17 +44,17 @@ export const NarcoticPanel = ({ api, rig, onLogged }) => {
   const [f, setF] = useState(null);
   const load = () => api.get('/truck-checks/narcotics/rig', { params: { station_id: rig.station_id, apparatus_name: rig.apparatus_name, date: rig.date } }).then(r => setD(r.data)).catch(() => toast.error('Could not load controlled substances'));
   useEffect(() => { load(); }, [rig.station_id, rig.apparatus_name, rig.date]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (d && !f) setF({ reason: 'shift', counts: Object.fromEntries(d.items.filter(i => i.carried).map(i => [i.id, { count: '', lot: i.last_lot || '', control_number: i.last_control || '', note: '' }])), seal: '', note: '', on_name: user?.name || '', on_sig: null, off_name: '', off_sig: null }); }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (d && !f) setF({ reason: 'shift', counts: Object.fromEntries(d.items.filter(i => i.carried).map(i => [i.id, { count: '', lot: i.last_lot || '', control_number: i.last_control || '', accounted: null, note: '' }])), seal: '', note: '', on_name: user?.name || '', on_sig: null, off_name: '', off_sig: null }); }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!d) return <div className="flex justify-center py-3"><Loader2 className="h-5 w-5 animate-spin" /></div>;
   const carried = d.items.filter(i => i.carried);
   const covered = !d.due;
-  const canSubmit = f && carried.every(i => f.counts[i.id]?.count !== '' && f.counts[i.id]?.count != null) && f.on_name.trim() && f.on_sig && (f.reason !== 'custody' || (f.off_name.trim() && f.off_sig))
-    && carried.every(i => i.expected == null || Number(f.counts[i.id].count) === Number(i.expected) || f.counts[i.id].note.trim());
+  const rowOk = (i) => { const c = f.counts[i.id]; if (c.count === '' || c.accounted == null) return false; if (c.accounted === false) return !!c.note.trim(); return i.expected == null || Number(c.count) === Number(i.expected); };
+  const canSubmit = f && carried.every(rowOk) && f.on_name.trim() && f.on_sig && (f.reason !== 'custody' || (f.off_name.trim() && f.off_sig));
   const submit = async () => {
     setBusy(true);
     try {
       await api.post('/truck-checks/narcotics/checks', { station_id: rig.station_id, apparatus_name: rig.apparatus_name, date: rig.date, reason: f.reason, seal_number: f.seal || null, note: f.note || null,
-        items: carried.map(i => ({ item_id: i.id, count: Number(f.counts[i.id].count), lot: f.counts[i.id].lot || null, control_number: f.counts[i.id].control_number || null, note: f.counts[i.id].note || null })),
+        items: carried.map(i => ({ item_id: i.id, count: Number(f.counts[i.id].count), lot: f.counts[i.id].lot || null, control_number: f.counts[i.id].control_number || null, accounted: f.counts[i.id].accounted, note: f.counts[i.id].note || null })),
         oncoming_name: f.on_name.trim(), oncoming_signature: f.on_sig, offgoing_name: f.reason === 'custody' ? f.off_name.trim() : null, offgoing_signature: f.reason === 'custody' ? f.off_sig : null });
       toast.success('Controlled substance count logged'); setF(null); setOpen(false); await load(); onLogged?.();
     } catch (e) { toast.error(e.response?.data?.detail || 'Could not log the count'); } finally { setBusy(false); }
@@ -65,18 +72,25 @@ export const NarcoticPanel = ({ api, rig, onLogged }) => {
       {!d.has_catalog && <p className="px-3 py-2 text-xs text-muted-foreground">No controlled substances are in the EMS Supply catalog yet — add them on the EMS Supply Board (mark as Controlled) and they will appear here.</p>}
       {edit ? <ItemsEditor api={api} rig={rig} d={d} onDone={() => { setEdit(false); setF(null); load(); }} onCancel={() => setEdit(false)} /> : open && f && (
         <div className="space-y-3 p-3" data-testid="narc-form">
-          <div className="flex flex-wrap gap-1.5" data-testid="narc-reason">
-            {[['shift', 'Shift count'], ['custody', 'Change of custody (both sign)']].map(([k, l]) => <button key={k} type="button" onClick={() => setF({ ...f, reason: k })} className={`rounded-full border px-3 py-1 text-xs font-medium ${f.reason === k ? 'border-purple-500 bg-purple-500/10 text-purple-700 dark:text-purple-300' : 'hover:bg-muted'}`} data-testid={`narc-reason-${k}`}>{l}</button>)}
+          <div className="flex flex-wrap items-center gap-3" data-testid="narc-reason">
+            <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={f.reason === 'custody'} onChange={(e) => setF({ ...f, reason: e.target.checked ? 'custody' : 'shift' })} className="h-4 w-4 accent-purple-600" data-testid="narc-reason-custody" /> Change of custody — both people sign</label>
+            <span className="text-[11px] text-muted-foreground">Swipe each drug <b className="text-emerald-600">left = accounted for</b>, <b className="text-red-600">right = not accounted for</b>.</span>
           </div>
           <div className="divide-y rounded-lg border">
-            {carried.map(i => { const c = f.counts[i.id]; const off = i.expected != null && c.count !== '' && Number(c.count) !== Number(i.expected); return (
-              <div key={i.id} className="grid gap-2 px-3 py-2 sm:grid-cols-[1fr_5rem_7rem_7rem_1fr] sm:items-center" data-testid={`narc-item-${i.id}`}>
-                <div><div className="font-semibold">{i.name}</div><div className="text-[11px] text-muted-foreground">{i.unit && `${i.unit} · `}{i.expected != null ? `expected ${i.expected}` : 'no expected count set'}{i.last_count != null && ` · last ${i.last_count}`}</div></div>
-                <Input type="number" min={0} inputMode="numeric" value={c.count} onChange={(e) => setF({ ...f, counts: { ...f.counts, [i.id]: { ...c, count: e.target.value } } })} placeholder="Count" className={`h-9 text-center font-mono text-base ${off ? 'border-red-500 text-red-600' : ''}`} data-testid={`narc-count-${i.id}`} />
-                <Input value={c.control_number} onChange={(e) => setF({ ...f, counts: { ...f.counts, [i.id]: { ...c, control_number: e.target.value } } })} placeholder="Control #" className="h-9 text-xs" data-testid={`narc-control-${i.id}`} />
-                <Input value={c.lot} onChange={(e) => setF({ ...f, counts: { ...f.counts, [i.id]: { ...c, lot: e.target.value } } })} placeholder="Lot #" className="h-9 text-xs" data-testid={`narc-lot-${i.id}`} />
-                <div>{off && <div className="mb-1 flex items-center gap-1 text-[11px] font-bold text-red-600"><AlertTriangle className="h-3 w-3" /> Differs from expected — note required</div>}
-                  <Input value={c.note} onChange={(e) => setF({ ...f, counts: { ...f.counts, [i.id]: { ...c, note: e.target.value } } })} placeholder={off ? 'Why the count is off' : 'Note (optional)'} className={`h-9 text-xs ${off && !c.note.trim() ? 'border-red-500' : ''}`} data-testid={`narc-note-${i.id}`} /></div>
+            {carried.map(i => { const c = f.counts[i.id]; const mismatch = i.expected != null && c.count !== '' && Number(c.count) !== Number(i.expected); const red = c.accounted === false; const needNote = red || (mismatch && c.accounted !== false); return (
+              <div key={i.id} className={`grid gap-2 px-3 py-2 sm:grid-cols-[1fr_5rem_8rem_minmax(0,1fr)] sm:items-center ${red ? 'bg-red-500/5' : c.accounted ? 'bg-emerald-500/5' : ''}`} data-testid={`narc-item-${i.id}`}>
+                <div><div className="font-semibold">{i.name}</div>
+                  <div className="text-[11px] text-muted-foreground">{i.unit && `${i.unit} · `}{i.expected != null ? <>assigned <b className="text-foreground">{i.expected}</b></> : 'no count assigned yet'}{i.last_count != null && ` · last ${i.last_count}`}</div>
+                  {d.track_numbers && <div className="mt-0.5 flex flex-wrap gap-x-3 font-mono text-[11px]" data-testid={`narc-fixed-${i.id}`}>{i.unit_control_number && <span>Control # {i.unit_control_number}</span>}{i.unit_asset_number && <span>Asset # {i.unit_asset_number}</span>}{i.unit_lot && <span>Lot {i.unit_lot}</span>}{!i.unit_control_number && !i.unit_asset_number && <span className="text-muted-foreground">no control / asset # issued</span>}</div>}
+                </div>
+                <Input type="number" min={0} inputMode="numeric" value={c.count} onChange={(e) => setF({ ...f, counts: { ...f.counts, [i.id]: { ...c, count: e.target.value } } })} placeholder="Count" className={`h-9 text-center font-mono text-base ${mismatch ? 'border-red-500 text-red-600' : ''}`} data-testid={`narc-count-${i.id}`} />
+                <SwipeToggle value={c.accounted} onChange={(v) => setF({ ...f, counts: { ...f.counts, [i.id]: { ...c, accounted: v } } })} testId={`narc-accounted-${i.id}`} />
+                <div className="min-w-0">
+                  {!d.track_numbers && <div className="mb-1 grid grid-cols-2 gap-1"><Input value={c.control_number} onChange={(e) => setF({ ...f, counts: { ...f.counts, [i.id]: { ...c, control_number: e.target.value } } })} placeholder="Control #" className="h-8 text-xs" data-testid={`narc-control-${i.id}`} /><Input value={c.lot} onChange={(e) => setF({ ...f, counts: { ...f.counts, [i.id]: { ...c, lot: e.target.value } } })} placeholder="Lot #" className="h-8 text-xs" data-testid={`narc-lot-${i.id}`} /></div>}
+                  {mismatch && c.accounted !== false && <div className="mb-1 flex items-center gap-1 text-[11px] font-bold text-red-600"><AlertTriangle className="h-3 w-3" /> Count must match the {i.expected} assigned — or swipe red and explain</div>}
+                  {red && <div className="mb-1 flex items-center gap-1 text-[11px] font-bold text-red-600"><AlertTriangle className="h-3 w-3" /> Not accounted for — note required</div>}
+                  <Input value={c.note} onChange={(e) => setF({ ...f, counts: { ...f.counts, [i.id]: { ...c, note: e.target.value } } })} placeholder={needNote ? 'What happened' : 'Note (optional)'} className={`h-8 text-xs ${needNote && !c.note.trim() ? 'border-red-500' : ''}`} data-testid={`narc-note-${i.id}`} />
+                </div>
               </div>); })}
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
@@ -96,7 +110,7 @@ export const NarcoticPanel = ({ api, rig, onLogged }) => {
             </div>}
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {!canSubmit && <span className="mr-auto text-xs text-muted-foreground">Count every item, print your name and sign{f.reason === 'custody' ? ' — both people' : ''}.</span>}
+            {!canSubmit && <span className="mr-auto text-xs text-muted-foreground">Count and swipe every drug, print your name and sign{f.reason === 'custody' ? ' — both people' : ''}.</span>}
             <Button onClick={submit} disabled={!canSubmit || busy} className="bg-purple-700 hover:bg-purple-800" data-testid="narc-submit">{busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <ClipboardSignature className="mr-1 h-4 w-4" />} Log count & signature</Button>
           </div>
         </div>
@@ -108,7 +122,7 @@ export const NarcoticPanel = ({ api, rig, onLogged }) => {
             <span className="font-medium">{r.date} {r.time}</span><span className="text-muted-foreground">{r.shift}</span>
             <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${r.reason === 'custody' ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300' : 'bg-muted'}`}>{r.reason === 'custody' ? 'Custody change' : 'Shift count'}</span>
             <span>{r.oncoming_name}{r.offgoing_name && <span className="text-muted-foreground"> ← {r.offgoing_name}</span>}</span>
-            <span className="text-muted-foreground">{r.items.map(i => `${i.name.split(' ')[0]} ${i.count}`).join(' · ')}</span>
+            <span className="text-muted-foreground">{r.items.map(i => <span key={i.item_id} className={`mr-2 ${i.accounted === false || i.discrepancy ? 'font-bold text-red-600' : ''}`}>{i.name.split(' ')[0]} {i.count}{i.accounted === false ? ' ✗' : ' ✓'}</span>)}</span>
             {r.discrepancy && <span className="inline-flex items-center gap-1 font-bold text-red-600"><AlertTriangle className="h-3 w-3" /> discrepancy</span>}
           </li>)}</ul>
         </div>

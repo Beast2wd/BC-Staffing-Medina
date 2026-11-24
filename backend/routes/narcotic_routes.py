@@ -71,16 +71,17 @@ async def narcotic_rig(station_id: str, apparatus_name: str, date: Optional[str]
     out = []
     for it in items:
         c = rc["items"].get(it["id"], {})
-        out.append({**it, "carried": c.get("carried", True), "expected": c.get("expected"), "last_count": last_counts.get(it["id"], {}).get("count"), "last_lot": last_counts.get(it["id"], {}).get("lot"), "last_control": last_counts.get(it["id"], {}).get("control_number")})
+        out.append({**it, "carried": c.get("carried", True), "expected": c.get("expected"), "unit_control_number": c.get("control_number"), "unit_asset_number": c.get("asset_number"), "unit_lot": c.get("lot"),
+                    "last_count": last_counts.get(it["id"], {}).get("count"), "last_lot": last_counts.get(it["id"], {}).get("lot"), "last_control": last_counts.get(it["id"], {}).get("control_number")})
     recent = await db.narcotic_checks.find(rig_q(scope, station_id, apparatus_name), {"_id": 0, "signatures": 0}).sort("completed_at", -1).to_list(10)
     return {**(await rig_summary(scope, tid, cfg, station_id, apparatus_name, date)), "date": date, "items": out, "recent": recent, "is_admin": is_admin(user), "type": rig_type(apparatus_name),
-            "has_catalog": len(items) > 0}
+            "has_catalog": len(items) > 0, "track_numbers": bool(cfg.get("narcotic_track_numbers"))}
 
 
 class RigItemsIn(BaseModel):
     station_id: str
     apparatus_name: str
-    items: dict  # {item_id: {carried: bool, expected: int|null}}
+    items: dict  # {item_id: {carried: bool, expected: int|null, control_number?, asset_number?, lot?}} — the assignment fixed on this unit
 
 
 @router.put("/rig-items")
@@ -91,7 +92,8 @@ async def set_rig_items(body: RigItemsIn, user: dict = Depends(get_current_user)
     clean = {}
     for k, v in (body.items or {}).items():
         exp = v.get("expected")
-        clean[k] = {"carried": bool(v.get("carried", True)), "expected": None if exp in (None, "") else max(0, int(exp))}
+        clean[k] = {"carried": bool(v.get("carried", True)), "expected": None if exp in (None, "") else max(0, int(exp)),
+                    "control_number": (v.get("control_number") or "").strip() or None, "asset_number": (v.get("asset_number") or "").strip() or None, "lot": (v.get("lot") or "").strip() or None}
     await db.narcotic_rig_items.update_one(rig_q(scope, body.station_id, body.apparatus_name), {"$set": {"items": clean, "updated_by": who(user), "updated_at": now_iso()}, "$setOnInsert": {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": body.station_id, "apparatus_name": body.apparatus_name}}, upsert=True)
     return {"items": clean}
 
@@ -101,6 +103,7 @@ class CountIn(BaseModel):
     count: int
     lot: Optional[str] = None            # lot #
     control_number: Optional[str] = None  # agency control #
+    accounted: Optional[bool] = None      # swipe: green = accounted for, red = not accounted for
     note: Optional[str] = None
 
 
@@ -148,12 +151,19 @@ async def log_check(body: CheckIn, user: dict = Depends(get_current_user)):
             raise HTTPException(status_code=404, detail="An item is no longer in the controlled catalog")
         if c.count < 0:
             raise HTTPException(status_code=400, detail="Counts cannot be negative")
-        exp = rc["items"].get(iid, {}).get("expected")
-        off = exp is not None and int(exp) != int(c.count)
-        if off and not (c.note or "").strip():
-            raise HTTPException(status_code=400, detail=f"{items[iid]['name']}: count {c.count} differs from expected {exp} — add a note explaining it")
+        unit = rc["items"].get(iid, {})
+        exp = unit.get("expected")
+        mismatch = exp is not None and int(exp) != int(c.count)
+        if c.accounted is False and not (c.note or "").strip():
+            raise HTTPException(status_code=400, detail=f"{items[iid]['name']}: marked not accounted for — add a note explaining it")
+        if c.accounted is not False and mismatch:
+            raise HTTPException(status_code=400, detail=f"{items[iid]['name']}: count {c.count} must match the {exp} assigned to this unit — or swipe it red and add a note")
+        off = mismatch or c.accounted is False
         discrepancy = discrepancy or off
-        rows.append({"item_id": iid, "name": items[iid]["name"], "unit": items[iid].get("unit"), "count": int(c.count), "expected": exp, "lot": (c.lot or "").strip() or None, "control_number": (c.control_number or "").strip() or None, "note": (c.note or "").strip() or None, "discrepancy": off})
+        fixed = bool(cfg.get("narcotic_track_numbers"))
+        rows.append({"item_id": iid, "name": items[iid]["name"], "unit": items[iid].get("unit"), "count": int(c.count), "expected": exp, "accounted": c.accounted if c.accounted is not None else not off,
+                     "lot": (unit.get("lot") if fixed else (c.lot or "").strip()) or None, "control_number": (unit.get("control_number") if fixed else (c.control_number or "").strip()) or None, "asset_number": unit.get("asset_number") if fixed else None,
+                     "note": (c.note or "").strip() or None, "discrepancy": off})
     st = await db.stations.find_one({**scope, "id": body.station_id}, {"_id": 0, "station_number": 1})
     doc = {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": body.station_id, "station_number": (st or {}).get("station_number"), "apparatus_name": body.apparatus_name, "date": date,
            "shift": get_shift_for_date(date, tid), "time": await _local_hhmm(tid), "reason": body.reason, "items": rows, "seal_number": (body.seal_number or "").strip() or None, "note": (body.note or "").strip() or None,
@@ -242,10 +252,11 @@ async def custody_pdf(start: str, end: str, station_id: Optional[str] = None, ap
             story.append(Spacer(1, 10))
         loc = f"Sta {c['station_number']} · " if c.get("station_number") else ""
         story += [_p(f"{c['date']} {c.get('time') or ''} · {c.get('shift') or ''} · {loc}{c['apparatus_name']} · {'CHANGE OF CUSTODY' if c['reason'] == 'custody' else 'SHIFT COUNT'}" + (f" · seal {c['seal_number']}" if c.get("seal_number") else ""), 9, True, RED if c.get("discrepancy") else colors.black)]
-        rows = [[_p(h, 8, True) for h in ("Controlled substance", "Count", "Expected", "Control #", "Lot #", "Note")]]
+        rows = [[_p(h, 8, True) for h in ("Controlled substance", "Accounted", "Count", "Assigned", "Control #", "Asset #", "Lot #", "Note")]]
         for r in c["items"]:
-            rows.append([_p(r["name"], 8, True), _p(f"{r['count']} {r.get('unit') or ''}", 8, r.get("discrepancy"), RED if r.get("discrepancy") else colors.black), _p("" if r.get("expected") is None else str(r["expected"]), 8), _p(r.get("control_number") or "", 7), _p(r.get("lot") or "", 7), _p(r.get("note") or "", 7)])
-        t = Table(rows, colWidths=[2.2 * inch, 0.8 * inch, 0.7 * inch, 1.0 * inch, 1.0 * inch, 1.8 * inch], repeatRows=1)
+            ok = r.get("accounted", not r.get("discrepancy"))
+            rows.append([_p(r["name"], 8, True), _p("YES" if ok else "NO", 8, True, GREEN if ok else RED), _p(f"{r['count']} {r.get('unit') or ''}", 8, r.get("discrepancy"), RED if r.get("discrepancy") else colors.black), _p("" if r.get("expected") is None else str(r["expected"]), 8), _p(r.get("control_number") or "", 7), _p(r.get("asset_number") or "", 7), _p(r.get("lot") or "", 7), _p(r.get("note") or "", 7)])
+        t = Table(rows, colWidths=[1.8 * inch, 0.7 * inch, 0.7 * inch, 0.65 * inch, 0.9 * inch, 0.8 * inch, 0.8 * inch, 1.15 * inch], repeatRows=1)
         t.setStyle(TableStyle(GRID))
         story.append(t)
         sig = c.get("signatures") or {}

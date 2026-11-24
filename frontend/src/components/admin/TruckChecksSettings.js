@@ -76,6 +76,10 @@ export const TruckChecksSettings = () => {
             <Choice value={false} current={!!cfg.narcotic_enabled} onPick={() => save({ narcotic_enabled: false })} title="Off" desc="No controlled substance section on rig checks." testId="tc-narcotic-off" />
             <Choice value={true} current={!!cfg.narcotic_enabled} onPick={() => save({ narcotic_enabled: true })} title="On — every apparatus" desc="Count + e-signature section shows on every rig." testId="tc-narcotic-on" />
           </div>
+          {cfg.narcotic_enabled && <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-narcotic-track">
+            <Choice value={false} current={!!cfg.narcotic_track_numbers} onPick={() => save({ narcotic_track_numbers: false })} title="Crew types control # / lot # each check" desc="Numbers are entered on the check-off every time." testId="tc-narcotic-track-off" />
+            <Choice value={true} current={!!cfg.narcotic_track_numbers} onPick={() => save({ narcotic_track_numbers: true })} title="Control # + asset # fixed on the unit" desc="Set once when the drug is issued to the rig (Edit items); crews see them but cannot change them." testId="tc-narcotic-track-on" />
+          </div>}
           {cfg.narcotic_enabled && <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-narcotic-cadence">
             <Choice value="tour" current={cfg.narcotic_cadence || 'tour'} onPick={() => save({ narcotic_cadence: 'tour' })} title="First day of the tour" desc="Due once per tour; still available any time custody changes." testId="tc-narcotic-tour" />
             <Choice value="shift" current={cfg.narcotic_cadence || 'tour'} onPick={() => save({ narcotic_cadence: 'shift' })} title="Every shift" desc="Due every shift day." testId="tc-narcotic-shift" />
