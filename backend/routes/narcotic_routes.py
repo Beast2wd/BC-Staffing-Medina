@@ -75,7 +75,7 @@ async def narcotic_rig(station_id: str, apparatus_name: str, date: Optional[str]
                     "last_count": last_counts.get(it["id"], {}).get("count"), "last_lot": last_counts.get(it["id"], {}).get("lot"), "last_control": last_counts.get(it["id"], {}).get("control_number")})
     recent = await db.narcotic_checks.find(rig_q(scope, station_id, apparatus_name), {"_id": 0, "signatures": 0}).sort("completed_at", -1).to_list(10)
     return {**(await rig_summary(scope, tid, cfg, station_id, apparatus_name, date)), "date": date, "items": out, "recent": recent, "is_admin": is_admin(user), "type": rig_type(apparatus_name),
-            "has_catalog": len(items) > 0, "track_numbers": bool(cfg.get("narcotic_track_numbers"))}
+            "has_catalog": len(items) > 0, "numbers": cfg.get("narcotic_numbers") or ["control", "lot"]}
 
 
 class RigItemsIn(BaseModel):
@@ -160,9 +160,10 @@ async def log_check(body: CheckIn, user: dict = Depends(get_current_user)):
             raise HTTPException(status_code=400, detail=f"{items[iid]['name']}: count {c.count} must match the {exp} assigned to this unit — or swipe it red and add a note")
         off = mismatch or c.accounted is False
         discrepancy = discrepancy or off
-        fixed = bool(cfg.get("narcotic_track_numbers"))
+        nums = cfg.get("narcotic_numbers") or ["control", "lot"]
+        # numbers are fixed on the unit by the admin at issue — the crew never types them
         rows.append({"item_id": iid, "name": items[iid]["name"], "unit": items[iid].get("unit"), "count": int(c.count), "expected": exp, "accounted": c.accounted if c.accounted is not None else not off,
-                     "lot": (unit.get("lot") if fixed else (c.lot or "").strip()) or None, "control_number": (unit.get("control_number") if fixed else (c.control_number or "").strip()) or None, "asset_number": unit.get("asset_number") if fixed else None,
+                     "lot": unit.get("lot") if "lot" in nums else None, "control_number": unit.get("control_number") if "control" in nums else None, "asset_number": unit.get("asset_number"),
                      "note": (c.note or "").strip() or None, "discrepancy": off})
     st = await db.stations.find_one({**scope, "id": body.station_id}, {"_id": 0, "station_number": 1})
     doc = {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": body.station_id, "station_number": (st or {}).get("station_number"), "apparatus_name": body.apparatus_name, "date": date,

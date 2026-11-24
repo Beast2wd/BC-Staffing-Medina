@@ -33,7 +33,7 @@ def ctx():
     for cid in state["checks"]:
         requests.delete(f"{API}/api/truck-checks/narcotics/checks/{cid}", headers=a)
     requests.delete(f"{API}/api/ems-supply/items/{it['id']}", headers=a)
-    requests.put(f"{API}/api/truck-checks/config", json={"narcotic_enabled": bool(cfg0.get("narcotic_enabled")), "narcotic_cadence": cfg0.get("narcotic_cadence") or "tour", "narcotic_track_numbers": bool(cfg0.get("narcotic_track_numbers"))}, headers=a)
+    requests.put(f"{API}/api/truck-checks/config", json={"narcotic_enabled": bool(cfg0.get("narcotic_enabled")), "narcotic_cadence": cfg0.get("narcotic_cadence") or "tour", "narcotic_numbers": cfg0.get("narcotic_numbers") or ["control", "lot"]}, headers=a)
     print(mongo(f"""    r1=await db.ems_supply_log.delete_many({{'item_id':'{it['id']}'}}); r2=await db.narcotic_rig_items.delete_many({{'station_id':'{rig[0]}','apparatus_name':'{rig[1]}'}}); r3=await db.users.delete_many({{'payroll_number':'900122'}}); r4=await db.ems_issues.delete_many({{'lines.item_id':'{it['id']}'}}); r5=await db.ems_station_stock.delete_many({{'item_id':'{it['id']}'}}); print('cleaned',r1.deleted_count,r2.deleted_count,r3.deleted_count,r4.deleted_count,r5.deleted_count)"""))
 
 
@@ -135,11 +135,13 @@ def test_controlled_waste_needs_witness_signature_lot_and_control(ctx):
     assert r.status_code == 200, r.text
     e = r.json()["log"]
     assert e["kind"] == "waste" and e["witness_signature"].startswith("data:image/") and e["control_number"] == "CS-0099" and e["lot_number"] == "LOT-A" and e["issued_by"] == "Al Castillo"
-    # custody check-off carries a control # per item (typed, since fixed unit numbers are off)
+    # custody check-off records the unit's fixed control # (admin-set), never what the crew types
     sid, name = ctx["rig"]
-    requests.put(f"{API}/api/truck-checks/config", json={"narcotic_enabled": True, "narcotic_track_numbers": False}, headers=a)
+    requests.put(f"{API}/api/truck-checks/config", json={"narcotic_enabled": True, "narcotic_numbers": ["control", "lot"]}, headers=a)
+    d0 = requests.get(f"{API}/api/truck-checks/narcotics/rig", params={"station_id": sid, "apparatus_name": name}, headers=a).json()
+    requests.put(f"{API}/api/truck-checks/narcotics/rig-items", json={"station_id": sid, "apparatus_name": name, "items": {i["id"]: ({"carried": True, "expected": 2, "control_number": "CS-0099", "lot": "LOT-A"} if i["id"] == it["id"] else {"carried": False}) for i in d0["items"]}}, headers=a)
     crew = login("900122", "Test-ff-122!")
-    r = requests.post(f"{API}/api/truck-checks/narcotics/checks", json={"station_id": sid, "apparatus_name": name, "reason": "shift", "items": [{"item_id": it["id"], "count": 2, "control_number": "CS-0099", "lot": "LOT-A"}], "oncoming_name": "Test FF 122", "oncoming_signature": SIG}, headers=crew)
+    r = requests.post(f"{API}/api/truck-checks/narcotics/checks", json={"station_id": sid, "apparatus_name": name, "reason": "shift", "items": [{"item_id": it["id"], "count": 2, "accounted": True, "control_number": "TYPED"}], "oncoming_name": "Test FF 122", "oncoming_signature": SIG}, headers=crew)
     assert r.status_code == 200, r.text
     ctx["checks"].append(r.json()["id"])
     assert r.json()["items"][0]["control_number"] == "CS-0099"
@@ -153,9 +155,10 @@ def test_fixed_unit_numbers(ctx):
     q = {"station_id": sid, "apparatus_name": name}
     cfg0 = requests.get(f"{API}/api/truck-checks/overview", headers=a).json()["config"]
     try:
-        requests.put(f"{API}/api/truck-checks/config", json={"narcotic_enabled": True, "narcotic_track_numbers": True}, headers=a)
+        assert requests.put(f"{API}/api/truck-checks/config", json={"narcotic_numbers": []}, headers=a).status_code == 400
+        requests.put(f"{API}/api/truck-checks/config", json={"narcotic_enabled": True, "narcotic_numbers": ["control"]}, headers=a)
         d = requests.get(f"{API}/api/truck-checks/narcotics/rig", params=q, headers=a).json()
-        assert d["track_numbers"] is True
+        assert d["numbers"] == ["control"]
         items_cfg = {i["id"]: {"carried": i["id"] == it["id"], "expected": 2 if i["id"] == it["id"] else None, "control_number": "CS-UNIT-1", "asset_number": "A-77", "lot": "LOT-Z"} for i in d["items"]}
         requests.put(f"{API}/api/truck-checks/narcotics/rig-items", json={**q, "items": items_cfg}, headers=a)
         d = requests.get(f"{API}/api/truck-checks/narcotics/rig", params=q, headers=a).json()
@@ -167,9 +170,9 @@ def test_fixed_unit_numbers(ctx):
         assert r.status_code == 200, r.text
         ctx["checks"].append(r.json()["id"])
         row = r.json()["items"][0]
-        assert row["control_number"] == "CS-UNIT-1" and row["asset_number"] == "A-77" and row["lot"] == "LOT-Z" and row["accounted"] is True
+        assert row["control_number"] == "CS-UNIT-1" and row["asset_number"] == "A-77" and row["lot"] is None and row["accounted"] is True  # lot # not tracked by this tenant
     finally:
-        requests.put(f"{API}/api/truck-checks/config", json={"narcotic_track_numbers": bool(cfg0.get("narcotic_track_numbers"))}, headers=a)
+        requests.put(f"{API}/api/truck-checks/config", json={"narcotic_numbers": cfg0.get("narcotic_numbers") or ["control", "lot"]}, headers=a)
 
 
 def test_issue_to_unit_lands_on_checkoff(ctx):

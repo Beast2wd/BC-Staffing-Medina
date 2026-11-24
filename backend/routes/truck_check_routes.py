@@ -31,7 +31,7 @@ PSI_BANDS = ("4500-4300", "4200-4000", "<4000")
 RETENTION_YEARS = (0, 1, 3, 5, 7, 10)   # 0 = keep forever
 FILL_RETENTION_YEARS = (5, 7, 10)        # air fill log must be kept ≥ 5 years
 CYLINDER_DURATIONS = (30, 45, 60)        # SCBA cylinder sizes (minutes) a department may turn on
-DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": [], "scba_all_pass": False, "flow_test_months": 12, "hydro_years": 5, "scba_rig_groups": [], "narcotic_enabled": False, "narcotic_cadence": "tour", "narcotic_track_numbers": False}
+DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": [], "scba_all_pass": False, "flow_test_months": 12, "hydro_years": 5, "scba_rig_groups": [], "narcotic_enabled": False, "narcotic_cadence": "tour", "narcotic_numbers": ["control", "lot"]}
 CADENCE_LABELS = {"shift": "Shift check", "weekly": "Weekly", "monthly": "Monthly", "asneeded": "As-needed"}
 
 
@@ -99,7 +99,7 @@ class ConfigIn(BaseModel):
     scba_rig_groups: Optional[List[str]] = None  # SCBA pack + cylinder checks also on: medic | brush | tender | support
     narcotic_enabled: Optional[bool] = None  # controlled-substance custody check-off on every apparatus
     narcotic_cadence: Optional[str] = None  # tour (first day of tour) | shift (every shift)
-    narcotic_track_numbers: Optional[bool] = None  # control # + asset # fixed on each unit at issue; crews cannot change them on the check-off
+    narcotic_numbers: Optional[List[str]] = None  # which numbers admins fix on each unit at issue: control | lot (one or both)
 
 
 class CompartmentIn(BaseModel):
@@ -194,8 +194,11 @@ async def set_config(body: ConfigIn, user: dict = Depends(get_current_user)):
         if body.narcotic_cadence not in ("tour", "shift"):
             raise HTTPException(status_code=400, detail="narcotic_cadence must be tour or shift")
         upd["settings.truck_checks.narcotic_cadence"] = body.narcotic_cadence
-    if body.narcotic_track_numbers is not None:
-        upd["settings.truck_checks.narcotic_track_numbers"] = bool(body.narcotic_track_numbers)
+    if body.narcotic_numbers is not None:
+        nums = [n for n in body.narcotic_numbers if n in ("control", "lot")]
+        if not nums:
+            raise HTTPException(status_code=400, detail="Pick Control #, Lot # or both")
+        upd["settings.truck_checks.narcotic_numbers"] = sorted(set(nums))
     if upd:
         await db.tenants.update_one({"id": get_tenant_id(user)}, {"$set": upd})
     return await config_of(get_tenant_id(user))

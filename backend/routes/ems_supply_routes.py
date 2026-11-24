@@ -434,6 +434,7 @@ class Line(BaseModel):
     qty: int
     control_number: Optional[str] = None  # controlled, when delivered to a rig: fixed on that unit's check-off
     asset_number: Optional[str] = None
+    lot_number: Optional[str] = None
 
 
 class IssueIn(BaseModel):
@@ -522,8 +523,8 @@ async def issue_to_station(body: IssueIn, user: dict = Depends(get_current_user)
         if int(ln.qty) <= 0:
             raise HTTPException(status_code=400, detail="Every quantity must be at least 1")
         merged[ln.item_id] = merged.get(ln.item_id, 0) + int(ln.qty)
-        if (ln.control_number or ln.asset_number):
-            nums[ln.item_id] = {"control_number": (ln.control_number or "").strip() or None, "asset_number": (ln.asset_number or "").strip() or None}
+        if (ln.control_number or ln.asset_number or ln.lot_number):
+            nums[ln.item_id] = {k: v for k, v in {"control_number": (ln.control_number or "").strip() or None, "asset_number": (ln.asset_number or "").strip() or None, "lot_number": (ln.lot_number or "").strip() or None}.items() if v}
     rig = (body.apparatus_name or "").strip() or None
     if rig and rig not in (st.get("apparatus") or []):
         raise HTTPException(status_code=400, detail=f"{rig} is not an apparatus at Station {st.get('station_number')}")
@@ -565,7 +566,7 @@ async def issue_to_station(body: IssueIn, user: dict = Depends(get_current_user)
             cur = (await db.narcotic_rig_items.find_one(rq, {"_id": 0, "items": 1}) or {}).get("items", {}).get(item_id, {})
             fixed = {"carried": True, "expected": int(cur.get("expected") or 0) + qty,
                      "control_number": nums.get(item_id, {}).get("control_number") or it.get("control_number") or cur.get("control_number"),
-                     "asset_number": nums.get(item_id, {}).get("asset_number") or cur.get("asset_number"), "lot": it.get("lot_number") or cur.get("lot")}
+                     "asset_number": nums.get(item_id, {}).get("asset_number") or cur.get("asset_number"), "lot": nums.get(item_id, {}).get("lot_number") or it.get("lot_number") or cur.get("lot")}
             await db.narcotic_rig_items.update_one(rq, {"$set": {f"items.{item_id}": fixed, "updated_by": who(user), "updated_at": now_iso()}, "$setOnInsert": {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": st["id"], "apparatus_name": rig}}, upsert=True)
             slip["lines"][-1]["unit_assigned"] = fixed["expected"]
     await db.ems_issues.insert_one(dict(slip))

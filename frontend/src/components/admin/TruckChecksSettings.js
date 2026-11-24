@@ -76,9 +76,10 @@ export const TruckChecksSettings = () => {
             <Choice value={false} current={!!cfg.narcotic_enabled} onPick={() => save({ narcotic_enabled: false })} title="Off" desc="No controlled substance section on rig checks." testId="tc-narcotic-off" />
             <Choice value={true} current={!!cfg.narcotic_enabled} onPick={() => save({ narcotic_enabled: true })} title="On — every apparatus" desc="Count + e-signature section shows on every rig." testId="tc-narcotic-on" />
           </div>
-          {cfg.narcotic_enabled && <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-narcotic-track">
-            <Choice value={false} current={!!cfg.narcotic_track_numbers} onPick={() => save({ narcotic_track_numbers: false })} title="Crew types control # / lot # each check" desc="Numbers are entered on the check-off every time." testId="tc-narcotic-track-off" />
-            <Choice value={true} current={!!cfg.narcotic_track_numbers} onPick={() => save({ narcotic_track_numbers: true })} title="Control # + asset # fixed on the unit" desc="Set once when the drug is issued to the rig (Edit items); crews see them but cannot change them." testId="tc-narcotic-track-on" />
+          {cfg.narcotic_enabled && <div className="mt-2" data-testid="tc-narcotic-numbers">
+            <div className="text-[11px] text-muted-foreground">Numbers the admin fixes on each unit when the drug is issued (crews see them, cannot change them) — pick one or both:</div>
+            <div className="mt-1 flex flex-wrap gap-2">{[['control', 'Control #'], ['lot', 'Lot #']].map(([k, l]) => { const cur = cfg.narcotic_numbers || ['control', 'lot']; const on = cur.includes(k); return (
+              <button key={k} type="button" onClick={() => { const next = on ? cur.filter(x => x !== k) : [...cur, k]; if (next.length) save({ narcotic_numbers: next }); }} className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${on ? 'border-purple-500 bg-purple-500/10 text-purple-700 dark:text-purple-300' : 'hover:bg-muted'}`} aria-pressed={on} data-testid={`tc-narcotic-number-${k}`}>{on ? '✓ ' : ''}{l}</button>); })}</div>
           </div>}
           {cfg.narcotic_enabled && <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-narcotic-cadence">
             <Choice value="tour" current={cfg.narcotic_cadence || 'tour'} onPick={() => save({ narcotic_cadence: 'tour' })} title="First day of the tour" desc="Due once per tour; still available any time custody changes." testId="tc-narcotic-tour" />
