@@ -36,7 +36,7 @@ export default function EmsSupplyBoardPage() {
   const items = useMemo(() => {
     if (!data) return [];
     const f = q.trim().toLowerCase();
-    return data.items.filter(i => (cat === ALL || i.category === cat) && (!f || i.name.toLowerCase().includes(f) || (i.lot_number || '').toLowerCase().includes(f) || (i.location || '').toLowerCase().includes(f)))
+    return data.items.filter(i => (cat === ALL || i.category === cat) && (!f || i.name.toLowerCase().includes(f) || (i.lot_number || '').toLowerCase().includes(f) || (i.control_number || '').toLowerCase().includes(f) || (i.location || '').toLowerCase().includes(f)))
       .filter(i => filter === 'all' ? true : filter === 'attention' ? (i.low || ['expired', '30', '60'].includes(i.expiry_level)) : filter === 'low' ? i.low : filter === 'controlled' ? i.controlled : i.expiry_level === filter);
   }, [data, q, cat, filter]);
   const seed = async () => { setBusy(true); try { const r = await api.post('/ems-supply/seed-starter'); toast.success(`Starter catalog loaded — ${r.data.added} items added`); load(); } catch (e) { toast.error(e.response?.data?.detail || 'Could not load starters'); } finally { setBusy(false); } };
@@ -101,7 +101,7 @@ export default function EmsSupplyBoardPage() {
         ) : items.length === 0 ? <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground" data-testid="ems-no-match">{filter === 'attention' ? 'Nothing needs attention — no expired, expiring (≤60d) or below-par items.' : 'No items match these filters.'}</div> : (
           <div className="overflow-x-auto rounded-xl border" data-testid="ems-table">
             <table className="w-full text-sm">
-              <thead className="bg-muted/50 text-left text-[11px] uppercase tracking-wider text-muted-foreground"><tr><th className="px-3 py-2">Item</th><th className="px-3 py-2">Category</th><th className="px-3 py-2">On hand / par</th><th className="px-3 py-2">Expiration</th><th className="hidden px-3 py-2 md:table-cell">Lot · location</th><th className="px-2 py-2"></th></tr></thead>
+              <thead className="bg-muted/50 text-left text-[11px] uppercase tracking-wider text-muted-foreground"><tr><th className="px-3 py-2">Item</th><th className="px-3 py-2">Category</th><th className="px-3 py-2">On hand / par</th><th className="px-3 py-2">Expiration</th><th className="hidden px-3 py-2 md:table-cell">Lot # · Control # · location</th><th className="px-2 py-2"></th></tr></thead>
               <tbody className="divide-y">
                 {items.map(i => (
                   <tr key={i.id} className={`${i.expiry_level === 'expired' || i.out ? 'bg-red-500/5' : ''}`} data-testid={`ems-row-${i.id}`}>
@@ -109,7 +109,7 @@ export default function EmsSupplyBoardPage() {
                     <td className="px-3 py-2 text-xs text-muted-foreground">{i.category}</td>
                     <td className="px-3 py-2"><span className={`font-mono text-base font-bold ${i.out ? 'text-red-700' : i.low ? 'text-orange-500' : ''}`} data-testid={`ems-onhand-${i.id}`}>{i.on_hand}</span><span className="text-xs text-muted-foreground"> / {i.par_level}{i.unit ? ` ${i.unit}` : ''}</span>{i.low && <span className="ml-2 rounded-full bg-orange-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-orange-600" data-testid={`ems-low-${i.id}`}>{i.out ? 'OUT' : `short ${i.short_by}`}</span>}</td>
                     <td className="px-3 py-2"><span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${levelClass(i.expiry_level)}`} data-testid={`ems-exp-${i.id}`}>{expiryText(i)}</span></td>
-                    <td className="hidden px-3 py-2 text-xs text-muted-foreground md:table-cell">{[i.lot_number && `Lot ${i.lot_number}`, i.location].filter(Boolean).join(' · ') || '—'}</td>
+                    <td className="hidden px-3 py-2 text-xs text-muted-foreground md:table-cell">{[i.lot_number && `Lot ${i.lot_number}`, i.controlled && (i.control_number ? `Control # ${i.control_number}` : 'Control # —'), i.location].filter(Boolean).join(' · ') || '—'}</td>
                     <td className="whitespace-nowrap px-2 py-2 text-right">
                       {edit && <Button size="sm" variant="outline" className="h-7 px-2" onClick={() => setDlg({ type: 'adjust', item: i })} data-testid={`ems-adjust-${i.id}`}><ArrowUpDown className="mr-1 h-3.5 w-3.5" /> Count</Button>}
                       {edit && <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setDlg({ type: 'log', item: i })} title="History" data-testid={`ems-history-${i.id}`}><History className="h-3.5 w-3.5" /></Button>}

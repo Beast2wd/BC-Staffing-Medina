@@ -111,6 +111,7 @@ class ItemIn(BaseModel):
     on_hand: int = 0
     expiration: Optional[str] = None
     lot_number: Optional[str] = None
+    control_number: Optional[str] = None  # controlled substances: agency control / tracking number
     controlled: bool = False
     location: Optional[str] = None
     notes: Optional[str] = None
@@ -125,6 +126,7 @@ class ItemPatch(BaseModel):
     expiration: Optional[str] = None
     clear_expiration: bool = False
     lot_number: Optional[str] = None
+    control_number: Optional[str] = None
     controlled: Optional[bool] = None
     location: Optional[str] = None
     notes: Optional[str] = None
@@ -139,6 +141,8 @@ class AdjustIn(BaseModel):
     witness: Optional[str] = None   # required for controlled signout / waste
     issued_by_name: Optional[str] = None  # controlled: printed name of the person taking it from inventory
     signature: Optional[str] = None       # controlled: their e-signature (PNG data URL)
+    witness_signature: Optional[str] = None  # controlled waste: the witness signs too
+    control_number: Optional[str] = None     # controlled: control # of the vial / box handled
     note: Optional[str] = None
 
 
@@ -162,15 +166,16 @@ def _clean_item(body: ItemIn, tid, user) -> dict:
     cat = body.category if body.category in CATEGORIES else "Other"
     controlled = bool(body.controlled) or cat == "Controlled Substance"
     return {"id": str(uuid.uuid4()), "tenant_id": tid, "name": body.name.strip(), "category": cat, "unit": (body.unit or "").strip() or None, "par_level": max(0, int(body.par_level or 0)),
-            "on_hand": max(0, int(body.on_hand or 0)), "expiration": _date(body.expiration), "lot_number": (body.lot_number or "").strip() or None, "controlled": controlled,
+            "on_hand": max(0, int(body.on_hand or 0)), "expiration": _date(body.expiration), "lot_number": (body.lot_number or "").strip() or None, "control_number": (body.control_number or "").strip() or None, "controlled": controlled,
             "location": (body.location or "").strip() or None, "notes": (body.notes or "").strip() or None, "alerted": {}, "created_at": now_iso(), "updated_at": now_iso(), "updated_by": who(user)}
 
 
-async def _log(tid, user, item: dict, kind: str, change: int, note: Optional[str] = None, witness: Optional[str] = None, lot: Optional[str] = None, issued_by: Optional[str] = None, signature: Optional[str] = None):
+async def _log(tid, user, item: dict, kind: str, change: int, note: Optional[str] = None, witness: Optional[str] = None, lot: Optional[str] = None, issued_by: Optional[str] = None, signature: Optional[str] = None,
+               witness_signature: Optional[str] = None, control_number: Optional[str] = None):
     date = await _local_date(tid)
     doc = {"id": str(uuid.uuid4()), "tenant_id": tid, "item_id": item["id"], "item_name": item["name"], "controlled": bool(item.get("controlled")), "kind": kind, "change": change,
-           "on_hand_after": item["on_hand"], "lot_number": lot or item.get("lot_number"), "witness": (witness or "").strip() or None, "note": (note or "").strip() or None,
-           "issued_by": (issued_by or "").strip() or None, "signature": signature or None,
+           "on_hand_after": item["on_hand"], "lot_number": lot or item.get("lot_number"), "control_number": (control_number or "").strip() or item.get("control_number"), "witness": (witness or "").strip() or None, "note": (note or "").strip() or None,
+           "issued_by": (issued_by or "").strip() or None, "signature": signature or None, "witness_signature": witness_signature or None,
            "by": who(user), "by_id": user.get("id"), "date": date, "time": await _local_hhmm(tid), "shift": get_shift_for_date(date, tid), "at": now_iso()}
     await db.ems_supply_log.insert_one(dict(doc))
     return doc
@@ -214,7 +219,7 @@ async def update_item(item_id: str, body: ItemPatch, user: dict = Depends(get_cu
         upd["name"] = body.name.strip()
     if body.category is not None:
         upd["category"] = body.category if body.category in CATEGORIES else "Other"
-    for k in ("unit", "lot_number", "location", "notes"):
+    for k in ("unit", "lot_number", "control_number", "location", "notes"):
         v = getattr(body, k)
         if v is not None:
             upd[k] = v.strip() or None
@@ -262,6 +267,13 @@ async def adjust_item(item_id: str, body: AdjustIn, user: dict = Depends(get_cur
         raise HTTPException(status_code=400, detail="A witness is required to sign out or waste a controlled substance")
     if it.get("controlled") and body.kind in ("signout", "waste"):
         _custody_ok(body.issued_by_name, body.signature)
+    if it.get("controlled") and body.kind == "waste":
+        if not (body.witness_signature or "").startswith("data:image/") or len(body.witness_signature or "") < 200:
+            raise HTTPException(status_code=400, detail="The witness must sign when a controlled substance is wasted")
+        if len(body.witness_signature) > 300_000:
+            raise HTTPException(status_code=400, detail="Witness signature image is too large")
+        if not (body.lot_number or "").strip() or not (body.control_number or "").strip():
+            raise HTTPException(status_code=400, detail="Enter the lot # and control # of the wasted controlled substance")
     if body.kind == "adjust":
         if body.set_on_hand is None:
             raise HTTPException(status_code=400, detail="Enter the physical count")
@@ -285,7 +297,9 @@ async def adjust_item(item_id: str, body: AdjustIn, user: dict = Depends(get_cur
             upd["lot_number"] = body.lot_number.strip()
     await db.ems_supply_items.update_one({"id": item_id}, {"$set": upd})
     new = {**it, **upd}
-    log = await _log(tid, user, new, body.kind, new_oh - it["on_hand"], body.note, body.witness, upd.get("lot_number"), body.issued_by_name if it.get("controlled") else None, body.signature if it.get("controlled") else None)
+    ctl = it.get("controlled")
+    log = await _log(tid, user, new, body.kind, new_oh - it["on_hand"], body.note, body.witness, upd.get("lot_number") or (body.lot_number if ctl else None), body.issued_by_name if ctl else None, body.signature if ctl else None,
+                     body.witness_signature if ctl and body.kind == "waste" else None, body.control_number if ctl else None)
     return {"item": decorate(new, await _local_date(tid)), "log": log}
 
 
@@ -316,7 +330,7 @@ async def seed_starter(user: dict = Depends(get_current_user)):
     return {"added": len(docs), "skipped": len(STARTER) - len(docs)}
 
 
-CSV_COLS = ("name", "category", "unit", "par_level", "on_hand", "expiration", "lot_number", "controlled", "location", "notes")
+CSV_COLS = ("name", "category", "unit", "par_level", "on_hand", "expiration", "lot_number", "control_number", "controlled", "location", "notes")
 
 
 @router.post("/import")
@@ -341,7 +355,7 @@ async def import_csv(body: ImportIn, user: dict = Depends(get_current_user)):
             def _int(v): return int(float(v)) if v not in ("", None) else 0
             cat = next((c for c in CATEGORIES if c.lower() == (r.get("category") or "").lower()), None) or next((c for c in CATEGORIES if (r.get("category") or "zzz").lower() in c.lower()), "Other")
             fields = {"category": cat, "unit": r.get("unit") or None, "par_level": max(0, _int(r.get("par_level") or r.get("par"))), "expiration": _date(r.get("expiration") or r.get("exp") or r.get("expires")),
-                      "lot_number": r.get("lot_number") or r.get("lot") or None, "controlled": (r.get("controlled") or "").lower() in ("1", "true", "yes", "y", "x") or cat == "Controlled Substance",
+                      "lot_number": r.get("lot_number") or r.get("lot") or None, "control_number": r.get("control_number") or r.get("control") or None, "controlled": (r.get("controlled") or "").lower() in ("1", "true", "yes", "y", "x") or cat == "Controlled Substance",
                       "location": r.get("location") or None, "notes": r.get("notes") or None}
             oh = max(0, _int(r.get("on_hand") or r.get("qty") or r.get("quantity")))
             if name.lower() in existing:
@@ -374,7 +388,7 @@ async def export_csv(user: dict = Depends(get_current_user)):
     w = csv.writer(buf)
     w.writerow(CSV_COLS)
     for i in items:
-        w.writerow([i.get("name"), i.get("category"), i.get("unit") or "", i.get("par_level", 0), i.get("on_hand", 0), i.get("expiration") or "", i.get("lot_number") or "", "yes" if i.get("controlled") else "", i.get("location") or "", i.get("notes") or ""])
+        w.writerow([i.get("name"), i.get("category"), i.get("unit") or "", i.get("par_level", 0), i.get("on_hand", 0), i.get("expiration") or "", i.get("lot_number") or "", i.get("control_number") or "", "yes" if i.get("controlled") else "", i.get("location") or "", i.get("notes") or ""])
     return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="ems-supply-board.csv"'})
 
 

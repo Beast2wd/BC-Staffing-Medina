@@ -71,7 +71,7 @@ async def narcotic_rig(station_id: str, apparatus_name: str, date: Optional[str]
     out = []
     for it in items:
         c = rc["items"].get(it["id"], {})
-        out.append({**it, "carried": c.get("carried", True), "expected": c.get("expected"), "last_count": last_counts.get(it["id"], {}).get("count"), "last_lot": last_counts.get(it["id"], {}).get("lot")})
+        out.append({**it, "carried": c.get("carried", True), "expected": c.get("expected"), "last_count": last_counts.get(it["id"], {}).get("count"), "last_lot": last_counts.get(it["id"], {}).get("lot"), "last_control": last_counts.get(it["id"], {}).get("control_number")})
     recent = await db.narcotic_checks.find(rig_q(scope, station_id, apparatus_name), {"_id": 0, "signatures": 0}).sort("completed_at", -1).to_list(10)
     return {**(await rig_summary(scope, tid, cfg, station_id, apparatus_name, date)), "date": date, "items": out, "recent": recent, "is_admin": is_admin(user), "type": rig_type(apparatus_name),
             "has_catalog": len(items) > 0}
@@ -99,7 +99,8 @@ async def set_rig_items(body: RigItemsIn, user: dict = Depends(get_current_user)
 class CountIn(BaseModel):
     item_id: str
     count: int
-    lot: Optional[str] = None
+    lot: Optional[str] = None            # lot #
+    control_number: Optional[str] = None  # agency control #
     note: Optional[str] = None
 
 
@@ -152,7 +153,7 @@ async def log_check(body: CheckIn, user: dict = Depends(get_current_user)):
         if off and not (c.note or "").strip():
             raise HTTPException(status_code=400, detail=f"{items[iid]['name']}: count {c.count} differs from expected {exp} — add a note explaining it")
         discrepancy = discrepancy or off
-        rows.append({"item_id": iid, "name": items[iid]["name"], "unit": items[iid].get("unit"), "count": int(c.count), "expected": exp, "lot": (c.lot or "").strip() or None, "note": (c.note or "").strip() or None, "discrepancy": off})
+        rows.append({"item_id": iid, "name": items[iid]["name"], "unit": items[iid].get("unit"), "count": int(c.count), "expected": exp, "lot": (c.lot or "").strip() or None, "control_number": (c.control_number or "").strip() or None, "note": (c.note or "").strip() or None, "discrepancy": off})
     st = await db.stations.find_one({**scope, "id": body.station_id}, {"_id": 0, "station_number": 1})
     doc = {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": body.station_id, "station_number": (st or {}).get("station_number"), "apparatus_name": body.apparatus_name, "date": date,
            "shift": get_shift_for_date(date, tid), "time": await _local_hhmm(tid), "reason": body.reason, "items": rows, "seal_number": (body.seal_number or "").strip() or None, "note": (body.note or "").strip() or None,
@@ -241,10 +242,10 @@ async def custody_pdf(start: str, end: str, station_id: Optional[str] = None, ap
             story.append(Spacer(1, 10))
         loc = f"Sta {c['station_number']} · " if c.get("station_number") else ""
         story += [_p(f"{c['date']} {c.get('time') or ''} · {c.get('shift') or ''} · {loc}{c['apparatus_name']} · {'CHANGE OF CUSTODY' if c['reason'] == 'custody' else 'SHIFT COUNT'}" + (f" · seal {c['seal_number']}" if c.get("seal_number") else ""), 9, True, RED if c.get("discrepancy") else colors.black)]
-        rows = [[_p(h, 8, True) for h in ("Controlled substance", "Count", "Expected", "Lot", "Note")]]
+        rows = [[_p(h, 8, True) for h in ("Controlled substance", "Count", "Expected", "Control #", "Lot #", "Note")]]
         for r in c["items"]:
-            rows.append([_p(r["name"], 8, True), _p(f"{r['count']} {r.get('unit') or ''}", 8, r.get("discrepancy"), RED if r.get("discrepancy") else colors.black), _p("" if r.get("expected") is None else str(r["expected"]), 8), _p(r.get("lot") or "", 7), _p(r.get("note") or "", 7)])
-        t = Table(rows, colWidths=[2.4 * inch, 0.9 * inch, 0.8 * inch, 1.2 * inch, 2.2 * inch], repeatRows=1)
+            rows.append([_p(r["name"], 8, True), _p(f"{r['count']} {r.get('unit') or ''}", 8, r.get("discrepancy"), RED if r.get("discrepancy") else colors.black), _p("" if r.get("expected") is None else str(r["expected"]), 8), _p(r.get("control_number") or "", 7), _p(r.get("lot") or "", 7), _p(r.get("note") or "", 7)])
+        t = Table(rows, colWidths=[2.2 * inch, 0.8 * inch, 0.7 * inch, 1.0 * inch, 1.0 * inch, 1.8 * inch], repeatRows=1)
         t.setStyle(TableStyle(GRID))
         story.append(t)
         sig = c.get("signatures") or {}

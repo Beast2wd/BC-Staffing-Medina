@@ -37,7 +37,7 @@ export const NarcoticPanel = ({ api, rig, onLogged }) => {
   const [f, setF] = useState(null);
   const load = () => api.get('/truck-checks/narcotics/rig', { params: { station_id: rig.station_id, apparatus_name: rig.apparatus_name, date: rig.date } }).then(r => setD(r.data)).catch(() => toast.error('Could not load controlled substances'));
   useEffect(() => { load(); }, [rig.station_id, rig.apparatus_name, rig.date]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (d && !f) setF({ reason: 'shift', counts: Object.fromEntries(d.items.filter(i => i.carried).map(i => [i.id, { count: '', lot: i.last_lot || '', note: '' }])), seal: '', note: '', on_name: user?.name || '', on_sig: null, off_name: '', off_sig: null }); }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (d && !f) setF({ reason: 'shift', counts: Object.fromEntries(d.items.filter(i => i.carried).map(i => [i.id, { count: '', lot: i.last_lot || '', control_number: i.last_control || '', note: '' }])), seal: '', note: '', on_name: user?.name || '', on_sig: null, off_name: '', off_sig: null }); }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!d) return <div className="flex justify-center py-3"><Loader2 className="h-5 w-5 animate-spin" /></div>;
   const carried = d.items.filter(i => i.carried);
   const covered = !d.due;
@@ -47,7 +47,7 @@ export const NarcoticPanel = ({ api, rig, onLogged }) => {
     setBusy(true);
     try {
       await api.post('/truck-checks/narcotics/checks', { station_id: rig.station_id, apparatus_name: rig.apparatus_name, date: rig.date, reason: f.reason, seal_number: f.seal || null, note: f.note || null,
-        items: carried.map(i => ({ item_id: i.id, count: Number(f.counts[i.id].count), lot: f.counts[i.id].lot || null, note: f.counts[i.id].note || null })),
+        items: carried.map(i => ({ item_id: i.id, count: Number(f.counts[i.id].count), lot: f.counts[i.id].lot || null, control_number: f.counts[i.id].control_number || null, note: f.counts[i.id].note || null })),
         oncoming_name: f.on_name.trim(), oncoming_signature: f.on_sig, offgoing_name: f.reason === 'custody' ? f.off_name.trim() : null, offgoing_signature: f.reason === 'custody' ? f.off_sig : null });
       toast.success('Controlled substance count logged'); setF(null); setOpen(false); await load(); onLogged?.();
     } catch (e) { toast.error(e.response?.data?.detail || 'Could not log the count'); } finally { setBusy(false); }
@@ -70,9 +70,10 @@ export const NarcoticPanel = ({ api, rig, onLogged }) => {
           </div>
           <div className="divide-y rounded-lg border">
             {carried.map(i => { const c = f.counts[i.id]; const off = i.expected != null && c.count !== '' && Number(c.count) !== Number(i.expected); return (
-              <div key={i.id} className="grid gap-2 px-3 py-2 sm:grid-cols-[1fr_6rem_8rem_1fr] sm:items-center" data-testid={`narc-item-${i.id}`}>
+              <div key={i.id} className="grid gap-2 px-3 py-2 sm:grid-cols-[1fr_5rem_7rem_7rem_1fr] sm:items-center" data-testid={`narc-item-${i.id}`}>
                 <div><div className="font-semibold">{i.name}</div><div className="text-[11px] text-muted-foreground">{i.unit && `${i.unit} · `}{i.expected != null ? `expected ${i.expected}` : 'no expected count set'}{i.last_count != null && ` · last ${i.last_count}`}</div></div>
                 <Input type="number" min={0} inputMode="numeric" value={c.count} onChange={(e) => setF({ ...f, counts: { ...f.counts, [i.id]: { ...c, count: e.target.value } } })} placeholder="Count" className={`h-9 text-center font-mono text-base ${off ? 'border-red-500 text-red-600' : ''}`} data-testid={`narc-count-${i.id}`} />
+                <Input value={c.control_number} onChange={(e) => setF({ ...f, counts: { ...f.counts, [i.id]: { ...c, control_number: e.target.value } } })} placeholder="Control #" className="h-9 text-xs" data-testid={`narc-control-${i.id}`} />
                 <Input value={c.lot} onChange={(e) => setF({ ...f, counts: { ...f.counts, [i.id]: { ...c, lot: e.target.value } } })} placeholder="Lot #" className="h-9 text-xs" data-testid={`narc-lot-${i.id}`} />
                 <div>{off && <div className="mb-1 flex items-center gap-1 text-[11px] font-bold text-red-600"><AlertTriangle className="h-3 w-3" /> Differs from expected — note required</div>}
                   <Input value={c.note} onChange={(e) => setF({ ...f, counts: { ...f.counts, [i.id]: { ...c, note: e.target.value } } })} placeholder={off ? 'Why the count is off' : 'Note (optional)'} className={`h-9 text-xs ${off && !c.note.trim() ? 'border-red-500' : ''}`} data-testid={`narc-note-${i.id}`} /></div>

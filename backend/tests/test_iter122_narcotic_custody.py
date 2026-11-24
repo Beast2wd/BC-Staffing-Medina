@@ -115,3 +115,31 @@ def test_narcotic_checkoff_flow(ctx):
     from pypdf import PdfReader
     text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf.content)).pages)
     assert "CONTROLLED SUBSTANCE CUSTODY RECORD" in text and "CHANGE OF CUSTODY" in text and "B Shift Medic" in text
+
+
+def test_controlled_waste_needs_witness_signature_lot_and_control(ctx):
+    a, it = ctx["a"], ctx["item"]
+    # control # lives on the item and shows on the board
+    r = requests.put(f"{API}/api/ems-supply/items/{it['id']}", json={"control_number": "CS-0099", "lot_number": "LOT-A"}, headers=a)
+    assert r.status_code == 200, r.text
+    row = next(i for i in requests.get(f"{API}/api/ems-supply/board", headers=a).json()["items"] if i["id"] == it["id"])
+    assert row["control_number"] == "CS-0099" and row["lot_number"] == "LOT-A"
+    base = {"kind": "waste", "qty": 1, "witness": "Second Medic", "issued_by_name": "Al Castillo", "signature": SIG, "note": "expired vial"}
+    r = requests.post(f"{API}/api/ems-supply/items/{it['id']}/adjust", json=base, headers=a)
+    assert r.status_code == 400 and "witness must sign" in r.json()["detail"].lower()
+    r = requests.post(f"{API}/api/ems-supply/items/{it['id']}/adjust", json={**base, "witness_signature": SIG}, headers=a)
+    assert r.status_code == 400 and "control #" in r.json()["detail"].lower()
+    r = requests.post(f"{API}/api/ems-supply/items/{it['id']}/adjust", json={**base, "witness_signature": SIG, "lot_number": "LOT-A", "control_number": "CS-0099"}, headers=a)
+    assert r.status_code == 200, r.text
+    e = r.json()["log"]
+    assert e["kind"] == "waste" and e["witness_signature"].startswith("data:image/") and e["control_number"] == "CS-0099" and e["lot_number"] == "LOT-A" and e["issued_by"] == "Al Castillo"
+    # custody check-off carries a control # per item
+    sid, name = ctx["rig"]
+    requests.put(f"{API}/api/truck-checks/config", json={"narcotic_enabled": True}, headers=a)
+    crew = login("900122", "Test-ff-122!")
+    r = requests.post(f"{API}/api/truck-checks/narcotics/checks", json={"station_id": sid, "apparatus_name": name, "reason": "shift", "items": [{"item_id": it["id"], "count": 2, "control_number": "CS-0099", "lot": "LOT-A"}], "oncoming_name": "Test FF 122", "oncoming_signature": SIG}, headers=crew)
+    assert r.status_code == 200, r.text
+    ctx["checks"].append(r.json()["id"])
+    assert r.json()["items"][0]["control_number"] == "CS-0099"
+    d = requests.get(f"{API}/api/truck-checks/narcotics/rig", params={"station_id": sid, "apparatus_name": name}, headers=a).json()
+    assert next(i for i in d["items"] if i["id"] == it["id"])["last_control"] == "CS-0099"
