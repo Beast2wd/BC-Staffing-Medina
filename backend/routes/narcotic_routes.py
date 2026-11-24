@@ -1,0 +1,261 @@
+"""Controlled-substance (narcotic) custody check-off on apparatus: counts per item, printed name + e-signature, change-of-custody or shift, printable log."""
+import io
+import base64
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.units import inch
+from reportlab.platypus import Image as RLImage, PageBreak, SimpleDocTemplate, Spacer, Table, TableStyle
+
+from auth import get_current_user, get_shift_for_date
+from database import db
+from routes.station_log_routes import who, now_iso, _local_hhmm, _p
+from routes.truck_check_routes import GREEN, GREY, GRID, RED, _admin, _hydro_date, _local_date, _nice, config_of, is_admin, rig_q, rig_type
+from services.alerts import dispatch_alert, roster_recipients
+from shift_schedule import get_tour_info
+from tenant_utils import add_tenant_to_query, get_tenant_id
+
+router = APIRouter(prefix="/truck-checks/narcotics", tags=["Narcotic custody"])
+
+SIG_MIN, SIG_MAX = 200, 300_000
+
+
+def _sig_ok(sig: Optional[str], label: str) -> None:
+    if not (sig or "").startswith("data:image/") or len(sig or "") < SIG_MIN:
+        raise HTTPException(status_code=400, detail=f"{label} must sign")
+    if len(sig) > SIG_MAX:
+        raise HTTPException(status_code=400, detail=f"{label} signature image is too large")
+
+
+def _window_start(cfg: dict, date: str, tid) -> str:
+    """First date a custody check counts toward `date`: the tour's first day, or the date itself when every shift must sign."""
+    if cfg.get("narcotic_cadence", "tour") == "shift":
+        return date
+    info = get_tour_info(date, tid)
+    return (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=info["day"] - 1)).strftime("%Y-%m-%d")
+
+
+async def _controlled_items(scope: dict) -> List[dict]:
+    return await db.ems_supply_items.find({**scope, "controlled": True}, {"_id": 0, "id": 1, "name": 1, "unit": 1, "category": 1, "lot_number": 1, "expiration": 1}).sort("name", 1).to_list(500)
+
+
+async def _rig_cfg(scope: dict, station_id: str, apparatus_name: str) -> dict:
+    return await db.narcotic_rig_items.find_one(rig_q(scope, station_id, apparatus_name), {"_id": 0}) or {"items": {}}
+
+
+async def rig_summary(scope: dict, tid, cfg: dict, station_id: str, apparatus_name: str, date: str) -> dict:
+    """Small block for GET /rig and the overview: enabled, due, last check."""
+    if not cfg.get("narcotic_enabled"):
+        return {"enabled": False}
+    start = _window_start(cfg, date, tid)
+    last = await db.narcotic_checks.find_one(rig_q(scope, station_id, apparatus_name), {"_id": 0, "signatures": 0, "items": 0}, sort=[("completed_at", -1)])
+    covered = await db.narcotic_checks.find_one({**rig_q(scope, station_id, apparatus_name), "date": {"$gte": start, "$lte": date}}, {"_id": 0, "id": 1, "by": 1, "oncoming_name": 1, "completed_at": 1, "discrepancy": 1}, sort=[("completed_at", -1)])
+    return {"enabled": True, "cadence": cfg.get("narcotic_cadence", "tour"), "due": covered is None, "covered_by": covered, "last": last}
+
+
+@router.get("/rig")
+async def narcotic_rig(station_id: str, apparatus_name: str, date: Optional[str] = None, user: dict = Depends(get_current_user)):
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    cfg = await config_of(tid)
+    date = _hydro_date(date) or await _local_date(tid)
+    items = await _controlled_items(scope)
+    rc = await _rig_cfg(scope, station_id, apparatus_name)
+    last = await db.narcotic_checks.find_one(rig_q(scope, station_id, apparatus_name), {"_id": 0}, sort=[("completed_at", -1)])
+    last_counts = {i["item_id"]: i for i in (last or {}).get("items", [])}
+    out = []
+    for it in items:
+        c = rc["items"].get(it["id"], {})
+        out.append({**it, "carried": c.get("carried", True), "expected": c.get("expected"), "last_count": last_counts.get(it["id"], {}).get("count"), "last_lot": last_counts.get(it["id"], {}).get("lot")})
+    recent = await db.narcotic_checks.find(rig_q(scope, station_id, apparatus_name), {"_id": 0, "signatures": 0}).sort("completed_at", -1).to_list(10)
+    return {**(await rig_summary(scope, tid, cfg, station_id, apparatus_name, date)), "date": date, "items": out, "recent": recent, "is_admin": is_admin(user), "type": rig_type(apparatus_name),
+            "has_catalog": len(items) > 0}
+
+
+class RigItemsIn(BaseModel):
+    station_id: str
+    apparatus_name: str
+    items: dict  # {item_id: {carried: bool, expected: int|null}}
+
+
+@router.put("/rig-items")
+async def set_rig_items(body: RigItemsIn, user: dict = Depends(get_current_user)):
+    """Admin: which controlled items this rig carries and the count that should be on board."""
+    _admin(user)
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    clean = {}
+    for k, v in (body.items or {}).items():
+        exp = v.get("expected")
+        clean[k] = {"carried": bool(v.get("carried", True)), "expected": None if exp in (None, "") else max(0, int(exp))}
+    await db.narcotic_rig_items.update_one(rig_q(scope, body.station_id, body.apparatus_name), {"$set": {"items": clean, "updated_by": who(user), "updated_at": now_iso()}, "$setOnInsert": {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": body.station_id, "apparatus_name": body.apparatus_name}}, upsert=True)
+    return {"items": clean}
+
+
+class CountIn(BaseModel):
+    item_id: str
+    count: int
+    lot: Optional[str] = None
+    note: Optional[str] = None
+
+
+class CheckIn(BaseModel):
+    station_id: str
+    apparatus_name: str
+    date: Optional[str] = None
+    reason: str = "shift"  # shift | custody
+    items: List[CountIn]
+    seal_number: Optional[str] = None
+    note: Optional[str] = None
+    oncoming_name: str
+    oncoming_signature: str
+    offgoing_name: Optional[str] = None
+    offgoing_signature: Optional[str] = None
+
+
+@router.post("/checks")
+async def log_check(body: CheckIn, user: dict = Depends(get_current_user)):
+    """Count every carried controlled item, print your name and sign; on a change of custody the off-going person signs too."""
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    cfg = await config_of(tid)
+    if not cfg.get("narcotic_enabled"):
+        raise HTTPException(status_code=400, detail="Controlled substance check-off is turned off in settings")
+    if body.reason not in ("shift", "custody"):
+        raise HTTPException(status_code=400, detail="reason must be shift or custody")
+    if not (body.oncoming_name or "").strip():
+        raise HTTPException(status_code=400, detail="Enter the name of the person taking custody")
+    _sig_ok(body.oncoming_signature, "The person taking custody")
+    if body.reason == "custody":
+        if not (body.offgoing_name or "").strip():
+            raise HTTPException(status_code=400, detail="Enter the name of the person handing off custody")
+        _sig_ok(body.offgoing_signature, "The person handing off custody")
+    items = {i["id"]: i for i in await _controlled_items(scope)}
+    rc = await _rig_cfg(scope, body.station_id, body.apparatus_name)
+    carried = [iid for iid in items if rc["items"].get(iid, {}).get("carried", True)]
+    counted = {c.item_id: c for c in body.items}
+    missing = [items[i]["name"] for i in carried if i not in counted]
+    if missing:
+        raise HTTPException(status_code=400, detail="Count every item: " + ", ".join(missing))
+    date = _hydro_date(body.date) or await _local_date(tid)
+    rows, discrepancy = [], False
+    for iid, c in counted.items():
+        if iid not in items:
+            raise HTTPException(status_code=404, detail="An item is no longer in the controlled catalog")
+        if c.count < 0:
+            raise HTTPException(status_code=400, detail="Counts cannot be negative")
+        exp = rc["items"].get(iid, {}).get("expected")
+        off = exp is not None and int(exp) != int(c.count)
+        if off and not (c.note or "").strip():
+            raise HTTPException(status_code=400, detail=f"{items[iid]['name']}: count {c.count} differs from expected {exp} — add a note explaining it")
+        discrepancy = discrepancy or off
+        rows.append({"item_id": iid, "name": items[iid]["name"], "unit": items[iid].get("unit"), "count": int(c.count), "expected": exp, "lot": (c.lot or "").strip() or None, "note": (c.note or "").strip() or None, "discrepancy": off})
+    st = await db.stations.find_one({**scope, "id": body.station_id}, {"_id": 0, "station_number": 1})
+    doc = {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": body.station_id, "station_number": (st or {}).get("station_number"), "apparatus_name": body.apparatus_name, "date": date,
+           "shift": get_shift_for_date(date, tid), "time": await _local_hhmm(tid), "reason": body.reason, "items": rows, "seal_number": (body.seal_number or "").strip() or None, "note": (body.note or "").strip() or None,
+           "oncoming_name": body.oncoming_name.strip(), "offgoing_name": (body.offgoing_name or "").strip() or None, "discrepancy": discrepancy,
+           "signatures": {"oncoming": body.oncoming_signature, "offgoing": body.offgoing_signature if body.reason == "custody" else None},
+           "by": who(user), "by_id": user.get("id"), "completed_at": datetime.now(timezone.utc).isoformat()}
+    await db.narcotic_checks.insert_one(dict(doc))
+    if discrepancy:
+        bad = ", ".join(f"{r['name']} {r['count']}/{r['expected']}" for r in rows if r["discrepancy"])
+        await dispatch_alert(tid, kind="narcotic_discrepancy", title=f"Controlled substance count off — {body.apparatus_name}", message=f"{doc['oncoming_name']} counted {bad} on {body.apparatus_name} ({date} {doc['shift']}). {doc['note'] or ''}".strip(),
+                             recipients=await roster_recipients(tid, body.station_id, exclude_user_id=None), channels={"inapp": True, "email": True, "sms": False}, link="/personnel/truck-checks/narcotics", link_label="Open custody log")
+    doc.pop("signatures")
+    return doc
+
+
+@router.get("/checks")
+async def list_checks(start: str, end: str, station_id: Optional[str] = None, apparatus_name: Optional[str] = None, page: int = 1, user: dict = Depends(get_current_user)):
+    if not is_admin(user):
+        raise HTTPException(status_code=403, detail="Only admins can view the controlled substance log")
+    scope = add_tenant_to_query({}, user)
+    for d in (start, end):
+        if not _hydro_date(d):
+            raise HTTPException(status_code=400, detail="start and end must be YYYY-MM-DD")
+    q = {**scope, "date": {"$gte": start, "$lte": end}}
+    if station_id:
+        q["station_id"] = station_id
+    if apparatus_name:
+        q["apparatus_name"] = apparatus_name
+    size = 50
+    total = await db.narcotic_checks.count_documents(q)
+    rows = await db.narcotic_checks.find(q, {"_id": 0, "signatures": 0}).sort([("date", -1), ("completed_at", -1)]).skip(max(page - 1, 0) * size).limit(size).to_list(size)
+    rigs = await db.narcotic_checks.distinct("apparatus_name", scope)
+    return {"checks": rows, "total": total, "page": page, "page_size": size, "rigs": sorted(rigs), "discrepancies": await db.narcotic_checks.count_documents({**q, "discrepancy": True})}
+
+
+@router.get("/checks/{check_id}/signatures")
+async def signatures(check_id: str, user: dict = Depends(get_current_user)):
+    if not is_admin(user):
+        raise HTTPException(status_code=403, detail="Only admins can view signatures")
+    d = await db.narcotic_checks.find_one({**add_tenant_to_query({}, user), "id": check_id}, {"_id": 0, "signatures": 1, "oncoming_name": 1, "offgoing_name": 1})
+    if not d:
+        raise HTTPException(status_code=404, detail="Check not found")
+    return d
+
+
+@router.delete("/checks/{check_id}")
+async def delete_check(check_id: str, user: dict = Depends(get_current_user)):
+    _admin(user)
+    r = await db.narcotic_checks.delete_one({**add_tenant_to_query({}, user), "id": check_id})
+    if not r.deleted_count:
+        raise HTTPException(status_code=404, detail="Check not found")
+    return {"deleted": check_id}
+
+
+def _sig_img(data_url: Optional[str], w=1.6 * inch, h=0.55 * inch):
+    try:
+        raw = base64.b64decode((data_url or "").split(",", 1)[1])
+        return RLImage(io.BytesIO(raw), width=w, height=h, kind="proportional")
+    except Exception:
+        return _p("(no signature)", 7, color=colors.grey)
+
+
+@router.get("/pdf")
+async def custody_pdf(start: str, end: str, station_id: Optional[str] = None, apparatus_name: Optional[str] = None, user: dict = Depends(get_current_user)):
+    """Admin: printable controlled-substance custody record with counts, names and signatures."""
+    if not is_admin(user):
+        raise HTTPException(status_code=403, detail="Only admins can print the controlled substance log")
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    for d in (start, end):
+        if not _hydro_date(d):
+            raise HTTPException(status_code=400, detail="start and end must be YYYY-MM-DD")
+    q = {**scope, "date": {"$gte": start, "$lte": end}}
+    if station_id:
+        q["station_id"] = station_id
+    if apparatus_name:
+        q["apparatus_name"] = apparatus_name
+    checks = await db.narcotic_checks.find(q, {"_id": 0}).sort([("date", 1), ("completed_at", 1)]).to_list(5000)
+    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0, "name": 1}) if tid else None
+    tname = (tenant or {}).get("name") or "BC Staffing 360"
+    story = [_p(f"{tname} — CONTROLLED SUBSTANCE CUSTODY RECORD", 13, True, RED), _p(f"{_nice(start)} → {_nice(end)}" + (f" · {apparatus_name}" if apparatus_name else ""), 10, True),
+             _p(f"{len(checks)} check{'s' if len(checks) != 1 else ''} · {sum(1 for c in checks if c.get('discrepancy'))} with a count discrepancy", 9, True, GREEN), Spacer(1, 8)]
+    if not checks:
+        story.append(_p("No custody checks in this range.", 9, color=colors.grey))
+    for i, c in enumerate(checks):
+        if i:
+            story.append(Spacer(1, 10))
+        loc = f"Sta {c['station_number']} · " if c.get("station_number") else ""
+        story += [_p(f"{c['date']} {c.get('time') or ''} · {c.get('shift') or ''} · {loc}{c['apparatus_name']} · {'CHANGE OF CUSTODY' if c['reason'] == 'custody' else 'SHIFT COUNT'}" + (f" · seal {c['seal_number']}" if c.get("seal_number") else ""), 9, True, RED if c.get("discrepancy") else colors.black)]
+        rows = [[_p(h, 8, True) for h in ("Controlled substance", "Count", "Expected", "Lot", "Note")]]
+        for r in c["items"]:
+            rows.append([_p(r["name"], 8, True), _p(f"{r['count']} {r.get('unit') or ''}", 8, r.get("discrepancy"), RED if r.get("discrepancy") else colors.black), _p("" if r.get("expected") is None else str(r["expected"]), 8), _p(r.get("lot") or "", 7), _p(r.get("note") or "", 7)])
+        t = Table(rows, colWidths=[2.4 * inch, 0.9 * inch, 0.8 * inch, 1.2 * inch, 2.2 * inch], repeatRows=1)
+        t.setStyle(TableStyle(GRID))
+        story.append(t)
+        sig = c.get("signatures") or {}
+        srow = [[_p(f"Taking custody: {c['oncoming_name']}", 8, True), _sig_img(sig.get("oncoming"))]]
+        if c["reason"] == "custody":
+            srow.append([_p(f"Handing off: {c.get('offgoing_name') or ''}", 8, True), _sig_img(sig.get("offgoing"))])
+        st = Table(srow, colWidths=[3.2 * inch, 2.2 * inch])
+        st.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
+        story += [Spacer(1, 3), st, _p(f"Logged by {c['by']} · {c['completed_at'][:16].replace('T', ' ')} UTC" + (f" · {c['note']}" if c.get("note") else ""), 7, color=GREY)]
+    story += [Spacer(1, 8), _p(f"Printed {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} by {who(user)}", 7, color=colors.grey)]
+    buf = io.BytesIO()
+    SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.5 * inch, rightMargin=0.5 * inch, topMargin=0.5 * inch, bottomMargin=0.5 * inch, title=f"Controlled substance custody {start} to {end}").build(story)
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="controlled-substance-custody-{start}_{end}.pdf"'})

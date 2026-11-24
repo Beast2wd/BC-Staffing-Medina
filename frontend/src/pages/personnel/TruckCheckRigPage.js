@@ -16,6 +16,7 @@ import { CADENCES, KINDS, ItemRow, missingStepNotes } from './truckCheckParts';
 import { AuthImage } from '../../components/AuthImage';
 import { AirFillDialog, fillLabel } from './AirFillDialog';
 import { RigScbaPanel } from './RigScbaPanel';
+import { NarcoticPanel } from './NarcoticPanel';
 import { useTimezone } from '../../context/TimezoneContext';
 
 const fmtTime = (iso, tz) => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: tz || undefined }) : '';
@@ -245,6 +246,7 @@ export default function TruckCheckRigPage() {
         {rig && rig.compartments.length === 0 && <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">No compartments yet.{rig.is_admin ? ' Tap "Edit setup" to add compartments and inventory, or use "Add starter checklists" on the Apparatus Checks page.' : ' Ask an admin to set up this rig.'}</CardContent></Card>}
         {rig && rig.compartments.length > 0 && comps.length === 0 && <Card><CardContent className="py-6 text-center text-sm text-muted-foreground">No {CADENCES.find(c => c.k === cadence)?.l.toLowerCase()} compartments on this rig.</CardContent></Card>}
 
+        {rig && !editing && rig.narcotic?.enabled && <NarcoticPanel api={api} rig={rig} onLogged={load} />}
         {rig && !editing && rig.scba_enabled && (() => {
           const scbaComps = comps.filter(c => /^(scba|spare cylinders)$/i.test(c.name));
           const items = scbaComps.flatMap(c => c.items);

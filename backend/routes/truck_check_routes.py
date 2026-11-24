@@ -31,7 +31,7 @@ PSI_BANDS = ("4500-4300", "4200-4000", "<4000")
 RETENTION_YEARS = (0, 1, 3, 5, 7, 10)   # 0 = keep forever
 FILL_RETENTION_YEARS = (5, 7, 10)        # air fill log must be kept ≥ 5 years
 CYLINDER_DURATIONS = (30, 45, 60)        # SCBA cylinder sizes (minutes) a department may turn on
-DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": [], "scba_all_pass": False, "flow_test_months": 12, "hydro_years": 5, "scba_rig_groups": []}
+DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": [], "scba_all_pass": False, "flow_test_months": 12, "hydro_years": 5, "scba_rig_groups": [], "narcotic_enabled": False, "narcotic_cadence": "tour"}
 CADENCE_LABELS = {"shift": "Shift check", "weekly": "Weekly", "monthly": "Monthly", "asneeded": "As-needed"}
 
 
@@ -97,6 +97,8 @@ class ConfigIn(BaseModel):
     flow_test_months: Optional[int] = None  # pack flow test interval: 12 (annual) or 6 (semi-annual)
     hydro_years: Optional[int] = None  # cylinder hydrostatic test interval: 3, 5 or 7 years
     scba_rig_groups: Optional[List[str]] = None  # SCBA pack + cylinder checks also on: medic | brush | tender | support
+    narcotic_enabled: Optional[bool] = None  # controlled-substance custody check-off on every apparatus
+    narcotic_cadence: Optional[str] = None  # tour (first day of tour) | shift (every shift)
 
 
 class CompartmentIn(BaseModel):
@@ -185,6 +187,12 @@ async def set_config(body: ConfigIn, user: dict = Depends(get_current_user)):
         if bad:
             raise HTTPException(status_code=400, detail=f"scba_rig_groups must be from {sorted(SCBA_GROUPS)}")
         upd["settings.truck_checks.scba_rig_groups"] = sorted(set(body.scba_rig_groups))
+    if body.narcotic_enabled is not None:
+        upd["settings.truck_checks.narcotic_enabled"] = bool(body.narcotic_enabled)
+    if body.narcotic_cadence is not None:
+        if body.narcotic_cadence not in ("tour", "shift"):
+            raise HTTPException(status_code=400, detail="narcotic_cadence must be tour or shift")
+        upd["settings.truck_checks.narcotic_cadence"] = body.narcotic_cadence
     if upd:
         await db.tenants.update_one({"id": get_tenant_id(user)}, {"$set": upd})
     return await config_of(get_tenant_id(user))
@@ -580,7 +588,8 @@ async def get_rig(station_id: str, apparatus_name: str, date: Optional[str] = No
     expiring = sorted(expiring + _test_expiring(await db.scba_packs.find(rig_q(scope, station_id, apparatus_name), {"_id": 0}).to_list(200), await db.scba_cylinders.find(rig_q(scope, station_id, apparatus_name), {"_id": 0}).to_list(200), date), key=lambda x: x["days"])
     air_fills = await db.scba_air_fills.find(rig_q(scope, station_id, apparatus_name), {"_id": 0}).sort("at", -1).to_list(10)
     cylinders = await db.scba_cylinders.find({**rig_q(scope, station_id, apparatus_name), "status": "in_service"}, {"_id": 0}).sort("serial", 1).to_list(200)
-    return {"station_id": station_id, "apparatus_name": apparatus_name, "type": rig_type(apparatus_name), "scba_enabled": scba_on, "scba_group": scba_group(apparatus_name), "date": date, "compartments": comps, "open_alerts": open_alerts, "history": history,
+    from routes.narcotic_routes import rig_summary as _narc
+    return {"station_id": station_id, "apparatus_name": apparatus_name, "type": rig_type(apparatus_name), "scba_enabled": scba_on, "scba_group": scba_group(apparatus_name), "narcotic": await _narc(scope, tid, cfg, station_id, apparatus_name, date), "date": date, "compartments": comps, "open_alerts": open_alerts, "history": history,
             "config": cfg, "can_check": await can_check(user, station_id, apparatus_name, date), "is_admin": is_admin(user), "psi_bands": list(PSI_BANDS), "air_fills": air_fills, "cylinders": cylinders,
             "progress": progress, "saved_items": saved_items, "due": due, "inspections": tmpls, "inspection_defaults": _defaults(tmpls), "expiring": expiring, "ems_supply": await _ems_summary(user, station_id)}
 

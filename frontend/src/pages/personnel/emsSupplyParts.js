@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/dialog';
 import { toast } from 'sonner';
 import { Loader2, Plus, Minus, ClipboardList, Upload, FileSpreadsheet } from 'lucide-react';
+import { SignaturePad } from '../../components/SignaturePad';
 
 export const levelClass = (lvl) => ({
   expired: 'bg-red-600 text-white', '30': 'bg-red-500/15 text-red-700 dark:text-red-300 border border-red-500/40',
@@ -58,9 +59,9 @@ export const ItemDialog = ({ api, open, onClose, item, categories, onSaved }) =>
 
 // Restock / use / waste / physical count / controlled sign-out
 export const AdjustDialog = ({ api, open, onClose, item, onSaved }) => {
-  const [f, setF] = useState({ kind: 'restock', qty: 1, set_on_hand: '', lot_number: '', expiration: '', witness: '', note: '' });
+  const [f, setF] = useState({ kind: 'restock', qty: 1, set_on_hand: '', lot_number: '', expiration: '', witness: '', note: '', issued_by_name: '', signature: null });
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open && item) setF({ kind: item.controlled ? 'signout' : 'restock', qty: 1, set_on_hand: item.on_hand, lot_number: '', expiration: '', witness: '', note: '' }); }, [open, item]);
+  useEffect(() => { if (open && item) setF({ kind: item.controlled ? 'signout' : 'restock', qty: 1, set_on_hand: item.on_hand, lot_number: '', expiration: '', witness: '', note: '', issued_by_name: '', signature: null }); }, [open, item]);
   if (!item) return null;
   const kinds = [['restock', 'Restock (+)'], item.controlled ? ['signout', 'Sign out (−)'] : ['use', 'Used (−)'], ['waste', 'Wasted / expired (−)'], ['adjust', 'Physical count']];
   const save = async () => {
@@ -83,10 +84,12 @@ export const AdjustDialog = ({ api, open, onClose, item, onSaved }) => {
             : <F label="Quantity"><div className="flex items-center gap-1"><Button type="button" size="icon" variant="outline" className="h-9 w-9" onClick={() => setF({ ...f, qty: Math.max(1, Number(f.qty) - 1) })}><Minus className="h-4 w-4" /></Button><Input type="number" min={1} value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value })} className="w-20 text-center font-mono" data-testid="ems-adjust-qty" /><Button type="button" size="icon" variant="outline" className="h-9 w-9" onClick={() => setF({ ...f, qty: Number(f.qty) + 1 })}><Plus className="h-4 w-4" /></Button></div></F>}
           {f.kind === 'restock' && <F label="New lot's expiration (board keeps the earliest while older stock remains)"><Input type="date" value={f.expiration} onChange={(e) => setF({ ...f, expiration: e.target.value })} data-testid="ems-adjust-exp" /></F>}
           {f.kind === 'restock' && <F label="Lot number"><Input value={f.lot_number} onChange={(e) => setF({ ...f, lot_number: e.target.value })} data-testid="ems-adjust-lot" /></F>}
-          {needsWitness && <F label="Witness (required)" className="sm:col-span-2"><Input value={f.witness} onChange={(e) => setF({ ...f, witness: e.target.value })} placeholder="Name of the second provider" data-testid="ems-adjust-witness" /></F>}
+          {needsWitness && <F label="Issued by — printed name (required)"><Input value={f.issued_by_name} onChange={(e) => setF({ ...f, issued_by_name: e.target.value })} placeholder="Person taking it from inventory" data-testid="ems-adjust-issued-by" /></F>}
+          {needsWitness && <F label="Witness (required)"><Input value={f.witness} onChange={(e) => setF({ ...f, witness: e.target.value })} placeholder="Name of the second provider" data-testid="ems-adjust-witness" /></F>}
+          {needsWitness && <F label="Signature of the person issuing (required)" className="sm:col-span-2"><SignaturePad value={f.signature} onChange={(v) => setF({ ...f, signature: v })} testId="ems-adjust-signature" height={120} /></F>}
           <F label="Note" className="sm:col-span-2"><Input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder={item.controlled ? 'Run # / patient / reason' : 'Optional'} data-testid="ems-adjust-note" /></F>
         </div>
-        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={busy || (needsWitness && !f.witness.trim())} data-testid="ems-adjust-save">{busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Save</Button></div>
+        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={busy || (needsWitness && (!f.witness.trim() || !f.issued_by_name.trim() || !f.signature))} data-testid="ems-adjust-save">{busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Save</Button></div>
       </DialogContent>
     </Dialog>
   );

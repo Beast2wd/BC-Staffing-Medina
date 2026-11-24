@@ -8,7 +8,7 @@ import { Button } from '../../components/ui/button';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
-import { ClipboardCheck, AlertTriangle, CheckCircle2, Clock, ChevronRight, Loader2, Wrench, History, CalendarClock, Users, BarChart3, Wind, Pill } from 'lucide-react';
+import { ClipboardCheck, AlertTriangle, CheckCircle2, Clock, ChevronRight, Loader2, Wrench, History, CalendarClock, Users, BarChart3, Wind, Pill, Lock } from 'lucide-react';
 import { ScbaBottle } from '../../components/icons/ScbaBottle';
 import { useFeatures, featureForPath } from '../../context/FeaturesContext';
 import { formatDisplayDateWithDay } from '../../utils/dateUtils';
@@ -88,6 +88,7 @@ export default function TruckChecksPage() {
             <Button size="sm" variant="outline" className="border-sky-500/50 text-sky-700 dark:text-sky-300" onClick={() => setShowFill(true)} data-testid="truck-checks-air-fill"><Wind className="mr-1 h-4 w-4" /> Air fill</Button>
             {data?.is_admin && <Button asChild size="sm" variant="outline"><Link to="/personnel/truck-checks/air-fills" data-testid="truck-checks-air-fill-log-link"><ScbaBottle className="mr-1 h-4 w-4" /> Air Fill Log</Link></Button>}
             {data?.is_admin && <Button asChild size="sm" variant="outline"><Link to="/personnel/truck-checks/test-log" data-testid="truck-checks-test-log-link"><ClipboardCheck className="mr-1 h-4 w-4" /> Test Record</Link></Button>}
+            {data?.is_admin && data?.config?.narcotic_enabled && <Button asChild size="sm" variant="outline" className="border-purple-500/50"><Link to="/personnel/truck-checks/narcotics" data-testid="truck-checks-narcotic-log-link"><Lock className="mr-1 h-4 w-4" /> Custody Log</Link></Button>}
             {on('/personnel/ems-supply') && <Button asChild size="sm" variant="outline" className="border-red-500/40 text-red-700 dark:text-red-300"><Link to="/personnel/ems-supply" data-testid="truck-checks-ems-supply-link"><Pill className="mr-1 h-4 w-4" /> EMS Supply Board</Link></Button>}
             <Button asChild size="sm" variant="outline"><Link to="/personnel/truck-checks/report" data-testid="truck-checks-report-link"><BarChart3 className="mr-1 h-4 w-4" /> Shift comparison</Link></Button>
             <Button asChild size="sm" variant="outline"><Link to="/personnel/truck-checks/history" data-testid="truck-checks-history-link"><History className="mr-1 h-4 w-4" /> History &amp; reports</Link></Button>

@@ -69,6 +69,18 @@ export const TruckChecksSettings = () => {
           </div>
           <p className="mt-2 text-[11px] text-muted-foreground">{(cfg.cylinder_durations || []).length ? `Turned on: ${[...cfg.cylinder_durations].sort((a, b) => a - b).join(' / ')} min. Admins pick the size when adding a cylinder to the inventory; it shows on the rig checklist and the air fill log.` : 'Turn on the sizes your department carries to tag each cylinder as 30, 45 or 60 minute when adding it to the inventory.'}</p>
         </div>
+        <div className="rounded-lg border border-purple-500/40 p-3">
+          <Label className="text-xs">Controlled substance (narcotic) custody check-off</Label>
+          <p className="mt-1 text-[11px] text-muted-foreground">Adds a count-and-sign section to every apparatus check: personnel count each controlled item, print their name and e-sign. A change of custody needs both signatures. Items come from the EMS Supply Board (marked Controlled); admins set what each rig carries.</p>
+          <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-narcotic-enabled">
+            <Choice value={false} current={!!cfg.narcotic_enabled} onPick={() => save({ narcotic_enabled: false })} title="Off" desc="No controlled substance section on rig checks." testId="tc-narcotic-off" />
+            <Choice value={true} current={!!cfg.narcotic_enabled} onPick={() => save({ narcotic_enabled: true })} title="On — every apparatus" desc="Count + e-signature section shows on every rig." testId="tc-narcotic-on" />
+          </div>
+          {cfg.narcotic_enabled && <div className="mt-2 flex flex-wrap gap-2" data-testid="tc-narcotic-cadence">
+            <Choice value="tour" current={cfg.narcotic_cadence || 'tour'} onPick={() => save({ narcotic_cadence: 'tour' })} title="First day of the tour" desc="Due once per tour; still available any time custody changes." testId="tc-narcotic-tour" />
+            <Choice value="shift" current={cfg.narcotic_cadence || 'tour'} onPick={() => save({ narcotic_cadence: 'shift' })} title="Every shift" desc="Due every shift day." testId="tc-narcotic-shift" />
+          </div>}
+        </div>
         <div className="rounded-lg border p-3">
           <Label className="text-xs">SCBA pack + cylinder checks on other apparatus</Label>
           <p className="mt-1 text-[11px] text-muted-foreground">Engines, ladders, quints, rescues and squads always carry SCBA checks. Switch them on for the rest of the fleet — each rig gets the SCBA and Spare Cylinders sections and the seat-by-seat pack / cylinder inspection.</p>

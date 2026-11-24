@@ -1,0 +1,117 @@
+"""Iter122: controlled-substance chain of custody (name + e-signature on EMS sign-out / issue) and the narcotic custody check-off on apparatus."""
+import os
+import subprocess
+from datetime import datetime, timedelta
+
+import pytest
+import requests
+
+API = (os.environ.get("REACT_APP_BACKEND_URL") or open("/app/frontend/.env").read().split("REACT_APP_BACKEND_URL=")[1].splitlines()[0].strip()).rstrip("/")
+SIG = "data:image/png;base64," + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" * 4
+
+
+def login(payroll, pw):
+    r = requests.post(f"{API}/api/auth/login", json={"payroll_number": payroll, "password": pw})
+    r.raise_for_status()
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+def mongo(script):
+    return subprocess.run(["python", "-c", "import asyncio,os\nfrom dotenv import load_dotenv; load_dotenv('/app/backend/.env')\nfrom motor.motor_asyncio import AsyncIOMotorClient\nasync def go():\n    db=AsyncIOMotorClient(os.environ['MONGO_URL'])[os.environ['DB_NAME']]\n" + script + "\nasyncio.run(go())"], cwd="/app/backend", capture_output=True, text=True).stdout
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    a = login("100001", "admin123")
+    cfg0 = requests.get(f"{API}/api/truck-checks/overview", headers=a).json()["config"]
+    it = requests.post(f"{API}/api/ems-supply/items", json={"name": "zzTest Morphine 10 mg", "category": "Controlled Substance", "unit": "vial", "par_level": 2, "on_hand": 5, "controlled": True}, headers=a).json()
+    ov = requests.get(f"{API}/api/truck-checks/overview", headers=a).json()
+    rig = next(((s["id"], r["apparatus_name"]) for s in ov["stations"] for r in s["rigs"] if r["configured"]), None)
+    requests.post(f"{API}/api/users", json={"payroll_number": "900122", "password": "Test-ff-122!", "name": "Test FF 122", "rank": "Firefighter", "role": "firefighter"}, headers=a)
+    state = {"a": a, "item": it, "rig": rig, "cfg0": cfg0, "checks": []}
+    yield state
+    for cid in state["checks"]:
+        requests.delete(f"{API}/api/truck-checks/narcotics/checks/{cid}", headers=a)
+    requests.delete(f"{API}/api/ems-supply/items/{it['id']}", headers=a)
+    requests.put(f"{API}/api/truck-checks/config", json={"narcotic_enabled": bool(cfg0.get("narcotic_enabled")), "narcotic_cadence": cfg0.get("narcotic_cadence") or "tour"}, headers=a)
+    print(mongo(f"""    r1=await db.ems_supply_log.delete_many({{'item_id':'{it['id']}'}}); r2=await db.narcotic_rig_items.delete_many({{'station_id':'{rig[0]}','apparatus_name':'{rig[1]}'}}); r3=await db.users.delete_many({{'payroll_number':'900122'}}); r4=await db.ems_issues.delete_many({{'lines.item_id':'{it['id']}'}}); r5=await db.ems_station_stock.delete_many({{'item_id':'{it['id']}'}}); print('cleaned',r1.deleted_count,r2.deleted_count,r3.deleted_count,r4.deleted_count,r5.deleted_count)"""))
+
+
+def test_controlled_signout_needs_name_and_signature(ctx):
+    a, it = ctx["a"], ctx["item"]
+    base = {"kind": "signout", "qty": 1, "witness": "Second Medic", "note": "run 123"}
+    r = requests.post(f"{API}/api/ems-supply/items/{it['id']}/adjust", json=base, headers=a)
+    assert r.status_code == 400 and "name" in r.json()["detail"].lower()
+    r = requests.post(f"{API}/api/ems-supply/items/{it['id']}/adjust", json={**base, "issued_by_name": "Al Castillo"}, headers=a)
+    assert r.status_code == 400 and "sign" in r.json()["detail"].lower()
+    r = requests.post(f"{API}/api/ems-supply/items/{it['id']}/adjust", json={**base, "issued_by_name": "Al Castillo", "signature": SIG}, headers=a)
+    assert r.status_code == 200, r.text
+    assert r.json()["item"]["on_hand"] == 4
+    log = requests.get(f"{API}/api/ems-supply/log", params={"item_id": it["id"]}, headers=a).json()["entries"]
+    e = next(x for x in log if x["kind"] == "signout")
+    assert e["issued_by"] == "Al Castillo" and e["signature"].startswith("data:image/") and e["witness"] == "Second Medic"
+    # restock of a controlled item does not need the custody signature
+    assert requests.post(f"{API}/api/ems-supply/items/{it['id']}/adjust", json={"kind": "restock", "qty": 1}, headers=a).status_code == 200
+
+
+def test_issue_slip_with_controlled_needs_custody(ctx):
+    a, it = ctx["a"], ctx["item"]
+    sid = ctx["rig"][0]
+    r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sid, "lines": [{"item_id": it["id"], "qty": 1}]}, headers=a)
+    assert r.status_code == 400
+    r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sid, "lines": [{"item_id": it["id"], "qty": 1}], "issued_by_name": "Al Castillo", "signature": SIG}, headers=a)
+    assert r.status_code == 400 and "witness" in r.json()["detail"].lower()
+    r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sid, "lines": [{"item_id": it["id"], "qty": 1}], "issued_by_name": "Al Castillo", "signature": SIG, "witness": "Second Medic"}, headers=a)
+    assert r.status_code == 200, r.text
+    assert r.json()["controlled"] is True and r.json()["issued_by"] == "Al Castillo"
+
+
+def test_narcotic_checkoff_flow(ctx):
+    a, it = ctx["a"], ctx["item"]
+    sid, name = ctx["rig"]
+    q = {"station_id": sid, "apparatus_name": name}
+    # off → rig says disabled; posting is refused
+    requests.put(f"{API}/api/truck-checks/config", json={"narcotic_enabled": False}, headers=a)
+    assert requests.get(f"{API}/api/truck-checks/rig", params=q, headers=a).json()["narcotic"] == {"enabled": False}
+    assert requests.put(f"{API}/api/truck-checks/config", json={"narcotic_cadence": "weekly"}, headers=a).status_code == 400
+    r = requests.put(f"{API}/api/truck-checks/config", json={"narcotic_enabled": True, "narcotic_cadence": "shift"}, headers=a)
+    assert r.status_code == 200 and r.json()["narcotic_enabled"] is True and r.json()["narcotic_cadence"] == "shift"
+    rig = requests.get(f"{API}/api/truck-checks/rig", params=q, headers=a).json()
+    assert rig["narcotic"]["enabled"] is True and rig["narcotic"]["due"] is True and rig["narcotic"]["cadence"] == "shift"
+    d = requests.get(f"{API}/api/truck-checks/narcotics/rig", params=q, headers=a).json()
+    assert any(i["id"] == it["id"] and i["carried"] for i in d["items"]) and d["has_catalog"]
+    # admin: carry only the test item with expected 2
+    items_cfg = {i["id"]: {"carried": i["id"] == it["id"], "expected": 2 if i["id"] == it["id"] else None} for i in d["items"]}
+    assert requests.put(f"{API}/api/truck-checks/narcotics/rig-items", json={**q, "items": items_cfg}, headers=a).status_code == 200
+    crew = login("900122", "Test-ff-122!")
+    body = {**q, "reason": "shift", "items": [{"item_id": it["id"], "count": 2, "lot": "L1"}], "seal_number": "S-77", "oncoming_name": "Test FF 122"}
+    r = requests.post(f"{API}/api/truck-checks/narcotics/checks", json={**body, "oncoming_signature": "x"}, headers=crew)
+    assert r.status_code == 400 and "sign" in r.json()["detail"].lower()
+    r = requests.post(f"{API}/api/truck-checks/narcotics/checks", json={**body, "oncoming_signature": SIG}, headers=crew)
+    assert r.status_code == 200, r.text
+    ctx["checks"].append(r.json()["id"])
+    assert r.json()["discrepancy"] is False and "signatures" not in r.json() and r.json()["shift"]
+    rig = requests.get(f"{API}/api/truck-checks/rig", params=q, headers=a).json()
+    assert rig["narcotic"]["due"] is False and rig["narcotic"]["covered_by"]["oncoming_name"] == "Test FF 122"
+    # custody change needs the off-going signature; a short count needs a note and flags a discrepancy
+    cust = {**q, "reason": "custody", "items": [{"item_id": it["id"], "count": 1}], "oncoming_name": "B Shift Medic", "oncoming_signature": SIG, "offgoing_name": "Test FF 122"}
+    assert requests.post(f"{API}/api/truck-checks/narcotics/checks", json=cust, headers=crew).status_code == 400
+    r = requests.post(f"{API}/api/truck-checks/narcotics/checks", json={**cust, "offgoing_signature": SIG}, headers=crew)
+    assert r.status_code == 400 and "note" in r.json()["detail"].lower()
+    r = requests.post(f"{API}/api/truck-checks/narcotics/checks", json={**cust, "offgoing_signature": SIG, "items": [{"item_id": it["id"], "count": 1, "note": "one vial used run 44, waste logged"}]}, headers=crew)
+    assert r.status_code == 200, r.text
+    ctx["checks"].append(r.json()["id"])
+    assert r.json()["discrepancy"] is True and r.json()["items"][0]["discrepancy"] is True
+    # admin log, signatures, pdf; crew denied
+    today = requests.get(f"{API}/api/truck-checks/rig", params=q, headers=a).json()["date"]
+    lst = requests.get(f"{API}/api/truck-checks/narcotics/checks", params={"start": today, "end": today, "apparatus_name": name}, headers=a).json()
+    assert lst["total"] >= 2 and lst["discrepancies"] >= 1 and all("signatures" not in c for c in lst["checks"])
+    sg = requests.get(f"{API}/api/truck-checks/narcotics/checks/{ctx['checks'][1]}/signatures", headers=a).json()
+    assert sg["signatures"]["oncoming"].startswith("data:image/") and sg["signatures"]["offgoing"].startswith("data:image/")
+    assert requests.get(f"{API}/api/truck-checks/narcotics/checks", params={"start": today, "end": today}, headers=crew).status_code == 403
+    pdf = requests.get(f"{API}/api/truck-checks/narcotics/pdf", params={"start": today, "end": today, "apparatus_name": name}, headers=a)
+    assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
+    import io
+    from pypdf import PdfReader
+    text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf.content)).pages)
+    assert "CONTROLLED SUBSTANCE CUSTODY RECORD" in text and "CHANGE OF CUSTODY" in text and "B Shift Medic" in text

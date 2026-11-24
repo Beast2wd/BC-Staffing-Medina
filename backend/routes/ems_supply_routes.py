@@ -137,7 +137,18 @@ class AdjustIn(BaseModel):
     lot_number: Optional[str] = None
     expiration: Optional[str] = None
     witness: Optional[str] = None   # required for controlled signout / waste
+    issued_by_name: Optional[str] = None  # controlled: printed name of the person taking it from inventory
+    signature: Optional[str] = None       # controlled: their e-signature (PNG data URL)
     note: Optional[str] = None
+
+
+def _custody_ok(name: Optional[str], sig: Optional[str]) -> None:
+    if not (name or "").strip():
+        raise HTTPException(status_code=400, detail="Enter the name of the person issuing the controlled substance")
+    if not (sig or "").startswith("data:image/") or len(sig or "") < 200:
+        raise HTTPException(status_code=400, detail="The person issuing the controlled substance must sign")
+    if len(sig) > 300_000:
+        raise HTTPException(status_code=400, detail="Signature image is too large")
 
 
 class ImportIn(BaseModel):
@@ -155,10 +166,11 @@ def _clean_item(body: ItemIn, tid, user) -> dict:
             "location": (body.location or "").strip() or None, "notes": (body.notes or "").strip() or None, "alerted": {}, "created_at": now_iso(), "updated_at": now_iso(), "updated_by": who(user)}
 
 
-async def _log(tid, user, item: dict, kind: str, change: int, note: Optional[str] = None, witness: Optional[str] = None, lot: Optional[str] = None):
+async def _log(tid, user, item: dict, kind: str, change: int, note: Optional[str] = None, witness: Optional[str] = None, lot: Optional[str] = None, issued_by: Optional[str] = None, signature: Optional[str] = None):
     date = await _local_date(tid)
     doc = {"id": str(uuid.uuid4()), "tenant_id": tid, "item_id": item["id"], "item_name": item["name"], "controlled": bool(item.get("controlled")), "kind": kind, "change": change,
            "on_hand_after": item["on_hand"], "lot_number": lot or item.get("lot_number"), "witness": (witness or "").strip() or None, "note": (note or "").strip() or None,
+           "issued_by": (issued_by or "").strip() or None, "signature": signature or None,
            "by": who(user), "by_id": user.get("id"), "date": date, "time": await _local_hhmm(tid), "shift": get_shift_for_date(date, tid), "at": now_iso()}
     await db.ems_supply_log.insert_one(dict(doc))
     return doc
@@ -248,6 +260,8 @@ async def adjust_item(item_id: str, body: AdjustIn, user: dict = Depends(get_cur
         raise HTTPException(status_code=400, detail=f"kind must be one of {list(KINDS)}")
     if it.get("controlled") and body.kind in ("signout", "waste") and not (body.witness or "").strip():
         raise HTTPException(status_code=400, detail="A witness is required to sign out or waste a controlled substance")
+    if it.get("controlled") and body.kind in ("signout", "waste"):
+        _custody_ok(body.issued_by_name, body.signature)
     if body.kind == "adjust":
         if body.set_on_hand is None:
             raise HTTPException(status_code=400, detail="Enter the physical count")
@@ -271,7 +285,7 @@ async def adjust_item(item_id: str, body: AdjustIn, user: dict = Depends(get_cur
             upd["lot_number"] = body.lot_number.strip()
     await db.ems_supply_items.update_one({"id": item_id}, {"$set": upd})
     new = {**it, **upd}
-    log = await _log(tid, user, new, body.kind, new_oh - it["on_hand"], body.note, body.witness, upd.get("lot_number"))
+    log = await _log(tid, user, new, body.kind, new_oh - it["on_hand"], body.note, body.witness, upd.get("lot_number"), body.issued_by_name if it.get("controlled") else None, body.signature if it.get("controlled") else None)
     return {"item": decorate(new, await _local_date(tid)), "log": log}
 
 
@@ -411,6 +425,9 @@ class IssueIn(BaseModel):
     lines: List[Line]
     note: Optional[str] = None
     request_id: Optional[str] = None
+    issued_by_name: Optional[str] = None  # required when the slip carries a controlled substance
+    signature: Optional[str] = None
+    witness: Optional[str] = None
 
 
 class StationUseIn(BaseModel):
@@ -496,14 +513,21 @@ async def issue_to_station(body: IssueIn, user: dict = Depends(get_current_user)
         raise HTTPException(status_code=404, detail="An item on the slip is no longer on the board")
     if short:
         raise HTTPException(status_code=400, detail="Not enough on the board: " + "; ".join(short))
+    has_controlled = any(items[k].get("controlled") for k in merged)
+    if has_controlled:
+        _custody_ok(body.issued_by_name, body.signature)
+        if not (body.witness or "").strip():
+            raise HTTPException(status_code=400, detail="A witness is required when a controlled substance leaves the board")
     date = await _local_date(tid)
     slip = {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": st["id"], "station_number": st.get("station_number"), "lines": [], "note": (body.note or "").strip() or None, "request_id": body.request_id,
+            "controlled": has_controlled, "issued_by": (body.issued_by_name or "").strip() or None, "signature": body.signature if has_controlled else None, "witness": (body.witness or "").strip() or None,
             "by": who(user), "by_id": user.get("id"), "date": date, "time": await _local_hhmm(tid), "shift": get_shift_for_date(date, tid), "at": now_iso()}
     for item_id, qty in merged.items():
         it = items[item_id]
         new_oh = int(it["on_hand"]) - qty
         await db.ems_supply_items.update_one({"id": item_id}, {"$set": {"on_hand": new_oh, "updated_at": now_iso(), "updated_by": who(user)}})
-        log = await _log(tid, user, {**it, "on_hand": new_oh}, "issue", -qty, f"Issued to Station {st.get('station_number')}" + (f" — {slip['note']}" if slip["note"] else ""))
+        log = await _log(tid, user, {**it, "on_hand": new_oh}, "issue", -qty, f"Issued to Station {st.get('station_number')}" + (f" — {slip['note']}" if slip["note"] else ""),
+                         body.witness if it.get("controlled") else None, None, slip["issued_by"] if it.get("controlled") else None, slip["signature"] if it.get("controlled") else None)
         await db.ems_supply_log.update_one({"id": log["id"]}, {"$set": {"station_id": st["id"], "issue_id": slip["id"]}})
         row = await db.ems_station_stock.find_one({**scope, "station_id": st["id"], "item_id": item_id}, {"_id": 0})
         if row:
