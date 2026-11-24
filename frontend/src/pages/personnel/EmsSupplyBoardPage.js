@@ -28,7 +28,9 @@ export default function EmsSupplyBoardPage() {
   const [filter, setFilter] = useState('attention');
   const [dlg, setDlg] = useState(null); // { type: 'item'|'adjust'|'import'|'log'|'clog', item }
   const [busy, setBusy] = useState(false);
-  const [view, setView] = useState('board'); // board | stations | requests
+  const qs = new URLSearchParams(window.location.search);
+  const [view, setView] = useState(['board', 'stations', 'requests'].includes(qs.get('view')) ? qs.get('view') : 'board'); // board | stations | requests
+  const initialStation = qs.get('station') || null;
   const [stations, setStations] = useState([]);
   const [tick, setTick] = useState(0);
   const load = () => { setTick(n => n + 1); api.get('/ems-supply/stations').then(r => setStations(r.data.stations)).catch(() => {}); return api.get('/ems-supply/board').then(r => setData(r.data)).catch(e => toast.error(e.response?.data?.detail || 'Could not load the supply board')); };
@@ -70,7 +72,7 @@ export default function EmsSupplyBoardPage() {
           ))}
         </div>
 
-        {view === 'stations' && <StationsPanel api={api} canEdit={edit} refreshKey={tick} onIssue={(sid) => setDlg({ type: 'issue', prefill: { station_id: sid } })} onRequest={(sid) => setDlg({ type: 'request', station: sid })} />}
+        {view === 'stations' && <StationsPanel api={api} canEdit={edit} refreshKey={tick} initialStation={initialStation} onIssue={(sid) => setDlg({ type: 'issue', prefill: { station_id: sid } })} onRequest={(sid) => setDlg({ type: 'request', station: sid })} />}
         {view === 'requests' && <RequestsPanel api={api} refreshKey={tick} onChanged={load} onFill={(r) => setDlg({ type: 'issue', prefill: { station_id: r.station_id, lines: r.lines, note: r.note || `Request from Station ${r.station_number}`, request_id: r.id } })} />}
 
         {view === 'board' && data && (

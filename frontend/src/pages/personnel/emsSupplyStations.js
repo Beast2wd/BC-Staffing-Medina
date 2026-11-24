@@ -135,9 +135,9 @@ export const RequestsPanel = ({ api, onFill, refreshKey, onChanged }) => {
 };
 
 // Station stock: what each station has on hand; crews mark used; officers set par / correct counts; issue history
-export const StationsPanel = ({ api, canEdit, refreshKey, onIssue, onRequest }) => {
+export const StationsPanel = ({ api, canEdit, refreshKey, onIssue, onRequest, initialStation = null }) => {
   const [ov, setOv] = useState(null);
-  const [sel, setSel] = useState(null);
+  const [sel, setSel] = useState(initialStation);
   const [stock, setStock] = useState(null);
   const loadOv = () => api.get('/ems-supply/stations').then(r => { setOv(r.data); if (!sel) setSel(r.data.my_station_id && r.data.stations.some(s => s.station_id === r.data.my_station_id) ? r.data.my_station_id : r.data.stations[0]?.station_id || null); }).catch(() => toast.error('Could not load stations'));
   const loadStock = () => sel && api.get(`/ems-supply/stations/${sel}/stock`).then(r => setStock(r.data)).catch(() => toast.error('Could not load station stock'));

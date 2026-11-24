@@ -8,7 +8,7 @@ import { Button } from '../../components/ui/button';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
-import { ClipboardCheck, AlertTriangle, CheckCircle2, Clock, ChevronRight, Loader2, Wrench, History, CalendarClock, Users, BarChart3, Wind, Pill, Lock } from 'lucide-react';
+import { ClipboardCheck, AlertTriangle, CheckCircle2, Clock, ChevronRight, Loader2, Wrench, History, CalendarClock, Users, BarChart3, Wind, Pill, Lock, Warehouse } from 'lucide-react';
 import { ScbaBottle } from '../../components/icons/ScbaBottle';
 import { useFeatures, featureForPath } from '../../context/FeaturesContext';
 import { formatDisplayDateWithDay } from '../../utils/dateUtils';
@@ -26,6 +26,26 @@ const DueChip = ({ label, d, testId }) => {
   const Icon = d.state === 'done' ? CheckCircle2 : Clock;
   const text = d.state === 'done' ? 'done' : d.state === 'partial' ? `${d.done_count}/${d.total}` : 'due';
   return <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${map[d.state] || map.asneeded}`} data-testid={testId}><Icon className="h-3 w-3" />{label} {text}</span>;
+};
+
+// Every station carries its own medical equipment supply — shown beside the station's apparatus, driven by the stations list so new stations get one automatically
+const StationSupplyCard = ({ station, sup }) => {
+  const bad = (sup?.out || 0) + (sup?.low || 0);
+  return (
+    <Link to={`/personnel/ems-supply?view=stations&station=${station.id}`} className={`group block rounded-xl border p-4 transition-colors hover:bg-muted/30 ${bad ? 'border-orange-500/50 bg-orange-500/5 hover:border-orange-500' : 'border-teal-500/40 bg-teal-500/5 hover:border-teal-500'}`} data-testid={`station-supply-card-${station.station_number}`}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0"><div className="flex items-center gap-2 font-heading text-base font-bold uppercase tracking-wider"><Warehouse className="h-4 w-4 text-teal-500" /> Station Supply</div><div className="text-xs text-muted-foreground">Medical equipment &amp; supplies kept at Station {station.station_number}</div></div>
+        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+      </div>
+      <div className="mt-3 flex flex-wrap gap-1.5 text-xs">
+        <span className="rounded-full border px-2 py-0.5" data-testid={`station-supply-items-${station.station_number}`}>{sup ? `${sup.items} item${sup.items === 1 ? '' : 's'} stocked` : 'Loading…'}</span>
+        {sup?.out > 0 && <span className="rounded-full bg-red-500/15 px-2 py-0.5 font-bold text-red-600 dark:text-red-400">{sup.out} out</span>}
+        {sup?.low > 0 && <span className="rounded-full bg-orange-500/15 px-2 py-0.5 font-bold text-orange-600 dark:text-orange-400">{sup.low} low</span>}
+        {sup?.open_requests > 0 && <span className="rounded-full bg-sky-500/15 px-2 py-0.5 font-bold text-sky-700 dark:text-sky-300">{sup.open_requests} request{sup.open_requests === 1 ? '' : 's'} open</span>}
+        {sup && sup.items === 0 && <span className="text-muted-foreground">nothing issued yet — tap to stock</span>}
+      </div>
+    </Link>
+  );
 };
 
 const RigCard = ({ station, rig }) => (
@@ -59,6 +79,8 @@ export default function TruckChecksPage() {
   const { selectedDate: globalDate } = useStaffing();
   const [selectedDate, setSelectedDate] = useState(globalDate);   // local view date — never moves the Daily Worksheet
   const [data, setData] = useState(null);
+  const [supply, setSupply] = useState({});
+  useEffect(() => { api.get('/ems-supply/stations').then(r => setSupply(Object.fromEntries(r.data.stations.map(x => [x.station_id, x])))).catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [stationFilter, setStationFilter] = useState(() => localStorage.getItem('tc_station') || '');
   const [seeding, setSeeding] = useState(false);
   const [showFill, setShowFill] = useState(false);
@@ -114,8 +136,8 @@ export default function TruckChecksPage() {
               <div className="h-px flex-1 bg-border" />
               <span className="text-xs text-muted-foreground">{st.rigs.length} rig{st.rigs.length === 1 ? '' : 's'}</span>
             </div>
-            {st.rigs.length === 0 ? <Card><CardContent className="py-4 text-sm text-muted-foreground">No apparatus assigned to this station.</CardContent></Card>
-              : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{st.rigs.map(r => <RigCard key={r.apparatus_name} station={st} rig={r} />)}</div>}
+            {st.rigs.length === 0 ? <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><Card><CardContent className="py-4 text-sm text-muted-foreground">No apparatus assigned to this station.</CardContent></Card><StationSupplyCard station={st} sup={supply[st.id]} /></div>
+              : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{st.rigs.map(r => <RigCard key={r.apparatus_name} station={st} rig={r} />)}<StationSupplyCard station={st} sup={supply[st.id]} /></div>}
           </section>
         ))}
       </main>
