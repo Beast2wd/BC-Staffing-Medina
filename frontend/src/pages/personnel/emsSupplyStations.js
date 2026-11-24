@@ -43,23 +43,34 @@ export const IssueDialog = ({ api, open, onClose, items, stations, prefill, onDo
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [custody, setCustody] = useState({ name: '', witness: '', signature: null });
-  useEffect(() => { if (open) { setStation(prefill?.station_id || NONE); setLines((prefill?.lines || []).map(l => ({ ...l, avail: items.find(i => i.id === l.item_id)?.on_hand ?? 0 }))); setNote(prefill?.note || ''); setCustody({ name: '', witness: '', signature: null }); } }, [open, prefill]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [rig, setRig] = useState(NONE);
+  const rigs = stations.find(s => s.station_id === station)?.apparatus || [];
+  useEffect(() => { if (open) { setStation(prefill?.station_id || NONE); setLines((prefill?.lines || []).map(l => ({ ...l, avail: items.find(i => i.id === l.item_id)?.on_hand ?? 0 }))); setNote(prefill?.note || ''); setCustody({ name: '', witness: '', signature: null }); setRig(NONE); } }, [open, prefill]); // eslint-disable-line react-hooks/exhaustive-deps
   const over = lines.some(l => l.qty > l.avail || l.qty < 1);
   const hasControlled = lines.some(l => items.find(i => i.id === l.item_id)?.controlled);
   const custodyMissing = hasControlled && (!custody.name.trim() || !custody.witness.trim() || !custody.signature);
   const save = async () => {
     setBusy(true);
-    try { const r = await api.post('/ems-supply/issues', { station_id: station, lines: lines.map(l => ({ item_id: l.item_id, qty: l.qty })), note, request_id: prefill?.request_id || null, issued_by_name: hasControlled ? custody.name.trim() : null, witness: hasControlled ? custody.witness.trim() : null, signature: hasControlled ? custody.signature : null }); toast.success(`Issued ${r.data.lines.length} item${r.data.lines.length === 1 ? '' : 's'} to Station ${r.data.station_number}`); onDone(); onClose(); }
+    try { const r = await api.post('/ems-supply/issues', { station_id: station, lines: lines.map(l => ({ item_id: l.item_id, qty: l.qty, control_number: l.control_number || null, asset_number: l.asset_number || null })), note, request_id: prefill?.request_id || null, apparatus_name: rig === NONE ? null : rig, issued_by_name: hasControlled ? custody.name.trim() : null, witness: hasControlled ? custody.witness.trim() : null, signature: hasControlled ? custody.signature : null }); toast.success(`Issued ${r.data.lines.length} item${r.data.lines.length === 1 ? '' : 's'} to Station ${r.data.station_number}${r.data.apparatus_name ? ` · ${r.data.apparatus_name}` : ''}`); onDone(); onClose(); }
     catch (e) { toast.error(e.response?.data?.detail || 'Could not issue'); } finally { setBusy(false); }
   };
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-xl" data-testid="ems-issue-dialog">
+      <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto" data-testid="ems-issue-dialog">
         <DialogHeader><DialogTitle className="flex items-center gap-2 font-heading uppercase tracking-wider"><Truck className="h-5 w-5 text-sky-500" /> Issue to station</DialogTitle></DialogHeader>
         <div><Label className="text-xs">Station</Label>
           <Select value={station} onValueChange={setStation}><SelectTrigger className="mt-1 h-9" data-testid="ems-issue-station"><SelectValue placeholder="Pick the receiving station" /></SelectTrigger>
             <SelectContent>{stations.map(s => <SelectItem key={s.station_id} value={s.station_id}>Station {s.station_number}</SelectItem>)}</SelectContent></Select></div>
+        {station !== NONE && rigs.length > 0 && <div><Label className="text-xs">Deliver to apparatus <span className="text-muted-foreground">(optional — controlled drugs land on that unit's custody check-off)</span></Label>
+          <Select value={rig} onValueChange={setRig}><SelectTrigger className="mt-1 h-9" data-testid="ems-issue-rig"><SelectValue placeholder="Station stock only" /></SelectTrigger>
+            <SelectContent><SelectItem value={NONE}>Station stock only</SelectItem>{rigs.map(r => <SelectItem key={r} value={r}>{r}</SelectItem>)}</SelectContent></Select></div>}
         <LinesEditor items={items.filter(i => i.on_hand > 0)} lines={lines} setLines={setLines} showAvail testId="ems-issue-lines" />
+        {rig !== NONE && lines.some(l => items.find(i => i.id === l.item_id)?.controlled) && <div className="space-y-1 rounded-lg border p-2" data-testid="ems-issue-unit-numbers">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Numbers fixed on {rig} for each controlled drug</div>
+          {lines.filter(l => items.find(i => i.id === l.item_id)?.controlled).map(l => <div key={l.item_id} className="grid items-center gap-2 sm:grid-cols-[1fr_8rem_8rem] text-sm"><span>{l.item_name} × {l.qty}</span>
+            <Input value={l.control_number || ''} onChange={(e) => setLines(lines.map(x => x.item_id === l.item_id ? { ...x, control_number: e.target.value } : x))} placeholder={items.find(i => i.id === l.item_id)?.control_number ? `Control # ${items.find(i => i.id === l.item_id).control_number}` : 'Control #'} className="h-8 text-xs" data-testid={`ems-issue-control-${l.item_id}`} />
+            <Input value={l.asset_number || ''} onChange={(e) => setLines(lines.map(x => x.item_id === l.item_id ? { ...x, asset_number: e.target.value } : x))} placeholder="Asset #" className="h-8 text-xs" data-testid={`ems-issue-asset-${l.item_id}`} /></div>)}
+        </div>}
         <div><Label className="text-xs">Note</Label><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional — e.g. monthly restock, request from Medic 10" className="mt-1 h-9" data-testid="ems-issue-note" /></div>
         {hasControlled && <div className="space-y-2 rounded-lg border border-purple-500/40 bg-purple-500/5 p-3" data-testid="ems-issue-custody">
           <div className="text-[11px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">Controlled substance on this slip — chain of custody</div>

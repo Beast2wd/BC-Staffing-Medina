@@ -33,7 +33,7 @@ def ctx():
     for cid in state["checks"]:
         requests.delete(f"{API}/api/truck-checks/narcotics/checks/{cid}", headers=a)
     requests.delete(f"{API}/api/ems-supply/items/{it['id']}", headers=a)
-    requests.put(f"{API}/api/truck-checks/config", json={"narcotic_enabled": bool(cfg0.get("narcotic_enabled")), "narcotic_cadence": cfg0.get("narcotic_cadence") or "tour"}, headers=a)
+    requests.put(f"{API}/api/truck-checks/config", json={"narcotic_enabled": bool(cfg0.get("narcotic_enabled")), "narcotic_cadence": cfg0.get("narcotic_cadence") or "tour", "narcotic_track_numbers": bool(cfg0.get("narcotic_track_numbers"))}, headers=a)
     print(mongo(f"""    r1=await db.ems_supply_log.delete_many({{'item_id':'{it['id']}'}}); r2=await db.narcotic_rig_items.delete_many({{'station_id':'{rig[0]}','apparatus_name':'{rig[1]}'}}); r3=await db.users.delete_many({{'payroll_number':'900122'}}); r4=await db.ems_issues.delete_many({{'lines.item_id':'{it['id']}'}}); r5=await db.ems_station_stock.delete_many({{'item_id':'{it['id']}'}}); print('cleaned',r1.deleted_count,r2.deleted_count,r3.deleted_count,r4.deleted_count,r5.deleted_count)"""))
 
 
@@ -135,9 +135,9 @@ def test_controlled_waste_needs_witness_signature_lot_and_control(ctx):
     assert r.status_code == 200, r.text
     e = r.json()["log"]
     assert e["kind"] == "waste" and e["witness_signature"].startswith("data:image/") and e["control_number"] == "CS-0099" and e["lot_number"] == "LOT-A" and e["issued_by"] == "Al Castillo"
-    # custody check-off carries a control # per item
+    # custody check-off carries a control # per item (typed, since fixed unit numbers are off)
     sid, name = ctx["rig"]
-    requests.put(f"{API}/api/truck-checks/config", json={"narcotic_enabled": True}, headers=a)
+    requests.put(f"{API}/api/truck-checks/config", json={"narcotic_enabled": True, "narcotic_track_numbers": False}, headers=a)
     crew = login("900122", "Test-ff-122!")
     r = requests.post(f"{API}/api/truck-checks/narcotics/checks", json={"station_id": sid, "apparatus_name": name, "reason": "shift", "items": [{"item_id": it["id"], "count": 2, "control_number": "CS-0099", "lot": "LOT-A"}], "oncoming_name": "Test FF 122", "oncoming_signature": SIG}, headers=crew)
     assert r.status_code == 200, r.text
@@ -170,3 +170,22 @@ def test_fixed_unit_numbers(ctx):
         assert row["control_number"] == "CS-UNIT-1" and row["asset_number"] == "A-77" and row["lot"] == "LOT-Z" and row["accounted"] is True
     finally:
         requests.put(f"{API}/api/truck-checks/config", json={"narcotic_track_numbers": bool(cfg0.get("narcotic_track_numbers"))}, headers=a)
+
+
+def test_issue_to_unit_lands_on_checkoff(ctx):
+    a, it = ctx["a"], ctx["item"]
+    sid, name = ctx["rig"]
+    q = {"station_id": sid, "apparatus_name": name}
+    sts = requests.get(f"{API}/api/ems-supply/stations", headers=a).json()["stations"]
+    assert name in next(s for s in sts if s["station_id"] == sid)["apparatus"]
+    requests.put(f"{API}/api/truck-checks/config", json={"narcotic_enabled": True}, headers=a)
+    requests.put(f"{API}/api/truck-checks/narcotics/rig-items", json={**q, "items": {it["id"]: {"carried": True, "expected": 1, "control_number": "OLD"}}}, headers=a)
+    bad = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sid, "apparatus_name": "Nope 99", "lines": [{"item_id": it["id"], "qty": 1}], "issued_by_name": "Al", "signature": SIG, "witness": "W"}, headers=a)
+    assert bad.status_code == 400
+    r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sid, "apparatus_name": name, "lines": [{"item_id": it["id"], "qty": 2, "control_number": "CS-500", "asset_number": "A-9"}], "issued_by_name": "Al Castillo", "signature": SIG, "witness": "Second Medic"}, headers=a)
+    assert r.status_code == 200, r.text
+    slip = r.json()
+    assert slip["apparatus_name"] == name and slip["lines"][0]["unit_assigned"] == 3 and slip["lines"][0]["control_number"] == "CS-500"
+    d = requests.get(f"{API}/api/truck-checks/narcotics/rig", params=q, headers=a).json()
+    mine = next(i for i in d["items"] if i["id"] == it["id"])
+    assert mine["carried"] and mine["expected"] == 3 and mine["unit_control_number"] == "CS-500" and mine["unit_asset_number"] == "A-9"

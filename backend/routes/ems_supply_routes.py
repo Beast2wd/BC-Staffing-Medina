@@ -432,6 +432,8 @@ async def run_supply_alerts() -> dict:
 class Line(BaseModel):
     item_id: str
     qty: int
+    control_number: Optional[str] = None  # controlled, when delivered to a rig: fixed on that unit's check-off
+    asset_number: Optional[str] = None
 
 
 class IssueIn(BaseModel):
@@ -442,6 +444,7 @@ class IssueIn(BaseModel):
     issued_by_name: Optional[str] = None  # required when the slip carries a controlled substance
     signature: Optional[str] = None
     witness: Optional[str] = None
+    apparatus_name: Optional[str] = None  # deliver straight to a rig at that station — controlled lines land on its custody check-off
 
 
 class StationUseIn(BaseModel):
@@ -462,7 +465,7 @@ class RequestIn(BaseModel):
 
 
 async def _station(scope, station_id: str) -> dict:
-    st = await db.stations.find_one({**scope, "id": station_id}, {"_id": 0, "id": 1, "station_number": 1, "name": 1})
+    st = await db.stations.find_one({**scope, "id": station_id}, {"_id": 0, "id": 1, "station_number": 1, "name": 1, "apparatus": 1})
     if not st:
         raise HTTPException(status_code=404, detail="Station not found")
     return st
@@ -486,14 +489,14 @@ async def station_low(tid: Optional[str], station_id: str) -> dict:
 @router.get("/stations")
 async def stations_overview(user: dict = Depends(get_current_user)):
     scope = add_tenant_to_query({}, user)
-    sts = await db.stations.find(scope, {"_id": 0, "id": 1, "station_number": 1, "name": 1}).to_list(500)
+    sts = await db.stations.find(scope, {"_id": 0, "id": 1, "station_number": 1, "name": 1, "apparatus": 1}).to_list(500)
     sts.sort(key=lambda s: str(s.get("station_number", "")).zfill(4))
     stock = await db.ems_station_stock.find(scope, {"_id": 0}).to_list(20000)
     open_req = await db.ems_requests.find({**scope, "status": "open"}, {"_id": 0, "station_id": 1}).to_list(2000)
     out = []
     for s in sts:
         rows = _station_rows([r for r in stock if r["station_id"] == s["id"]])
-        out.append({"station_id": s["id"], "station_number": s.get("station_number"), "name": s.get("name"), "items": len(rows), "low": sum(1 for r in rows if r["low"]), "out": sum(1 for r in rows if r["out"]),
+        out.append({"station_id": s["id"], "station_number": s.get("station_number"), "name": s.get("name"), "apparatus": s.get("apparatus") or [], "items": len(rows), "low": sum(1 for r in rows if r["low"]), "out": sum(1 for r in rows if r["out"]),
                     "open_requests": sum(1 for r in open_req if r["station_id"] == s["id"])})
     return {"stations": out, "can_issue": await can_edit(user), "my_station_id": user.get("station_id")}
 
@@ -514,10 +517,16 @@ async def issue_to_station(body: IssueIn, user: dict = Depends(get_current_user)
     tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
     st = await _station(scope, body.station_id)
     merged: dict = {}
+    nums: dict = {}
     for ln in body.lines:
         if int(ln.qty) <= 0:
             raise HTTPException(status_code=400, detail="Every quantity must be at least 1")
         merged[ln.item_id] = merged.get(ln.item_id, 0) + int(ln.qty)
+        if (ln.control_number or ln.asset_number):
+            nums[ln.item_id] = {"control_number": (ln.control_number or "").strip() or None, "asset_number": (ln.asset_number or "").strip() or None}
+    rig = (body.apparatus_name or "").strip() or None
+    if rig and rig not in (st.get("apparatus") or []):
+        raise HTTPException(status_code=400, detail=f"{rig} is not an apparatus at Station {st.get('station_number')}")
     if not merged:
         raise HTTPException(status_code=400, detail="Add at least one item to the slip")
     items = {i["id"]: i for i in await db.ems_supply_items.find({**scope, "id": {"$in": list(merged)}}, {"_id": 0}).to_list(500)}
@@ -534,7 +543,7 @@ async def issue_to_station(body: IssueIn, user: dict = Depends(get_current_user)
             raise HTTPException(status_code=400, detail="A witness is required when a controlled substance leaves the board")
     date = await _local_date(tid)
     slip = {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": st["id"], "station_number": st.get("station_number"), "lines": [], "note": (body.note or "").strip() or None, "request_id": body.request_id,
-            "controlled": has_controlled, "issued_by": (body.issued_by_name or "").strip() or None, "signature": body.signature if has_controlled else None, "witness": (body.witness or "").strip() or None,
+            "controlled": has_controlled, "issued_by": (body.issued_by_name or "").strip() or None, "signature": body.signature if has_controlled else None, "witness": (body.witness or "").strip() or None, "apparatus_name": rig,
             "by": who(user), "by_id": user.get("id"), "date": date, "time": await _local_hhmm(tid), "shift": get_shift_for_date(date, tid), "at": now_iso()}
     for item_id, qty in merged.items():
         it = items[item_id]
@@ -549,7 +558,16 @@ async def issue_to_station(body: IssueIn, user: dict = Depends(get_current_user)
         else:
             await db.ems_station_stock.insert_one({"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": st["id"], "station_number": st.get("station_number"), "item_id": item_id, "item_name": it["name"], "unit": it.get("unit"),
                                                    "category": it["category"], "controlled": bool(it.get("controlled")), "on_hand": qty, "par": 0, "updated_at": now_iso()})
-        slip["lines"].append({"item_id": item_id, "item_name": it["name"], "unit": it.get("unit"), "qty": qty, "board_after": new_oh})
+        slip["lines"].append({"item_id": item_id, "item_name": it["name"], "unit": it.get("unit"), "qty": qty, "board_after": new_oh, "controlled": bool(it.get("controlled")), **nums.get(item_id, {})})
+        if rig and it.get("controlled"):
+            # land the drug on that unit's custody check-off: assigned count grows, control # / asset # / lot fixed from the slip (or the item)
+            rq = {**scope, "station_id": st["id"], "apparatus_name": rig}
+            cur = (await db.narcotic_rig_items.find_one(rq, {"_id": 0, "items": 1}) or {}).get("items", {}).get(item_id, {})
+            fixed = {"carried": True, "expected": int(cur.get("expected") or 0) + qty,
+                     "control_number": nums.get(item_id, {}).get("control_number") or it.get("control_number") or cur.get("control_number"),
+                     "asset_number": nums.get(item_id, {}).get("asset_number") or cur.get("asset_number"), "lot": it.get("lot_number") or cur.get("lot")}
+            await db.narcotic_rig_items.update_one(rq, {"$set": {f"items.{item_id}": fixed, "updated_by": who(user), "updated_at": now_iso()}, "$setOnInsert": {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": st["id"], "apparatus_name": rig}}, upsert=True)
+            slip["lines"][-1]["unit_assigned"] = fixed["expected"]
     await db.ems_issues.insert_one(dict(slip))
     if body.request_id:
         await db.ems_requests.update_one({**scope, "id": body.request_id}, {"$set": {"status": "filled", "filled_by": who(user), "filled_at": now_iso(), "issue_id": slip["id"]}})
