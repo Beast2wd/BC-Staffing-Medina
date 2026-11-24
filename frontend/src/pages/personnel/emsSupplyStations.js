@@ -57,7 +57,7 @@ export const IssueDialog = ({ api, open, onClose, items, stations, prefill, onDo
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto" data-testid="ems-issue-dialog">
-        <DialogHeader><DialogTitle className="flex items-center gap-2 font-heading uppercase tracking-wider"><Truck className="h-5 w-5 text-sky-500" /> Issue to station</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle className="flex items-center gap-2 font-heading uppercase tracking-wider"><Truck className="h-5 w-5 text-sky-500" /> Issue to apparatus &amp; station</DialogTitle></DialogHeader>
         <div><Label className="text-xs">Station</Label>
           <Select value={station} onValueChange={setStation}><SelectTrigger className="mt-1 h-9" data-testid="ems-issue-station"><SelectValue placeholder="Pick the receiving station" /></SelectTrigger>
             <SelectContent>{stations.map(s => <SelectItem key={s.station_id} value={s.station_id}>Station {s.station_number}</SelectItem>)}</SelectContent></Select></div>
