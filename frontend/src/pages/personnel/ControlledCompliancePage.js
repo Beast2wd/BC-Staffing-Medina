@@ -12,12 +12,14 @@ import { useAuth } from '../../context/AuthContext';
 import { AlertTriangle, ArrowLeft, CheckCircle2, ClipboardList, Download, FileText, Flame, Loader2, PackagePlus, Printer, Search, ShieldCheck } from 'lucide-react';
 import { CustodyBlock, DestructionDialog, ReceiptDialog, custodyBlocker } from './csComplianceDialogs';
 
-const KIND = { receipt: 'Receipt', restock: 'Restock', issue: 'Issued', signout: 'Signed out', safe_to_rig: 'Safe → apparatus', transfer: 'Transfer', custody_use: 'Administered', custody_waste: 'Partial waste', waste: 'Waste', destruction: 'Destruction', custody_check: 'Custody count', count: 'Count', expired: 'Expired' };
+const KIND = { receipt: 'Receipt', restock: 'Restock', issue: 'Issued', signout: 'Signed out', safe_to_rig: 'Safe → apparatus', transfer: 'Transfer', custody_use: 'Administered', custody_waste: 'Partial waste', waste: 'Waste', destruction: 'Destruction', custody_check: 'Custody count', count: 'Count', expired: 'Expired', station_use: 'Used at station', station_adjust: 'Station count', adjust: 'Adjusted', use: 'Used' };
+const qtyOf = (e) => (e.kind === 'destruction' || e.kind === 'custody_use' ? -Math.abs(e.qty ?? e.change ?? 0) : (e.qty ?? e.change));
 const where = (e) => e.unit_label || (e.apparatus_name ? `${e.apparatus_name} (Sta ${e.station_number})` : e.station_number ? `Station ${e.station_number}` : 'Board');
 const TABS = [['overview', 'Overview', ShieldCheck], ['recon', 'Reconciliation', ClipboardList], ['cases', 'Discrepancies', AlertTriangle], ['reports', 'Reports', FileText]];
 
 const Kpi = ({ label, value, tone = '', testId }) => <div className={`rounded-xl border p-3 ${tone}`} data-testid={testId}><div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{label}</div><div className="mt-1 font-heading text-2xl font-bold">{value}</div></div>;
 
+const today = new Date().toISOString().slice(0, 10);
 const Overview = ({ d }) => (
   <div className="grid gap-4 lg:grid-cols-[1.1fr_1fr]">
     <div className="rounded-xl border bg-card" data-testid="cs-locations">
@@ -25,14 +27,14 @@ const Overview = ({ d }) => (
       {d.locations.map(l => (
         <div key={l.key} className="border-b px-3 py-2 last:border-0" data-testid={`cs-loc-${l.key}`}>
           <div className="text-sm font-semibold">{l.label}<span className="ml-2 font-mono text-xs text-muted-foreground">{l.items.reduce((n, i) => n + i.expected, 0)} total</span></div>
-          {l.items.length === 0 ? <div className="text-xs text-muted-foreground">nothing on hand</div> : <ul className="mt-1 grid gap-0.5 text-xs sm:grid-cols-2">{l.items.map(i => <li key={i.item_id} className="flex justify-between gap-2"><span>{i.name}{(i.control_number || i.lot) && <span className="text-muted-foreground"> · {[i.control_number && `C# ${i.control_number}`, i.lot && `Lot ${i.lot}`].filter(Boolean).join(' · ')}</span>}</span><b className="font-mono">{i.expected}</b></li>)}</ul>}
+          {l.items.length === 0 ? <div className="text-xs text-muted-foreground">nothing on hand</div> : <ul className="mt-1 grid gap-x-6 gap-y-0.5 text-xs sm:grid-cols-2">{l.items.map(i => <li key={i.item_id} className="flex justify-between gap-2"><span>{i.name}{(i.control_number || i.lot) && <span className="text-muted-foreground"> · {[i.control_number && `C# ${i.control_number}`, i.lot && `Lot ${i.lot}`].filter(Boolean).join(' · ')}</span>}</span><b className="font-mono">{i.expected}</b></li>)}</ul>}
         </div>))}
     </div>
     <div className="space-y-4">
-      {d.expiring.length > 0 && <div className="rounded-xl border border-orange-500/50 bg-orange-500/5 p-3 text-sm" data-testid="cs-expiring"><div className="text-[11px] font-bold uppercase tracking-wider text-orange-600">Expiring within 90 days</div>{d.expiring.map(e => <div key={e.item_id} className="flex justify-between text-xs"><span>{e.name}{e.lot && ` · Lot ${e.lot}`}</span><span className="font-mono">{e.expiration}</span></div>)}</div>}
+      {d.expiring.length > 0 && <div className="rounded-xl border border-orange-500/50 bg-orange-500/5 p-3 text-sm" data-testid="cs-expiring"><div className="text-[11px] font-bold uppercase tracking-wider text-orange-600">Expiring within 90 days</div>{d.expiring.map(e => <div key={e.item_id} className={`flex justify-between text-xs ${e.expiration < today ? 'font-bold text-red-600' : ''}`}><span>{e.name}{e.lot && ` · Lot ${e.lot}`}{e.expiration < today && ' · EXPIRED'}</span><span className="font-mono">{e.expiration}</span></div>)}</div>}
       <div className="rounded-xl border bg-card" data-testid="cs-recent">
         <div className="border-b px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Latest events</div>
-        {d.recent.map(e => <div key={e.id} className="flex flex-wrap items-baseline gap-x-2 border-b px-3 py-1.5 text-xs last:border-0"><span className="font-mono text-muted-foreground">{e.date} {e.time}</span><b>{KIND[e.kind] || e.kind}</b><span>{e.item_name}</span><span className="text-muted-foreground">{where(e)}</span>{e.incident_number && <span className="text-muted-foreground">EMS #{e.incident_number}</span>}<span className="ml-auto font-mono">{e.qty ?? e.change}</span></div>)}
+        {d.recent.map(e => <div key={e.id} className="flex flex-wrap items-baseline gap-x-2 border-b px-3 py-1.5 text-xs last:border-0"><span className="font-mono text-muted-foreground">{e.date} {e.time}</span><b>{KIND[e.kind] || e.kind}</b><span>{e.item_name}</span><span className="text-muted-foreground">{where(e)}</span>{e.incident_number && <span className="text-muted-foreground">EMS #{e.incident_number}</span>}<span className="ml-auto font-mono">{qtyOf(e)}</span></div>)}
       </div>
     </div>
   </div>
@@ -135,18 +137,23 @@ const Cases = ({ api, onDone }) => {
 };
 
 const Reports = ({ api }) => {
-  const today = new Date().toISOString().slice(0, 10);
   const [r, setR] = useState({ start: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10), end: today });
   const [q, setQ] = useState({ control: '', lot: '' });
   const [res, setRes] = useState(null);
-  const open = async (path, params) => { try { const resp = await api.get(path, { params, responseType: 'blob' }); window.open(URL.createObjectURL(resp.data), '_blank'); } catch { toast.error('Could not build the report'); } };
+  const open = async (path, params, filename) => {
+    try {
+      const resp = await api.get(path, { params, responseType: 'blob' });
+      const url = URL.createObjectURL(resp.data);
+      if (filename) { const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); } else window.open(url, '_blank');
+    } catch { toast.error('Could not build the report'); }
+  };
   const lookup = async () => { try { const resp = await api.get('/controlled/history', { params: { control_number: q.control || undefined, lot: q.lot || undefined } }); setRes(resp.data); } catch (e) { toast.error(e.response?.data?.detail || 'Could not search'); } };
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <div className="space-y-3 rounded-xl border bg-card p-3" data-testid="cs-register">
         <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Controlled substance register — any date range</div>
         <div className="grid grid-cols-2 gap-2"><div><Label className="text-xs">From</Label><Input type="date" value={r.start} onChange={(e) => setR({ ...r, start: e.target.value })} className="mt-1 h-9" data-testid="cs-register-start" /></div><div><Label className="text-xs">To</Label><Input type="date" value={r.end} onChange={(e) => setR({ ...r, end: e.target.value })} className="mt-1 h-9" data-testid="cs-register-end" /></div></div>
-        <div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => open('/controlled/register', { ...r, format: 'pdf' })} data-testid="cs-register-pdf"><Printer className="mr-1 h-4 w-4" /> Register PDF</Button><Button size="sm" variant="outline" onClick={() => open('/controlled/register', { ...r, format: 'csv' })} data-testid="cs-register-csv"><Download className="mr-1 h-4 w-4" /> CSV</Button></div>
+        <div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => open('/controlled/register', { ...r, format: 'pdf' })} data-testid="cs-register-pdf"><Printer className="mr-1 h-4 w-4" /> Register PDF</Button><Button size="sm" variant="outline" onClick={() => open('/controlled/register', { ...r, format: 'csv' }, `controlled-register-${r.start}-to-${r.end}.csv`)} data-testid="cs-register-csv"><Download className="mr-1 h-4 w-4" /> CSV</Button></div>
         <p className="text-xs text-muted-foreground">Every receipt, issue, transfer, custody count, administration, waste and destruction in the range, with who signed. Print it for the DEA inspector or export for your records.</p>
       </div>
       <div className="space-y-3 rounded-xl border bg-card p-3" data-testid="cs-history">

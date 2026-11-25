@@ -43,7 +43,7 @@ def _window_start(cfg: dict, date: str, tid) -> str:
 
 
 async def _controlled_items(scope: dict) -> List[dict]:
-    return await db.ems_supply_items.find({**scope, "controlled": True}, {"_id": 0, "id": 1, "name": 1, "unit": 1, "category": 1, "lot_number": 1, "control_number": 1, "expiration": 1}).sort("name", 1).to_list(500)
+    return await db.ems_supply_items.find({**scope, "controlled": True}, {"_id": 0, "id": 1, "name": 1, "unit": 1, "category": 1, "lot_number": 1, "control_number": 1, "expiration": 1, "on_hand": 1}).sort("name", 1).to_list(500)
 
 
 async def _rig_cfg(scope: dict, station_id: str, apparatus_name: str) -> dict:

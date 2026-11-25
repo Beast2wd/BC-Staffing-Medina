@@ -121,7 +121,7 @@ export const TransferDialog = ({ api, rig, d, carried, onClose, onDone }) => {
   const [busy, setBusy] = useState(false);
   useEffect(() => { api.get(`/ems-supply/stations/${rig.station_id}/stock`).then(r => setRigs((r.data.station.apparatus || []).filter(a => a !== rig.apparatus_name))).catch(() => {}); }, [api, rig]);
   const item = carried.find(i => i.id === f.item);
-  const blocker = !f.to ? 'Pick the destination' : !item ? 'Pick the drug' : !(Number(f.qty) >= 1) ? 'Quantity' : Number(f.qty) > (item.expected || 0) ? `Only ${item.expected} on this unit` : custodyBlocker(f);
+  const blocker = !f.to ? 'Pick the destination' : !item ? 'Pick the drug' : !(Number(f.qty) >= 1) ? 'Quantity' : Number(f.qty) > (item.expected || 0) ? `Only ${item.expected || 0} on this unit` : custodyBlocker(f);
   const save = async () => {
     setBusy(true);
     try { const r = await api.post('/controlled/transfers', { station_id: rig.station_id, from_apparatus: rig.apparatus_name, to_apparatus: f.to, item_id: f.item, qty: Number(f.qty), note: f.note || null, issued_by_name: f.name.trim(), signature: f.sig, witness: f.witness.trim(), witness_signature: f.wsig }); toast.success(`${f.qty} ${item.name} moved to ${r.data.to_label}`); onDone(); onClose(); }

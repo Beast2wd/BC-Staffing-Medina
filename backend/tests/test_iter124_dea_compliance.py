@@ -114,6 +114,9 @@ def test_reconciliation_opens_cases_and_command_closes(ctx):
     assert status["overdue"] is False and status["last"]["discrepancies"] == 1
     dash = requests.get(f"{API}/api/controlled/dashboard", headers=a).json()
     assert dash["open_cases"] >= 1 and dash["is_command"] is True
+    board = next(l for l in dash["locations"] if l["type"] == "board")
+    it = next(i for i in requests.get(f"{API}/api/ems-supply/board", headers=a).json()["items"] if i["id"] == drug["id"])
+    assert next(r["expected"] for r in board["items"] if r["item_id"] == drug["id"]) == it["on_hand"] == 10 - 4
     # a firefighter cannot close; command/admin can, but only with a resolution
     requests.post(f"{API}/api/users", json={"payroll_number": "900124", "password": "Test-ff-124!", "name": "Test FF 124", "rank": "Firefighter", "role": "firefighter"}, headers=a)
     ff = login("900124", "Test-ff-124!")

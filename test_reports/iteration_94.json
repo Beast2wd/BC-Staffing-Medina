@@ -1,0 +1,42 @@
+{
+  "summary": "Frontend E2E of the DEA PPAEMA controlled-substance compliance feature (admin 100001). Found and FIXED a CRITICAL backend bug: the dashboard, reconciliation and destruction screens always showed the EMS Supply Board stock as 0. After the one-line fix, all of these pass: the Overview (KPIs, locations, recent events), the Receipt dialog (blocker messages, outside click doesn't close it, signatures, witness 'Type a name…', save, on-hand +1), the Destruction dialog (blocker for too-high quantity and for missing reverse distributor, save, on-hand -1), Reconciliation (8 lines all matching → 'Every line matches' → shown as clean in history, KPI DUE→OK, next due 2026-12-26), the Discrepancies empty state, Reports (PDF 200 in a new tab, CSV 200, control # lookups for '1234' and CN-900), Settings for hand-off and cadence (toast, kept after reload, restored to both/monthly), the Medic 10 custody panel (transfer dialog renders with Ladder 10 as destination, Cancel closes it, outside click doesn't close it; Count & sign form; ticking change-of-custody shows the off-going name and signature fields), and both DEA Compliance links.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/controlled/dashboard, GET /api/controlled/reconciliation/prepare, POST /api/controlled/destructions (via the UI)", "issue": "FIXED BY TESTER. narcotic_routes._controlled_items() did not include 'on_hand' in its Mongo query, so _snapshot() set the board 'expected' to 0 for every drug. As a result: the board showed '0 total' while the EMS board had Morphine 4 and Ketamine 4; total_on_hand left out board stock (showed 7 when the real total was 15); a receipt did not raise the on-hand KPI; the destruction dialog listed no drugs for the EMS Supply Board; reconciliation listed board records as 0, which would open false discrepancies or hide real losses. Fix: added \"on_hand\": 1 to that query (it is used read-only elsewhere).", "priority": "CRITICAL"}
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "TransferDialog blocker", "issue": "The default item is the first carried drug even when it has no assigned count (Fentanyl '— ? on unit'). After picking a destination, the blocker reads 'Only null on this unit'. Handle expected == null, e.g. 'No count assigned for this drug on this unit', or default to a drug that has a count.", "selector": "[data-testid='cs-transfer-blocker']", "priority": "LOW"},
+      {"component": "Overview recent events / history results", "issue": "The KIND map has no 'station_use' or 'adjust', so the raw keys are shown. Destruction rows show qty '+1' instead of a negative change, so the direction is unclear.", "selector": "[data-testid='cs-recent']", "priority": "LOW"},
+      {"component": "Expiring card", "issue": "Morphine with expiration 2026-11-24 (already past, today is 2026-11-25) is listed under 'Expiring within 90 days'. It should be flagged EXPIRED in red.", "selector": "[data-testid='cs-expiring']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Controlled Overview locations list", "issues": ["The ul uses sm:grid-cols-2 with no column gap, so the column-1 count sits right against the column-2 drug name (e.g. '0Ketamine 500 mg'). Add gap-x-6 or a divider."]},
+      {"screen": "Reports tab / Receipt dialog", "issues": ["The From/To and Expiration fields use the browser's native date picker (input type=date) instead of the shadcn Calendar/Popover.", "CSV opens in a new tab through window.open(blob) instead of downloading, so the server filename is lost. Use an <a download> with the Content-Disposition filename."]},
+      {"screen": "Location labels", "issues": ["Receipt events say 'Board' while destruction events say 'EMS Supply Board'. Pick one label."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Review and keep the tester fix in /app/backend/routes/narcotic_routes.py (_controlled_items now includes on_hand). Consider adding a pytest that checks the dashboard board 'expected' equals ems_supply_items.on_hand. The existing iteration-124 tests missed this.",
+    "Fix 'Only null on this unit' in TransferDialog when expected is null.",
+    "Add 'station_use' and 'adjust' to the KIND map. Show destruction quantities as negative.",
+    "Add a column gap in the Overview location item grid.",
+    "Optional: flag already-expired items in red, and make CSV a real download with its filename."
+  ],
+  "critical_code_review_comments": [
+    "_controlled_items is shared by narcotic_routes and cs_compliance_routes. Any caller that needs on_hand must not depend on a minimal query. Reconciliation results recorded before this fix would have had board records of 0. There were none in the DB (history was empty before this run).",
+    "Destruction: DestructionDialog resets loc to 'board' when it opens, and the board location is always included, so this path depended entirely on board 'expected'.",
+    "Reports default dates use toISOString() (UTC), which can shift by a day around midnight local time."
+  ],
+  "updated_files": ["/app/backend/routes/narcotic_routes.py"],
+  "success_rate": {"backend": "n/a (frontend only); 1 critical backend bug found and fixed", "frontend": "~92% of the requested flows pass after the fix (3 minor UI bugs). The case dialog was not reachable because there are no cases."},
+  "seed_data_creation": "Real data written as part of the requested flows: 2 Fentanyl receipts (qty 1, supplier 'Test Supplier', DEA222 T222, witness TEST_Witness) and 2 Fentanyl destructions (qty 1, reverse distributor TEST_RD), so the board on-hand nets back to the original (Fentanyl 0, total 15). The first receipt was made before the fix, so a second destruction was needed to net it out. Also 1 clean reconciliation record by Admin User with witness TEST_Witness (2026-11-25). The API has no delete for receipts, destructions or reconciliations, so these stay in the register. Settings were restored to handoff=both and cadence=monthly.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login is /login (payroll-input, password-input, login-button). Signature pads: wait about 300 ms after any Radix Select closes before drawing, or the stroke gets lost (a test timing issue, not an app bug). For the witness, choose 'Type a name…' then fill '<prefix>-witness-input'. Medic 10 has no custody holder, so narc-handoff-rule is not shown; ticking narc-reason-custody shows the off-going fields. There are no discrepancy cases, so the cs-case-dialog flow (loss toggle, DEA106, close disabled until a resolution is typed) is UNTESTED in the UI. A case appears only after a mismatched count. Not done here, to avoid writing more real data.",
+  "rca of the issue": "Reproduction: the receipt toast said '1 now on the board' but the cs-kpi-onhand KPI stayed at 7, and /api/controlled/dashboard showed board items with expected 0 while /api/ems-supply/board showed on_hand 4/4/1. Root cause: the Mongo query in narcotic_routes._controlled_items left out on_hand, so cs_compliance_routes._snapshot read i.get('on_hand') as None and turned it into 0. Fix: add on_hand to the query. Verified: dashboard total 16, board Fentanyl 1, Ketamine 4, Morphine 4, and after that receipt, destruction and reconciliation all behave correctly."
+}
