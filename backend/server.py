@@ -45,6 +45,7 @@ from routes.cron_routes import router as cron_router
 from routes.station_log_routes import router as station_log_router
 from routes.truck_check_routes import router as truck_check_router
 from routes.narcotic_routes import router as narcotic_router
+from routes.cs_compliance_routes import router as cs_compliance_router
 from routes.ems_supply_routes import router as ems_supply_router
 
 # Initialize FastAPI app
@@ -88,6 +89,7 @@ app.include_router(cron_router, prefix="/api")
 app.include_router(station_log_router, prefix="/api")
 app.include_router(truck_check_router, prefix="/api")
 app.include_router(narcotic_router, prefix="/api")
+app.include_router(cs_compliance_router, prefix="/api")
 app.include_router(ems_supply_router, prefix="/api")
 
 # CORS middleware

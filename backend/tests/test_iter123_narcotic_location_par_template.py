@@ -36,8 +36,10 @@ def ctx():
     sts = [s for s in ov["stations"] if s["rigs"]]
     st_a, st_b = sts[0], sts[1]
     rig_a = st_a["rigs"][0]["apparatus_name"]
+    requests.put(f"{API}/api/truck-checks/config", json={"narcotic_handoff": "oncoming"}, headers=a)
     state = {"a": a, "drug": drug, "plain": plain, "cfg0": cfg0, "st_a": st_a, "st_b": st_b, "rig_a": rig_a, "checks": []}
     yield state
+    requests.put(f"{API}/api/truck-checks/config", json={"narcotic_handoff": cfg0.get("narcotic_handoff") or "both"}, headers=a)
     for cid in state["checks"]:
         requests.delete(f"{API}/api/truck-checks/narcotics/checks/{cid}", headers=a)
     for it in (drug, plain):

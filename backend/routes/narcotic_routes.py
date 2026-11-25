@@ -82,7 +82,7 @@ async def rig_summary(scope: dict, tid, cfg: dict, station_id: str, apparatus_na
     start = _window_start(cfg, date, tid)
     last = await db.narcotic_checks.find_one(rig_q(scope, station_id, apparatus_name), {"_id": 0, "signatures": 0, "items": 0}, sort=[("completed_at", -1)])
     covered = await db.narcotic_checks.find_one({**rig_q(scope, station_id, apparatus_name), "date": {"$gte": start, "$lte": date}}, {"_id": 0, "id": 1, "by": 1, "oncoming_name": 1, "completed_at": 1, "discrepancy": 1}, sort=[("completed_at", -1)])
-    return {"enabled": True, "mode": mode, "cadence": cfg.get("narcotic_cadence", "tour"), "due": covered is None, "covered_by": covered, "last": last, "custody_holder": (last or {}).get("oncoming_name")}
+    return {"enabled": True, "mode": mode, "cadence": cfg.get("narcotic_cadence", "tour"), "due": covered is None, "covered_by": covered, "last": last, "custody_holder": (last or {}).get("oncoming_name"), "handoff_both": cfg.get("narcotic_handoff", "both") == "both"}
 
 
 @router.get("/rig")
@@ -164,9 +164,11 @@ async def log_check(body: CheckIn, user: dict = Depends(get_current_user)):
     if not (body.oncoming_name or "").strip():
         raise HTTPException(status_code=400, detail="Enter the name of the person taking custody")
     _sig_ok(body.oncoming_signature, "The person taking custody")
-    if body.reason == "custody":
+    prev = await db.narcotic_checks.find_one(rig_q(scope, body.station_id, body.apparatus_name), {"_id": 0, "oncoming_name": 1}, sort=[("completed_at", -1)])
+    both = body.reason == "custody" or (cfg.get("narcotic_handoff", "both") == "both" and prev is not None)
+    if both:
         if not (body.offgoing_name or "").strip():
-            raise HTTPException(status_code=400, detail="Enter the name of the person handing off custody")
+            raise HTTPException(status_code=400, detail=f"Enter the name of the person handing off custody{' (' + prev['oncoming_name'] + ' holds it)' if prev else ''}")
         _sig_ok(body.offgoing_signature, "The person handing off custody")
     items = {i["id"]: i for i in await _controlled_items(scope)}
     rc = await _rig_cfg(scope, body.station_id, body.apparatus_name)
@@ -199,12 +201,17 @@ async def log_check(body: CheckIn, user: dict = Depends(get_current_user)):
     doc = {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": body.station_id, "station_number": (st or {}).get("station_number"), "apparatus_name": body.apparatus_name, "date": date,
            "shift": get_shift_for_date(date, tid), "time": await _local_hhmm(tid), "reason": body.reason, "items": rows, "seal_number": (body.seal_number or "").strip() or None, "note": (body.note or "").strip() or None,
            "oncoming_name": body.oncoming_name.strip(), "offgoing_name": (body.offgoing_name or "").strip() or None, "discrepancy": discrepancy,
-           "signatures": {"oncoming": body.oncoming_signature, "offgoing": body.offgoing_signature if body.reason == "custody" else None},
+           "signatures": {"oncoming": body.oncoming_signature, "offgoing": body.offgoing_signature if both else None}, "handoff_both": both,
            "by": who(user), "by_id": user.get("id"), "completed_at": datetime.now(timezone.utc).isoformat()}
     await db.narcotic_checks.insert_one(dict(doc))
     if discrepancy:
         bad = ", ".join(f"{r['name']} {r['count']}/{r['expected']}" for r in rows if r["discrepancy"])
         label = f"Station {doc['station_number']} supply" if body.apparatus_name == STATION_UNIT else body.apparatus_name
+        from routes.cs_compliance_routes import open_discrepancy
+        for r in rows:
+            if r["discrepancy"]:
+                await open_discrepancy(tid, user, source="custody_check", source_id=doc["id"], location=label, station_id=body.station_id, apparatus_name=body.apparatus_name, item_id=r["item_id"], item_name=r["name"],
+                                       expected=r.get("expected"), counted=r["count"], control_number=r.get("control_number"), lot=r.get("lot"), note=r.get("note"), found_by=doc["oncoming_name"], date=date)
         await dispatch_alert(tid, kind="narcotic_discrepancy", title=f"Controlled substance count off — {label}", message=f"{doc['oncoming_name']} counted {bad} on {label} ({date} {doc['shift']}). {doc['note'] or ''}".strip(),
                              recipients=await roster_recipients(tid, body.station_id, exclude_user_id=None), channels={"inapp": True, "email": True, "sms": False}, link="/personnel/truck-checks/narcotics", link_label="Open custody log")
     doc.pop("signatures")

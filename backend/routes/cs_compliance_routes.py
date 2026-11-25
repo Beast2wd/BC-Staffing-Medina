@@ -1,0 +1,564 @@
+"""Controlled-substance compliance (DEA PPAEMA): receipt (DEA 222), destruction (DEA 41), unit-to-unit transfers, full reconciliation,
+discrepancy & loss register (DEA 106) and readily-retrievable reports (register PDF/CSV, cradle-to-grave history)."""
+import csv
+import io
+import uuid
+from datetime import date as date_cls, timedelta
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.units import inch
+from reportlab.platypus import SimpleDocTemplate, Spacer, Table, TableStyle
+
+from auth import get_current_user, get_shift_for_date
+from database import db
+from routes.ems_supply_routes import _editor, _log, _station
+from routes.narcotic_routes import STATION_UNIT, _controlled_items, _rig_cfg, _sig_img, _sig_ok
+from routes.station_log_routes import _local_hhmm, _p, now_iso, who
+from routes.truck_check_routes import GREEN, GREY, GRID, RED, _local_date, config_of, is_command, narcotic_mode, rig_q
+from services.alerts import dispatch_alert, roster_recipients
+from tenant_utils import add_tenant_to_query, get_tenant_id
+
+router = APIRouter(prefix="/controlled", tags=["controlled-substances"])
+CADENCE_DAYS = {"monthly": 31, "quarterly": 92, "biennial": 731}
+
+
+def _command(user):
+    if not is_command(user):
+        raise HTTPException(status_code=403, detail="Only admins and command staff (Fire Chief, Asst. Chief, Deputy Chief) can do that")
+
+
+def _two_sigs(name1, sig1, name2, sig2, what: str):
+    if not (name1 or "").strip():
+        raise HTTPException(status_code=400, detail=f"Enter the printed name of the person {what}")
+    _sig_ok(sig1, f"The person {what}")
+    if not (name2 or "").strip():
+        raise HTTPException(status_code=400, detail="Enter the witness's printed name")
+    _sig_ok(sig2, "The witness")
+
+
+async def _item(scope, item_id):
+    it = await db.ems_supply_items.find_one({**scope, "id": item_id}, {"_id": 0})
+    if not it or not it.get("controlled"):
+        raise HTTPException(status_code=404, detail="Controlled substance not found")
+    return it
+
+
+async def _stamp(tid, user):
+    d = await _local_date(tid)
+    return {"by": who(user), "by_id": user.get("id"), "date": d, "time": await _local_hhmm(tid), "shift": get_shift_for_date(d, tid), "at": now_iso()}
+
+
+# ---------------------------------------------------------------- discrepancy & loss register
+async def open_discrepancy(tid, user, *, source, source_id, location, station_id, apparatus_name, item_id, item_name, expected, counted, control_number=None, lot=None, note=None, found_by=None, date=None):
+    diff = (int(counted) if counted is not None else 0) - (int(expected) if expected is not None else 0)
+    doc = {"id": str(uuid.uuid4()), "tenant_id": tid, "source": source, "source_id": source_id, "location": location, "station_id": station_id, "apparatus_name": apparatus_name,
+           "item_id": item_id, "item_name": item_name, "expected": expected, "counted": counted, "difference": diff, "control_number": control_number, "lot": lot, "found_by": found_by,
+           "status": "open", "loss_or_theft": False, "dea106_number": None, "resolution": None, "notes": [], "opened_by": who(user), "opened_at": now_iso(), "date": date or await _local_date(tid),
+           "closed_by": None, "closed_at": None}
+    if note:
+        doc["notes"].append({"at": now_iso(), "by": found_by or who(user), "text": note})
+    await db.cs_discrepancies.insert_one(dict(doc))
+    doc.pop("_id", None)
+    return doc
+
+
+class DiscrepancyIn(BaseModel):
+    item_id: str
+    location: str
+    station_id: Optional[str] = None
+    apparatus_name: Optional[str] = None
+    expected: Optional[int] = None
+    counted: Optional[int] = None
+    note: Optional[str] = None
+
+
+class DiscrepancyPatch(BaseModel):
+    status: Optional[str] = None  # open | investigating | closed
+    note: Optional[str] = None
+    resolution: Optional[str] = None
+    loss_or_theft: Optional[bool] = None
+    dea106_number: Optional[str] = None
+
+
+@router.get("/discrepancies")
+async def list_discrepancies(status: Optional[str] = None, user: dict = Depends(get_current_user)):
+    await _editor(user)
+    q = add_tenant_to_query({}, user)
+    if status:
+        q["status"] = status
+    rows = await db.cs_discrepancies.find(q, {"_id": 0}).sort("opened_at", -1).to_list(2000)
+    return {"cases": rows, "open": sum(1 for r in rows if r["status"] != "closed"), "can_close": is_command(user)}
+
+
+@router.post("/discrepancies")
+async def add_discrepancy(body: DiscrepancyIn, user: dict = Depends(get_current_user)):
+    await _editor(user)
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    it = await _item(scope, body.item_id)
+    return await open_discrepancy(tid, user, source="manual", source_id=None, location=body.location, station_id=body.station_id, apparatus_name=body.apparatus_name, item_id=it["id"], item_name=it["name"],
+                                  expected=body.expected, counted=body.counted, control_number=it.get("control_number"), lot=it.get("lot_number"), note=body.note, found_by=user.get("name"))
+
+
+@router.patch("/discrepancies/{case_id}")
+async def patch_discrepancy(case_id: str, body: DiscrepancyPatch, user: dict = Depends(get_current_user)):
+    _command(user)
+    scope = add_tenant_to_query({}, user)
+    cur = await db.cs_discrepancies.find_one({**scope, "id": case_id}, {"_id": 0})
+    if not cur:
+        raise HTTPException(status_code=404, detail="Case not found")
+    upd, push = {}, None
+    if body.status:
+        if body.status not in ("open", "investigating", "closed"):
+            raise HTTPException(status_code=400, detail="status must be open, investigating or closed")
+        upd["status"] = body.status
+        if body.status == "closed":
+            if not ((body.resolution or cur.get("resolution") or "").strip()):
+                raise HTTPException(status_code=400, detail="Write the resolution before closing the case")
+            upd["closed_by"], upd["closed_at"] = who(user), now_iso()
+        else:
+            upd["closed_by"], upd["closed_at"] = None, None
+    if body.resolution is not None:
+        upd["resolution"] = body.resolution.strip() or None
+    if body.loss_or_theft is not None:
+        upd["loss_or_theft"] = body.loss_or_theft
+    if body.dea106_number is not None:
+        upd["dea106_number"] = body.dea106_number.strip() or None
+    if body.note and body.note.strip():
+        push = {"at": now_iso(), "by": who(user), "text": body.note.strip()}
+    ops = {}
+    if upd:
+        ops["$set"] = upd
+    if push:
+        ops["$push"] = {"notes": push}
+    if ops:
+        await db.cs_discrepancies.update_one({"id": case_id}, ops)
+    return await db.cs_discrepancies.find_one({"id": case_id}, {"_id": 0})
+
+
+# ---------------------------------------------------------------- receipt / acquisition (DEA 222)
+class ReceiptIn(BaseModel):
+    item_id: str
+    qty: int
+    supplier: str
+    dea222_number: Optional[str] = None
+    invoice_number: Optional[str] = None
+    lot_number: Optional[str] = None
+    control_number: Optional[str] = None
+    expiration: Optional[str] = None
+    received_by_name: str
+    signature: str
+    witness: str
+    witness_signature: str
+    note: Optional[str] = None
+
+
+@router.get("/receipts")
+async def list_receipts(user: dict = Depends(get_current_user)):
+    await _editor(user)
+    return {"receipts": await db.cs_receipts.find(add_tenant_to_query({}, user), {"_id": 0, "signature": 0, "witness_signature": 0}).sort("at", -1).to_list(1000)}
+
+
+@router.post("/receipts")
+async def add_receipt(body: ReceiptIn, user: dict = Depends(get_current_user)):
+    await _editor(user)
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    it = await _item(scope, body.item_id)
+    if int(body.qty) <= 0:
+        raise HTTPException(status_code=400, detail="Quantity must be at least 1")
+    if not (body.supplier or "").strip():
+        raise HTTPException(status_code=400, detail="Enter the supplier / distributor")
+    _two_sigs(body.received_by_name, body.signature, body.witness, body.witness_signature, "receiving")
+    upd = {"on_hand": int(it.get("on_hand") or 0) + int(body.qty), "updated_at": now_iso(), "updated_by": who(user)}
+    for k, v in (("lot_number", body.lot_number), ("control_number", body.control_number), ("expiration", body.expiration)):
+        if (v or "").strip():
+            upd[k] = v.strip()
+    await db.ems_supply_items.update_one({"id": it["id"]}, {"$set": upd})
+    rec = {"id": str(uuid.uuid4()), "tenant_id": tid, "item_id": it["id"], "item_name": it["name"], "unit": it.get("unit"), "qty": int(body.qty), "supplier": body.supplier.strip(), "dea222_number": (body.dea222_number or "").strip() or None,
+           "invoice_number": (body.invoice_number or "").strip() or None, "lot_number": upd.get("lot_number") or it.get("lot_number"), "control_number": upd.get("control_number") or it.get("control_number"), "expiration": upd.get("expiration") or it.get("expiration"),
+           "received_by": body.received_by_name.strip(), "signature": body.signature, "witness": body.witness.strip(), "witness_signature": body.witness_signature, "note": (body.note or "").strip() or None, "on_hand_after": upd["on_hand"], **(await _stamp(tid, user))}
+    await db.cs_receipts.insert_one(dict(rec))
+    log = await _log(tid, user, {**it, **upd}, "receipt", int(body.qty), f"Received from {rec['supplier']}" + (f" · DEA 222 #{rec['dea222_number']}" if rec["dea222_number"] else "") + (f" · inv {rec['invoice_number']}" if rec["invoice_number"] else "") + (f" — {rec['note']}" if rec["note"] else ""),
+                     rec["witness"], rec["lot_number"], rec["received_by"], body.signature, body.witness_signature, rec["control_number"])
+    await db.ems_supply_log.update_one({"id": log["id"]}, {"$set": {"receipt_id": rec["id"], "supplier": rec["supplier"], "dea222_number": rec["dea222_number"]}})
+    rec.pop("signature"), rec.pop("witness_signature")
+    return rec
+
+
+# ---------------------------------------------------------------- destruction (DEA 41)
+class Location(BaseModel):
+    type: str  # board | safe | rig
+    station_id: Optional[str] = None
+    apparatus_name: Optional[str] = None
+
+
+class DestructionIn(BaseModel):
+    item_id: str
+    qty: int
+    location: Location
+    method: str  # reverse_distributor | witnessed_destruction
+    reason: str  # expired | damaged | recalled | unused | other
+    dea41_number: Optional[str] = None
+    reverse_distributor: Optional[str] = None
+    destroyed_by_name: str
+    signature: str
+    witness: str
+    witness_signature: str
+    note: Optional[str] = None
+
+
+async def _take_from(scope, loc: Location, item: dict, qty: int, user) -> str:
+    """Remove qty of a controlled item from a location; returns the human label. Raises when the location does not hold that many."""
+    if loc.type == "board":
+        have = int(item.get("on_hand") or 0)
+        if have < qty:
+            raise HTTPException(status_code=400, detail=f"Only {have} {item['name']} on the board")
+        await db.ems_supply_items.update_one({"id": item["id"]}, {"$set": {"on_hand": have - qty, "updated_at": now_iso(), "updated_by": who(user)}})
+        return "EMS Supply Board"
+    st = await _station(scope, loc.station_id or "")
+    if loc.type == "safe":
+        rc = await _rig_cfg(scope, st["id"], STATION_UNIT)
+        have = int(rc["items"].get(item["id"], {}).get("expected") or 0)
+        if have < qty:
+            raise HTTPException(status_code=400, detail=f"Only {have} {item['name']} in the Station {st.get('station_number')} safe")
+        label = f"Station {st.get('station_number')} safe"
+    elif loc.type == "rig":
+        rq = rig_q(scope, st["id"], loc.apparatus_name or "")
+        cur = (await db.narcotic_rig_items.find_one(rq, {"_id": 0, "items": 1}) or {}).get("items", {}).get(item["id"], {})
+        have = int(cur.get("expected") or 0) if cur.get("carried") else 0
+        if have < qty:
+            raise HTTPException(status_code=400, detail=f"Only {have} {item['name']} on {loc.apparatus_name}")
+        await db.narcotic_rig_items.update_one(rq, {"$set": {f"items.{item['id']}.expected": have - qty, "updated_by": who(user), "updated_at": now_iso()}})
+        label = loc.apparatus_name
+    else:
+        raise HTTPException(status_code=400, detail="location.type must be board, safe or rig")
+    row = await db.ems_station_stock.find_one({**scope, "station_id": st["id"], "item_id": item["id"]}, {"_id": 0, "id": 1, "on_hand": 1})
+    if row:
+        await db.ems_station_stock.update_one({"id": row["id"]}, {"$set": {"on_hand": max(0, int(row.get("on_hand") or 0) - qty), "updated_at": now_iso()}})
+    return label
+
+
+@router.get("/destructions")
+async def list_destructions(user: dict = Depends(get_current_user)):
+    await _editor(user)
+    return {"destructions": await db.cs_destructions.find(add_tenant_to_query({}, user), {"_id": 0, "signature": 0, "witness_signature": 0}).sort("at", -1).to_list(1000)}
+
+
+@router.post("/destructions")
+async def add_destruction(body: DestructionIn, user: dict = Depends(get_current_user)):
+    _command(user)
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    it = await _item(scope, body.item_id)
+    if int(body.qty) <= 0:
+        raise HTTPException(status_code=400, detail="Quantity must be at least 1")
+    if body.method not in ("reverse_distributor", "witnessed_destruction"):
+        raise HTTPException(status_code=400, detail="method must be reverse_distributor or witnessed_destruction")
+    if body.method == "reverse_distributor" and not (body.reverse_distributor or "").strip():
+        raise HTTPException(status_code=400, detail="Name the reverse distributor")
+    _two_sigs(body.destroyed_by_name, body.signature, body.witness, body.witness_signature, "destroying / surrendering")
+    label = await _take_from(scope, body.location, it, int(body.qty), user)
+    rec = {"id": str(uuid.uuid4()), "tenant_id": tid, "item_id": it["id"], "item_name": it["name"], "unit": it.get("unit"), "qty": int(body.qty), "location": body.location.model_dump(), "location_label": label, "method": body.method, "reason": body.reason,
+           "dea41_number": (body.dea41_number or "").strip() or None, "reverse_distributor": (body.reverse_distributor or "").strip() or None, "control_number": it.get("control_number"), "lot_number": it.get("lot_number"),
+           "destroyed_by": body.destroyed_by_name.strip(), "signature": body.signature, "witness": body.witness.strip(), "witness_signature": body.witness_signature, "note": (body.note or "").strip() or None, **(await _stamp(tid, user))}
+    await db.cs_destructions.insert_one(dict(rec))
+    fresh = await db.ems_supply_items.find_one({"id": it["id"]}, {"_id": 0})
+    log = await _log(tid, user, fresh, "destruction", -int(body.qty) if body.location.type == "board" else 0, f"{'Sent to reverse distributor ' + rec['reverse_distributor'] if body.method == 'reverse_distributor' else 'Witnessed destruction'} from {label} · {body.reason}" + (f" · DEA 41 #{rec['dea41_number']}" if rec["dea41_number"] else "") + (f" — {rec['note']}" if rec["note"] else ""),
+                     rec["witness"], rec["lot_number"], rec["destroyed_by"], body.signature, body.witness_signature, rec["control_number"])
+    await db.ems_supply_log.update_one({"id": log["id"]}, {"$set": {"destruction_id": rec["id"], "unit_label": label, "station_id": body.location.station_id, "apparatus_name": body.location.apparatus_name, "dea41_number": rec["dea41_number"], "qty": int(body.qty)}})
+    rec.pop("signature"), rec.pop("witness_signature")
+    return rec
+
+
+# ---------------------------------------------------------------- transfers rig → rig / rig → safe
+class TransferIn(BaseModel):
+    station_id: str
+    from_apparatus: str
+    to_apparatus: str  # another rig at the station, or STATION_UNIT for the safe
+    item_id: str
+    qty: int
+    issued_by_name: str
+    signature: str
+    witness: str
+    witness_signature: str
+    note: Optional[str] = None
+
+
+@router.post("/transfers")
+async def transfer(body: TransferIn, user: dict = Depends(get_current_user)):
+    """Move a controlled substance between units at a station; control # / lot travel with it and both people sign."""
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    st = await _station(scope, body.station_id)
+    rigs = st.get("apparatus") or []
+    if body.from_apparatus not in rigs:
+        raise HTTPException(status_code=400, detail=f"{body.from_apparatus} is not an apparatus at Station {st.get('station_number')}")
+    if body.to_apparatus != STATION_UNIT and body.to_apparatus not in rigs:
+        raise HTTPException(status_code=400, detail=f"{body.to_apparatus} is not an apparatus at Station {st.get('station_number')}")
+    if body.to_apparatus == body.from_apparatus:
+        raise HTTPException(status_code=400, detail="Pick a different destination")
+    if body.to_apparatus == STATION_UNIT and narcotic_mode(await config_of(tid), st["id"]) != "station":
+        raise HTTPException(status_code=400, detail=f"Station {st.get('station_number')} does not keep a controlled-substance safe")
+    if int(body.qty) <= 0:
+        raise HTTPException(status_code=400, detail="Quantity must be at least 1")
+    it = await _item(scope, body.item_id)
+    _two_sigs(body.issued_by_name, body.signature, body.witness, body.witness_signature, "handing over")
+    fq = rig_q(scope, st["id"], body.from_apparatus)
+    src = (await db.narcotic_rig_items.find_one(fq, {"_id": 0, "items": 1}) or {}).get("items", {}).get(it["id"], {})
+    have = int(src.get("expected") or 0) if src.get("carried") else 0
+    if have < int(body.qty):
+        raise HTTPException(status_code=400, detail=f"Only {have} {it['name']} on {body.from_apparatus}")
+    await db.narcotic_rig_items.update_one(fq, {"$set": {f"items.{it['id']}.expected": have - int(body.qty), "updated_by": who(user), "updated_at": now_iso()}})
+    fixed = {"control_number": src.get("control_number"), "asset_number": src.get("asset_number"), "lot": src.get("lot")}
+    after = None
+    if body.to_apparatus != STATION_UNIT:
+        tq = rig_q(scope, st["id"], body.to_apparatus)
+        dst = (await db.narcotic_rig_items.find_one(tq, {"_id": 0, "items": 1}) or {}).get("items", {}).get(it["id"], {})
+        after = int(dst.get("expected") or 0) + int(body.qty)
+        await db.narcotic_rig_items.update_one(tq, {"$set": {f"items.{it['id']}": {"carried": True, "expected": after, **{k: fixed[k] or dst.get(k) for k in fixed}}, "updated_by": who(user), "updated_at": now_iso()},
+                                                    "$setOnInsert": {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": st["id"], "apparatus_name": body.to_apparatus}}, upsert=True)
+    dest = f"Station {st.get('station_number')} safe" if body.to_apparatus == STATION_UNIT else body.to_apparatus
+    stamp = await _stamp(tid, user)
+    slip = {"id": str(uuid.uuid4()), "tenant_id": tid, "kind": "transfer", "station_id": st["id"], "station_number": st.get("station_number"), "apparatus_name": None if body.to_apparatus == STATION_UNIT else body.to_apparatus, "from_apparatus": body.from_apparatus, "to_label": dest, "controlled": True,
+            "lines": [{"item_id": it["id"], "item_name": it["name"], "unit": it.get("unit"), "qty": int(body.qty), "controlled": True, "control_number": fixed["control_number"], "asset_number": fixed["asset_number"], "lot_number": fixed["lot"], "unit_assigned": after}],
+            "note": (body.note or "").strip() or None, "issued_by": body.issued_by_name.strip(), "signature": body.signature, "witness": body.witness.strip(), "witness_signature": body.witness_signature, **stamp}
+    await db.ems_issues.insert_one(dict(slip))
+    log = await _log(tid, user, it, "transfer", 0, f"Moved {body.qty} from {body.from_apparatus} to {dest}" + (f" — {slip['note']}" if slip["note"] else ""), slip["witness"], fixed["lot"], slip["issued_by"], body.signature, body.witness_signature, fixed["control_number"])
+    await db.ems_supply_log.update_one({"id": log["id"]}, {"$set": {"station_id": st["id"], "station_number": st.get("station_number"), "issue_id": slip["id"], "apparatus_name": body.to_apparatus, "from_apparatus": body.from_apparatus, "unit_label": dest, "qty": int(body.qty)}})
+    slip.pop("_id", None)
+    return slip
+
+
+# ---------------------------------------------------------------- full reconciliation
+async def _snapshot(tid, scope, cfg) -> List[dict]:
+    """Everything that should be on hand right now: board, each station safe, each rig carrying drugs."""
+    items = await _controlled_items(scope)
+    cat = {i["id"]: i for i in items}
+    locs = [{"key": "board", "type": "board", "label": "EMS Supply Board", "station_id": None, "apparatus_name": None,
+             "items": [{"item_id": i["id"], "name": i["name"], "unit": i.get("unit"), "expected": int(i.get("on_hand") or 0), "control_number": i.get("control_number"), "lot": i.get("lot_number")} for i in items]}]
+    sts = await db.stations.find(scope, {"_id": 0, "id": 1, "station_number": 1, "apparatus": 1}).sort("station_number", 1).to_list(500)
+    for s in sts:
+        mode = narcotic_mode(cfg, s["id"])
+        if mode == "none":
+            continue
+        if mode == "station":
+            rc = await _rig_cfg(scope, s["id"], STATION_UNIT)
+            locs.append({"key": f"safe:{s['id']}", "type": "safe", "label": f"Station {s.get('station_number')} safe", "station_id": s["id"], "apparatus_name": STATION_UNIT,
+                         "items": [{"item_id": k, "name": cat[k]["name"], "unit": cat[k].get("unit"), "expected": int(v.get("expected") or 0), "control_number": v.get("control_number"), "lot": v.get("lot")} for k, v in rc["items"].items() if k in cat and v.get("carried")]})
+        for g in await db.narcotic_rig_items.find({**scope, "station_id": s["id"]}, {"_id": 0}).to_list(200):
+            rows = [{"item_id": k, "name": cat[k]["name"], "unit": cat[k].get("unit"), "expected": int(v.get("expected") or 0), "control_number": v.get("control_number"), "lot": v.get("lot")} for k, v in (g.get("items") or {}).items() if k in cat and v.get("carried")]
+            if rows or mode == "apparatus":
+                locs.append({"key": f"rig:{s['id']}:{g['apparatus_name']}", "type": "rig", "label": f"{g['apparatus_name']} (Station {s.get('station_number')})", "station_id": s["id"], "apparatus_name": g["apparatus_name"], "items": rows})
+    return [l for l in locs if l["items"] or l["type"] == "board"]
+
+
+async def _recon_status(tid, scope, cfg) -> dict:
+    cad = cfg.get("cs_recon_cadence", "monthly")
+    last = await db.cs_reconciliations.find_one(scope, {"_id": 0, "date": 1, "discrepancies": 1, "id": 1}, sort=[("date", -1), ("at", -1)])
+    today = await _local_date(tid)
+    due = None
+    if last:
+        d = date_cls.fromisoformat(last["date"])
+        due = (d + timedelta(days=CADENCE_DAYS[cad])).isoformat()
+    return {"cadence": cad, "last": last, "next_due": due, "overdue": (due is None) or due < today, "today": today}
+
+
+class CountLine(BaseModel):
+    key: str
+    item_id: str
+    counted: int
+    note: Optional[str] = None
+
+
+class ReconciliationIn(BaseModel):
+    counts: List[CountLine]
+    counted_by_name: str
+    signature: str
+    witness: str
+    witness_signature: str
+    note: Optional[str] = None
+
+
+@router.get("/reconciliation/prepare")
+async def prepare_reconciliation(user: dict = Depends(get_current_user)):
+    await _editor(user)
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    cfg = await config_of(tid)
+    return {"locations": await _snapshot(tid, scope, cfg), **(await _recon_status(tid, scope, cfg))}
+
+
+@router.get("/reconciliations")
+async def list_reconciliations(user: dict = Depends(get_current_user)):
+    await _editor(user)
+    rows = await db.cs_reconciliations.find(add_tenant_to_query({}, user), {"_id": 0, "signature": 0, "witness_signature": 0, "locations": 0}).sort([("date", -1), ("at", -1)]).to_list(200)
+    return {"reconciliations": rows}
+
+
+@router.get("/reconciliations/{rid}")
+async def get_reconciliation(rid: str, user: dict = Depends(get_current_user)):
+    await _editor(user)
+    r = await db.cs_reconciliations.find_one({**add_tenant_to_query({}, user), "id": rid}, {"_id": 0, "signature": 0, "witness_signature": 0})
+    if not r:
+        raise HTTPException(status_code=404, detail="Reconciliation not found")
+    return r
+
+
+@router.post("/reconciliations")
+async def add_reconciliation(body: ReconciliationIn, user: dict = Depends(get_current_user)):
+    await _editor(user)
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    cfg = await config_of(tid)
+    _two_sigs(body.counted_by_name, body.signature, body.witness, body.witness_signature, "counting")
+    locs = await _snapshot(tid, scope, cfg)
+    counted = {(c.key, c.item_id): c for c in body.counts}
+    missing, n_disc, total = [], 0, 0
+    for loc in locs:
+        for row in loc["items"]:
+            c = counted.get((loc["key"], row["item_id"]))
+            if c is None:
+                missing.append(f"{row['name']} @ {loc['label']}")
+                continue
+            total += 1
+            row["counted"], row["note"] = int(c.counted), (c.note or "").strip() or None
+            row["discrepancy"] = int(c.counted) != row["expected"]
+            n_disc += int(row["discrepancy"])
+    if missing:
+        raise HTTPException(status_code=400, detail="Count every line: " + ", ".join(missing[:6]) + (" …" if len(missing) > 6 else ""))
+    rec = {"id": str(uuid.uuid4()), "tenant_id": tid, "cadence": cfg.get("cs_recon_cadence", "monthly"), "locations": locs, "lines": total, "discrepancies": n_disc, "counted_by": body.counted_by_name.strip(), "signature": body.signature,
+           "witness": body.witness.strip(), "witness_signature": body.witness_signature, "note": (body.note or "").strip() or None, **(await _stamp(tid, user))}
+    await db.cs_reconciliations.insert_one(dict(rec))
+    cases = []
+    for loc in locs:
+        for row in loc["items"]:
+            if row.get("discrepancy"):
+                cases.append(await open_discrepancy(tid, user, source="reconciliation", source_id=rec["id"], location=loc["label"], station_id=loc["station_id"], apparatus_name=loc["apparatus_name"], item_id=row["item_id"], item_name=row["name"],
+                                                    expected=row["expected"], counted=row["counted"], control_number=row.get("control_number"), lot=row.get("lot"), note=row.get("note"), found_by=rec["counted_by"], date=rec["date"]))
+    if cases:
+        await dispatch_alert(tid, kind="narcotic_discrepancy", title=f"Controlled substance reconciliation: {len(cases)} discrepanc{'y' if len(cases) == 1 else 'ies'}", message="; ".join(f"{c['item_name']} @ {c['location']} counted {c['counted']} vs {c['expected']}" for c in cases[:8]),
+                             recipients=await roster_recipients(tid, None, exclude_user_id=None), channels={"inapp": True, "email": True, "sms": False}, link="/personnel/controlled", link_label="Open compliance")
+    rec.pop("signature"), rec.pop("witness_signature")
+    return {**rec, "cases": cases}
+
+
+# ---------------------------------------------------------------- dashboard + reports
+@router.get("/dashboard")
+async def dashboard(user: dict = Depends(get_current_user)):
+    await _editor(user)
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    cfg = await config_of(tid)
+    locs = await _snapshot(tid, scope, cfg)
+    today = await _local_date(tid)
+    soon = (date_cls.fromisoformat(today) + timedelta(days=90)).isoformat()
+    items = await _controlled_items(scope)
+    open_cases = await db.cs_discrepancies.count_documents({**scope, "status": {"$ne": "closed"}})
+    recent = await db.ems_supply_log.find({**scope, "controlled": True}, {"_id": 0, "signature": 0, "witness_signature": 0}).sort("at", -1).to_list(15)
+    return {"locations": locs, "total_on_hand": sum(r["expected"] for l in locs for r in l["items"]), "open_cases": open_cases, "reconciliation": await _recon_status(tid, scope, cfg),
+            "expiring": [{"item_id": i["id"], "name": i["name"], "expiration": i.get("expiration"), "lot": i.get("lot_number")} for i in items if i.get("expiration") and i["expiration"] <= soon],
+            "recent": recent, "is_command": is_command(user), "handoff": cfg.get("narcotic_handoff", "both")}
+
+
+def _reg_rows(scope, start, end):
+    return {**scope, "controlled": True, "date": {"$gte": start, "$lte": end}}
+
+
+KIND_LABEL = {"receipt": "Receipt", "restock": "Restock", "issue": "Issued", "signout": "Signed out", "safe_to_rig": "Safe → apparatus", "transfer": "Transfer", "custody_use": "Administered", "custody_waste": "Partial waste", "waste": "Waste", "destruction": "Destruction", "use": "Used", "count": "Count", "expired": "Expired", "station_use": "Used at station", "station_adjust": "Station count"}
+
+
+def _where(e: dict) -> str:
+    return e.get("unit_label") or (f"{e['apparatus_name']} (Sta {e.get('station_number')})" if e.get("apparatus_name") else (f"Station {e['station_number']}" if e.get("station_number") else "Board"))
+
+
+async def _register_entries(scope, start, end, station_id=None, item_id=None, control_number=None, lot=None):
+    q = _reg_rows(scope, start, end)
+    if station_id:
+        q["station_id"] = station_id
+    if item_id:
+        q["item_id"] = item_id
+    if control_number:
+        q["control_number"] = control_number
+    if lot:
+        q["lot_number"] = lot
+    rows = await db.ems_supply_log.find(q, {"_id": 0}).sort([("date", 1), ("at", 1)]).to_list(20000)
+    cq = {**scope, "date": {"$gte": start, "$lte": end}}
+    if station_id:
+        cq["station_id"] = station_id
+    checks = await db.narcotic_checks.find(cq, {"_id": 0, "signatures": 0}).to_list(20000)
+    for c in checks:
+        for r in c.get("items") or []:
+            if item_id and r["item_id"] != item_id:
+                continue
+            if control_number and r.get("control_number") != control_number:
+                continue
+            if lot and r.get("lot") != lot:
+                continue
+            rows.append({"id": f"{c['id']}:{r['item_id']}", "kind": "custody_check", "date": c["date"], "time": c.get("time"), "at": c["completed_at"], "item_id": r["item_id"], "item_name": r["name"], "unit_label": (f"Station {c.get('station_number')} safe" if c["apparatus_name"] == STATION_UNIT else c["apparatus_name"]),
+                         "station_number": c.get("station_number"), "apparatus_name": c["apparatus_name"], "change": 0, "qty": r["count"], "expected": r.get("expected"), "control_number": r.get("control_number"), "lot_number": r.get("lot"),
+                         "issued_by": c.get("offgoing_name"), "witness": c["oncoming_name"], "by": c["by"], "note": ("COUNT DISCREPANCY " if r.get("discrepancy") else "") + ("Change of custody" if c.get("reason") == "custody" else "Shift count") + (f" · {r['note']}" if r.get("note") else ""), "discrepancy": r.get("discrepancy")})
+    rows.sort(key=lambda e: (e.get("date") or "", e.get("at") or ""))
+    return rows
+
+
+@router.get("/register")
+async def register(start: str, end: str, station_id: Optional[str] = None, item_id: Optional[str] = None, control_number: Optional[str] = None, lot: Optional[str] = None, format: str = "json", user: dict = Depends(get_current_user)):
+    """Readily-retrievable controlled substance register: every event in a date range (json | csv | pdf)."""
+    await _editor(user)
+    scope = add_tenant_to_query({}, user)
+    rows = await _register_entries(scope, start, end, station_id, item_id, control_number, lot)
+    if format == "csv":
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["Date", "Time", "Event", "Controlled substance", "Where", "Qty / change", "Expected", "Control #", "Lot #", "EMS incident #", "Wasted", "Issued / handed by", "Witness / received by", "Logged by", "Note", "Issuer signed", "Witness signed"])
+        for e in rows:
+            w.writerow([e.get("date"), e.get("time"), KIND_LABEL.get(e["kind"], e["kind"].replace("_", " ").title()), e.get("item_name"), _where(e), e.get("qty") if e.get("qty") is not None else e.get("change"), e.get("expected", ""), e.get("control_number") or "", e.get("lot_number") or "",
+                        e.get("incident_number") or "", e.get("waste_amount") or "", e.get("issued_by") or e.get("custody_holder") or "", e.get("witness") or "", e.get("by"), e.get("note") or "", "yes" if e.get("signature") else "", "yes" if e.get("witness_signature") else ""])
+        return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename=controlled-register-{start}-to-{end}.csv"})
+    if format == "pdf":
+        return _pdf(rows, f"CONTROLLED SUBSTANCE REGISTER · {start} to {end}", f"controlled-register-{start}-to-{end}.pdf")
+    return {"entries": [{k: v for k, v in e.items() if k not in ("signature", "witness_signature")} | {"has_signature": bool(e.get("signature")), "has_witness_signature": bool(e.get("witness_signature"))} for e in rows], "count": len(rows)}
+
+
+@router.get("/history")
+async def history(control_number: Optional[str] = None, lot: Optional[str] = None, item_id: Optional[str] = None, format: str = "json", user: dict = Depends(get_current_user)):
+    """Cradle-to-grave: every event for a control #, lot # or drug since the beginning of records."""
+    await _editor(user)
+    if not (control_number or lot or item_id):
+        raise HTTPException(status_code=400, detail="Give a control #, lot # or drug")
+    scope = add_tenant_to_query({}, user)
+    rows = await _register_entries(scope, "0000-01-01", "9999-12-31", None, item_id, (control_number or "").strip() or None, (lot or "").strip() or None)
+    title = "CONTROLLED SUBSTANCE HISTORY · " + (f"Control # {control_number}" if control_number else f"Lot # {lot}" if lot else (rows[0]["item_name"] if rows else "drug"))
+    if format == "pdf":
+        return _pdf(rows, title, "controlled-history.pdf")
+    return {"entries": [{k: v for k, v in e.items() if k not in ("signature", "witness_signature")} | {"has_signature": bool(e.get("signature")), "has_witness_signature": bool(e.get("witness_signature"))} for e in rows], "count": len(rows), "title": title}
+
+
+def _pdf(rows: List[dict], title: str, filename: str):
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.4 * inch, rightMargin=0.4 * inch, topMargin=0.5 * inch, bottomMargin=0.5 * inch)
+    story = [_p(title, 13, True, RED), _p(f"{len(rows)} event{'s' if len(rows) != 1 else ''} · generated {now_iso()[:16].replace('T', ' ')} UTC · DEA PPAEMA readily-retrievable record", 8, color=GREY), Spacer(1, 8)]
+    if not rows:
+        story.append(_p("No controlled substance events in this range.", 9, color=colors.grey))
+    else:
+        tbl = [[_p(h, 7, True) for h in ("Date / time", "Event", "Drug", "Where", "Qty", "Control # / Lot #", "People", "Note")]]
+        for e in rows:
+            qty = e.get("qty") if e.get("qty") is not None else e.get("change")
+            qtxt = f"{qty}" + (f" / exp {e['expected']}" if e.get("expected") is not None and e["kind"] == "custody_check" else "")
+            people = " · ".join(x for x in [f"by {e['issued_by'] or e.get('custody_holder')}" if (e.get("issued_by") or e.get("custody_holder")) else None, f"witness {e['witness']}" if e.get("witness") else None, f"EMS #{e['incident_number']}" if e.get("incident_number") else None, f"wasted {e['waste_amount']}" if e.get("waste_amount") else None] if x)
+            red = e.get("discrepancy") or e["kind"] in ("destruction", "waste", "custody_waste")
+            tbl.append([_p(f"{e.get('date')} {e.get('time') or ''}", 7), _p(KIND_LABEL.get(e["kind"], e["kind"].replace("_", " ").title()), 7, True, RED if red else colors.black), _p(e.get("item_name") or "", 7, True), _p(_where(e), 7), _p(qtxt, 7),
+                        _p(" / ".join(x for x in [e.get("control_number"), e.get("lot_number")] if x), 6.5), _p(people, 6.5), _p(e.get("note") or "", 6.5)])
+        t = Table(tbl, colWidths=[0.85 * inch, 0.8 * inch, 1.2 * inch, 1.05 * inch, 0.55 * inch, 0.95 * inch, 1.3 * inch, 1.0 * inch], repeatRows=1)
+        t.setStyle(TableStyle(GRID))
+        story.append(t)
+        signed = [e for e in rows if e.get("signature") or e.get("witness_signature")]
+        if signed:
+            story += [Spacer(1, 12), _p("SIGNATURES", 10, True, GREEN), Spacer(1, 4)]
+            for e in signed:
+                srow = [[_p(f"{e.get('date')} {e.get('time') or ''} · {KIND_LABEL.get(e['kind'], e['kind'])} · {e.get('item_name')} · {_where(e)}", 7, True), _p(f"{e.get('issued_by') or e.get('custody_holder') or ''}", 7), _sig_img(e.get("signature"), 1.3 * inch, 0.45 * inch), _p(f"Witness {e.get('witness') or ''}", 7), _sig_img(e.get("witness_signature"), 1.3 * inch, 0.45 * inch)]]
+                st = Table(srow, colWidths=[2.6 * inch, 1.1 * inch, 1.4 * inch, 1.1 * inch, 1.4 * inch])
+                st.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LINEBELOW", (0, 0), (-1, 0), 0.3, colors.HexColor("#cbd5e1"))]))
+                story.append(st)
+    doc.build(story)
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f"inline; filename={filename}"})

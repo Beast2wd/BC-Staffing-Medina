@@ -61,6 +61,7 @@ export default function EmsSupplyBoardPage() {
             <Button variant="outline" size="sm" onClick={() => setDlg({ type: 'request' })} data-testid="ems-request"><Inbox className="mr-1 h-4 w-4" /> Request supplies</Button>
             {edit && <Button variant="outline" size="sm" className="border-sky-500/50 text-sky-700 dark:text-sky-300" onClick={() => setDlg({ type: 'issue' })} data-testid="ems-issue"><Truck className="mr-1 h-4 w-4" /> Issue to apparatus &amp; station</Button>}
             {edit && <Button variant="outline" size="sm" className="border-teal-500/50 text-teal-700 dark:text-teal-300" onClick={() => setDlg({ type: 'partmpl' })} data-testid="ems-par-template"><SlidersHorizontal className="mr-1 h-4 w-4" /> Station par template</Button>}
+            {edit && <Button asChild variant="outline" size="sm" className="border-purple-500/50"><Link to="/personnel/controlled" data-testid="ems-cs-compliance"><ShieldCheck className="mr-1 h-4 w-4" /> DEA compliance</Link></Button>}
             {edit && <Button variant="outline" size="sm" onClick={() => setDlg({ type: 'clog' })} data-testid="ems-controlled-log"><ShieldCheck className="mr-1 h-4 w-4" /> Controlled log</Button>}
             <Button variant="outline" size="sm" onClick={exportCsv} data-testid="ems-export"><Download className="mr-1 h-4 w-4" /> CSV</Button>
             {edit && <Button variant="outline" size="sm" onClick={() => setDlg({ type: 'import' })} data-testid="ems-import"><Upload className="mr-1 h-4 w-4" /> Import CSV</Button>}

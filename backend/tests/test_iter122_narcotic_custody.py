@@ -28,14 +28,16 @@ def ctx():
     ov = requests.get(f"{API}/api/truck-checks/overview", headers=a).json()
     rig = next(((s["id"], r["apparatus_name"]) for s in ov["stations"] for r in s["rigs"] if r["configured"]), None)
     requests.post(f"{API}/api/users", json={"payroll_number": "900122", "password": "Test-ff-122!", "name": "Test FF 122", "rank": "Firefighter", "role": "firefighter"}, headers=a)
+    requests.put(f"{API}/api/truck-checks/config", json={"narcotic_handoff": "oncoming"}, headers=a)
     state = {"a": a, "item": it, "rig": rig, "cfg0": cfg0, "checks": []}
     yield state
+    requests.put(f"{API}/api/truck-checks/config", json={"narcotic_handoff": cfg0.get("narcotic_handoff") or "both"}, headers=a)
     requests.put(f"{API}/api/truck-checks/config", json={"narcotic_station_modes": {state["rig"][0]: "default"}}, headers=a)
     for cid in state["checks"]:
         requests.delete(f"{API}/api/truck-checks/narcotics/checks/{cid}", headers=a)
     requests.delete(f"{API}/api/ems-supply/items/{it['id']}", headers=a)
     requests.put(f"{API}/api/truck-checks/config", json={"narcotic_enabled": bool(cfg0.get("narcotic_enabled")), "narcotic_cadence": cfg0.get("narcotic_cadence") or "tour", "narcotic_numbers": cfg0.get("narcotic_numbers") or ["control", "lot"]}, headers=a)
-    print(mongo(f"""    r1=await db.ems_supply_log.delete_many({{'item_id':'{it['id']}'}}); r2=await db.narcotic_rig_items.delete_many({{'station_id':'{rig[0]}','apparatus_name':'{rig[1]}'}}); r3=await db.users.delete_many({{'payroll_number':'900122'}}); r4=await db.ems_issues.delete_many({{'lines.item_id':'{it['id']}'}}); r5=await db.ems_station_stock.delete_many({{'item_id':'{it['id']}'}}); print('cleaned',r1.deleted_count,r2.deleted_count,r3.deleted_count,r4.deleted_count,r5.deleted_count)"""))
+    print(mongo(f"""    r1=await db.ems_supply_log.delete_many({{'item_id':'{it['id']}'}}); r2=await db.narcotic_rig_items.delete_many({{'station_id':'{rig[0]}','apparatus_name':'{rig[1]}'}}); r3=await db.users.delete_many({{'payroll_number':'900122'}}); r4=await db.ems_issues.delete_many({{'lines.item_id':'{it['id']}'}}); r5=await db.ems_station_stock.delete_many({{'item_id':'{it['id']}'}}); r6=await db.cs_discrepancies.delete_many({{'item_id':'{it['id']}'}}); print('cleaned',r1.deleted_count,r2.deleted_count,r3.deleted_count,r4.deleted_count,r5.deleted_count)"""))
 
 
 def test_controlled_signout_needs_name_and_signature(ctx):

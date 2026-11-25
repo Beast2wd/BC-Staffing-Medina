@@ -122,6 +122,21 @@ export const TruckChecksSettings = () => {
               <Choice value="station" current={cfg.narcotic_location || 'apparatus'} onPick={() => save({ narcotic_location: 'station' })} title="Station safe" desc="The EMS Station Supply gets the count-and-sign check-off; only rigs that were issued drugs get one too." testId="tc-narcotic-loc-station" />
             </div>
             <NarcoticStationOverrides cfg={cfg} save={save} />
+            <div className="mt-3 border-t pt-3" data-testid="tc-narcotic-handoff">
+              <div className="text-xs font-medium">Shift-change hand-off signatures</div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Choice value="both" current={cfg.narcotic_handoff || 'both'} onPick={() => save({ narcotic_handoff: 'both' })} title="Both sign" desc="Off-going custody holder and on-coming person both sign every hand-off (continuous chain of custody)." testId="tc-narcotic-handoff-both" />
+                <Choice value="oncoming" current={cfg.narcotic_handoff || 'both'} onPick={() => save({ narcotic_handoff: 'oncoming' })} title="On-coming only" desc="Only the person taking custody signs a routine shift count." testId="tc-narcotic-handoff-oncoming" />
+              </div>
+            </div>
+            <div className="mt-3 border-t pt-3" data-testid="tc-recon-cadence">
+              <div className="text-xs font-medium">Full controlled-substance reconciliation due</div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Choice value="monthly" current={cfg.cs_recon_cadence || 'monthly'} onPick={() => save({ cs_recon_cadence: 'monthly' })} title="Monthly" desc="Count board, safes and rigs every month." testId="tc-recon-monthly" />
+                <Choice value="quarterly" current={cfg.cs_recon_cadence || 'monthly'} onPick={() => save({ cs_recon_cadence: 'quarterly' })} title="Quarterly" desc="Every three months." testId="tc-recon-quarterly" />
+                <Choice value="biennial" current={cfg.cs_recon_cadence || 'monthly'} onPick={() => save({ cs_recon_cadence: 'biennial' })} title="Every 2 years" desc="DEA biennial minimum only." testId="tc-recon-biennial" />
+              </div>
+            </div>
           </div>}
         </div>
         <div className="rounded-lg border p-3">

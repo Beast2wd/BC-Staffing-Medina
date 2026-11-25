@@ -3,10 +3,11 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { toast } from 'sonner';
-import { Loader2, Lock, Pencil, Check, X, AlertTriangle, ChevronDown, ChevronUp, ClipboardSignature, Syringe } from 'lucide-react';
+import { Loader2, Lock, Pencil, Check, X, AlertTriangle, ChevronDown, ChevronUp, ClipboardSignature, Syringe, ArrowRightLeft } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { Switch } from '../../components/ui/switch';
 import { WitnessPicker } from './emsSupplyStations';
+import { TransferDialog } from './csComplianceDialogs';
 import { SignaturePad } from '../../components/SignaturePad';
 import { SwipeToggle } from '../../components/SwipeToggle';
 import { useAuth } from '../../context/AuthContext';
@@ -84,22 +85,24 @@ export const NarcoticPanel = ({ api, rig, onLogged }) => {
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState(false);
   const [useOpen, setUseOpen] = useState(false);
+  const [xfer, setXfer] = useState(false);
   const [busy, setBusy] = useState(false);
   const [f, setF] = useState(null);
   const load = () => api.get('/truck-checks/narcotics/rig', { params: { station_id: rig.station_id, apparatus_name: rig.apparatus_name, date: rig.date } }).then(r => setD(r.data)).catch(() => toast.error('Could not load controlled substances'));
   useEffect(() => { load(); }, [rig.station_id, rig.apparatus_name, rig.date]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (d && !f) setF({ reason: 'shift', counts: Object.fromEntries(d.items.filter(i => i.carried).map(i => [i.id, { count: '', accounted: null, note: '' }])), seal: '', note: '', on_name: user?.name || '', on_sig: null, off_name: '', off_sig: null }); }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (d && !f) setF({ reason: 'shift', counts: Object.fromEntries(d.items.filter(i => i.carried).map(i => [i.id, { count: '', accounted: null, note: '' }])), seal: '', note: '', on_name: user?.name || '', on_sig: null, off_name: d.handoff_both && d.custody_holder ? d.custody_holder : '', off_sig: null }); }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!d) return <div className="flex justify-center py-3"><Loader2 className="h-5 w-5 animate-spin" /></div>;
   const carried = d.items.filter(i => i.carried);
   const covered = !d.due;
   const rowOk = (i) => { const c = f.counts[i.id]; if (c.count === '' || c.accounted == null) return false; if (c.accounted === false) return !!c.note.trim(); return i.expected == null || Number(c.count) === Number(i.expected); };
-  const canSubmit = f && carried.every(rowOk) && f.on_name.trim() && f.on_sig && (f.reason !== 'custody' || (f.off_name.trim() && f.off_sig));
+  const both = f && (f.reason === 'custody' || (d?.handoff_both && d?.custody_holder));
+  const canSubmit = f && carried.every(rowOk) && f.on_name.trim() && f.on_sig && (!both || (f.off_name.trim() && f.off_sig));
   const submit = async () => {
     setBusy(true);
     try {
       await api.post('/truck-checks/narcotics/checks', { station_id: rig.station_id, apparatus_name: rig.apparatus_name, date: rig.date, reason: f.reason, seal_number: f.seal || null, note: f.note || null,
         items: carried.map(i => ({ item_id: i.id, count: Number(f.counts[i.id].count), accounted: f.counts[i.id].accounted, note: f.counts[i.id].note || null })),
-        oncoming_name: f.on_name.trim(), oncoming_signature: f.on_sig, offgoing_name: f.reason === 'custody' ? f.off_name.trim() : null, offgoing_signature: f.reason === 'custody' ? f.off_sig : null });
+        oncoming_name: f.on_name.trim(), oncoming_signature: f.on_sig, offgoing_name: both ? f.off_name.trim() : null, offgoing_signature: both ? f.off_sig : null });
       toast.success('Controlled substance count logged'); setF(null); setOpen(false); await load(); onLogged?.();
     } catch (e) { toast.error(e.response?.data?.detail || 'Could not log the count'); } finally { setBusy(false); }
   };
@@ -111,11 +114,13 @@ export const NarcoticPanel = ({ api, rig, onLogged }) => {
         {covered ? <span className="rounded-full bg-emerald-500 px-2 py-0.5 text-xs font-bold" data-testid="narc-status">✓ Signed {fmtAt(d.covered_by?.completed_at)} · {d.covered_by?.oncoming_name}</span>
           : <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-black" data-testid="narc-status">Count & signature due</span>}
         {carried.length > 0 && !edit && <button type="button" onClick={() => { setUseOpen(!useOpen); setOpen(false); }} className="ml-auto inline-flex h-7 items-center gap-1 rounded bg-white/10 px-2 text-xs font-semibold hover:bg-white/20" data-testid="narc-use-toggle"><Syringe className="h-3.5 w-3.5" /> Used on a call</button>}
+        {carried.length > 0 && !edit && !d.station && <button type="button" onClick={() => setXfer(true)} className="inline-flex h-7 items-center gap-1 rounded bg-white/10 px-2 text-xs font-semibold hover:bg-white/20" data-testid="narc-transfer"><ArrowRightLeft className="h-3.5 w-3.5" /> Transfer</button>}
         {d.is_admin && !d.station && !edit && <Button size="sm" variant="ghost" className={`h-7 text-white hover:bg-white/10 ${carried.length > 0 ? '' : 'ml-auto'}`} onClick={() => setEdit(true)} data-testid="narc-edit-items"><Pencil className="mr-1 h-3.5 w-3.5" /> Edit items</Button>}
         {!(d.station && carried.length === 0) && <button type="button" onClick={() => { setOpen(useOpen ? true : !open); setUseOpen(false); }} className={`inline-flex h-7 items-center gap-1 rounded px-2 text-xs font-semibold hover:bg-white/10 ${(d.is_admin && !d.station && !edit) || carried.length > 0 ? '' : 'ml-auto'}`} data-testid="narc-toggle">{open && !useOpen ? <>Hide <ChevronUp className="h-3.5 w-3.5" /></> : <>{covered ? 'Change of custody' : 'Count & sign'} <ChevronDown className="h-3.5 w-3.5" /></>}</button>}
       </div>
       {d.station && d.has_catalog && carried.length === 0 && <p className="px-3 py-2 text-xs text-muted-foreground" data-testid="narc-station-empty">No controlled substances are on hand at this station — issue them to the station from the EMS Supply Board and they will be counted here.</p>}
       {!d.has_catalog && <p className="px-3 py-2 text-xs text-muted-foreground">No controlled substances are in the EMS Supply catalog yet — add them on the EMS Supply Board (mark as Controlled) and they will appear here.</p>}
+      {xfer && <TransferDialog api={api} rig={rig} d={d} carried={carried} onClose={() => setXfer(false)} onDone={() => { setF(null); load(); onLogged?.(); }} />}
       {useOpen && !edit && <UseForm api={api} rig={rig} d={d} carried={carried} onDone={() => { setUseOpen(false); setF(null); load(); onLogged?.(); }} onCancel={() => setUseOpen(false)} />}
       {edit ? <ItemsEditor api={api} rig={rig} d={d} onDone={() => { setEdit(false); setF(null); load(); }} onCancel={() => setEdit(false)} /> : !useOpen && open && f && carried.length > 0 && (
         <div className="space-y-3 p-3" data-testid="narc-form">
@@ -143,20 +148,21 @@ export const NarcoticPanel = ({ api, rig, onLogged }) => {
             <div><Label className="text-xs">Seal / lock #</Label><Input value={f.seal} onChange={(e) => setF({ ...f, seal: e.target.value })} className="h-9" data-testid="narc-seal" /></div>
             <div><Label className="text-xs">Note</Label><Input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="Optional" className="h-9" data-testid="narc-form-note" /></div>
           </div>
-          <div className={`grid gap-3 ${f.reason === 'custody' ? 'lg:grid-cols-2' : ''}`}>
+          {both && f.reason !== 'custody' && <p className="text-xs text-purple-700 dark:text-purple-300" data-testid="narc-handoff-rule">Department rule: every hand-off is signed by both people — <b>{d.custody_holder}</b> currently holds custody and signs it over.</p>}
+          <div className={`grid gap-3 ${both ? 'lg:grid-cols-2' : ''}`}>
             <div className="space-y-2 rounded-lg border border-purple-500/40 p-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">{f.reason === 'custody' ? 'Taking custody (on-coming)' : 'Counted & verified by'}</div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">{both ? 'Taking custody (on-coming)' : 'Counted & verified by'}</div>
               <Input value={f.on_name} onChange={(e) => setF({ ...f, on_name: e.target.value })} placeholder="Printed name" className="h-9" data-testid="narc-on-name" />
               <SignaturePad value={f.on_sig} onChange={(v) => setF({ ...f, on_sig: v })} testId="narc-on-sig" />
             </div>
-            {f.reason === 'custody' && <div className="space-y-2 rounded-lg border p-3">
+            {both && <div className="space-y-2 rounded-lg border p-3">
               <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Handing off custody (off-going)</div>
               <Input value={f.off_name} onChange={(e) => setF({ ...f, off_name: e.target.value })} placeholder="Printed name" className="h-9" data-testid="narc-off-name" />
               <SignaturePad value={f.off_sig} onChange={(v) => setF({ ...f, off_sig: v })} testId="narc-off-sig" />
             </div>}
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {!canSubmit && <span className="mr-auto text-xs text-muted-foreground">Count and swipe every drug, print your name and sign{f.reason === 'custody' ? ' — both people' : ''}.</span>}
+            {!canSubmit && <span className="mr-auto text-xs text-muted-foreground">Count and swipe every drug, print your name and sign{both ? ' — both people' : ''}.</span>}
             <Button onClick={submit} disabled={!canSubmit || busy} className="bg-purple-700 hover:bg-purple-800" data-testid="narc-submit">{busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <ClipboardSignature className="mr-1 h-4 w-4" />} Log count & signature</Button>
           </div>
         </div>
