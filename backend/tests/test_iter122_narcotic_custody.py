@@ -30,6 +30,7 @@ def ctx():
     requests.post(f"{API}/api/users", json={"payroll_number": "900122", "password": "Test-ff-122!", "name": "Test FF 122", "rank": "Firefighter", "role": "firefighter"}, headers=a)
     state = {"a": a, "item": it, "rig": rig, "cfg0": cfg0, "checks": []}
     yield state
+    requests.put(f"{API}/api/truck-checks/config", json={"narcotic_station_modes": {state["rig"][0]: "default"}}, headers=a)
     for cid in state["checks"]:
         requests.delete(f"{API}/api/truck-checks/narcotics/checks/{cid}", headers=a)
     requests.delete(f"{API}/api/ems-supply/items/{it['id']}", headers=a)
@@ -57,6 +58,10 @@ def test_controlled_signout_needs_name_and_signature(ctx):
 def test_issue_slip_with_controlled_needs_custody(ctx):
     a, it = ctx["a"], ctx["item"]
     sid = ctx["rig"][0]
+    # a station that keeps no safe cannot take a station-only controlled slip
+    r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sid, "lines": [{"item_id": it["id"], "qty": 1}], "issued_by_name": "Al", "signature": SIG, "witness": "W", "witness_signature": SIG}, headers=a)
+    assert r.status_code == 400 and "pick the apparatus" in r.json()["detail"]
+    requests.put(f"{API}/api/truck-checks/config", json={"narcotic_station_modes": {sid: "station"}}, headers=a)
     r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sid, "lines": [{"item_id": it["id"], "qty": 1}]}, headers=a)
     assert r.status_code == 400
     r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sid, "lines": [{"item_id": it["id"], "qty": 1}], "issued_by_name": "Al Castillo", "signature": SIG}, headers=a)
@@ -66,6 +71,7 @@ def test_issue_slip_with_controlled_needs_custody(ctx):
     r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sid, "lines": [{"item_id": it["id"], "qty": 1}], "issued_by_name": "Al Castillo", "signature": SIG, "witness": "Second Medic", "witness_signature": SIG}, headers=a)
     assert r.status_code == 200, r.text
     assert r.json()["controlled"] is True and r.json()["issued_by"] == "Al Castillo" and r.json()["witness_signature"].startswith("data:image/")
+    requests.put(f"{API}/api/truck-checks/config", json={"narcotic_station_modes": {sid: "default"}}, headers=a)
 
 
 def test_narcotic_checkoff_flow(ctx):

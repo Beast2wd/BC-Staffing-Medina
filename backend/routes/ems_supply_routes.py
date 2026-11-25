@@ -488,6 +488,8 @@ async def _par_template(scope) -> List[dict]:
 def _apply_template(rows: List[dict], tmpl: List[dict], station_id: str, mode: str) -> List[dict]:
     """Department par template: fills any station par left at 0 and lists template items the station has not stocked yet.
     Controlled items only apply to stations that keep a controlled-substance safe (mode == station)."""
+    if mode != "station":  # controlled substances are tracked on the units, not in this station's stock list
+        rows = [r for r in rows if not r.get("controlled")]
     have = {r["item_id"]: r for r in rows}
     for t in tmpl:
         if t.get("controlled") and mode != "station":
@@ -608,6 +610,10 @@ async def issue_to_station(body: IssueIn, user: dict = Depends(get_current_user)
     if short:
         raise HTTPException(status_code=400, detail="Not enough on the board: " + "; ".join(short))
     has_controlled = any(items[k].get("controlled") for k in merged)
+    if has_controlled and not rig:
+        from routes.truck_check_routes import config_of, narcotic_mode
+        if narcotic_mode(await config_of(tid), st["id"]) != "station":
+            raise HTTPException(status_code=400, detail=f"Station {st.get('station_number')} tracks controlled substances on its apparatus — pick the apparatus this slip goes to")
     if has_controlled:
         _custody_ok(body.issued_by_name, body.signature)
         if not (body.witness or "").strip():
