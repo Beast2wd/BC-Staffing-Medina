@@ -3,7 +3,8 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { toast } from 'sonner';
-import { Loader2, Lock, Pencil, Check, X, AlertTriangle, ChevronDown, ChevronUp, ClipboardSignature } from 'lucide-react';
+import { Loader2, Lock, Pencil, Check, X, AlertTriangle, ChevronDown, ChevronUp, ClipboardSignature, Syringe } from 'lucide-react';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { SignaturePad } from '../../components/SignaturePad';
 import { SwipeToggle } from '../../components/SwipeToggle';
 import { useAuth } from '../../context/AuthContext';
@@ -34,11 +35,44 @@ const ItemsEditor = ({ api, rig, d, onDone, onCancel }) => {
 };
 
 // Controlled-substance custody check-off on a rig: count each item, print name + e-sign; change of custody needs the off-going signature too
+// Used on a call: only the custody holder, always with the EMS incident number
+const UseForm = ({ api, rig, d, carried, onDone, onCancel }) => {
+  const { user } = useAuth();
+  const [f, setF] = useState({ item: carried[0]?.id || '', qty: 1, incident: '', note: '' });
+  const [busy, setBusy] = useState(false);
+  const item = carried.find(i => i.id === f.item);
+  const holder = d.custody_holder;
+  const mine = holder && user?.name && holder.trim().toLowerCase() === user.name.trim().toLowerCase();
+  const blocker = !holder ? 'No one has taken custody yet — count & sign first' : !mine ? `Only ${holder} (holds custody) can log use` : !item ? 'Pick the drug' : !(Number(f.qty) >= 1) ? 'Quantity must be at least 1' : item.expected != null && Number(f.qty) > item.expected ? `Only ${item.expected} on this unit` : !f.incident.trim() ? 'EMS incident number required' : null;
+  const submit = async () => {
+    setBusy(true);
+    try { const r = await api.post('/truck-checks/narcotics/use', { station_id: rig.station_id, apparatus_name: rig.apparatus_name, item_id: f.item, qty: Number(f.qty), incident_number: f.incident.trim(), note: f.note || null }); toast.success(`${f.qty} ${r.data.name} used on EMS #${r.data.incident_number} — ${r.data.expected} left on ${r.data.unit}`); onDone(); }
+    catch (e) { toast.error(e.response?.data?.detail || 'Could not log'); } finally { setBusy(false); }
+  };
+  return (
+    <div className="space-y-3 p-3" data-testid="narc-use-form">
+      <div className="flex flex-wrap items-center gap-2 text-xs"><Syringe className="h-4 w-4 text-purple-500" /><span className="font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">Used on a call</span><span className="text-muted-foreground">Custody holder: <b className="text-foreground">{holder || 'nobody yet'}</b></span></div>
+      <div className="grid gap-2 sm:grid-cols-[1fr_5rem_10rem]">
+        <div><Label className="text-xs">Controlled substance</Label><Select value={f.item} onValueChange={(v) => setF({ ...f, item: v })}><SelectTrigger className="mt-1 h-9" data-testid="narc-use-item"><SelectValue placeholder="Pick the drug" /></SelectTrigger><SelectContent>{carried.map(i => <SelectItem key={i.id} value={i.id}>{i.name} — {i.expected ?? '?'} on unit</SelectItem>)}</SelectContent></Select></div>
+        <div><Label className="text-xs">Qty</Label><Input type="number" min={1} value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value })} className="mt-1 h-9 font-mono" data-testid="narc-use-qty" /></div>
+        <div><Label className="text-xs">EMS incident #</Label><Input value={f.incident} onChange={(e) => setF({ ...f, incident: e.target.value })} placeholder="Required" className={`mt-1 h-9 font-mono ${!f.incident.trim() ? 'border-red-500' : ''}`} data-testid="narc-use-incident" /></div>
+      </div>
+      <div><Label className="text-xs">Note</Label><Input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="Optional — patient care note, waste witnessed, etc." className="mt-1 h-9" data-testid="narc-use-note" /></div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {blocker && <span className="mr-auto text-xs font-medium text-red-600" data-testid="narc-use-blocker">{blocker}</span>}
+        <Button variant="ghost" size="sm" onClick={onCancel}>Cancel</Button>
+        <Button size="sm" onClick={submit} disabled={busy || !!blocker} className="bg-purple-700 hover:bg-purple-800" data-testid="narc-use-submit">{busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Syringe className="mr-1 h-4 w-4" />} Log use</Button>
+      </div>
+    </div>
+  );
+};
+
 export const NarcoticPanel = ({ api, rig, onLogged }) => {
   const { user } = useAuth();
   const [d, setD] = useState(null);
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState(false);
+  const [useOpen, setUseOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [f, setF] = useState(null);
   const load = () => api.get('/truck-checks/narcotics/rig', { params: { station_id: rig.station_id, apparatus_name: rig.apparatus_name, date: rig.date } }).then(r => setD(r.data)).catch(() => toast.error('Could not load controlled substances'));
@@ -65,12 +99,14 @@ export const NarcoticPanel = ({ api, rig, onLogged }) => {
         <span className="text-xs text-purple-200">{carried.length} item{carried.length === 1 ? '' : 's'} · {d.cadence === 'shift' ? 'every shift' : 'first day of tour'}</span>
         {covered ? <span className="rounded-full bg-emerald-500 px-2 py-0.5 text-xs font-bold" data-testid="narc-status">✓ Signed {fmtAt(d.covered_by?.completed_at)} · {d.covered_by?.oncoming_name}</span>
           : <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-black" data-testid="narc-status">Count & signature due</span>}
-        {d.is_admin && !d.station && !edit && <Button size="sm" variant="ghost" className="ml-auto h-7 text-white hover:bg-white/10" onClick={() => setEdit(true)} data-testid="narc-edit-items"><Pencil className="mr-1 h-3.5 w-3.5" /> Edit items</Button>}
-        {!(d.station && carried.length === 0) && <button type="button" onClick={() => setOpen(!open)} className={`inline-flex h-7 items-center gap-1 rounded px-2 text-xs font-semibold hover:bg-white/10 ${d.is_admin && !d.station && !edit ? '' : 'ml-auto'}`} data-testid="narc-toggle">{open ? <>Hide <ChevronUp className="h-3.5 w-3.5" /></> : <>{covered ? 'Change of custody' : 'Count & sign'} <ChevronDown className="h-3.5 w-3.5" /></>}</button>}
+        {carried.length > 0 && !edit && <button type="button" onClick={() => { setUseOpen(!useOpen); setOpen(false); }} className="ml-auto inline-flex h-7 items-center gap-1 rounded bg-white/10 px-2 text-xs font-semibold hover:bg-white/20" data-testid="narc-use-toggle"><Syringe className="h-3.5 w-3.5" /> Used on a call</button>}
+        {d.is_admin && !d.station && !edit && <Button size="sm" variant="ghost" className={`h-7 text-white hover:bg-white/10 ${carried.length > 0 ? '' : 'ml-auto'}`} onClick={() => setEdit(true)} data-testid="narc-edit-items"><Pencil className="mr-1 h-3.5 w-3.5" /> Edit items</Button>}
+        {!(d.station && carried.length === 0) && <button type="button" onClick={() => { setOpen(useOpen ? true : !open); setUseOpen(false); }} className={`inline-flex h-7 items-center gap-1 rounded px-2 text-xs font-semibold hover:bg-white/10 ${(d.is_admin && !d.station && !edit) || carried.length > 0 ? '' : 'ml-auto'}`} data-testid="narc-toggle">{open && !useOpen ? <>Hide <ChevronUp className="h-3.5 w-3.5" /></> : <>{covered ? 'Change of custody' : 'Count & sign'} <ChevronDown className="h-3.5 w-3.5" /></>}</button>}
       </div>
       {d.station && d.has_catalog && carried.length === 0 && <p className="px-3 py-2 text-xs text-muted-foreground" data-testid="narc-station-empty">No controlled substances are on hand at this station — issue them to the station from the EMS Supply Board and they will be counted here.</p>}
       {!d.has_catalog && <p className="px-3 py-2 text-xs text-muted-foreground">No controlled substances are in the EMS Supply catalog yet — add them on the EMS Supply Board (mark as Controlled) and they will appear here.</p>}
-      {edit ? <ItemsEditor api={api} rig={rig} d={d} onDone={() => { setEdit(false); setF(null); load(); }} onCancel={() => setEdit(false)} /> : open && f && carried.length > 0 && (
+      {useOpen && !edit && <UseForm api={api} rig={rig} d={d} carried={carried} onDone={() => { setUseOpen(false); setF(null); load(); onLogged?.(); }} onCancel={() => setUseOpen(false)} />}
+      {edit ? <ItemsEditor api={api} rig={rig} d={d} onDone={() => { setEdit(false); setF(null); load(); }} onCancel={() => setEdit(false)} /> : !useOpen && open && f && carried.length > 0 && (
         <div className="space-y-3 p-3" data-testid="narc-form">
           <div className="flex flex-wrap items-center gap-3" data-testid="narc-reason">
             <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={f.reason === 'custody'} onChange={(e) => setF({ ...f, reason: e.target.checked ? 'custody' : 'shift' })} className="h-4 w-4 accent-purple-600" data-testid="narc-reason-custody" /> Change of custody — both people sign</label>

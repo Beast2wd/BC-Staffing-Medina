@@ -181,3 +181,39 @@ def test_witness_picker_and_safe_to_apparatus(ctx):
     today = d["date"]
     pdf = requests.get(f"{API}/api/truck-checks/narcotics/pdf", params={"start": today, "end": today, "station_id": sa["id"]}, headers=a)
     assert pdf.status_code == 200 and pdf.headers["content-type"].startswith("application/pdf") and len(pdf.content) > 2000
+
+
+def test_controlled_use_only_by_custody_holder_with_incident(ctx):
+    a, sa, drug, rig = ctx["a"], ctx["st_a"], ctx["drug"], ctx["rig_a"]
+    cfg_put(a, {"narcotic_enabled": True, "narcotic_location": "station", "narcotic_station_modes": {sa["id"]: "default"}})
+    # station "Used" button path is refused for controlled stock
+    r = requests.post(f"{API}/api/ems-supply/stations/{sa['id']}/use", json={"item_id": drug["id"], "qty": 1}, headers=a)
+    assert r.status_code == 400 and "custody" in r.json()["detail"]
+    d = requests.get(f"{API}/api/truck-checks/narcotics/rig", params={"station_id": sa["id"], "apparatus_name": STATION_UNIT}, headers=a).json()
+    before = next(i for i in d["items"] if i["id"] == drug["id"])["expected"]
+    assert before >= 1
+    # a firefighter who never signed cannot log use
+    requests.post(f"{API}/api/users", json={"payroll_number": "900123", "password": "Test-ff-123!", "name": "Test FF 123", "rank": "Firefighter", "role": "firefighter"}, headers=a)
+    ff = login("900123", "Test-ff-123!")
+    use = {"station_id": sa["id"], "apparatus_name": STATION_UNIT, "item_id": drug["id"], "qty": 1, "incident_number": "26-004512"}
+    r = requests.post(f"{API}/api/truck-checks/narcotics/use", json=use, headers=ff)
+    assert r.status_code in (400, 403)
+    # admin takes custody via count & sign (name must match the logged-in user)
+    me = requests.get(f"{API}/api/auth/me", headers=a).json()
+    items = [{"item_id": i["id"], "count": i["expected"], "accounted": True} for i in d["items"] if i["carried"]]
+    r = requests.post(f"{API}/api/truck-checks/narcotics/checks", json={"station_id": sa["id"], "apparatus_name": STATION_UNIT, "items": items, "oncoming_name": me["name"], "oncoming_signature": SIG}, headers=a)
+    assert r.status_code == 200, r.text
+    ctx["checks"].append(r.json()["id"])
+    r = requests.post(f"{API}/api/truck-checks/narcotics/use", json=use, headers=ff)
+    assert r.status_code == 403 and me["name"] in r.json()["detail"]
+    assert requests.post(f"{API}/api/truck-checks/narcotics/use", json={**use, "incident_number": " "}, headers=a).status_code == 400
+    assert requests.post(f"{API}/api/truck-checks/narcotics/use", json={**use, "qty": before + 5}, headers=a).status_code == 400
+    r = requests.post(f"{API}/api/truck-checks/narcotics/use", json=use, headers=a)
+    assert r.status_code == 200, r.text
+    assert r.json()["expected"] == before - 1 and r.json()["incident_number"] == "26-004512" and r.json()["custody_holder"] == me["name"]
+    d = requests.get(f"{API}/api/truck-checks/narcotics/rig", params={"station_id": sa["id"], "apparatus_name": STATION_UNIT}, headers=a).json()
+    assert next(i for i in d["items"] if i["id"] == drug["id"])["expected"] == before - 1 and d["custody_holder"] == me["name"]
+    log = requests.get(f"{API}/api/ems-supply/log", params={"item_id": drug["id"]}, headers=a).json()["entries"]
+    e = next(x for x in log if x["kind"] == "custody_use")
+    assert e["incident_number"] == "26-004512" and e["change"] == -1 and e["custody_holder"] == me["name"]
+    print(mongo("    r=await db.users.delete_many({'payroll_number':'900123'}); print('ff removed', r.deleted_count)"))

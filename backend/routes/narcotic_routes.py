@@ -82,7 +82,7 @@ async def rig_summary(scope: dict, tid, cfg: dict, station_id: str, apparatus_na
     start = _window_start(cfg, date, tid)
     last = await db.narcotic_checks.find_one(rig_q(scope, station_id, apparatus_name), {"_id": 0, "signatures": 0, "items": 0}, sort=[("completed_at", -1)])
     covered = await db.narcotic_checks.find_one({**rig_q(scope, station_id, apparatus_name), "date": {"$gte": start, "$lte": date}}, {"_id": 0, "id": 1, "by": 1, "oncoming_name": 1, "completed_at": 1, "discrepancy": 1}, sort=[("completed_at", -1)])
-    return {"enabled": True, "mode": mode, "cadence": cfg.get("narcotic_cadence", "tour"), "due": covered is None, "covered_by": covered, "last": last}
+    return {"enabled": True, "mode": mode, "cadence": cfg.get("narcotic_cadence", "tour"), "due": covered is None, "covered_by": covered, "last": last, "custody_holder": (last or {}).get("oncoming_name")}
 
 
 @router.get("/rig")
@@ -209,6 +209,60 @@ async def log_check(body: CheckIn, user: dict = Depends(get_current_user)):
                              recipients=await roster_recipients(tid, body.station_id, exclude_user_id=None), channels={"inapp": True, "email": True, "sms": False}, link="/personnel/truck-checks/narcotics", link_label="Open custody log")
     doc.pop("signatures")
     return doc
+
+
+class UseIn(BaseModel):
+    station_id: str
+    apparatus_name: str
+    item_id: str
+    qty: int
+    incident_number: str  # EMS incident number the drug was given on
+    note: Optional[str] = None
+
+
+def _same_person(a: Optional[str], b: Optional[str]) -> bool:
+    return " ".join((a or "").lower().split()) == " ".join((b or "").lower().split()) and bool((a or "").strip())
+
+
+@router.post("/use")
+async def use_controlled(body: UseIn, user: dict = Depends(get_current_user)):
+    """Only the person holding custody (took it on the latest count & sign) can log a controlled substance as used — with the EMS incident #."""
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    cfg = await config_of(tid)
+    date = await _local_date(tid)
+    if not (await rig_summary(scope, tid, cfg, body.station_id, body.apparatus_name, date)).get("enabled"):
+        raise HTTPException(status_code=400, detail="Controlled substances are not kept on this unit under the department's settings")
+    if not (body.incident_number or "").strip():
+        raise HTTPException(status_code=400, detail="Enter the EMS incident number")
+    if int(body.qty) <= 0:
+        raise HTTPException(status_code=400, detail="Quantity must be at least 1")
+    last = await db.narcotic_checks.find_one(rig_q(scope, body.station_id, body.apparatus_name), {"_id": 0, "oncoming_name": 1, "by_id": 1, "completed_at": 1, "date": 1}, sort=[("completed_at", -1)])
+    if not last:
+        raise HTTPException(status_code=400, detail="No one has taken custody of this unit's controlled substances yet — count & sign first")
+    if not (_same_person(last.get("oncoming_name"), user.get("name")) or last.get("by_id") == user.get("id")):
+        raise HTTPException(status_code=403, detail=f"Only {last['oncoming_name']}, who holds custody of this unit's controlled substances, can log them as used")
+    items = {i["id"]: i for i in await _controlled_items(scope)}
+    if body.item_id not in items:
+        raise HTTPException(status_code=404, detail="Controlled substance not found")
+    rc = await _rig_cfg(scope, body.station_id, body.apparatus_name)
+    cur = rc["items"].get(body.item_id, {})
+    have = int(cur.get("expected") or 0)
+    if not cur.get("carried", rc.get("default_carried", True)) or have < int(body.qty):
+        raise HTTPException(status_code=400, detail=f"Only {have} {items[body.item_id]['name']} on this unit")
+    if body.apparatus_name != STATION_UNIT:
+        await db.narcotic_rig_items.update_one(rig_q(scope, body.station_id, body.apparatus_name), {"$set": {f"items.{body.item_id}.expected": have - int(body.qty), "updated_by": who(user), "updated_at": now_iso()}})
+    row = await db.ems_station_stock.find_one({**scope, "station_id": body.station_id, "item_id": body.item_id}, {"_id": 0, "id": 1, "on_hand": 1})
+    if row:
+        await db.ems_station_stock.update_one({"id": row["id"]}, {"$set": {"on_hand": max(0, int(row.get("on_hand") or 0) - int(body.qty)), "updated_at": now_iso()}})
+    st = await db.stations.find_one({**scope, "id": body.station_id}, {"_id": 0, "station_number": 1})
+    it = items[body.item_id]
+    unit = f"Station {(st or {}).get('station_number')} safe" if body.apparatus_name == STATION_UNIT else body.apparatus_name
+    log = {"id": str(uuid.uuid4()), "tenant_id": tid, "item_id": it["id"], "item_name": it["name"], "controlled": True, "kind": "custody_use", "change": -int(body.qty), "on_hand_after": have - int(body.qty),
+           "station_id": body.station_id, "station_number": (st or {}).get("station_number"), "apparatus_name": body.apparatus_name, "incident_number": body.incident_number.strip(), "custody_holder": last["oncoming_name"],
+           "control_number": cur.get("control_number") or it.get("control_number"), "lot_number": cur.get("lot") or it.get("lot_number"), "note": (body.note or "").strip() or None,
+           "by": who(user), "by_id": user.get("id"), "date": date, "time": await _local_hhmm(tid), "shift": get_shift_for_date(date, tid), "at": now_iso(), "unit_label": unit}
+    await db.ems_supply_log.insert_one(dict(log))
+    return {"item_id": it["id"], "name": it["name"], "expected": have - int(body.qty), "incident_number": log["incident_number"], "custody_holder": last["oncoming_name"], "unit": unit}
 
 
 @router.get("/checks")

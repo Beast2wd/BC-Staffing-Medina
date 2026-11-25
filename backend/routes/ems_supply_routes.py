@@ -740,6 +740,8 @@ async def station_use(station_id: str, body: StationUseIn, user: dict = Depends(
     row = await db.ems_station_stock.find_one({**scope, "station_id": station_id, "item_id": body.item_id}, {"_id": 0})
     if not row:
         raise HTTPException(status_code=404, detail="That item has not been issued to this station")
+    if row.get("controlled"):
+        raise HTTPException(status_code=400, detail="Controlled substances are logged as used by the person holding custody, on the unit's check-off, with the EMS incident number")
     qty = int(body.qty or 0)
     if qty <= 0 or qty > int(row["on_hand"]):
         raise HTTPException(status_code=400, detail=f"Quantity must be 1–{row['on_hand']}")
