@@ -74,7 +74,7 @@ def test_station_mode_rig_only_when_issued_drugs(ctx):
     carries = bool(mongo(f"    d=await db.narcotic_rig_items.find_one({{'station_id':'{sa['id']}','apparatus_name':'{rig}'}}); print(any(v.get('carried') for v in ((d or {{}}).get('items') or {{}}).values()))").strip() == "True")
     assert r["narcotic"]["enabled"] is carries and r["narcotic"]["mode"] == "station"
     # issue the drug to that rig -> it now carries drugs -> its check-off turns on
-    r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sa["id"], "apparatus_name": rig, "lines": [{"item_id": ctx["drug"]["id"], "qty": 2, "control_number": "CN-A"}], "issued_by_name": "Chief", "signature": SIG, "witness": "Medic Two"}, headers=a)
+    r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sa["id"], "apparatus_name": rig, "lines": [{"item_id": ctx["drug"]["id"], "qty": 2, "control_number": "CN-A"}], "issued_by_name": "Chief", "signature": SIG, "witness": "Medic Two", "witness_signature": SIG}, headers=a)
     assert r.status_code == 200, r.text
     r = requests.get(f"{API}/api/truck-checks/rig", params={"station_id": sa["id"], "apparatus_name": rig}, headers=a).json()
     assert r["narcotic"]["enabled"] is True
@@ -90,7 +90,7 @@ def test_station_mode_rig_only_when_issued_drugs(ctx):
 def test_station_safe_counts_station_stock(ctx):
     a, sa, drug = ctx["a"], ctx["st_a"], ctx["drug"]
     cfg_put(a, {"narcotic_enabled": True, "narcotic_location": "station"})
-    r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sa["id"], "lines": [{"item_id": drug["id"], "qty": 3}], "issued_by_name": "Chief", "signature": SIG, "witness": "Medic Two"}, headers=a)
+    r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sa["id"], "lines": [{"item_id": drug["id"], "qty": 3}], "issued_by_name": "Chief", "signature": SIG, "witness": "Medic Two", "witness_signature": SIG}, headers=a)
     assert r.status_code == 200, r.text
     d = requests.get(f"{API}/api/truck-checks/narcotics/rig", params={"station_id": sa["id"], "apparatus_name": STATION_UNIT}, headers=a).json()
     assert d["enabled"] and d["station"] is True and d["mode"] == "station"

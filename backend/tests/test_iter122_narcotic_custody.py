@@ -62,8 +62,10 @@ def test_issue_slip_with_controlled_needs_custody(ctx):
     r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sid, "lines": [{"item_id": it["id"], "qty": 1}], "issued_by_name": "Al Castillo", "signature": SIG}, headers=a)
     assert r.status_code == 400 and "witness" in r.json()["detail"].lower()
     r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sid, "lines": [{"item_id": it["id"], "qty": 1}], "issued_by_name": "Al Castillo", "signature": SIG, "witness": "Second Medic"}, headers=a)
+    assert r.status_code == 400 and "witness must sign" in r.json()["detail"]
+    r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sid, "lines": [{"item_id": it["id"], "qty": 1}], "issued_by_name": "Al Castillo", "signature": SIG, "witness": "Second Medic", "witness_signature": SIG}, headers=a)
     assert r.status_code == 200, r.text
-    assert r.json()["controlled"] is True and r.json()["issued_by"] == "Al Castillo"
+    assert r.json()["controlled"] is True and r.json()["issued_by"] == "Al Castillo" and r.json()["witness_signature"].startswith("data:image/")
 
 
 def test_narcotic_checkoff_flow(ctx):
@@ -185,7 +187,7 @@ def test_issue_to_unit_lands_on_checkoff(ctx):
     requests.put(f"{API}/api/truck-checks/narcotics/rig-items", json={**q, "items": {it["id"]: {"carried": True, "expected": 1, "control_number": "OLD"}}}, headers=a)
     bad = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sid, "apparatus_name": "Nope 99", "lines": [{"item_id": it["id"], "qty": 1}], "issued_by_name": "Al", "signature": SIG, "witness": "W"}, headers=a)
     assert bad.status_code == 400
-    r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sid, "apparatus_name": name, "lines": [{"item_id": it["id"], "qty": 2, "control_number": "CS-500", "asset_number": "A-9"}], "issued_by_name": "Al Castillo", "signature": SIG, "witness": "Second Medic"}, headers=a)
+    r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sid, "apparatus_name": name, "lines": [{"item_id": it["id"], "qty": 2, "control_number": "CS-500", "asset_number": "A-9"}], "issued_by_name": "Al Castillo", "signature": SIG, "witness": "Second Medic", "witness_signature": SIG}, headers=a)
     assert r.status_code == 200, r.text
     slip = r.json()
     assert slip["apparatus_name"] == name and slip["lines"][0]["unit_assigned"] == 3 and slip["lines"][0]["control_number"] == "CS-500"

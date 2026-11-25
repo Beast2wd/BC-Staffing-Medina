@@ -22,7 +22,7 @@ const LinesEditor = ({ items, lines, setLines, showAvail, testId }) => {
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-[14rem] flex-1"><Label className="text-xs">Item</Label>
           <Select value={pick ?? ''} onValueChange={setPick}><SelectTrigger className="mt-1 h-9" data-testid={`${testId}-item`}><SelectValue placeholder="Pick an item" /></SelectTrigger>
-            <SelectContent className="max-h-72">{items.map(i => <SelectItem key={i.id} value={i.id}>{i.name}{showAvail ? ` — ${i.on_hand} on board` : ''}</SelectItem>)}</SelectContent></Select></div>
+            <SelectContent className="max-h-72">{items.map(i => <SelectItem key={i.id} value={i.id}>{i.name}{i.controlled ? ' · CONTROLLED' : ''}{showAvail ? ` — ${i.on_hand} on board` : ''}</SelectItem>)}</SelectContent></Select></div>
         <div><Label className="text-xs">Qty</Label><Input type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} className="mt-1 h-9 w-20 font-mono" data-testid={`${testId}-qty`} /></div>
         <Button type="button" variant="outline" className="h-9" onClick={add} disabled={!pick} data-testid={`${testId}-add`}><Plus className="mr-1 h-4 w-4" /> Add</Button>
       </div>
@@ -43,16 +43,16 @@ export const IssueDialog = ({ api, open, onClose, items, stations, prefill, onDo
   const [lines, setLines] = useState([]);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const [custody, setCustody] = useState({ name: '', witness: '', signature: null });
+  const [custody, setCustody] = useState({ name: '', witness: '', signature: null, witness_signature: null });
   const [rig, setRig] = useState(NONE);
   const rigs = stations.find(s => s.station_id === station)?.apparatus || [];
-  useEffect(() => { if (open) { setStation(prefill?.station_id || NONE); setLines((prefill?.lines || []).map(l => ({ ...l, avail: items.find(i => i.id === l.item_id)?.on_hand ?? 0 }))); setNote(prefill?.note || ''); setCustody({ name: '', witness: '', signature: null }); setRig(NONE); } }, [open, prefill]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open) { setStation(prefill?.station_id || NONE); setLines((prefill?.lines || []).map(l => ({ ...l, avail: items.find(i => i.id === l.item_id)?.on_hand ?? 0 }))); setNote(prefill?.note || ''); setCustody({ name: '', witness: '', signature: null, witness_signature: null }); setRig(NONE); } }, [open, prefill]); // eslint-disable-line react-hooks/exhaustive-deps
   const over = lines.some(l => l.qty > l.avail || l.qty < 1);
   const hasControlled = lines.some(l => items.find(i => i.id === l.item_id)?.controlled);
-  const custodyMissing = hasControlled && (!custody.name.trim() || !custody.witness.trim() || !custody.signature);
+  const custodyMissing = hasControlled && (!custody.name.trim() || !custody.witness.trim() || !custody.signature || !custody.witness_signature);
   const save = async () => {
     setBusy(true);
-    try { const r = await api.post('/ems-supply/issues', { station_id: station, lines: lines.map(l => ({ item_id: l.item_id, qty: l.qty, control_number: l.control_number || null, asset_number: l.asset_number || null, lot_number: l.lot_number || null })), note, request_id: prefill?.request_id || null, apparatus_name: rig === NONE ? null : rig, issued_by_name: hasControlled ? custody.name.trim() : null, witness: hasControlled ? custody.witness.trim() : null, signature: hasControlled ? custody.signature : null }); toast.success(`Issued ${r.data.lines.length} item${r.data.lines.length === 1 ? '' : 's'} to Station ${r.data.station_number}${r.data.apparatus_name ? ` · ${r.data.apparatus_name}` : ''}`); onDone(); onClose(); }
+    try { const r = await api.post('/ems-supply/issues', { station_id: station, lines: lines.map(l => ({ item_id: l.item_id, qty: l.qty, control_number: l.control_number || null, asset_number: l.asset_number || null, lot_number: l.lot_number || null })), note, request_id: prefill?.request_id || null, apparatus_name: rig === NONE ? null : rig, issued_by_name: hasControlled ? custody.name.trim() : null, witness: hasControlled ? custody.witness.trim() : null, signature: hasControlled ? custody.signature : null, witness_signature: hasControlled ? custody.witness_signature : null }); toast.success(`Issued ${r.data.lines.length} item${r.data.lines.length === 1 ? '' : 's'} to Station ${r.data.station_number}${r.data.apparatus_name ? ` · ${r.data.apparatus_name}` : ''}`); onDone(); onClose(); }
     catch (e) { toast.error(e.response?.data?.detail || 'Could not issue'); } finally { setBusy(false); }
   };
   return (
@@ -76,8 +76,12 @@ export const IssueDialog = ({ api, open, onClose, items, stations, prefill, onDo
         <div><Label className="text-xs">Note</Label><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional — e.g. monthly restock, request from Medic 10" className="mt-1 h-9" data-testid="ems-issue-note" /></div>
         {hasControlled && <div className="space-y-2 rounded-lg border border-purple-500/40 bg-purple-500/5 p-3" data-testid="ems-issue-custody">
           <div className="text-[11px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">Controlled substance on this slip — chain of custody</div>
-          <div className="grid gap-2 sm:grid-cols-2"><Input value={custody.name} onChange={(e) => setCustody({ ...custody, name: e.target.value })} placeholder="Issued by — printed name" className="h-9" data-testid="ems-issue-issued-by" /><Input value={custody.witness} onChange={(e) => setCustody({ ...custody, witness: e.target.value })} placeholder="Witness — printed name" className="h-9" data-testid="ems-issue-witness" /></div>
-          <SignaturePad value={custody.signature} onChange={(v) => setCustody({ ...custody, signature: v })} label="Signature of the person issuing" testId="ems-issue-signature" height={120} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-2"><Input value={custody.name} onChange={(e) => setCustody({ ...custody, name: e.target.value })} placeholder="Issued by — printed name" className="h-9" data-testid="ems-issue-issued-by" />
+              <SignaturePad value={custody.signature} onChange={(v) => setCustody({ ...custody, signature: v })} label="Signature of the person issuing" testId="ems-issue-signature" height={120} /></div>
+            <div className="space-y-2"><Input value={custody.witness} onChange={(e) => setCustody({ ...custody, witness: e.target.value })} placeholder="Witness — printed name" className="h-9" data-testid="ems-issue-witness" />
+              <SignaturePad value={custody.witness_signature} onChange={(v) => setCustody({ ...custody, witness_signature: v })} label="Witness signature" testId="ems-issue-witness-signature" height={120} /></div>
+          </div>
         </div>}
         {over && <p className="text-xs text-red-600">A quantity is more than the board has on hand.</p>}
         <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={busy || custodyMissing || station === NONE || lines.length === 0 || over} data-testid="ems-issue-save">{busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Issue {lines.length ? `${lines.reduce((a, l) => a + l.qty, 0)} units` : ''}</Button></div>

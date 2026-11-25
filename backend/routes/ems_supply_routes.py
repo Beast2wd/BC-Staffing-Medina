@@ -445,6 +445,7 @@ class IssueIn(BaseModel):
     issued_by_name: Optional[str] = None  # required when the slip carries a controlled substance
     signature: Optional[str] = None
     witness: Optional[str] = None
+    witness_signature: Optional[str] = None  # controlled slips: the witness signs too
     apparatus_name: Optional[str] = None  # deliver straight to a rig at that station — controlled lines land on its custody check-off
 
 
@@ -611,16 +612,22 @@ async def issue_to_station(body: IssueIn, user: dict = Depends(get_current_user)
         _custody_ok(body.issued_by_name, body.signature)
         if not (body.witness or "").strip():
             raise HTTPException(status_code=400, detail="A witness is required when a controlled substance leaves the board")
+        if not (body.witness_signature or "").startswith("data:image/") or len(body.witness_signature or "") < 200:
+            raise HTTPException(status_code=400, detail="The witness must sign when a controlled substance leaves the board")
+        if len(body.witness_signature) > 300_000:
+            raise HTTPException(status_code=400, detail="Witness signature image is too large")
     date = await _local_date(tid)
     slip = {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": st["id"], "station_number": st.get("station_number"), "lines": [], "note": (body.note or "").strip() or None, "request_id": body.request_id,
-            "controlled": has_controlled, "issued_by": (body.issued_by_name or "").strip() or None, "signature": body.signature if has_controlled else None, "witness": (body.witness or "").strip() or None, "apparatus_name": rig,
+            "controlled": has_controlled, "issued_by": (body.issued_by_name or "").strip() or None, "signature": body.signature if has_controlled else None, "witness": (body.witness or "").strip() or None,
+            "witness_signature": body.witness_signature if has_controlled else None, "apparatus_name": rig,
             "by": who(user), "by_id": user.get("id"), "date": date, "time": await _local_hhmm(tid), "shift": get_shift_for_date(date, tid), "at": now_iso()}
     for item_id, qty in merged.items():
         it = items[item_id]
         new_oh = int(it["on_hand"]) - qty
         await db.ems_supply_items.update_one({"id": item_id}, {"$set": {"on_hand": new_oh, "updated_at": now_iso(), "updated_by": who(user)}})
         log = await _log(tid, user, {**it, "on_hand": new_oh}, "issue", -qty, f"Issued to Station {st.get('station_number')}" + (f" — {slip['note']}" if slip["note"] else ""),
-                         body.witness if it.get("controlled") else None, None, slip["issued_by"] if it.get("controlled") else None, slip["signature"] if it.get("controlled") else None)
+                         body.witness if it.get("controlled") else None, None, slip["issued_by"] if it.get("controlled") else None, slip["signature"] if it.get("controlled") else None,
+                         slip["witness_signature"] if it.get("controlled") else None)
         await db.ems_supply_log.update_one({"id": log["id"]}, {"$set": {"station_id": st["id"], "issue_id": slip["id"]}})
         row = await db.ems_station_stock.find_one({**scope, "station_id": st["id"], "item_id": item_id}, {"_id": 0})
         if row:
