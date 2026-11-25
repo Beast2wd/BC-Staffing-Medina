@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../componen
 import { toast } from 'sonner';
 import { Loader2, Plus, Trash2, Truck, Inbox, Check, X, PackageMinus, Lock } from 'lucide-react';
 import { SignaturePad } from '../../components/SignaturePad';
+import { useAuth } from '../../context/AuthContext';
 
 const NONE = '__none__';
 const PICK = undefined;
@@ -43,13 +44,16 @@ export const IssueDialog = ({ api, open, onClose, items, stations, prefill, onDo
   const [lines, setLines] = useState([]);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const { user } = useAuth();
   const [custody, setCustody] = useState({ name: '', witness: '', signature: null, witness_signature: null });
   const [rig, setRig] = useState(NONE);
   const rigs = stations.find(s => s.station_id === station)?.apparatus || [];
-  useEffect(() => { if (open) { setStation(prefill?.station_id || NONE); setLines((prefill?.lines || []).map(l => ({ ...l, avail: items.find(i => i.id === l.item_id)?.on_hand ?? 0 }))); setNote(prefill?.note || ''); setCustody({ name: '', witness: '', signature: null, witness_signature: null }); setRig(NONE); } }, [open, prefill]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open) { setStation(prefill?.station_id || NONE); setLines((prefill?.lines || []).map(l => ({ ...l, avail: items.find(i => i.id === l.item_id)?.on_hand ?? 0 }))); setNote(prefill?.note || ''); setCustody({ name: user?.name || '', witness: '', signature: null, witness_signature: null }); setRig(NONE); } }, [open, prefill]); // eslint-disable-line react-hooks/exhaustive-deps
   const over = lines.some(l => l.qty > l.avail || l.qty < 1);
   const hasControlled = lines.some(l => items.find(i => i.id === l.item_id)?.controlled);
   const custodyMissing = hasControlled && (!custody.name.trim() || !custody.witness.trim() || !custody.signature || !custody.witness_signature);
+  const blocker = station === NONE ? 'Pick a station' : lines.length === 0 ? 'Add at least one item' : over ? 'A quantity is more than the board has on hand' : !custodyMissing ? null
+    : [!custody.name.trim() && 'issuer printed name', !custody.signature && 'issuer signature', !custody.witness.trim() && 'witness printed name', !custody.witness_signature && 'witness signature'].filter(Boolean).join(', ');
   const save = async () => {
     setBusy(true);
     try { const r = await api.post('/ems-supply/issues', { station_id: station, lines: lines.map(l => ({ item_id: l.item_id, qty: l.qty, control_number: l.control_number || null, asset_number: l.asset_number || null, lot_number: l.lot_number || null })), note, request_id: prefill?.request_id || null, apparatus_name: rig === NONE ? null : rig, issued_by_name: hasControlled ? custody.name.trim() : null, witness: hasControlled ? custody.witness.trim() : null, signature: hasControlled ? custody.signature : null, witness_signature: hasControlled ? custody.witness_signature : null }); toast.success(`Issued ${r.data.lines.length} item${r.data.lines.length === 1 ? '' : 's'} to Station ${r.data.station_number}${r.data.apparatus_name ? ` · ${r.data.apparatus_name}` : ''}`); onDone(); onClose(); }
@@ -57,7 +61,7 @@ export const IssueDialog = ({ api, open, onClose, items, stations, prefill, onDo
   };
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto" data-testid="ems-issue-dialog">
+      <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto" onInteractOutside={(e) => e.preventDefault()} data-testid="ems-issue-dialog">
         <DialogHeader><DialogTitle className="flex items-center gap-2 font-heading uppercase tracking-wider"><Truck className="h-5 w-5 text-sky-500" /> Issue to apparatus &amp; station</DialogTitle></DialogHeader>
         <div><Label className="text-xs">Station</Label>
           <Select value={station} onValueChange={setStation}><SelectTrigger className="mt-1 h-9" data-testid="ems-issue-station"><SelectValue placeholder="Pick the receiving station" /></SelectTrigger>
@@ -77,14 +81,13 @@ export const IssueDialog = ({ api, open, onClose, items, stations, prefill, onDo
         {hasControlled && <div className="space-y-2 rounded-lg border border-purple-500/40 bg-purple-500/5 p-3" data-testid="ems-issue-custody">
           <div className="text-[11px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">Controlled substance on this slip — chain of custody</div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-2"><Input value={custody.name} onChange={(e) => setCustody({ ...custody, name: e.target.value })} placeholder="Issued by — printed name" className="h-9" data-testid="ems-issue-issued-by" />
+            <div className="space-y-2"><Label className="text-xs">Issued by — printed name</Label><Input value={custody.name} onChange={(e) => setCustody({ ...custody, name: e.target.value })} placeholder="Type the issuer's name" className={`h-9 ${!custody.name.trim() ? 'border-red-500' : ''}`} data-testid="ems-issue-issued-by" />
               <SignaturePad value={custody.signature} onChange={(v) => setCustody({ ...custody, signature: v })} label="Signature of the person issuing" testId="ems-issue-signature" height={120} /></div>
-            <div className="space-y-2"><Input value={custody.witness} onChange={(e) => setCustody({ ...custody, witness: e.target.value })} placeholder="Witness — printed name" className="h-9" data-testid="ems-issue-witness" />
+            <div className="space-y-2"><Label className="text-xs">Witness — printed name</Label><Input value={custody.witness} onChange={(e) => setCustody({ ...custody, witness: e.target.value })} placeholder="Type the witness's name" className={`h-9 ${!custody.witness.trim() ? 'border-red-500' : ''}`} data-testid="ems-issue-witness" />
               <SignaturePad value={custody.witness_signature} onChange={(v) => setCustody({ ...custody, witness_signature: v })} label="Witness signature" testId="ems-issue-witness-signature" height={120} /></div>
           </div>
         </div>}
-        {over && <p className="text-xs text-red-600">A quantity is more than the board has on hand.</p>}
-        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={busy || custodyMissing || station === NONE || lines.length === 0 || over} data-testid="ems-issue-save">{busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Issue {lines.length ? `${lines.reduce((a, l) => a + l.qty, 0)} units` : ''}</Button></div>
+        <div className="flex flex-wrap items-center justify-end gap-2">{blocker && <span className="mr-auto text-xs font-medium text-red-600" data-testid="ems-issue-blocker">{custodyMissing && !over && station !== NONE && lines.length ? `Still needed: ${blocker}` : blocker}</span>}<Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={busy || !!blocker} data-testid="ems-issue-save">{busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Issue {lines.length ? `${lines.reduce((a, l) => a + l.qty, 0)} units` : ''}</Button></div>
       </DialogContent>
     </Dialog>
   );
@@ -104,7 +107,7 @@ export const RequestDialog = ({ api, open, onClose, items, stations, defaultStat
   };
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-xl" data-testid="ems-request-dialog">
+      <DialogContent className="max-w-xl" onInteractOutside={(e) => e.preventDefault()} data-testid="ems-request-dialog">
         <DialogHeader><DialogTitle className="flex items-center gap-2 font-heading uppercase tracking-wider"><Inbox className="h-5 w-5 text-amber-500" /> Request supplies</DialogTitle></DialogHeader>
         <div><Label className="text-xs">For station</Label>
           <Select value={station} onValueChange={setStation}><SelectTrigger className="mt-1 h-9" data-testid="ems-request-station"><SelectValue placeholder="Pick your station" /></SelectTrigger>

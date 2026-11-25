@@ -23,7 +23,7 @@ export const ParTemplateDialog = ({ api, open, onClose, onSaved }) => {
   let lastCat = null;
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto" data-testid="ems-par-template-dialog">
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto" onInteractOutside={(e) => e.preventDefault()} data-testid="ems-par-template-dialog">
         <DialogHeader><DialogTitle className="font-heading uppercase tracking-wider">Station par template</DialogTitle></DialogHeader>
         <p className="text-xs text-muted-foreground">The par every station should keep on hand. New stations inherit it automatically; existing stations use it wherever their own par is still 0. Controlled substances only apply to stations set up with a controlled-substance safe. Leave 0 for items stations do not stock.</p>
         {!d ? <div className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin" /></div> : (

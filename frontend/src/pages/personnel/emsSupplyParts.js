@@ -37,7 +37,7 @@ export const ItemDialog = ({ api, open, onClose, item, categories, onSaved }) =>
   };
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-lg" data-testid="ems-item-dialog">
+      <DialogContent className="max-w-lg" onInteractOutside={(e) => e.preventDefault()} data-testid="ems-item-dialog">
         <DialogHeader><DialogTitle className="font-heading uppercase tracking-wider">{item ? 'Edit item' : 'Add item'}</DialogTitle></DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
           <F label="Item name" className="sm:col-span-2"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Epinephrine 1 mg/mL" data-testid="ems-item-name" /></F>
@@ -77,7 +77,7 @@ export const AdjustDialog = ({ api, open, onClose, item, onSaved }) => {
   const isWaste = item.controlled && f.kind === 'waste';
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto" data-testid="ems-adjust-dialog">
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto" onInteractOutside={(e) => e.preventDefault()} data-testid="ems-adjust-dialog">
         <DialogHeader><DialogTitle className="font-heading uppercase tracking-wider">{item.name}</DialogTitle></DialogHeader>
         <p className="-mt-2 text-sm text-muted-foreground">{item.on_hand} on hand · par {item.par_level}{item.unit ? ` · ${item.unit}` : ''}{item.controlled && <span className="ml-2 rounded bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-purple-700 dark:text-purple-300">Controlled</span>}</p>
         <div className="flex flex-wrap gap-1.5" data-testid="ems-adjust-kinds">{kinds.map(([k, l]) => <button key={k} type="button" onClick={() => setF({ ...f, kind: k })} className={`rounded-full border px-3 py-1 text-xs font-medium ${f.kind === k ? 'border-sky-500 bg-sky-500/10 text-sky-700 dark:text-sky-300' : 'hover:bg-muted'}`} data-testid={`ems-adjust-kind-${k}`}>{l}</button>)}</div>
@@ -115,7 +115,7 @@ export const ImportDialog = ({ api, open, onClose, onSaved }) => {
   };
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-2xl" data-testid="ems-import-dialog">
+      <DialogContent className="max-w-2xl" onInteractOutside={(e) => e.preventDefault()} data-testid="ems-import-dialog">
         <DialogHeader><DialogTitle className="flex items-center gap-2 font-heading uppercase tracking-wider"><FileSpreadsheet className="h-5 w-5 text-sky-500" /> Import supplies from CSV</DialogTitle></DialogHeader>
         <p className="text-xs text-muted-foreground">First row must be a header. Columns: <code>name, category, unit, par_level, on_hand, expiration, lot_number, controlled, location, notes</code> (only <b>name</b> is required). Existing items are matched by name and updated.</p>
         <div className="flex flex-wrap items-center gap-2"><label className="inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted"><Upload className="h-4 w-4" /> Choose .csv file<input type="file" accept=".csv,text/csv" className="hidden" onChange={onFile} data-testid="ems-import-file" /></label>
