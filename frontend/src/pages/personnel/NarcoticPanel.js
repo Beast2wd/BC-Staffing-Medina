@@ -5,6 +5,8 @@ import { Label } from '../../components/ui/label';
 import { toast } from 'sonner';
 import { Loader2, Lock, Pencil, Check, X, AlertTriangle, ChevronDown, ChevronUp, ClipboardSignature, Syringe } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
+import { Switch } from '../../components/ui/switch';
+import { WitnessPicker } from './emsSupplyStations';
 import { SignaturePad } from '../../components/SignaturePad';
 import { SwipeToggle } from '../../components/SwipeToggle';
 import { useAuth } from '../../context/AuthContext';
@@ -38,15 +40,16 @@ const ItemsEditor = ({ api, rig, d, onDone, onCancel }) => {
 // Used on a call: only the custody holder, always with the EMS incident number
 const UseForm = ({ api, rig, d, carried, onDone, onCancel }) => {
   const { user } = useAuth();
-  const [f, setF] = useState({ item: carried[0]?.id || '', qty: 1, incident: '', note: '' });
+  const [f, setF] = useState({ item: carried[0]?.id || '', qty: 1, incident: '', note: '', waste: false, amount: '', witness: '', wsig: null });
   const [busy, setBusy] = useState(false);
   const item = carried.find(i => i.id === f.item);
   const holder = d.custody_holder;
   const mine = holder && user?.name && holder.trim().toLowerCase() === user.name.trim().toLowerCase();
-  const blocker = !holder ? 'No one has taken custody yet — count & sign first' : !mine ? `Only ${holder} (holds custody) can log use` : !item ? 'Pick the drug' : !(Number(f.qty) >= 1) ? 'Quantity must be at least 1' : item.expected != null && Number(f.qty) > item.expected ? `Only ${item.expected} on this unit` : !f.incident.trim() ? 'EMS incident number required' : null;
+  const blocker = !holder ? 'No one has taken custody yet — count & sign first' : !mine ? `Only ${holder} (holds custody) can log use` : !item ? 'Pick the drug' : !(Number(f.qty) >= 1) ? 'Quantity must be at least 1' : item.expected != null && Number(f.qty) > item.expected ? `Only ${item.expected} on this unit` : !f.incident.trim() ? 'EMS incident number required'
+    : f.waste && !f.amount.trim() ? 'Enter the amount wasted' : f.waste && !f.witness.trim() ? 'Name the waste witness' : f.waste && !f.wsig ? 'Waste witness must sign' : null;
   const submit = async () => {
     setBusy(true);
-    try { const r = await api.post('/truck-checks/narcotics/use', { station_id: rig.station_id, apparatus_name: rig.apparatus_name, item_id: f.item, qty: Number(f.qty), incident_number: f.incident.trim(), note: f.note || null }); toast.success(`${f.qty} ${r.data.name} used on EMS #${r.data.incident_number} — ${r.data.expected} left on ${r.data.unit}`); onDone(); }
+    try { const r = await api.post('/truck-checks/narcotics/use', { station_id: rig.station_id, apparatus_name: rig.apparatus_name, item_id: f.item, qty: Number(f.qty), incident_number: f.incident.trim(), note: f.note || null, waste_amount: f.waste ? f.amount.trim() : null, waste_witness: f.waste ? f.witness.trim() : null, waste_witness_signature: f.waste ? f.wsig : null }); toast.success(`${f.qty} ${r.data.name} used on EMS #${r.data.incident_number}${r.data.waste_amount ? ` · ${r.data.waste_amount} wasted, witnessed` : ''} — ${r.data.expected} left on ${r.data.unit}`); onDone(); }
     catch (e) { toast.error(e.response?.data?.detail || 'Could not log'); } finally { setBusy(false); }
   };
   return (
@@ -57,7 +60,15 @@ const UseForm = ({ api, rig, d, carried, onDone, onCancel }) => {
         <div><Label className="text-xs">Qty</Label><Input type="number" min={1} value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value })} className="mt-1 h-9 font-mono" data-testid="narc-use-qty" /></div>
         <div><Label className="text-xs">EMS incident #</Label><Input value={f.incident} onChange={(e) => setF({ ...f, incident: e.target.value })} placeholder="Required" className={`mt-1 h-9 font-mono ${!f.incident.trim() ? 'border-red-500' : ''}`} data-testid="narc-use-incident" /></div>
       </div>
-      <div><Label className="text-xs">Note</Label><Input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="Optional — patient care note, waste witnessed, etc." className="mt-1 h-9" data-testid="narc-use-note" /></div>
+      <div><Label className="text-xs">Note</Label><Input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="Optional — patient care note" className="mt-1 h-9" data-testid="narc-use-note" /></div>
+      <div className={`rounded-lg border p-3 ${f.waste ? 'border-red-500/50 bg-red-500/5' : 'border-dashed'}`} data-testid="narc-waste-block">
+        <label className="flex cursor-pointer items-center justify-between gap-3 text-xs"><span><span className="font-bold uppercase tracking-wider">Partial dose wasted at patient side</span><span className="block text-muted-foreground">Logged on the same EMS incident # — a witness signs for the wasted amount.</span></span><Switch checked={f.waste} onCheckedChange={(v) => setF({ ...f, waste: v })} data-testid="narc-waste-toggle" /></label>
+        {f.waste && <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="space-y-2"><Label className="text-xs">Amount wasted</Label><Input value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} placeholder="e.g. 50 mcg / 0.5 mL" className={`h-9 ${!f.amount.trim() ? 'border-red-500' : ''}`} data-testid="narc-waste-amount" />
+            <Label className="text-xs">Witness — printed name</Label><WitnessPicker api={api} value={f.witness} onChange={(v) => setF({ ...f, witness: v })} exclude={user?.name} testId="narc-waste-witness" /></div>
+          <SignaturePad value={f.wsig} onChange={(v) => setF({ ...f, wsig: v })} label="Waste witness signature" testId="narc-waste-signature" height={120} />
+        </div>}
+      </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {blocker && <span className="mr-auto text-xs font-medium text-red-600" data-testid="narc-use-blocker">{blocker}</span>}
         <Button variant="ghost" size="sm" onClick={onCancel}>Cancel</Button>

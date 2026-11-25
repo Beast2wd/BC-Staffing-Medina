@@ -216,4 +216,15 @@ def test_controlled_use_only_by_custody_holder_with_incident(ctx):
     log = requests.get(f"{API}/api/ems-supply/log", params={"item_id": drug["id"]}, headers=a).json()["entries"]
     e = next(x for x in log if x["kind"] == "custody_use")
     assert e["incident_number"] == "26-004512" and e["change"] == -1 and e["custody_holder"] == me["name"]
+    # partial-dose waste at patient side: needs witness + signature, logged on the same incident
+    if before - 1 >= 1:
+        w = {**use, "incident_number": "26-004513", "waste_amount": "50 mcg", "waste_witness": "FF Witness"}
+        assert requests.post(f"{API}/api/truck-checks/narcotics/use", json=w, headers=a).status_code == 400
+        assert requests.post(f"{API}/api/truck-checks/narcotics/use", json={**w, "waste_witness": ""}, headers=a).status_code == 400
+        r = requests.post(f"{API}/api/truck-checks/narcotics/use", json={**w, "waste_witness_signature": SIG}, headers=a)
+        assert r.status_code == 200, r.text
+        assert r.json()["waste_amount"] == "50 mcg" and r.json()["expected"] == before - 2
+        log = requests.get(f"{API}/api/ems-supply/log", params={"item_id": drug["id"]}, headers=a).json()["entries"]
+        ww = next(x for x in log if x["kind"] == "custody_waste")
+        assert ww["waste_amount"] == "50 mcg" and ww["incident_number"] == "26-004513" and ww["witness"] == "FF Witness" and ww["witness_signature"].startswith("data:image/") and ww["change"] == 0 and ww["custody_holder"] == me["name"]
     print(mongo("    r=await db.users.delete_many({'payroll_number':'900123'}); print('ff removed', r.deleted_count)"))

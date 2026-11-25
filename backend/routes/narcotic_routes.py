@@ -218,6 +218,9 @@ class UseIn(BaseModel):
     qty: int
     incident_number: str  # EMS incident number the drug was given on
     note: Optional[str] = None
+    waste_amount: Optional[str] = None  # partial dose wasted at patient side, e.g. "50 mcg" — needs a witness + signature
+    waste_witness: Optional[str] = None
+    waste_witness_signature: Optional[str] = None
 
 
 def _same_person(a: Optional[str], b: Optional[str]) -> bool:
@@ -236,6 +239,12 @@ async def use_controlled(body: UseIn, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=400, detail="Enter the EMS incident number")
     if int(body.qty) <= 0:
         raise HTTPException(status_code=400, detail="Quantity must be at least 1")
+    waste = (body.waste_amount or "").strip()
+    if waste:
+        if not (body.waste_witness or "").strip():
+            raise HTTPException(status_code=400, detail="A witness must be named for the wasted dose")
+        if not (body.waste_witness_signature or "").startswith("data:image/") or not (SIG_MIN <= len(body.waste_witness_signature) <= SIG_MAX):
+            raise HTTPException(status_code=400, detail="The witness must sign for the wasted dose")
     last = await db.narcotic_checks.find_one(rig_q(scope, body.station_id, body.apparatus_name), {"_id": 0, "oncoming_name": 1, "by_id": 1, "completed_at": 1, "date": 1}, sort=[("completed_at", -1)])
     if not last:
         raise HTTPException(status_code=400, detail="No one has taken custody of this unit's controlled substances yet — count & sign first")
@@ -262,7 +271,10 @@ async def use_controlled(body: UseIn, user: dict = Depends(get_current_user)):
            "control_number": cur.get("control_number") or it.get("control_number"), "lot_number": cur.get("lot") or it.get("lot_number"), "note": (body.note or "").strip() or None,
            "by": who(user), "by_id": user.get("id"), "date": date, "time": await _local_hhmm(tid), "shift": get_shift_for_date(date, tid), "at": now_iso(), "unit_label": unit}
     await db.ems_supply_log.insert_one(dict(log))
-    return {"item_id": it["id"], "name": it["name"], "expected": have - int(body.qty), "incident_number": log["incident_number"], "custody_holder": last["oncoming_name"], "unit": unit}
+    if waste:
+        await db.ems_supply_log.insert_one({**log, "id": str(uuid.uuid4()), "kind": "custody_waste", "change": 0, "waste_amount": waste, "witness": body.waste_witness.strip(), "witness_signature": body.waste_witness_signature,
+                                            "use_log_id": log["id"], "note": f"Partial dose wasted after use on EMS #{log['incident_number']}" + (f" — {log['note']}" if log.get("note") else "")})
+    return {"item_id": it["id"], "name": it["name"], "expected": have - int(body.qty), "incident_number": log["incident_number"], "custody_holder": last["oncoming_name"], "unit": unit, "waste_amount": waste or None}
 
 
 @router.get("/checks")
