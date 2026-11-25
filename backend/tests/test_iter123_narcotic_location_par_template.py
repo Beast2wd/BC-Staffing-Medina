@@ -7,7 +7,7 @@ import requests
 
 API = (os.environ.get("REACT_APP_BACKEND_URL") or open("/app/frontend/.env").read().split("REACT_APP_BACKEND_URL=")[1].splitlines()[0].strip()).rstrip("/")
 SIG = "data:image/png;base64," + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" * 4
-STATION_UNIT = "Station Supply"
+STATION_UNIT = "EMS Station Supply"
 
 
 def login(payroll, pw):
@@ -145,3 +145,39 @@ def test_par_template_applies_everywhere(ctx):
     assert requests.put(f"{API}/api/ems-supply/par-template", json={"pars": {plain["id"]: 0, drug["id"]: 0}}, headers=a).status_code == 200
     rows = {r["item_id"]: r for r in requests.get(f"{API}/api/ems-supply/stations/{sa['id']}/stock", headers=a).json()["rows"]}
     assert plain["id"] not in rows
+
+
+def test_witness_picker_and_safe_to_apparatus(ctx):
+    a, sa, drug, rig = ctx["a"], ctx["st_a"], ctx["drug"], ctx["rig_a"]
+    cfg_put(a, {"narcotic_enabled": True, "narcotic_location": "station", "narcotic_station_modes": {sa["id"]: "default"}})
+    w = requests.get(f"{API}/api/ems-supply/witnesses", headers=a).json()
+    assert w["date"] and isinstance(w["people"], list) and all("name" in p and "on_duty" in p for p in w["people"])
+    # put 4 in the safe
+    r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": sa["id"], "lines": [{"item_id": drug["id"], "qty": 4}], "issued_by_name": "Chief", "signature": SIG, "witness": "Medic Two", "witness_signature": SIG}, headers=a)
+    assert r.status_code == 200, r.text
+    d = requests.get(f"{API}/api/truck-checks/narcotics/rig", params={"station_id": sa["id"], "apparatus_name": STATION_UNIT}, headers=a).json()
+    before = next(i for i in d["items"] if i["id"] == drug["id"])
+    rig_before = (requests.get(f"{API}/api/truck-checks/narcotics/rig", params={"station_id": sa["id"], "apparatus_name": rig}, headers=a).json())
+    rig_exp_before = next((i.get("expected") or 0 for i in rig_before["items"] if i["id"] == drug["id"]), 0)
+    base = {"item_id": drug["id"], "qty": 2, "apparatus_name": rig, "issued_by_name": "Lt. Mover", "signature": SIG, "witness": "FF Witness"}
+    assert requests.post(f"{API}/api/ems-supply/stations/{sa['id']}/safe-to-apparatus", json=base, headers=a).status_code == 400  # no witness signature
+    assert requests.post(f"{API}/api/ems-supply/stations/{sa['id']}/safe-to-apparatus", json={**base, "witness_signature": SIG, "qty": before["expected"] + 1}, headers=a).status_code == 400  # more than the safe holds
+    assert requests.post(f"{API}/api/ems-supply/stations/{sa['id']}/safe-to-apparatus", json={**base, "witness_signature": SIG, "apparatus_name": "Nope 1"}, headers=a).status_code == 400
+    r = requests.post(f"{API}/api/ems-supply/stations/{sa['id']}/safe-to-apparatus", json={**base, "witness_signature": SIG}, headers=a)
+    assert r.status_code == 200, r.text
+    slip = r.json()
+    assert slip["kind"] == "safe_to_rig" and slip["apparatus_name"] == rig and slip["lines"][0]["control_number"] == "CN-123" and slip["lines"][0]["lot_number"] == "L-9" and slip["lines"][0]["unit_assigned"] == rig_exp_before + 2
+    assert slip["witness_signature"].startswith("data:image/") and slip["signature"].startswith("data:image/")
+    d = requests.get(f"{API}/api/truck-checks/narcotics/rig", params={"station_id": sa["id"], "apparatus_name": STATION_UNIT}, headers=a).json()
+    after = next(i for i in d["items"] if i["id"] == drug["id"])
+    assert after["expected"] == before["expected"] - 2 and after["on_rigs"] == (before.get("on_rigs") or 0) + 2
+    rg = requests.get(f"{API}/api/truck-checks/narcotics/rig", params={"station_id": sa["id"], "apparatus_name": rig}, headers=a).json()
+    ri = next(i for i in rg["items"] if i["id"] == drug["id"])
+    assert ri["carried"] and ri["expected"] == rig_exp_before + 2 and ri["unit_control_number"] == "CN-123" and ri["unit_lot"] == "L-9"
+    log = requests.get(f"{API}/api/ems-supply/log", params={"item_id": drug["id"]}, headers=a).json()["entries"]
+    e = next(x for x in log if x["kind"] == "safe_to_rig")
+    assert e["issued_by"] == "Lt. Mover" and e["witness"] == "FF Witness" and e["signature"] and e["witness_signature"] and e["control_number"] == "CN-123"
+    # printable custody PDF carries the issue slips section
+    today = d["date"]
+    pdf = requests.get(f"{API}/api/truck-checks/narcotics/pdf", params={"start": today, "end": today, "station_id": sa["id"]}, headers=a)
+    assert pdf.status_code == 200 and pdf.headers["content-type"].startswith("application/pdf") and len(pdf.content) > 2000

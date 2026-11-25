@@ -119,7 +119,7 @@ export const TruckChecksSettings = () => {
             <div className="text-xs font-medium">Where controlled substances are kept — department default</div>
             <div className="mt-2 flex flex-wrap gap-2">
               <Choice value="apparatus" current={cfg.narcotic_location || 'apparatus'} onPick={() => save({ narcotic_location: 'apparatus' })} title="On the apparatus" desc="Every rig gets the count-and-sign section; drugs are issued to each unit." testId="tc-narcotic-loc-apparatus" />
-              <Choice value="station" current={cfg.narcotic_location || 'apparatus'} onPick={() => save({ narcotic_location: 'station' })} title="Station safe" desc="The Station Supply gets the count-and-sign check-off; only rigs that were issued drugs get one too." testId="tc-narcotic-loc-station" />
+              <Choice value="station" current={cfg.narcotic_location || 'apparatus'} onPick={() => save({ narcotic_location: 'station' })} title="Station safe" desc="The EMS Station Supply gets the count-and-sign check-off; only rigs that were issued drugs get one too." testId="tc-narcotic-loc-station" />
             </div>
             <NarcoticStationOverrides cfg={cfg} save={save} />
           </div>}

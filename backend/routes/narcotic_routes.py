@@ -24,7 +24,7 @@ from tenant_utils import add_tenant_to_query, get_tenant_id
 router = APIRouter(prefix="/truck-checks/narcotics", tags=["Narcotic custody"])
 
 SIG_MIN, SIG_MAX = 200, 300_000
-STATION_UNIT = "Station Supply"  # pseudo-apparatus: the station's own controlled-substance safe
+STATION_UNIT = "EMS Station Supply"  # pseudo-apparatus: the station's own controlled-substance safe
 
 
 def _sig_ok(sig: Optional[str], label: str) -> None:
@@ -298,6 +298,34 @@ async def custody_pdf(start: str, end: str, station_id: Optional[str] = None, ap
         st = Table(srow, colWidths=[3.2 * inch, 2.2 * inch])
         st.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
         story += [Spacer(1, 3), st, _p(f"Logged by {c['by']} · {c['completed_at'][:16].replace('T', ' ')} UTC" + (f" · {c['note']}" if c.get("note") else ""), 7, color=GREY)]
+    # issue slips that moved controlled substances (board → station / rig, safe → rig), with both signatures
+    sq = {**scope, "controlled": True, "date": {"$gte": start, "$lte": end}}
+    if station_id:
+        sq["station_id"] = station_id
+    if apparatus_name:
+        sq["apparatus_name"] = apparatus_name
+    slips = await db.ems_issues.find(sq, {"_id": 0}).sort([("date", 1), ("at", 1)]).to_list(5000)
+    story += [Spacer(1, 14), _p("CONTROLLED SUBSTANCE ISSUE SLIPS", 11, True, RED), _p(f"{len(slips)} slip{'s' if len(slips) != 1 else ''} — issuer and witness signatures", 8, color=GREY), Spacer(1, 4)]
+    if not slips:
+        story.append(_p("No controlled issue slips in this range.", 9, color=colors.grey))
+    for i, sl in enumerate(slips):
+        if i:
+            story.append(Spacer(1, 8))
+        dest = f"Station {sl.get('station_number')}" + (f" · {sl['apparatus_name']}" if sl.get("apparatus_name") else " (station stock)")
+        kind = "SAFE → APPARATUS" if sl.get("kind") == "safe_to_rig" else "ISSUED FROM BOARD"
+        story.append(_p(f"{sl['date']} {sl.get('time') or ''} · {sl.get('shift') or ''} · {dest} · {kind}" + (f" · {sl['note']}" if sl.get("note") else ""), 9, True))
+        rows = [[_p(h, 8, True) for h in ("Controlled substance", "Qty", "Control #", "Asset #", "Lot #", "On unit after")]]
+        for ln in sl.get("lines") or []:
+            if not ln.get("controlled"):
+                continue
+            rows.append([_p(ln["item_name"], 8, True), _p(f"{ln['qty']} {ln.get('unit') or ''}", 8), _p(ln.get("control_number") or "", 7), _p(ln.get("asset_number") or "", 7), _p(ln.get("lot_number") or "", 7), _p("" if ln.get("unit_assigned") is None else str(ln["unit_assigned"]), 8)])
+        t = Table(rows, colWidths=[2.2 * inch, 0.8 * inch, 1.1 * inch, 0.9 * inch, 0.9 * inch, 1.0 * inch], repeatRows=1)
+        t.setStyle(TableStyle(GRID))
+        story.append(t)
+        srow = [[_p(f"Issued by: {sl.get('issued_by') or ''}", 8, True), _sig_img(sl.get("signature")), _p(f"Witness: {sl.get('witness') or ''}", 8, True), _sig_img(sl.get("witness_signature"))]]
+        st = Table(srow, colWidths=[1.6 * inch, 1.9 * inch, 1.6 * inch, 1.9 * inch])
+        st.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
+        story += [Spacer(1, 3), st, _p(f"Logged by {sl['by']} · {sl['at'][:16].replace('T', ' ')} UTC", 7, color=GREY)]
     story += [Spacer(1, 8), _p(f"Printed {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} by {who(user)}", 7, color=colors.grey)]
     buf = io.BytesIO()
     SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.5 * inch, rightMargin=0.5 * inch, topMargin=0.5 * inch, bottomMargin=0.5 * inch, title=f"Controlled substance custody {start} to {end}").build(story)

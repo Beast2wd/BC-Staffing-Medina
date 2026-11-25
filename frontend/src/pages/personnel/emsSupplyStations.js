@@ -11,6 +11,29 @@ import { SignaturePad } from '../../components/SignaturePad';
 import { useAuth } from '../../context/AuthContext';
 
 const NONE = '__none__';
+const CUSTOM = '__custom__';
+
+// Witness picker: on-duty personnel first (from today's apparatus assignments), then everyone else; "Type a name" fallback
+export const WitnessPicker = ({ api, value, onChange, exclude, testId = 'ems-witness' }) => {
+  const [people, setPeople] = useState(null);
+  const [custom, setCustom] = useState(false);
+  useEffect(() => { api.get('/ems-supply/witnesses').then(r => setPeople(r.data.people)).catch(() => setPeople([])); }, [api]);
+  const names = (people || []).filter(p => p.name !== exclude);
+  const known = names.some(p => p.name === value);
+  if (custom || (people && people.length === 0)) return <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder="Type the witness's name" className={`h-9 ${!value.trim() ? 'border-red-500' : ''}`} data-testid={`${testId}-input`} />;
+  return (
+    <Select value={known ? value : (value ? CUSTOM : '')} onValueChange={(v) => { if (v === CUSTOM) { setCustom(true); onChange(''); } else onChange(v); }}>
+      <SelectTrigger className={`h-9 ${!value.trim() ? 'border-red-500' : ''}`} data-testid={testId}><SelectValue placeholder={people ? 'Pick the witness' : 'Loading personnel…'} /></SelectTrigger>
+      <SelectContent className="max-h-72">
+        {names.some(p => p.on_duty) && <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-600">On duty today</div>}
+        {names.filter(p => p.on_duty).map(p => <SelectItem key={p.id} value={p.name} data-testid={`${testId}-opt-${p.id}`}>{p.name}{p.apparatus ? ` · ${p.apparatus}` : ''}</SelectItem>)}
+        {names.some(p => !p.on_duty) && <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">All personnel</div>}
+        {names.filter(p => !p.on_duty).map(p => <SelectItem key={p.id} value={p.name}>{p.name}{p.rank ? ` · ${p.rank}` : ''}</SelectItem>)}
+        <SelectItem value={CUSTOM} data-testid={`${testId}-custom`}>Type a name…</SelectItem>
+      </SelectContent>
+    </Select>
+  );
+};
 const PICK = undefined;
 
 // Shared "lines" editor: pick an item + qty, several rows
@@ -83,7 +106,7 @@ export const IssueDialog = ({ api, open, onClose, items, stations, prefill, onDo
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-2"><Label className="text-xs">Issued by — printed name</Label><Input value={custody.name} onChange={(e) => setCustody({ ...custody, name: e.target.value })} placeholder="Type the issuer's name" className={`h-9 ${!custody.name.trim() ? 'border-red-500' : ''}`} data-testid="ems-issue-issued-by" />
               <SignaturePad value={custody.signature} onChange={(v) => setCustody({ ...custody, signature: v })} label="Signature of the person issuing" testId="ems-issue-signature" height={120} /></div>
-            <div className="space-y-2"><Label className="text-xs">Witness — printed name</Label><Input value={custody.witness} onChange={(e) => setCustody({ ...custody, witness: e.target.value })} placeholder="Type the witness's name" className={`h-9 ${!custody.witness.trim() ? 'border-red-500' : ''}`} data-testid="ems-issue-witness" />
+            <div className="space-y-2"><Label className="text-xs">Witness — printed name</Label><WitnessPicker api={api} value={custody.witness} onChange={(v) => setCustody({ ...custody, witness: v })} exclude={custody.name.trim()} testId="ems-issue-witness" />
               <SignaturePad value={custody.witness_signature} onChange={(v) => setCustody({ ...custody, witness_signature: v })} label="Witness signature" testId="ems-issue-witness-signature" height={120} /></div>
           </div>
         </div>}
@@ -169,7 +192,7 @@ export const StationsPanel = ({ api, canEdit, refreshKey, onIssue, onRequest, in
         {cur && <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-heading text-xl font-bold uppercase tracking-wider">Station {cur.station_number} stock</h2>
           <span className="text-sm text-muted-foreground">{cur.items} item{cur.items === 1 ? '' : 's'}{cur.low ? ` · ${cur.low} below station par` : ''}</span>
-          <div className="ml-auto flex gap-2">{stock?.station?.narcotic_mode === 'station' && <Button asChild size="sm" variant="outline" className="border-purple-500/50 text-purple-700 dark:text-purple-300"><Link to={`/personnel/truck-checks/station/${sel}/supply`} data-testid="ems-station-safe-link"><Lock className="mr-1 h-4 w-4" /> Station safe count</Link></Button>}<Button size="sm" variant="outline" onClick={() => onRequest(sel)} data-testid="ems-station-request"><Inbox className="mr-1 h-4 w-4" /> Request supplies</Button>{canEdit && <Button size="sm" onClick={() => onIssue(sel)} data-testid="ems-station-issue"><Truck className="mr-1 h-4 w-4" /> Issue to this station</Button>}</div>
+          <div className="ml-auto flex gap-2">{stock?.station?.narcotic_mode === 'station' && <Button asChild size="sm" variant="outline" className="border-purple-500/50 text-purple-700 dark:text-purple-300"><Link to={`/personnel/truck-checks/station/${sel}/supply`} data-testid="ems-station-safe-link"><Lock className="mr-1 h-4 w-4" /> EMS station safe</Link></Button>}<Button size="sm" variant="outline" onClick={() => onRequest(sel)} data-testid="ems-station-request"><Inbox className="mr-1 h-4 w-4" /> Request supplies</Button>{canEdit && <Button size="sm" onClick={() => onIssue(sel)} data-testid="ems-station-issue"><Truck className="mr-1 h-4 w-4" /> Issue to this station</Button>}</div>
         </div>}
         {!stock ? <Loader2 className="mx-auto h-6 w-6 animate-spin" /> : stock.rows.length === 0 ? <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground" data-testid="ems-station-empty">Nothing currently on hand at this station.</div> : (
           <div className="overflow-x-auto rounded-xl border" data-testid="ems-station-table">

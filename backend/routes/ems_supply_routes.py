@@ -659,6 +659,79 @@ async def list_issues(station_id: Optional[str] = None, limit: int = 100, user: 
     return {"issues": await db.ems_issues.find(q, {"_id": 0}).sort("at", -1).to_list(min(max(limit, 1), 1000))}
 
 
+@router.get("/witnesses")
+async def witnesses(date: Optional[str] = None, user: dict = Depends(get_current_user)):
+    """Names for the witness picker: personnel riding apparatus on this date first, then everyone else active."""
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    date = date or await _local_date(tid)
+    on = {}
+    for a in await db.apparatus_assignments.find({**scope, "date": date}, {"_id": 0, "personnel_ids": 1, "apparatus_name": 1}).to_list(2000):
+        for pid in a.get("personnel_ids") or []:
+            on.setdefault(pid, a.get("apparatus_name"))
+    users = await db.users.find({**scope, "is_active": True}, {"_id": 0, "id": 1, "name": 1, "rank": 1}).sort("name", 1).to_list(3000)
+    out = [{"id": u["id"], "name": u.get("name") or "", "rank": u.get("rank"), "apparatus": on.get(u["id"]), "on_duty": u["id"] in on} for u in users if u.get("name")]
+    out.sort(key=lambda u: (not u["on_duty"], u["name"].lower()))
+    return {"date": date, "people": out}
+
+
+class SafeMoveIn(BaseModel):
+    item_id: str
+    qty: int
+    apparatus_name: str
+    control_number: Optional[str] = None
+    asset_number: Optional[str] = None
+    lot_number: Optional[str] = None
+    issued_by_name: Optional[str] = None
+    signature: Optional[str] = None
+    witness: Optional[str] = None
+    witness_signature: Optional[str] = None
+    note: Optional[str] = None
+
+
+@router.post("/stations/{station_id}/safe-to-apparatus")
+async def safe_to_apparatus(station_id: str, body: SafeMoveIn, user: dict = Depends(get_current_user)):
+    """One tap: move a controlled drug from the station safe onto a rig — control # / lot ride along onto that unit's check-off."""
+    await _editor(user)
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    from routes.narcotic_routes import STATION_UNIT, _rig_cfg
+    from routes.truck_check_routes import config_of, narcotic_mode
+    st = await _station(scope, station_id)
+    if narcotic_mode(await config_of(tid), station_id) != "station":
+        raise HTTPException(status_code=400, detail="This station does not keep a controlled-substance safe")
+    rig = (body.apparatus_name or "").strip()
+    if rig not in (st.get("apparatus") or []):
+        raise HTTPException(status_code=400, detail=f"{rig} is not an apparatus at Station {st.get('station_number')}")
+    if int(body.qty) <= 0:
+        raise HTTPException(status_code=400, detail="Quantity must be at least 1")
+    it = await db.ems_supply_items.find_one({**scope, "id": body.item_id}, {"_id": 0})
+    if not it or not it.get("controlled"):
+        raise HTTPException(status_code=404, detail="Controlled substance not found")
+    safe = (await _rig_cfg(scope, station_id, STATION_UNIT))["items"].get(body.item_id, {})
+    if int(safe.get("expected") or 0) < int(body.qty):
+        raise HTTPException(status_code=400, detail=f"Only {int(safe.get('expected') or 0)} {it['name']} in the Station {st.get('station_number')} safe")
+    _custody_ok(body.issued_by_name, body.signature)
+    if not (body.witness or "").strip():
+        raise HTTPException(status_code=400, detail="A witness is required to move a controlled substance")
+    if not (body.witness_signature or "").startswith("data:image/") or len(body.witness_signature or "") < 200:
+        raise HTTPException(status_code=400, detail="The witness must sign")
+    rq = {**scope, "station_id": station_id, "apparatus_name": rig}
+    cur = (await db.narcotic_rig_items.find_one(rq, {"_id": 0, "items": 1}) or {}).get("items", {}).get(body.item_id, {})
+    fixed = {"carried": True, "expected": int(cur.get("expected") or 0) + int(body.qty),
+             "control_number": (body.control_number or "").strip() or safe.get("control_number") or cur.get("control_number"),
+             "asset_number": (body.asset_number or "").strip() or cur.get("asset_number"), "lot": (body.lot_number or "").strip() or safe.get("lot") or cur.get("lot")}
+    await db.narcotic_rig_items.update_one(rq, {"$set": {f"items.{body.item_id}": fixed, "updated_by": who(user), "updated_at": now_iso()}, "$setOnInsert": {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": station_id, "apparatus_name": rig}}, upsert=True)
+    date = await _local_date(tid)
+    slip = {"id": str(uuid.uuid4()), "tenant_id": tid, "kind": "safe_to_rig", "station_id": station_id, "station_number": st.get("station_number"), "apparatus_name": rig, "controlled": True,
+            "lines": [{"item_id": it["id"], "item_name": it["name"], "unit": it.get("unit"), "qty": int(body.qty), "controlled": True, "control_number": fixed["control_number"], "asset_number": fixed["asset_number"], "lot_number": fixed["lot"], "unit_assigned": fixed["expected"]}],
+            "note": (body.note or "").strip() or None, "issued_by": body.issued_by_name.strip(), "signature": body.signature, "witness": body.witness.strip(), "witness_signature": body.witness_signature,
+            "by": who(user), "by_id": user.get("id"), "date": date, "time": await _local_hhmm(tid), "shift": get_shift_for_date(date, tid), "at": now_iso()}
+    await db.ems_issues.insert_one(dict(slip))
+    log = await _log(tid, user, it, "safe_to_rig", 0, f"Moved {body.qty} from Station {st.get('station_number')} safe to {rig}" + (f" — {slip['note']}" if slip["note"] else ""),
+                     body.witness, fixed["lot"], slip["issued_by"], body.signature, body.witness_signature, fixed["control_number"])
+    await db.ems_supply_log.update_one({"id": log["id"]}, {"$set": {"station_id": station_id, "station_number": st.get("station_number"), "issue_id": slip["id"], "apparatus_name": rig}})
+    return slip
+
+
 @router.post("/stations/{station_id}/use")
 async def station_use(station_id: str, body: StationUseIn, user: dict = Depends(get_current_user)):
     """Any member: mark items used from the station's stock (no board change)."""
