@@ -2,7 +2,7 @@
 import csv
 import io
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -66,7 +66,10 @@ async def board_access(user) -> bool:
     if "chief" in rank:
         return True
     from routes.truck_check_routes import config_of
-    on = (await config_of(get_tenant_id(user))).get("ems_board_ranks") or {}
+    cfg = await config_of(get_tenant_id(user))
+    if user.get("id") in (cfg.get("ems_board_users") or []):
+        return True
+    on = cfg.get("ems_board_ranks") or {}
     toks = rank.replace(".", " ").split()
     return any(on.get(k) and any((w in toks) if len(w) <= 4 else (w in rank) for w in words) for k, words in BOARD_RANKS.items())
 
@@ -220,16 +223,96 @@ async def _log(tid, user, item: dict, kind: str, change: int, note: Optional[str
            "issued_by": (issued_by or "").strip() or None, "signature": signature or None, "witness_signature": witness_signature or None,
            "by": who(user), "by_id": user.get("id"), "date": date, "time": await _local_hhmm(tid), "shift": get_shift_for_date(date, tid), "at": now_iso()}
     await db.ems_supply_log.insert_one(dict(doc))
+    await _audit(tid, user, kind, f"{item['name']} {change:+d}" + (f" · {doc['note']}" if doc.get("note") else ""))
     return doc
 
 
+AUDIT_LABEL = {"opened": "Opened board", "restock": "Restocked", "use": "Marked used", "adjust": "Edited count", "signout": "Signed out controlled", "issue": "Issued to station / apparatus", "item_added": "Added item", "item_updated": "Edited item",
+               "item_deleted": "Removed item", "import": "Imported CSV", "export": "Exported CSV", "request_declined": "Declined request", "safe_to_rig": "Safe → apparatus", "receipt": "Recorded receipt", "destruction": "Recorded destruction", "transfer": "Transferred"}
+
+
+async def _audit(tid, user, action: str, detail: Optional[str] = None):
+    """Access audit for the main EMS Supply Board: who opened or changed it, with their rank and shift."""
+    date = await _local_date(tid)
+    await db.ems_board_audit.insert_one({"id": str(uuid.uuid4()), "tenant_id": tid, "action": action, "detail": (detail or "")[:300] or None, "user_id": user.get("id"), "name": who(user), "rank": user.get("rank") or "", "payroll_number": user.get("payroll_number"),
+                                         "shift": user.get("shift") or "", "duty_shift": get_shift_for_date(date, tid), "date": date, "time": await _local_hhmm(tid), "at": now_iso()})
+
+
+async def _audit_open(tid, user):
+    """One 'opened' row per person per 15 minutes — the board refreshes itself after every action."""
+    since = (datetime.now(timezone.utc) - timedelta(minutes=15)).isoformat()
+    if not await db.ems_board_audit.find_one({"tenant_id": tid, "user_id": user.get("id"), "action": "opened", "at": {"$gte": since}}, {"_id": 1}):
+        await _audit(tid, user, "opened")
+
+
 # ---------- board ----------
+
+@router.get("/access-log")
+async def access_log(rank: Optional[str] = None, shift: Optional[str] = None, action: Optional[str] = None, start: Optional[str] = None, end: Optional[str] = None, limit: int = 300, user: dict = Depends(get_current_user)):
+    """Who opened or changed the main board — filter by rank, shift (the person's assigned shift) and action."""
+    await _editor(user)
+    scope = add_tenant_to_query({}, user)
+    q = dict(scope)
+    if rank:
+        q["rank"] = rank
+    if shift:
+        q["shift"] = shift
+    if action:
+        q["action"] = action
+    if start or end:
+        q["date"] = {k: v for k, v in (("$gte", start), ("$lte", end)) if v}
+    rows = await db.ems_board_audit.find(q, {"_id": 0}).sort("at", -1).to_list(max(1, min(limit, 2000)))
+    for r in rows:
+        r["label"] = AUDIT_LABEL.get(r["action"], r["action"].replace("_", " ").title())
+    ranks = sorted(filter(None, await db.ems_board_audit.distinct("rank", scope)), key=str.lower)
+    shifts = sorted(filter(None, await db.ems_board_audit.distinct("shift", scope)))
+    actions = [{"key": k, "label": AUDIT_LABEL.get(k, k)} for k in sorted(await db.ems_board_audit.distinct("action", scope))]
+    return {"entries": rows, "ranks": ranks, "shifts": shifts, "actions": actions}
+
+
+def _rank_key(rank: str) -> Optional[str]:
+    r = (rank or "").strip().lower()
+    toks = r.replace(".", " ").split()
+    return next((k for k, words in BOARD_RANKS.items() if any((w in toks) if len(w) <= 4 else (w in r) for w in words)), None)
+
+
+@router.get("/access")
+async def access_overview(user: dict = Depends(get_current_user)):
+    """Admin: how many people each rank switch would let onto the board, who is allowed individually, and who could be added."""
+    if not is_admin(user):
+        raise HTTPException(status_code=403, detail="Admins only")
+    from routes.truck_check_routes import config_of
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    cfg = await config_of(tid)
+    allowed_ids = cfg.get("ems_board_users") or []
+    users = await db.users.find({**scope, "is_active": {"$ne": False}}, {"_id": 0, "id": 1, "name": 1, "rank": 1, "shift": 1, "role": 1, "station_id": 1}).sort("name", 1).to_list(5000)
+    counts = {"admins": 0, "chiefs": 0, "ems_supervisor": 0, "captain": 0, "lieutenant": 0}
+    allowed, candidates = [], []
+    for u in users:
+        rank = (u.get("rank") or "")
+        row = {"id": u["id"], "name": u.get("name") or "", "rank": rank, "shift": u.get("shift") or ""}
+        if u.get("role") == UserRole.ADMIN:
+            counts["admins"] += 1
+            continue
+        if "chief" in rank.lower():
+            counts["chiefs"] += 1
+            continue
+        k = _rank_key(rank)
+        if k:
+            counts[k] += 1
+        if u["id"] in allowed_ids:
+            allowed.append(row)
+        else:
+            candidates.append(row)
+    return {"counts": counts, "ranks": cfg.get("ems_board_ranks") or {}, "allowed": allowed, "candidates": candidates}
+
 
 @router.get("/board")
 async def board(user: dict = Depends(get_current_user)):
     from routes.truck_check_routes import config_of
     await _editor(user)
     tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    await _audit_open(tid, user)
     today = await _local_date(tid)
     items = [decorate(i, today) for i in await db.ems_supply_items.find(scope, {"_id": 0}).to_list(5000)]
     order = {"expired": 0, "30": 1, "60": 2, "90": 3, "ok": 4, "none": 5}
@@ -246,6 +329,7 @@ async def add_item(body: ItemIn, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=400, detail=f"'{body.name.strip()}' is already on the board — adjust its count instead")
     doc = _clean_item(body, tid, user)
     await db.ems_supply_items.insert_one(dict(doc))
+    await _audit(tid, user, "item_added", doc["name"])
     if doc["on_hand"]:
         await _log(tid, user, doc, "restock", doc["on_hand"], "Added to board")
     return decorate(doc, await _local_date(tid))
@@ -283,6 +367,8 @@ async def update_item(item_id: str, body: ItemPatch, user: dict = Depends(get_cu
     new = {**it, **upd}
     if "on_hand" in upd:
         await _log(tid, user, new, "adjust", new["on_hand"] - it["on_hand"], "Count edited")
+    else:
+        await _audit(tid, user, "item_updated", f"{new['name']} · {', '.join(k for k in upd if k not in ('updated_at', 'updated_by'))}")
     return decorate(new, await _local_date(tid))
 
 
@@ -295,6 +381,7 @@ async def delete_item(item_id: str, user: dict = Depends(get_current_user)):
     if not r.deleted_count:
         raise HTTPException(status_code=404, detail="Item not found")
     await db.ems_station_stock.delete_many({**scope, "item_id": item_id})
+    await _audit(get_tenant_id(user), user, "item_deleted", item_id)
     return {"deleted": item_id}
 
 
@@ -421,6 +508,7 @@ async def import_csv(body: ImportIn, user: dict = Depends(get_current_user)):
             errors.append(f"Row {n} ({name}): {e.detail}")
         except Exception as e:  # bad number etc.
             errors.append(f"Row {n} ({name}): {e}")
+    await _audit(tid, user, "import", f"{added} added, {updated} updated")
     return {"added": added, "updated": updated, "errors": errors[:50]}
 
 
@@ -703,6 +791,7 @@ async def issue_to_station(body: IssueIn, user: dict = Depends(get_current_user)
             await db.narcotic_rig_items.update_one(rq, {"$set": {f"items.{item_id}": fixed, "updated_by": who(user), "updated_at": now_iso()}, "$setOnInsert": {"id": str(uuid.uuid4()), "tenant_id": tid, "station_id": st["id"], "apparatus_name": rig}}, upsert=True)
             slip["lines"][-1]["unit_assigned"] = fixed["expected"]
     await db.ems_issues.insert_one(dict(slip))
+    await _audit(tid, user, "issue", f"{sum(ln['qty'] for ln in slip['lines'])} × to Station {st.get('station_number')}" + (f" — {rig}" if rig else ""))
     if body.request_id:
         await db.ems_requests.update_one({**scope, "id": body.request_id}, {"$set": {"status": "filled", "filled_by": who(user), "filled_at": now_iso(), "issue_id": slip["id"]}})
     return slip

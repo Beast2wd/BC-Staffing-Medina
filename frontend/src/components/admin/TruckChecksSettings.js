@@ -7,6 +7,7 @@ import { Label } from '../ui/label';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { ClipboardCheck, Loader2, FileText } from 'lucide-react';
+import { BoardAccessBlock } from './BoardAccessBlock';
 import { Switch } from '../ui/switch';
 import { ScbaBottle } from '../icons/ScbaBottle';
 import { InspectionTemplatesEditor } from './InspectionTemplatesEditor';
@@ -104,18 +105,7 @@ export const TruckChecksSettings = () => {
           </div>
           <p className="mt-2 text-[11px] text-muted-foreground">{(cfg.cylinder_durations || []).length ? `Turned on: ${[...cfg.cylinder_durations].sort((a, b) => a - b).join(' / ')} min. Admins pick the size when adding a cylinder to the inventory; it shows on the rig checklist and the air fill log.` : 'Turn on the sizes your department carries to tag each cylinder as 30, 45 or 60 minute when adding it to the inventory.'}</p>
         </div>
-        <div className="rounded-lg border border-red-500/40 p-3" data-testid="tc-ems-board-access">
-          <Label className="text-xs">Who can open the main EMS Supply Board</Label>
-          <p className="mt-1 text-[11px] text-muted-foreground">Department stock, issue slips and DEA compliance are limited to admins and Battalion Chief &amp; above. Switch on any rank below to let them in too. Every station's own EMS Station Supply stays open to its crews.</p>
-          <div className="mt-2 grid gap-1.5 sm:grid-cols-3">
-            {[['ems_supervisor', 'EMS / Medical Supervisor'], ['captain', 'Captains'], ['lieutenant', 'Lieutenants']].map(([k, l]) => { const on = !!(cfg.ems_board_ranks || {})[k]; return (
-              <label key={k} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${on ? 'border-red-500/60 bg-red-500/10' : 'hover:bg-muted'}`} data-testid={`tc-ems-board-${k}`}>
-                <Switch checked={on} onCheckedChange={(v) => save({ ems_board_ranks: { [k]: v } })} className="h-4 w-7 data-[state=checked]:bg-red-600 [&>span]:h-3 [&>span]:w-3 [&>span]:data-[state=checked]:translate-x-3" aria-label={l} data-testid={`tc-ems-board-${k}-switch`} />
-                <span className={on ? 'font-medium text-red-700 dark:text-red-300' : 'text-muted-foreground'}>{l}</span>
-                <span className={`ml-auto text-[10px] font-bold uppercase ${on ? 'text-red-600 dark:text-red-300' : 'text-muted-foreground'}`}>{on ? 'On' : 'Off'}</span>
-              </label>); })}
-          </div>
-        </div>
+        <BoardAccessBlock api={api} cfg={cfg} save={save} />
         <div className="rounded-lg border border-purple-500/40 p-3">
           <Label className="text-xs">Controlled substance (narcotic) custody check-off</Label>
           <p className="mt-1 text-[11px] text-muted-foreground">Adds a count-and-sign section to every apparatus check: personnel count each controlled item, print their name and e-sign. A change of custody needs both signatures. Items come from the EMS Supply Board (marked Controlled); admins set what each rig carries.</p>

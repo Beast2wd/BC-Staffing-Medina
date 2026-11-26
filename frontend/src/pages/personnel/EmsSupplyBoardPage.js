@@ -6,10 +6,11 @@ import { Input } from '../../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
-import { Pill, Plus, Upload, Download, Loader2, Search, Pencil, Trash2, History, ShieldCheck, Sparkles, ClipboardCheck, ArrowUpDown, Truck, Inbox, Warehouse, SlidersHorizontal } from 'lucide-react';
+import { Pill, Plus, Upload, Download, Loader2, Search, Pencil, Trash2, History, ShieldCheck, Sparkles, ClipboardCheck, ArrowUpDown, Truck, Inbox, Warehouse, SlidersHorizontal, Eye } from 'lucide-react';
 import { ItemDialog, AdjustDialog, ImportDialog, LogDialog, levelClass, expiryText } from './emsSupplyParts';
 import { IssueDialog, RequestDialog, RequestsPanel, StationsPanel } from './emsSupplyStations';
 import { ParTemplateDialog } from './emsParTemplate';
+import { AccessLogPanel } from './emsAccessLog';
 
 const ALL = '__all__';
 const FILTERS = [['all', 'All'], ['attention', 'Needs attention'], ['expired', 'Expired'], ['30', '≤ 30 days'], ['60', '≤ 60 days'], ['90', '≤ 90 days'], ['low', 'Below par'], ['controlled', 'Controlled']];
@@ -71,12 +72,13 @@ export default function EmsSupplyBoardPage() {
         </div>
 
         <div className="flex gap-1 rounded-lg border bg-muted/30 p-1 w-fit" data-testid="ems-views">
-          {[['board', 'Supply board', Pill], ['stations', 'Station stock', Warehouse], ['requests', `Requests${data?.open_requests ? ` (${data.open_requests})` : ''}`, Inbox]].filter(([k]) => !locked || k === 'stations').map(([k, l, I]) => (
+          {[['board', 'Supply board', Pill], ['stations', 'Station stock', Warehouse], ['requests', `Requests${data?.open_requests ? ` (${data.open_requests})` : ''}`, Inbox], ['access', 'Access log', Eye]].filter(([k]) => !locked || k === 'stations').map(([k, l, I]) => (
             <button key={k} type="button" onClick={() => setView(k)} className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${view === k ? 'bg-background shadow' : 'text-muted-foreground hover:text-foreground'}`} data-testid={`ems-view-${k}`}><I className="h-4 w-4" /> {l}</button>
           ))}
         </div>
 
         {view === 'stations' && <StationsPanel api={api} canEdit={edit} refreshKey={tick} initialStation={initialStation} onIssue={(sid) => setDlg({ type: 'issue', prefill: { station_id: sid } })} onRequest={(sid) => setDlg({ type: 'request', station: sid })} />}
+        {view === 'access' && !locked && <AccessLogPanel api={api} refreshKey={tick} />}
         {view === 'requests' && <RequestsPanel api={api} refreshKey={tick} onChanged={load} onFill={(r) => setDlg({ type: 'issue', prefill: { station_id: r.station_id, lines: r.lines, note: r.note || `Request from Station ${r.station_number}`, request_id: r.id } })} />}
 
         {view === 'board' && data && (
