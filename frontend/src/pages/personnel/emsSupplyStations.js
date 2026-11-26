@@ -46,7 +46,7 @@ const LinesEditor = ({ items, lines, setLines, showAvail, testId }) => {
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-[14rem] flex-1"><Label className="text-xs">Item</Label>
           <Select value={pick ?? ''} onValueChange={setPick}><SelectTrigger className="mt-1 h-9" data-testid={`${testId}-item`}><SelectValue placeholder="Pick an item" /></SelectTrigger>
-            <SelectContent className="max-h-72">{items.map(i => <SelectItem key={i.id} value={i.id}>{i.name}{i.controlled ? ' · CONTROLLED' : ''}{showAvail ? ` — ${i.on_hand} on board` : ''}</SelectItem>)}</SelectContent></Select></div>
+            <SelectContent className="max-h-72">{items.map(i => <SelectItem key={i.id} value={i.id}>{i.name}{i.controlled ? ' · CONTROLLED' : ''}{i.controlled && i.expiration && i.expiration < new Date().toISOString().slice(0, 10) ? ' · EXPIRED' : ''}{showAvail ? ` — ${i.on_hand} on board` : ''}</SelectItem>)}</SelectContent></Select></div>
         <div><Label className="text-xs">Qty</Label><Input type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} className="mt-1 h-9 w-20 font-mono" data-testid={`${testId}-qty`} /></div>
         <Button type="button" variant="outline" className="h-9" onClick={add} disabled={!pick} data-testid={`${testId}-add`}><Plus className="mr-1 h-4 w-4" /> Add</Button>
       </div>

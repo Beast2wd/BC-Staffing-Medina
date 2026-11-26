@@ -3,7 +3,7 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { toast } from 'sonner';
-import { Loader2, Pencil, Plus, Trash2, Check, X, ListChecks, Wind, Save, ChevronDown, ChevronUp, CheckCheck, CheckCircle2, RotateCcw } from 'lucide-react';
+import { Loader2, Pencil, Plus, Trash2, Check, X, ListChecks, Save, ChevronDown, ChevronUp, CheckCheck, CheckCircle2, RotateCcw } from 'lucide-react';
 import { ScbaBottle } from '../../components/icons/ScbaBottle';
 import { ItemRow, stepsFor } from './truckCheckParts';
 import { TestedDialog } from '../../components/admin/TestedDialog';
@@ -165,7 +165,7 @@ export const RigScbaPanel = ({ api, rig, onChanged, check }) => {
           )}
           {check && check.canCheck && cylIds.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 bg-muted/20 px-3 py-2.5">
-              <button type="button" onClick={() => check.openFill(cylIds)} className="inline-flex items-center gap-2 text-sm font-semibold text-sky-700 hover:underline dark:text-sky-300" data-testid="scba-fill-all"><Wind className="h-4 w-4" /> Log air fill — {cylIds.length} cylinder{cylIds.length === 1 ? '' : 's'} (seats + spares)</button>
+              <button type="button" onClick={() => check.openFill(cylIds)} className="inline-flex items-center gap-2 text-sm font-semibold text-sky-700 hover:underline dark:text-sky-300" data-testid="scba-fill-all"><ScbaBottle className="h-4 w-4" /> Log air fill — {cylIds.length} cylinder{cylIds.length === 1 ? '' : 's'} (seats + spares)</button>
             </div>
           )}
         </div>

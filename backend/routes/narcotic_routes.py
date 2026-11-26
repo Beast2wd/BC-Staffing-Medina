@@ -97,7 +97,7 @@ async def narcotic_rig(station_id: str, apparatus_name: str, date: Optional[str]
     out = []
     for it in items:
         c = rc["items"].get(it["id"], {})
-        out.append({**it, "carried": c.get("carried", rc.get("default_carried", True)), "expected": c.get("expected"), "unit_control_number": c.get("control_number"), "unit_asset_number": c.get("asset_number"), "unit_lot": c.get("lot"), "on_rigs": c.get("on_rigs"),
+        out.append({**it, "expired": bool(it.get("expiration") and it["expiration"] < date), "carried": c.get("carried", rc.get("default_carried", True)), "expected": c.get("expected"), "unit_control_number": c.get("control_number"), "unit_asset_number": c.get("asset_number"), "unit_lot": c.get("lot"), "on_rigs": c.get("on_rigs"),
                     "last_count": last_counts.get(it["id"], {}).get("count"), "last_lot": last_counts.get(it["id"], {}).get("lot"), "last_control": last_counts.get(it["id"], {}).get("control_number")})
     recent = await db.narcotic_checks.find(rig_q(scope, station_id, apparatus_name), {"_id": 0, "signatures": 0}).sort("completed_at", -1).to_list(10)
     return {**(await rig_summary(scope, tid, cfg, station_id, apparatus_name, date)), "date": date, "items": out, "recent": recent, "is_admin": is_admin(user), "type": "station" if rc.get("station") else rig_type(apparatus_name), "station": bool(rc.get("station")),
@@ -260,6 +260,8 @@ async def use_controlled(body: UseIn, user: dict = Depends(get_current_user)):
     items = {i["id"]: i for i in await _controlled_items(scope)}
     if body.item_id not in items:
         raise HTTPException(status_code=404, detail="Controlled substance not found")
+    from routes.ems_supply_routes import _not_expired
+    _not_expired(items[body.item_id], date, "administer")
     rc = await _rig_cfg(scope, body.station_id, body.apparatus_name)
     cur = rc["items"].get(body.item_id, {})
     have = int(cur.get("expected") or 0)

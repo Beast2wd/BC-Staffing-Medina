@@ -146,6 +146,13 @@ class AdjustIn(BaseModel):
     note: Optional[str] = None
 
 
+def _not_expired(item: dict, today: str, verb: str = "issue") -> None:
+    """DEA lockout: an expired controlled substance cannot be issued, moved or administered — only destroyed (DEA 41)."""
+    exp = item.get("expiration")
+    if item.get("controlled", True) and exp and exp < today:
+        raise HTTPException(status_code=400, detail=f"{item['name']} (lot {item.get('lot_number') or '—'}) expired {exp} — you cannot {verb} it. Record its destruction under DEA Compliance → Destruction (DEA 41).")
+
+
 def _custody_ok(name: Optional[str], sig: Optional[str]) -> None:
     if not (name or "").strip():
         raise HTTPException(status_code=400, detail="Enter the name of the person issuing the controlled substance")
@@ -610,6 +617,9 @@ async def issue_to_station(body: IssueIn, user: dict = Depends(get_current_user)
     if short:
         raise HTTPException(status_code=400, detail="Not enough on the board: " + "; ".join(short))
     has_controlled = any(items[k].get("controlled") for k in merged)
+    _today = await _local_date(tid)
+    for k in merged:
+        _not_expired(items[k], _today)
     if has_controlled and not rig:
         from routes.truck_check_routes import config_of, narcotic_mode
         if narcotic_mode(await config_of(tid), st["id"]) != "station":
@@ -712,6 +722,7 @@ async def safe_to_apparatus(station_id: str, body: SafeMoveIn, user: dict = Depe
     it = await db.ems_supply_items.find_one({**scope, "id": body.item_id}, {"_id": 0})
     if not it or not it.get("controlled"):
         raise HTTPException(status_code=404, detail="Controlled substance not found")
+    _not_expired(it, await _local_date(tid), "move")
     safe = (await _rig_cfg(scope, station_id, STATION_UNIT))["items"].get(body.item_id, {})
     if int(safe.get("expected") or 0) < int(body.qty):
         raise HTTPException(status_code=400, detail=f"Only {int(safe.get('expected') or 0)} {it['name']} in the Station {st.get('station_number')} safe")

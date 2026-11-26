@@ -46,7 +46,7 @@ const UseForm = ({ api, rig, d, carried, onDone, onCancel }) => {
   const item = carried.find(i => i.id === f.item);
   const holder = d.custody_holder;
   const mine = holder && user?.name && holder.trim().toLowerCase() === user.name.trim().toLowerCase();
-  const blocker = !holder ? 'No one has taken custody yet — count & sign first' : !mine ? `Only ${holder} (holds custody) can log use` : !item ? 'Pick the drug' : !(Number(f.qty) >= 1) ? 'Quantity must be at least 1' : item.expected != null && Number(f.qty) > item.expected ? `Only ${item.expected} on this unit` : !f.incident.trim() ? 'EMS incident number required'
+  const blocker = !holder ? 'No one has taken custody yet — count & sign first' : !mine ? `Only ${holder} (holds custody) can log use` : !item ? 'Pick the drug' : item.expired ? `${item.name} expired ${item.expiration} — cannot be administered; record its destruction (DEA 41) under DEA Compliance` : !(Number(f.qty) >= 1) ? 'Quantity must be at least 1' : item.expected != null && Number(f.qty) > item.expected ? `Only ${item.expected} on this unit` : !f.incident.trim() ? 'EMS incident number required'
     : f.waste && !f.amount.trim() ? 'Enter the amount wasted' : f.waste && !f.witness.trim() ? 'Name the waste witness' : f.waste && !f.wsig ? 'Waste witness must sign' : null;
   const submit = async () => {
     setBusy(true);
@@ -57,7 +57,7 @@ const UseForm = ({ api, rig, d, carried, onDone, onCancel }) => {
     <div className="space-y-3 p-3" data-testid="narc-use-form">
       <div className="flex flex-wrap items-center gap-2 text-xs"><Syringe className="h-4 w-4 text-purple-500" /><span className="font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">Used on a call</span><span className="text-muted-foreground">Custody holder: <b className="text-foreground">{holder || 'nobody yet'}</b></span></div>
       <div className="grid gap-2 sm:grid-cols-[1fr_5rem_10rem]">
-        <div><Label className="text-xs">Controlled substance</Label><Select value={f.item} onValueChange={(v) => setF({ ...f, item: v })}><SelectTrigger className="mt-1 h-9" data-testid="narc-use-item"><SelectValue placeholder="Pick the drug" /></SelectTrigger><SelectContent>{carried.map(i => <SelectItem key={i.id} value={i.id}>{i.name} — {i.expected ?? '?'} on unit</SelectItem>)}</SelectContent></Select></div>
+        <div><Label className="text-xs">Controlled substance</Label><Select value={f.item} onValueChange={(v) => setF({ ...f, item: v })}><SelectTrigger className="mt-1 h-9" data-testid="narc-use-item"><SelectValue placeholder="Pick the drug" /></SelectTrigger><SelectContent>{carried.map(i => <SelectItem key={i.id} value={i.id}>{i.name} — {i.expected ?? '?'} on unit{i.expired ? ' · EXPIRED' : ''}</SelectItem>)}</SelectContent></Select></div>
         <div><Label className="text-xs">Qty</Label><Input type="number" min={1} value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value })} className="mt-1 h-9 font-mono" data-testid="narc-use-qty" /></div>
         <div><Label className="text-xs">EMS incident #</Label><Input value={f.incident} onChange={(e) => setF({ ...f, incident: e.target.value })} placeholder="Required" className={`mt-1 h-9 font-mono ${!f.incident.trim() ? 'border-red-500' : ''}`} data-testid="narc-use-incident" /></div>
       </div>

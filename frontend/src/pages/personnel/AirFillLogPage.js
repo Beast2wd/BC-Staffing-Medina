@@ -7,7 +7,7 @@ import { Label } from '../../components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
-import { ArrowLeft, Printer, Loader2, ChevronLeft, ChevronRight, ShieldAlert, X, Trash2 } from 'lucide-react';
+import { ArrowLeft, Printer, Loader2, ChevronLeft, ChevronRight, ShieldAlert, X, Trash2, FileText } from 'lucide-react';
 import { ScbaBottle } from '../../components/icons/ScbaBottle';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../../components/ui/alert-dialog';
 import { shiftBadgeClass } from '../../utils/shiftSchedule';
@@ -54,7 +54,7 @@ export default function AirFillLogPage() {
         ) : (<>
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h1 className="flex items-center gap-2 font-heading text-3xl font-bold uppercase tracking-wider"><ScbaBottle className="h-7 w-7 text-sky-500" /> Air Fill Log</h1>
+              <h1 className="flex items-center gap-2 font-heading text-3xl font-bold uppercase tracking-wider"><ScbaBottle className="h-7 w-7 text-sky-500" /><FileText className="h-6 w-6 text-sky-500" /> Air Fill Log</h1>
               <p className="mt-1 text-sm text-muted-foreground" data-testid="air-fill-log-summary">{data ? `${data.total} fill${data.total === 1 ? '' : 's'} · ${data.by_cylinder.length} cylinder${data.by_cylinder.length === 1 ? '' : 's'} in range · log kept ${data.fill_retention_years} years` : 'Loading…'}</p>
             </div>
             <Button onClick={() => openPdf(api, pdfParams, `air-fill-log-${f.start}_${f.end}.pdf`, setBusy, '/truck-checks/air-fills/pdf')} disabled={busy || !data} data-testid="air-fill-log-pdf">{busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />} Log PDF</Button>

@@ -6,7 +6,9 @@ import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
-import { ClipboardCheck, Loader2 } from 'lucide-react';
+import { ClipboardCheck, Loader2, FileText } from 'lucide-react';
+import { Switch } from '../ui/switch';
+import { ScbaBottle } from '../icons/ScbaBottle';
 import { InspectionTemplatesEditor } from './InspectionTemplatesEditor';
 import { EquipmentAlertRoster } from './EquipmentAlertRoster';
 import { CylinderInventory } from './CylinderInventory';
@@ -129,6 +131,11 @@ export const TruckChecksSettings = () => {
                 <Choice value="oncoming" current={cfg.narcotic_handoff || 'both'} onPick={() => save({ narcotic_handoff: 'oncoming' })} title="On-coming only" desc="Only the person taking custody signs a routine shift count." testId="tc-narcotic-handoff-oncoming" />
               </div>
             </div>
+            <div className="mt-3 border-t pt-3" data-testid="tc-biennial">
+              <label className="flex items-center justify-between gap-3 text-xs"><span><span className="font-medium">Biennial inventory form (DEA-style)</span><span className="block text-muted-foreground">Adds a printable "Controlled Substance Inventory Record" signed by both people to every saved reconciliation. Off by default.</span></span>
+                <Switch checked={!!cfg.cs_biennial_form} onCheckedChange={(v) => save({ cs_biennial_form: v })} data-testid="tc-biennial-toggle" /></label>
+              {cfg.cs_biennial_form && <div className="mt-2 flex items-center gap-2 text-xs"><span className="shrink-0 font-medium">DEA registration #</span><Input defaultValue={cfg.dea_registration_number || ''} onBlur={(e) => e.target.value !== (cfg.dea_registration_number || '') && save({ dea_registration_number: e.target.value })} placeholder="e.g. MF1234567" className="h-8 max-w-xs font-mono" data-testid="tc-dea-number" /></div>}
+            </div>
             <div className="mt-3 border-t pt-3" data-testid="tc-recon-cadence">
               <div className="text-xs font-medium">Full controlled-substance reconciliation due</div>
               <div className="mt-2 flex flex-wrap gap-2">
@@ -175,7 +182,7 @@ export const TruckChecksSettings = () => {
             {[[5, '5 years'], [7, '7 years'], [10, '10 years']].map(([y, l]) => (
               <button key={y} type="button" onClick={() => save({ fill_retention_years: y })} className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${(cfg.fill_retention_years || 5) === y ? 'border-sky-500 bg-sky-500/10 text-sky-700 dark:text-sky-300' : 'hover:bg-muted'}`} data-testid={`tc-fill-retention-${y}`}>{l}</button>
             ))}
-            <Button asChild variant="outline" size="sm" className="ml-auto h-7"><Link to="/personnel/truck-checks/air-fills" data-testid="tc-open-air-fill-log">Open Air Fill Log</Link></Button>
+            <Button asChild variant="outline" size="sm" className="ml-auto h-7"><Link to="/personnel/truck-checks/air-fills" data-testid="tc-open-air-fill-log"><ScbaBottle className="mr-1 h-4 w-4" /><FileText className="mr-1 h-3.5 w-3.5" /> Open Air Fill Log</Link></Button>
           </div>
           <p className="mt-2 text-[11px] text-muted-foreground">Every fill is recorded under the member logged in at the time, with the cylinder serial, PSI, rig and shift. Fills older than {cfg.fill_retention_years || 5} years are removed automatically each night; the log and its PDF are visible to admins only.</p>
         </div>

@@ -16,7 +16,7 @@ from reportlab.platypus import SimpleDocTemplate, Spacer, Table, TableStyle
 
 from auth import get_current_user, get_shift_for_date
 from database import db
-from routes.ems_supply_routes import _editor, _log, _station
+from routes.ems_supply_routes import _editor, _log, _not_expired, _station
 from routes.narcotic_routes import STATION_UNIT, _controlled_items, _rig_cfg, _sig_img, _sig_ok
 from routes.station_log_routes import _local_hhmm, _p, now_iso, who
 from routes.truck_check_routes import GREEN, GREY, GRID, RED, _local_date, config_of, is_command, narcotic_mode, rig_q
@@ -304,6 +304,7 @@ async def transfer(body: TransferIn, user: dict = Depends(get_current_user)):
     if int(body.qty) <= 0:
         raise HTTPException(status_code=400, detail="Quantity must be at least 1")
     it = await _item(scope, body.item_id)
+    _not_expired(it, await _local_date(tid), "transfer")
     _two_sigs(body.issued_by_name, body.signature, body.witness, body.witness_signature, "handing over")
     fq = rig_q(scope, st["id"], body.from_apparatus)
     src = (await db.narcotic_rig_items.find_one(fq, {"_id": 0, "items": 1}) or {}).get("items", {}).get(it["id"], {})
@@ -405,6 +406,49 @@ async def get_reconciliation(rid: str, user: dict = Depends(get_current_user)):
     return r
 
 
+@router.get("/reconciliations/{rid}/biennial.pdf")
+async def biennial_pdf(rid: str, user: dict = Depends(get_current_user)):
+    """DEA-style biennial inventory form built from a signed reconciliation (admin setting must be on)."""
+    await _editor(user)
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    cfg = await config_of(tid)
+    if not cfg.get("cs_biennial_form"):
+        raise HTTPException(status_code=403, detail="The biennial inventory form is turned off in Apparatus Checks settings")
+    r = await db.cs_reconciliations.find_one({**scope, "id": rid}, {"_id": 0})
+    if not r:
+        raise HTTPException(status_code=404, detail="Reconciliation not found")
+    t = await db.tenants.find_one({"id": tid}, {"_id": 0, "name": 1}) if tid else None
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.5 * inch, rightMargin=0.5 * inch, topMargin=0.5 * inch, bottomMargin=0.5 * inch)
+    story = [_p("CONTROLLED SUBSTANCE INVENTORY RECORD", 14, True, RED), _p("Biennial / periodic inventory under 21 CFR 1304.11 — EMS agency (DEA PPAEMA)", 8, color=GREY), Spacer(1, 6)]
+    head = [[_p("Registrant", 8, True), _p((t or {}).get("name") or "", 9), _p("DEA registration #", 8, True), _p(cfg.get("dea_registration_number") or "____________________", 9)],
+            [_p("Inventory date", 8, True), _p(f"{r['date']} {r.get('time') or ''}", 9), _p("Taken at", 8, True), _p("☐ opening of business   ☐ close of business", 9)],
+            [_p("Type", 8, True), _p("☐ Biennial   ☐ Initial   ☐ Periodic / internal", 9), _p("Reconciliation ID", 8, True), _p(r["id"][:8].upper(), 8)]]
+    ht = Table(head, colWidths=[1.2 * inch, 2.5 * inch, 1.4 * inch, 2.4 * inch])
+    ht.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#cbd5e1")), ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
+    story += [ht, Spacer(1, 10)]
+    for loc in r.get("locations") or []:
+        if not loc.get("items"):
+            continue
+        story.append(_p(loc["label"].upper(), 10, True, GREEN))
+        rows = [[_p(h, 7.5, True) for h in ("Controlled substance", "Control #", "Lot #", "Finished form / unit", "Record", "Actual count", "Variance")]]
+        for i in loc["items"]:
+            var = (i.get("counted") if i.get("counted") is not None else 0) - int(i.get("expected") or 0)
+            rows.append([_p(i["name"], 8, True), _p(i.get("control_number") or "", 7.5), _p(i.get("lot") or "", 7.5), _p(i.get("unit") or "", 7.5), _p(str(i.get("expected", "")), 8), _p(str(i.get("counted", "")), 8, True), _p(("+" if var > 0 else "") + str(var) if var else "0", 8, True, RED if var else colors.black)])
+        tb = Table(rows, colWidths=[2.1 * inch, 1.0 * inch, 0.9 * inch, 1.1 * inch, 0.7 * inch, 0.9 * inch, 0.8 * inch], repeatRows=1)
+        tb.setStyle(TableStyle(GRID))
+        story += [tb, Spacer(1, 8)]
+    story += [Spacer(1, 6), _p(f"Lines counted: {r.get('lines')} · Discrepancies: {r.get('discrepancies')}" + (f" · Note: {r['note']}" if r.get("note") else ""), 8)]
+    sig = [[_p(f"Inventory taken by: {r.get('counted_by')}", 8, True), _sig_img(r.get("signature")), _p(f"Witness: {r.get('witness')}", 8, True), _sig_img(r.get("witness_signature"))],
+           [_p("Signature / date", 7, color=GREY), _p(r["date"], 7, color=GREY), _p("Signature / date", 7, color=GREY), _p(r["date"], 7, color=GREY)]]
+    stt = Table(sig, colWidths=[1.9 * inch, 1.9 * inch, 1.8 * inch, 1.9 * inch])
+    stt.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LINEABOVE", (0, 0), (-1, 0), 0.5, colors.black)]))
+    story += [Spacer(1, 14), stt, Spacer(1, 6), _p("Retain this record at the registered location for at least two years and make it readily retrievable for DEA inspection.", 7, color=GREY)]
+    doc.build(story)
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f"inline; filename=biennial-inventory-{r['date']}.pdf"})
+
+
 @router.post("/reconciliations")
 async def add_reconciliation(body: ReconciliationIn, user: dict = Depends(get_current_user)):
     await _editor(user)
@@ -456,7 +500,7 @@ async def dashboard(user: dict = Depends(get_current_user)):
     recent = await db.ems_supply_log.find({**scope, "controlled": True}, {"_id": 0, "signature": 0, "witness_signature": 0}).sort("at", -1).to_list(15)
     return {"locations": locs, "total_on_hand": sum(r["expected"] for l in locs for r in l["items"]), "open_cases": open_cases, "reconciliation": await _recon_status(tid, scope, cfg),
             "expiring": [{"item_id": i["id"], "name": i["name"], "expiration": i.get("expiration"), "lot": i.get("lot_number")} for i in items if i.get("expiration") and i["expiration"] <= soon],
-            "recent": recent, "is_command": is_command(user), "handoff": cfg.get("narcotic_handoff", "both")}
+            "recent": recent, "is_command": is_command(user), "handoff": cfg.get("narcotic_handoff", "both"), "biennial_form": bool(cfg.get("cs_biennial_form"))}
 
 
 def _reg_rows(scope, start, end):

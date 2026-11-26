@@ -10,7 +10,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../componen
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
-import { Pill, ArrowLeft, Check, AlertTriangle, Loader2, Plus, Trash2, Pencil, Settings2, ClipboardCheck, History, Wrench, CalendarClock, Save, Wind, GripVertical, ChevronUp, ChevronDown } from 'lucide-react';
+import { Pill, ArrowLeft, Check, AlertTriangle, Loader2, Plus, Trash2, Pencil, Settings2, ClipboardCheck, History, Wrench, CalendarClock, Save, GripVertical, ChevronUp, ChevronDown } from 'lucide-react';
+import { ScbaBottle } from '../../components/icons/ScbaBottle';
 import { formatDisplayDateWithDay } from '../../utils/dateUtils';
 import { CADENCES, KINDS, ItemRow, missingStepNotes } from './truckCheckParts';
 import { AuthImage } from '../../components/AuthImage';
@@ -228,7 +229,7 @@ export default function TruckCheckRigPage() {
             <p className="mt-1 text-sm text-muted-foreground">{formatDisplayDateWithDay(selectedDate)}{rig?.history?.[0] && ` · last check ${rig.history[0].date} by ${rig.history[0].by}`}</p>
           </div>
           <div className="flex items-center gap-2">
-            {rig && <Button variant="outline" size="sm" className="border-sky-500/50 text-sky-700 dark:text-sky-300" onClick={() => setShowFill(true)} data-testid="rig-air-fill-btn"><Wind className="mr-2 h-4 w-4" /> Air fill</Button>}
+            {rig && <Button variant="outline" size="sm" className="border-sky-500/50 text-sky-700 dark:text-sky-300" onClick={() => setShowFill(true)} data-testid="rig-air-fill-btn"><ScbaBottle className="mr-2 h-4 w-4" /> Air fill</Button>}
             {rig && <Button variant="outline" size="sm" className={rig.expiring.length ? 'border-red-500/60 text-red-600 dark:text-red-400' : ''} onClick={() => setShowExpiring(true)} data-testid="rig-expiring-btn"><CalendarClock className="mr-2 h-4 w-4" /> Expiring {rig.expiring.length ? `(${rig.expiring.length})` : ''}</Button>}
             {rig?.is_admin && <Button variant={editing ? 'default' : 'outline'} size="sm" onClick={() => setEditing(!editing)} data-testid="rig-edit-toggle"><Settings2 className="mr-2 h-4 w-4" /> {editing ? 'Done editing' : 'Edit setup'}</Button>}
           </div>
@@ -271,7 +272,7 @@ export default function TruckCheckRigPage() {
               ) : <ItemRow key={i.id} item={i} res={results[i.id]} onChange={(r) => setResults(prev => ({ ...prev, [i.id]: r }))} psiBands={rig.psi_bands} rig={rig} api={api} onFill={openFill} />)}
               {!editing && rig?.can_check && c.items.some(i => i.cylinder_id || i.kind === 'scba') && (
                 <button type="button" onClick={() => openFill(c.items.filter(i => i.cylinder_id).map(i => i.cylinder_id))} className="flex w-full items-center justify-center gap-2 border-t px-3 py-2.5 text-sm font-semibold text-sky-700 transition-colors hover:bg-sky-500/10 dark:text-sky-300" data-testid={`fill-section-${c.id}`}>
-                  <Wind className="h-4 w-4" /> Log air fill — {c.items.filter(i => i.cylinder_id).length > 0 ? `${c.items.filter(i => i.cylinder_id).length} inventory cylinder${c.items.filter(i => i.cylinder_id).length === 1 ? '' : 's'} in ${c.name}` : `cylinders in ${c.name}`}
+                  <ScbaBottle className="h-4 w-4" /> Log air fill — {c.items.filter(i => i.cylinder_id).length > 0 ? `${c.items.filter(i => i.cylinder_id).length} inventory cylinder${c.items.filter(i => i.cylinder_id).length === 1 ? '' : 's'} in ${c.name}` : `cylinders in ${c.name}`}
                 </button>
               )}
               {editing && (itemEditor?.cid === c.id && !itemEditor.item ? <div className="p-3"><ItemEditor cid={c.id} {...editorProps} /></div>
@@ -291,7 +292,7 @@ export default function TruckCheckRigPage() {
         {(rig?.history?.length > 0 || rig?.air_fills?.length > 0) && !editing && (
           <details className="rounded-lg border p-3 text-sm" data-testid="rig-history">
             <summary className="flex cursor-pointer items-center gap-2 font-medium"><History className="h-4 w-4" /> Recent checks &amp; air fills ({(rig.history?.length || 0) + (rig.air_fills?.length || 0)})</summary>
-            {rig.air_fills?.length > 0 && <ul className="mt-2 space-y-1 text-xs" data-testid="rig-air-fills">{rig.air_fills.map(f => <li key={f.id} className="flex items-center gap-1.5 text-sky-700 dark:text-sky-300" data-testid={`rig-air-fill-${f.id}`}><Wind className="h-3 w-3" /> {f.date} {f.time} · Air fill · cyl <span className="font-mono font-semibold">{f.serial}</span> → {fillLabel(f)} · {f.by}{f.note ? ` · ${f.note}` : ''}</li>)}</ul>}
+            {rig.air_fills?.length > 0 && <ul className="mt-2 space-y-1 text-xs" data-testid="rig-air-fills">{rig.air_fills.map(f => <li key={f.id} className="flex items-center gap-1.5 text-sky-700 dark:text-sky-300" data-testid={`rig-air-fill-${f.id}`}><ScbaBottle className="h-3 w-3" /> {f.date} {f.time} · Air fill · cyl <span className="font-mono font-semibold">{f.serial}</span> → {fillLabel(f)} · {f.by}{f.note ? ` · ${f.note}` : ''}</li>)}</ul>}
             <ul className="mt-2 space-y-1 text-xs text-muted-foreground">{rig.history.map(h => <li key={h.id}><Link to={`/personnel/truck-checks/history?station_id=${encodeURIComponent(stationId)}&apparatus_name=${encodeURIComponent(apparatusName)}&start=${h.date.slice(0, 4)}-01-01&check=${h.id}`} className="hover:text-foreground hover:underline" data-testid={`rig-history-${h.id}`}>{h.date} · {CADENCES.find(c => c.k === h.cadence)?.l || h.cadence} · {h.by} · {h.pass_count} pass / {h.fail_count} fail{h.readings?.mileage ? ` · ${h.readings.mileage} mi` : ''}</Link></li>)}</ul>
             <Link to={`/personnel/truck-checks/history?station_id=${encodeURIComponent(stationId)}&apparatus_name=${encodeURIComponent(apparatusName)}`} className="mt-2 inline-block text-xs font-medium text-red-600 hover:underline" data-testid="rig-history-all">Full history &amp; PDF reports →</Link>
           </details>

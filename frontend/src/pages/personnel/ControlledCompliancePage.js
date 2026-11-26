@@ -41,7 +41,7 @@ const Overview = ({ d }) => (
 );
 
 // Full count of everything, two signatures; mismatches open cases
-const Reconciliation = ({ api, status, onDone }) => {
+const Reconciliation = ({ api, status, onDone, biennial }) => {
   const { user } = useAuth();
   const [prep, setPrep] = useState(null);
   const [hist, setHist] = useState([]);
@@ -80,7 +80,7 @@ const Reconciliation = ({ api, status, onDone }) => {
         </div>
       </div>}
       <div className="rounded-xl border bg-card" data-testid="cs-recon-history"><div className="border-b px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Past reconciliations</div>
-        {hist.length === 0 ? <div className="px-3 py-3 text-sm text-muted-foreground">None yet.</div> : hist.map(h => <div key={h.id} className="flex flex-wrap gap-x-3 border-b px-3 py-1.5 text-xs last:border-0"><span className="font-mono">{h.date} {h.time}</span><span>{h.lines} lines</span><span className={h.discrepancies ? 'font-bold text-red-600' : 'text-emerald-600'}>{h.discrepancies ? `${h.discrepancies} discrepancies` : 'clean'}</span><span className="text-muted-foreground">counted by {h.counted_by} · witness {h.witness}</span></div>)}
+        {hist.length === 0 ? <div className="px-3 py-3 text-sm text-muted-foreground">None yet.</div> : hist.map(h => <div key={h.id} className="flex flex-wrap gap-x-3 border-b px-3 py-1.5 text-xs last:border-0"><span className="font-mono">{h.date} {h.time}</span><span>{h.lines} lines</span><span className={h.discrepancies ? 'font-bold text-red-600' : 'text-emerald-600'}>{h.discrepancies ? `${h.discrepancies} discrepancies` : 'clean'}</span><span className="text-muted-foreground">counted by {h.counted_by} · witness {h.witness}</span>{biennial && <button type="button" onClick={async () => { try { const resp = await api.get(`/controlled/reconciliations/${h.id}/biennial.pdf`, { responseType: 'blob' }); window.open(URL.createObjectURL(resp.data), '_blank'); } catch { toast.error('Could not build the form'); } }} className="ml-auto inline-flex items-center gap-1 font-semibold text-purple-700 hover:underline dark:text-purple-300" data-testid={`cs-recon-biennial-${h.id}`}><Printer className="h-3.5 w-3.5" /> Biennial inventory form</button>}</div>)}
       </div>
     </div>
   );
@@ -191,7 +191,7 @@ export default function ControlledCompliancePage() {
           </div>
           <div className="flex flex-wrap gap-1 border-b">{TABS.map(([k, l, I]) => <button key={k} type="button" onClick={() => setTab(k)} className={`-mb-px inline-flex items-center gap-1 border-b-2 px-3 py-2 text-sm font-semibold ${tab === k ? 'border-purple-600 text-purple-700 dark:text-purple-300' : 'border-transparent text-muted-foreground hover:text-foreground'}`} data-testid={`cs-tab-${k}`}><I className="h-4 w-4" /> {l}</button>)}</div>
           {tab === 'overview' && <Overview d={d} />}
-          {tab === 'recon' && <Reconciliation api={api} status={d.reconciliation} onDone={load} />}
+          {tab === 'recon' && <Reconciliation api={api} status={d.reconciliation} onDone={load} biennial={d.biennial_form} />}
           {tab === 'cases' && <Cases api={api} onDone={load} />}
           {tab === 'reports' && <Reports api={api} />}
           <ReceiptDialog api={api} open={dlg === 'receipt'} onClose={() => setDlg(null)} onDone={load} />

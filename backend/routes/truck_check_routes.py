@@ -31,7 +31,7 @@ PSI_BANDS = ("4500-4300", "4200-4000", "<4000")
 RETENTION_YEARS = (0, 1, 3, 5, 7, 10)   # 0 = keep forever
 FILL_RETENTION_YEARS = (5, 7, 10)        # air fill log must be kept ≥ 5 years
 CYLINDER_DURATIONS = (30, 45, 60)        # SCBA cylinder sizes (minutes) a department may turn on
-DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": [], "scba_all_pass": False, "flow_test_months": 12, "hydro_years": 5, "scba_rig_groups": [], "narcotic_enabled": False, "narcotic_cadence": "tour", "narcotic_numbers": ["control", "lot"], "narcotic_location": "apparatus", "narcotic_station_modes": {}, "narcotic_handoff": "both", "cs_recon_cadence": "monthly"}
+DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": [], "scba_all_pass": False, "flow_test_months": 12, "hydro_years": 5, "scba_rig_groups": [], "narcotic_enabled": False, "narcotic_cadence": "tour", "narcotic_numbers": ["control", "lot"], "narcotic_location": "apparatus", "narcotic_station_modes": {}, "narcotic_handoff": "both", "cs_recon_cadence": "monthly", "cs_biennial_form": False, "dea_registration_number": ""}
 CADENCE_LABELS = {"shift": "Shift check", "weekly": "Weekly", "monthly": "Monthly", "asneeded": "As-needed"}
 
 
@@ -120,6 +120,8 @@ class ConfigIn(BaseModel):
     narcotic_station_modes: Optional[Dict[str, str]] = None  # per-station override {station_id: apparatus | station | none | default}
     narcotic_handoff: Optional[str] = None  # both (off-going + on-coming sign every hand-off) | oncoming
     cs_recon_cadence: Optional[str] = None  # full controlled-substance reconciliation due: monthly | quarterly | biennial
+    cs_biennial_form: Optional[bool] = None  # printable DEA-style biennial inventory form from a reconciliation (off by default)
+    dea_registration_number: Optional[str] = None
 
 
 class CompartmentIn(BaseModel):
@@ -227,6 +229,10 @@ async def set_config(body: ConfigIn, user: dict = Depends(get_current_user)):
         if body.narcotic_handoff not in ("both", "oncoming"):
             raise HTTPException(status_code=400, detail="narcotic_handoff must be both or oncoming")
         upd["settings.truck_checks.narcotic_handoff"] = body.narcotic_handoff
+    if body.cs_biennial_form is not None:
+        upd["settings.truck_checks.cs_biennial_form"] = bool(body.cs_biennial_form)
+    if body.dea_registration_number is not None:
+        upd["settings.truck_checks.dea_registration_number"] = body.dea_registration_number.strip()[:40]
     if body.cs_recon_cadence is not None:
         if body.cs_recon_cadence not in ("monthly", "quarterly", "biennial"):
             raise HTTPException(status_code=400, detail="cs_recon_cadence must be monthly, quarterly or biennial")

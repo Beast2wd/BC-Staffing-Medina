@@ -5,7 +5,8 @@ import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { Textarea } from '../../components/ui/textarea';
 import { toast } from 'sonner';
-import { Wind, Loader2, Search, Plus, X, AlertTriangle } from 'lucide-react';
+import { Loader2, Search, Plus, X, AlertTriangle } from 'lucide-react';
+import { ScbaBottle } from '../../components/icons/ScbaBottle';
 import { PsiWheel } from '../../components/PsiWheel';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 
@@ -49,7 +50,7 @@ export const AirFillDialog = ({ api, open, onClose, rig, onDone, preselect }) =>
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-h-[92vh] max-w-xl overflow-y-auto" data-testid="air-fill-dialog">
-        <DialogHeader><DialogTitle className="flex items-center gap-2 font-heading uppercase tracking-wider"><Wind className="h-5 w-5 text-sky-500" /> Log cylinder air fill{rig ? ` · ${rig.apparatus_name}` : ''}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle className="flex items-center gap-2 font-heading uppercase tracking-wider"><ScbaBottle className="h-5 w-5 text-sky-500" /> Log cylinder air fill{rig ? ` · ${rig.apparatus_name}` : ''}</DialogTitle></DialogHeader>
         {!inv ? <div className="flex justify-center py-6"><Loader2 className="h-6 w-6 animate-spin" /></div> : inv.cylinders.length === 0 ? (
           <p className="text-sm text-muted-foreground" data-testid="air-fill-empty">No cylinders in the SCBA inventory yet.{inv.is_admin ? ' Add serial numbers under Admin Settings → Apparatus Checks → SCBA cylinder inventory.' : ' Ask an admin to add the cylinder serial numbers.'}</p>
         ) : (

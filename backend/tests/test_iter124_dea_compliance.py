@@ -160,3 +160,32 @@ def test_destruction_dea41_and_reports(ctx):
     assert h["count"] >= 4 and "Control # CN-900" in h["title"]
     assert requests.get(f"{API}/api/controlled/history", headers=a).status_code == 400
     assert requests.get(f"{API}/api/controlled/history", params={"control_number": "CN-900", "format": "pdf"}, headers=a).headers["content-type"].startswith("application/pdf")
+
+
+def test_expired_lockout_and_biennial_form(ctx):
+    a, drug, st, r1, r2 = ctx["a"], ctx["drug"], ctx["st"], ctx["r1"], ctx["r2"]
+    # make the drug expired
+    r = requests.put(f"{API}/api/ems-supply/items/{drug['id']}", json={"expiration": "2020-01-01"}, headers=a)
+    assert r.status_code == 200, r.text
+    r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": st["id"], "apparatus_name": r1, "lines": [{"item_id": drug["id"], "qty": 1}], "issued_by_name": "Chief", **SIGS}, headers=a)
+    assert r.status_code == 400 and "expired 2020-01-01" in r.json()["detail"] and "DEA 41" in r.json()["detail"]
+    r = requests.post(f"{API}/api/controlled/transfers", json={"station_id": st["id"], "from_apparatus": r1, "to_apparatus": r2, "item_id": drug["id"], "qty": 1, "issued_by_name": "Medic One", **SIGS}, headers=a)
+    assert r.status_code == 400 and "expired" in r.json()["detail"]
+    r = requests.post(f"{API}/api/truck-checks/narcotics/use", json={"station_id": st["id"], "apparatus_name": r1, "item_id": drug["id"], "qty": 1, "incident_number": "26-1"}, headers=a)
+    assert r.status_code in (400, 403), r.text
+    assert "expired" in r.json()["detail"] or "custody" in r.json()["detail"]
+    g = requests.get(f"{API}/api/truck-checks/narcotics/rig", params={"station_id": st["id"], "apparatus_name": r1}, headers=a).json()
+    assert next(i for i in g["items"] if i["id"] == drug["id"])["expired"] is True
+    # destruction still allowed
+    r = requests.post(f"{API}/api/controlled/destructions", json={"item_id": drug["id"], "qty": 1, "location": {"type": "rig", "station_id": st["id"], "apparatus_name": r1}, "method": "witnessed_destruction", "reason": "expired", "destroyed_by_name": "Chief Test", **SIGS}, headers=a)
+    assert r.status_code == 200, r.text
+    # biennial form: off by default -> 403; on -> PDF
+    rid = requests.get(f"{API}/api/controlled/reconciliations", headers=a).json()["reconciliations"][0]["id"]
+    cfg_put(a, {"cs_biennial_form": False})
+    assert requests.get(f"{API}/api/controlled/reconciliations/{rid}/biennial.pdf", headers=a).status_code == 403
+    assert requests.get(f"{API}/api/controlled/dashboard", headers=a).json()["biennial_form"] is False
+    c = cfg_put(a, {"cs_biennial_form": True, "dea_registration_number": "MF1234567"})
+    assert c["cs_biennial_form"] is True and c["dea_registration_number"] == "MF1234567"
+    pdf = requests.get(f"{API}/api/controlled/reconciliations/{rid}/biennial.pdf", headers=a)
+    assert pdf.status_code == 200 and pdf.headers["content-type"].startswith("application/pdf") and len(pdf.content) > 2000
+    cfg_put(a, {"cs_biennial_form": bool(ctx["cfg0"].get("cs_biennial_form")), "dea_registration_number": ctx["cfg0"].get("dea_registration_number") or ""})

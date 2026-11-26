@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { fillLabel } from '../../pages/personnel/AirFillDialog';
-import { Plus, Trash2, Loader2, Wind, ClipboardPaste, AlertTriangle, RotateCcw } from 'lucide-react';
+import { Plus, Trash2, Loader2, ClipboardPaste, AlertTriangle, RotateCcw } from 'lucide-react';
 import { TestedDialog } from './TestedDialog';
 import { ScbaBottle } from '../icons/ScbaBottle';
 
@@ -96,7 +96,7 @@ export const CylinderInventory = () => {
                   <Button size="sm" variant="outline" className={`h-7 px-2 text-[11px] ${c.hydro_flag ? 'border-emerald-500/60 text-emerald-700 dark:text-emerald-300' : ''}`} onClick={() => setTesting({ kind: 'cylinder', id: c.id, serial: c.serial })} title="Hydro test done — log it and reset the due date" data-testid={`cyl-tested-${c.id}`}><RotateCcw className="mr-1 h-3 w-3" /> Tested</Button></div>
                   {c.last_hydro && <div className="text-[10px] text-muted-foreground">last hydro {c.last_hydro}</div>}</td>
                 <td className="px-2 py-1.5"><RigSelect small value={rigKey(c)} onChange={(v) => patch(c, v === UNASSIGNED ? { unassign: true } : rigOf(v))} testId={`cyl-rig-${c.id}`} /></td>
-                <td className="px-2 py-1.5 text-xs text-muted-foreground" data-testid={`cyl-lastfill-${c.id}`}>{c.last_fill ? <span className="inline-flex items-center gap-1 whitespace-nowrap" title={`${c.last_fill.date} ${c.last_fill.time} · ${c.last_fill.by}`}><Wind className="h-3 w-3 text-sky-500" /> {fillLabel(c.last_fill)}<span> · {c.last_fill.date} {c.last_fill.time} · {c.last_fill.by}</span></span> : '—'}
+                <td className="px-2 py-1.5 text-xs text-muted-foreground" data-testid={`cyl-lastfill-${c.id}`}>{c.last_fill ? <span className="inline-flex items-center gap-1 whitespace-nowrap" title={`${c.last_fill.date} ${c.last_fill.time} · ${c.last_fill.by}`}><ScbaBottle className="h-3 w-3 text-sky-500" /> {fillLabel(c.last_fill)}<span> · {c.last_fill.date} {c.last_fill.time} · {c.last_fill.by}</span></span> : '—'}
                   <Link to={`/personnel/truck-checks/air-fills?cylinder_id=${c.id}&start=${new Date(Date.now() - 3650 * 86400000).toISOString().slice(0, 10)}`} className="ml-2 whitespace-nowrap text-sky-600 hover:underline dark:text-sky-300" data-testid={`cyl-fill-history-${c.id}`}>fill history →</Link></td>
                 <td className="py-1.5 pl-0 pr-1 text-right"><Button size="icon" variant="ghost" className="h-7 w-7 text-red-500" onClick={() => del(c)} data-testid={`cyl-delete-${c.id}`}><Trash2 className="h-3.5 w-3.5" /></Button></td>
               </tr>
