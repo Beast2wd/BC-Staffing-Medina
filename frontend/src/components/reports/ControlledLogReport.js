@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Printer, Download, ShieldAlert, PenLine } from 'lucide-react';
 import { toast } from 'sonner';
 import { shiftList, shiftBadgeClass } from '../../utils/shiftSchedule';
+import { openPdf } from '../../pages/personnel/TruckCheckHistoryPage';
 
 const ANY = '__any__';
 const KIND = { adjust: 'Count edited', receipt: 'Receipt', restock: 'Restock', issue: 'Issued', signout: 'Signed out', safe_to_rig: 'Safe → apparatus', transfer: 'Transfer', custody_use: 'Administered', custody_waste: 'Partial waste', waste: 'Waste', destruction: 'Destruction', use: 'Used', count: 'Count', expired: 'Expired', custody_check: 'Custody check', station_use: 'Used at station', station_adjust: 'Station count' };
@@ -58,13 +59,14 @@ export const ControlledLogReport = () => {
   }, [api, params]);
 
   const pull = async (format) => {
+    const p = params();
+    if (format === 'pdf') { await openPdf(api, { ...p, format }, `controlled-log-${p.start}-to-${p.end}.pdf`, setBusy, '/controlled/register'); return; }
     try {
-      const p = params();
       const resp = await api.get('/controlled/register', { params: { ...p, format }, responseType: 'blob' });
-      const url = URL.createObjectURL(resp.data);
-      if (format === 'csv') { const a = document.createElement('a'); a.href = url; a.download = `controlled-log-${p.start}-to-${p.end}.csv`; document.body.appendChild(a); a.click(); a.remove(); } else window.open(url, '_blank', 'noopener');
+      const url = URL.createObjectURL(new Blob([resp.data], { type: 'text/csv' }));
+      const a = document.createElement('a'); a.href = url; a.download = `controlled-log-${p.start}-to-${p.end}.csv`; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch { toast.error('Could not build the report'); }
+    } catch { toast.error('Could not build the CSV'); }
   };
 
   const clear = () => { setShift(''); setSignedBy(''); setWitness(''); };

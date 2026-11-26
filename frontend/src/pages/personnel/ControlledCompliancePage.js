@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { AlertTriangle, ArrowLeft, CheckCircle2, ClipboardList, Download, FileText, Flame, Loader2, PackagePlus, Printer, Search, ShieldCheck } from 'lucide-react';
 import { CustodyBlock, DestructionDialog, ReceiptDialog, custodyBlocker } from './csComplianceDialogs';
+import { openPdf } from './TruckCheckHistoryPage';
 
 const KIND = { receipt: 'Receipt', restock: 'Restock', issue: 'Issued', signout: 'Signed out', safe_to_rig: 'Safe → apparatus', transfer: 'Transfer', custody_use: 'Administered', custody_waste: 'Partial waste', waste: 'Waste', destruction: 'Destruction', custody_check: 'Custody count', count: 'Count', expired: 'Expired', station_use: 'Used at station', station_adjust: 'Station count', adjust: 'Adjusted', use: 'Used' };
 const qtyOf = (e) => (e.kind === 'destruction' || e.kind === 'custody_use' ? -Math.abs(e.qty ?? e.change ?? 0) : (e.qty ?? e.change));
@@ -80,7 +81,7 @@ const Reconciliation = ({ api, status, onDone, biennial }) => {
         </div>
       </div>}
       <div className="rounded-xl border bg-card" data-testid="cs-recon-history"><div className="border-b px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Past reconciliations</div>
-        {hist.length === 0 ? <div className="px-3 py-3 text-sm text-muted-foreground">None yet.</div> : hist.map(h => <div key={h.id} className="flex flex-wrap gap-x-3 border-b px-3 py-1.5 text-xs last:border-0"><span className="font-mono">{h.date} {h.time}</span><span>{h.lines} lines</span><span className={h.discrepancies ? 'font-bold text-red-600' : 'text-emerald-600'}>{h.discrepancies ? `${h.discrepancies} discrepancies` : 'clean'}</span><span className="text-muted-foreground">counted by {h.counted_by} · witness {h.witness}</span>{biennial && <button type="button" onClick={async () => { try { const resp = await api.get(`/controlled/reconciliations/${h.id}/biennial.pdf`, { responseType: 'blob' }); window.open(URL.createObjectURL(resp.data), '_blank'); } catch { toast.error('Could not build the form'); } }} className="ml-auto inline-flex items-center gap-1 font-semibold text-purple-700 hover:underline dark:text-purple-300" data-testid={`cs-recon-biennial-${h.id}`}><Printer className="h-3.5 w-3.5" /> Biennial inventory form</button>}</div>)}
+        {hist.length === 0 ? <div className="px-3 py-3 text-sm text-muted-foreground">None yet.</div> : hist.map(h => <div key={h.id} className="flex flex-wrap gap-x-3 border-b px-3 py-1.5 text-xs last:border-0"><span className="font-mono">{h.date} {h.time}</span><span>{h.lines} lines</span><span className={h.discrepancies ? 'font-bold text-red-600' : 'text-emerald-600'}>{h.discrepancies ? `${h.discrepancies} discrepancies` : 'clean'}</span><span className="text-muted-foreground">counted by {h.counted_by} · witness {h.witness}</span>{biennial && <button type="button" onClick={() => openPdf(api, {}, `biennial-inventory-${h.date}.pdf`, null, `/controlled/reconciliations/${h.id}/biennial.pdf`)} className="ml-auto inline-flex items-center gap-1 font-semibold text-purple-700 hover:underline dark:text-purple-300" data-testid={`cs-recon-biennial-${h.id}`}><Printer className="h-3.5 w-3.5" /> Biennial inventory form</button>}</div>)}
       </div>
     </div>
   );
@@ -141,10 +142,11 @@ const Reports = ({ api }) => {
   const [q, setQ] = useState({ control: '', lot: '' });
   const [res, setRes] = useState(null);
   const open = async (path, params, filename) => {
+    if (!filename) { await openPdf(api, params, 'controlled-report.pdf', null, path); return; }
     try {
       const resp = await api.get(path, { params, responseType: 'blob' });
       const url = URL.createObjectURL(resp.data);
-      if (filename) { const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); } else window.open(url, '_blank');
+      const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
     } catch { toast.error('Could not build the report'); }
   };
   const lookup = async () => { try { const resp = await api.get('/controlled/history', { params: { control_number: q.control || undefined, lot: q.lot || undefined } }); setRes(resp.data); } catch (e) { toast.error(e.response?.data?.detail || 'Could not search'); } };
