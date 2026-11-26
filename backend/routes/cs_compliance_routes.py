@@ -564,10 +564,16 @@ def _filter_line(shift=None, signed_by=None, witness=None, station_number=None) 
     return " · ".join(p for p in parts if p)
 
 
+async def _checks_on(user):
+    if not (await config_of(get_tenant_id(user))).get("narcotic_enabled"):
+        raise HTTPException(status_code=403, detail="Controlled substance checks are turned off in Apparatus Check settings")
+
+
 @router.get("/register")
 async def register(start: str, end: str, station_id: Optional[str] = None, item_id: Optional[str] = None, control_number: Optional[str] = None, lot: Optional[str] = None, shift: Optional[str] = None, signed_by: Optional[str] = None, witness: Optional[str] = None, format: str = "json", user: dict = Depends(get_current_user)):
     """Readily-retrievable controlled substance register: every event in a date range (json | csv | pdf), filterable by shift and by who signed / who accepted."""
     await _editor(user)
+    await _checks_on(user)
     scope = add_tenant_to_query({}, user)
     shift = (shift or "").strip().upper() or None
     signed_by = (signed_by or "").strip() or None
@@ -595,6 +601,7 @@ async def register(start: str, end: str, station_id: Optional[str] = None, item_
 async def register_people(user: dict = Depends(get_current_user)):
     """Names that appear on the controlled log — who signed / transferred and who accepted / witnessed — for the report filter pickers."""
     await _editor(user)
+    await _checks_on(user)
     scope = add_tenant_to_query({}, user)
     q = {**scope, "controlled": True}
     signers = set(filter(None, await db.ems_supply_log.distinct("issued_by", q) + await db.ems_supply_log.distinct("custody_holder", q) + await db.narcotic_checks.distinct("offgoing_name", scope)))

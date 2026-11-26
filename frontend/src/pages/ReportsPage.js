@@ -37,6 +37,9 @@ export const ReportsPage = () => {
   const { has } = useFeatures();
   const { selectedBattalion, battalions, fetchBattalions, personnel } = useStaffing();
   const [reportType, setReportType] = useState('daily');
+  const [controlledOn, setControlledOn] = useState(null);
+  useEffect(() => { api.get('/truck-checks/config').then(r => setControlledOn(!!r.data?.narcotic_enabled)).catch(() => setControlledOn(false)); }, [api]);
+  useEffect(() => { if (reportType === 'controlled-log' && controlledOn === false) setReportType('daily'); }, [reportType, controlledOn]);
   const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
   const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
   const [reportData, setReportData] = useState(null);
@@ -1120,7 +1123,7 @@ export const ReportsPage = () => {
                     <SelectItem value="fill-in">Fill-In / Detail Summary</SelectItem>
                     <SelectItem value="chief-voice">Chief Voice Command</SelectItem>
                     <SelectItem value="tactical">Incident History (Tactical Worksheet)</SelectItem>
-                    <SelectItem value="controlled-log">Controlled Substance Log</SelectItem>
+                    {controlledOn && <SelectItem value="controlled-log">Controlled Substance Log</SelectItem>}
                     <SelectItem value="volunteer-hours">Volunteer Hours Summary</SelectItem>
                     <SelectItem value="part-time-hours">Part-Time Hours Report</SelectItem>
                     <SelectItem value="time-off">Time Off Summary</SelectItem>
