@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { ClipboardCheck, Loader2, FileText } from 'lucide-react';
 import { BoardAccessBlock } from './BoardAccessBlock';
+import { MonthlyLogEmailBlock } from './MonthlyLogEmailBlock';
 import { Switch } from '../ui/switch';
 import { ScbaBottle } from '../icons/ScbaBottle';
 import { InspectionTemplatesEditor } from './InspectionTemplatesEditor';
@@ -126,7 +127,7 @@ export const TruckChecksSettings = () => {
             <div className="text-xs font-medium">Where controlled substances are kept — department default</div>
             <div className="mt-2 flex flex-wrap gap-2">
               <Choice value="apparatus" current={cfg.narcotic_location || 'apparatus'} onPick={() => save({ narcotic_location: 'apparatus' })} title="On the apparatus" desc="Every rig in the groups ticked below gets the count-and-sign section; drugs are issued to each unit." testId="tc-narcotic-loc-apparatus" />
-              <Choice value="station" current={cfg.narcotic_location || 'apparatus'} onPick={() => save({ narcotic_location: 'station' })} title="Station safe" desc="The EMS Station Supply gets the count-and-sign check-off; only rigs that were issued drugs get one too." testId="tc-narcotic-loc-station" />
+              <Choice value="station" current={cfg.narcotic_location || 'apparatus'} onPick={() => save({ narcotic_location: 'station' })} title="Station safe" desc="The Station EMS Supply gets the count-and-sign check-off; only rigs that were issued drugs get one too." testId="tc-narcotic-loc-station" />
             </div>
             <div className="mt-3" data-testid="tc-narcotic-groups">
               <div className="text-xs font-medium">Which apparatus carry controlled substances (on-the-apparatus mode)</div>
@@ -153,6 +154,7 @@ export const TruckChecksSettings = () => {
                 <Switch checked={!!cfg.cs_biennial_form} onCheckedChange={(v) => save({ cs_biennial_form: v })} data-testid="tc-biennial-toggle" /></label>
               {cfg.cs_biennial_form && <div className="mt-2 flex items-center gap-2 text-xs"><span className="shrink-0 font-medium">DEA registration #</span><Input defaultValue={cfg.dea_registration_number || ''} onBlur={(e) => e.target.value !== (cfg.dea_registration_number || '') && save({ dea_registration_number: e.target.value })} placeholder="e.g. MF1234567" className="h-8 max-w-xs font-mono" data-testid="tc-dea-number" /></div>}
             </div>
+            <MonthlyLogEmailBlock api={api} cfg={cfg} save={save} />
             <div className="mt-3 border-t pt-3" data-testid="tc-recon-cadence">
               <div className="text-xs font-medium">Full controlled-substance reconciliation due</div>
               <div className="mt-2 flex flex-wrap gap-2">

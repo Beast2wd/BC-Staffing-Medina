@@ -23,7 +23,7 @@ export const BoardAccessBlock = ({ api, cfg, save }) => {
       <p className="mt-1 text-[11px] text-muted-foreground">
         Department stock, issue slips and DEA compliance are limited to admins and Battalion Chief &amp; above
         {c && <span data-testid="tc-ems-board-base-count"> — currently {people(c.admins + c.chiefs)} ({c.admins} admin{c.admins === 1 ? '' : 's'}, {c.chiefs} chief{c.chiefs === 1 ? '' : 's'})</span>}.
-        Switch on a rank or add individuals below. Every station's own EMS Station Supply stays open to its crews.
+        Switch on a rank or add individuals below. Every station's own Station EMS Supply stays open to its crews.
       </p>
       <div className="mt-2 grid gap-1.5 sm:grid-cols-3">
         {RANKS.map(([k, l]) => { const on = !!(cfg.ems_board_ranks || {})[k]; const n = c ? c[k] : null; return (

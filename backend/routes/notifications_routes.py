@@ -8,12 +8,11 @@ import logging
 
 from twilio.rest import Client as TwilioClient
 from twilio.base.exceptions import TwilioRestException
-from sendgrid import SendGridAPIClient
-from sendgrid.helpers.mail import Mail, Email, To, Content
+from html import escape
+from services import mailer
 
 from database import (
     db, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER,
-    SENDGRID_API_KEY, SENDGRID_SENDER_EMAIL
 )
 from models import UserRole, BroadcastNotificationRequest
 from auth import get_current_user, require_role
@@ -32,13 +31,7 @@ if TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN:
         logger.error(f"Failed to initialize Twilio client: {e}")
 
 # Initialize SendGrid client
-sendgrid_client = None
-if SENDGRID_API_KEY:
-    try:
-        sendgrid_client = SendGridAPIClient(SENDGRID_API_KEY)
-        logger.info("SendGrid client initialized successfully")
-    except Exception as e:
-        logger.error(f"Failed to initialize SendGrid client: {e}")
+# Email goes through the department's Resend account (services/mailer.py)
 
 
 # Helper functions for sending notifications
@@ -94,71 +87,18 @@ async def send_sms_notification(phone: str, message: str, recipient_name: str) -
     return result
 
 
+async def send_email_with_pdf(email: str, recipient_name: str, subject: str, html_body: str, pdf_bytes: bytes, filename: str) -> dict:
+    """Email with a PDF attached (monthly controlled log). html_body is a server-side template."""
+    return await mailer.send_email(to=email, recipient_name=recipient_name, subject=subject, html=mailer.wrap_html(recipient_name, html_body), attachments=[{"filename": filename, "content": pdf_bytes}])
+
+
 async def send_email_notification(email: str, subject: str, message: str, recipient_name: str) -> dict:
-    """Send email via SendGrid"""
-    result = {"success": False, "email": email, "name": recipient_name, "error": None}
-    
-    if not sendgrid_client:
-        result["error"] = "SendGrid client not configured"
-        return result
-    
-    if not email:
-        result["error"] = "No email address provided"
-        return result
-    
-    try:
-        # Create HTML email content
-        html_content = f"""
-        <html>
-        <head>
-            <style>
-                body {{ font-family: Arial, sans-serif; line-height: 1.6; color: #333; }}
-                .container {{ max-width: 600px; margin: 0 auto; padding: 20px; }}
-                .header {{ background-color: #b91c1c; color: white; padding: 20px; text-align: center; }}
-                .content {{ padding: 20px; background-color: #f9f9f9; }}
-                .footer {{ padding: 15px; text-align: center; font-size: 12px; color: #666; }}
-            </style>
-        </head>
-        <body>
-            <div class="container">
-                <div class="header">
-                    <h2>Medina County Fire Department</h2>
-                </div>
-                <div class="content">
-                    <p>Hello {recipient_name},</p>
-                    <p>{message.replace(chr(10), '<br>')}</p>
-                </div>
-                <div class="footer">
-                    <p>This is an automated message from Medina County BC Staffing System.</p>
-                    <p>Please do not reply to this email.</p>
-                </div>
-            </div>
-        </body>
-        </html>
-        """
-        
-        mail = Mail(
-            from_email=Email(SENDGRID_SENDER_EMAIL, "Medina County Fire Staffing"),
-            to_emails=To(email, recipient_name),
-            subject=subject,
-            html_content=Content("text/html", html_content)
-        )
-        
-        response = sendgrid_client.send(mail)
-        
-        if response.status_code in [200, 201, 202]:
-            result["success"] = True
-            result["status_code"] = response.status_code
-            logger.info(f"Email sent to {recipient_name} ({email}): Status={response.status_code}")
-        else:
-            result["error"] = f"SendGrid returned status {response.status_code}"
-            logger.error(f"SendGrid error for {email}: Status={response.status_code}")
-            
-    except Exception as e:
-        result["error"] = str(e)
-        logger.error(f"Error sending email to {email}: {e}")
-    
-    return result
+    """Plain notification email (message is text; escaped and line-broken into the department template)."""
+    body = "<p>" + escape(message).replace("\n", "<br>") + "</p>"
+    r = await mailer.send_email(to=email, recipient_name=recipient_name, subject=subject, html=mailer.wrap_html(recipient_name, body))
+    if r["success"]:
+        logger.info(f"Email sent to {recipient_name} ({email})")
+    return r
 
 
 @router.post("/broadcast")
@@ -234,7 +174,7 @@ async def send_broadcast_notification(
         logger.warning("SMS requested but Twilio client not configured")
     
     # Send Email notifications
-    if data.send_email and sendgrid_client:
+    if data.send_email and mailer.configured():
         for recipient in email_recipients:
             result = await send_email_notification(
                 recipient.email,
@@ -247,8 +187,8 @@ async def send_broadcast_notification(
                 email_success += 1
             else:
                 email_failed += 1
-    elif data.send_email and not sendgrid_client:
-        logger.warning("Email requested but SendGrid client not configured")
+    elif data.send_email and not mailer.configured():
+        logger.warning("Email requested but RESEND_API_KEY is not set")
     
     # Update notification record with results
     final_status = "sent"
@@ -327,16 +267,9 @@ async def test_email_notification(
     recipient_email: str,
     current_user: dict = Depends(require_role([UserRole.ADMIN]))
 ):
-    """Test SendGrid email configuration by sending a test email"""
-    if not sendgrid_client:
-        return {
-            "success": False,
-            "error": "SendGrid client not initialized",
-            "config": {
-                "api_key_set": bool(SENDGRID_API_KEY),
-                "sender_email": SENDGRID_SENDER_EMAIL
-            }
-        }
+    """Test the Resend email configuration by sending a test email"""
+    if not mailer.configured():
+        return {"success": False, "error": "Email not configured — add RESEND_API_KEY", "config": mailer.config_status()}
     
     try:
         result = await send_email_notification(
@@ -351,7 +284,7 @@ async def test_email_notification(
             "error": result.get("error"),
             "status_code": result.get("status_code"),
             "recipient": recipient_email,
-            "sender": SENDGRID_SENDER_EMAIL
+            "sender": mailer.from_address()
         }
     except Exception as e:
         logger.error(f"Test email error: {e}")
@@ -368,11 +301,7 @@ async def get_notification_config_status(
 ):
     """Check notification service configuration status"""
     return {
-        "sendgrid": {
-            "configured": bool(sendgrid_client),
-            "api_key_set": bool(SENDGRID_API_KEY),
-            "sender_email": SENDGRID_SENDER_EMAIL if SENDGRID_API_KEY else None
-        },
+        "email": mailer.config_status(),
         "twilio": {
             "configured": bool(twilio_client),
             "account_sid_set": bool(TWILIO_ACCOUNT_SID),

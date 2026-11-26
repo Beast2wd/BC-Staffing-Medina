@@ -285,3 +285,36 @@ async def ems_supply_alerts_now(authorization: Optional[str] = Header(None)):
     from routes.ems_supply_routes import run_supply_alerts
     _check_auth(authorization)
     return await asyncio.wait_for(run_supply_alerts(), timeout=120)
+
+
+@router.post("/cs-monthly-log")
+async def cs_monthly_log(request: Request, background: BackgroundTasks, authorization: Optional[str] = Header(None), x_webhook_id: Optional[str] = Header(None)):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    _check_auth(authorization)
+    try:
+        body = await request.json() if await request.body() else {}
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid JSON body")
+    run_id = x_webhook_id or (body or {}).get("run_id")
+    if run_id:
+        if await db.cron_runs.find_one({"run_id": run_id}):
+            return {"status": "duplicate", "run_id": run_id}
+        await db.cron_runs.insert_one({"run_id": run_id, "job": "cs-monthly-log", "at": datetime.now(timezone.utc).isoformat()})
+    background.add_task(_safe_monthly_cs)
+    return {"status": "accepted", "run_id": run_id}
+
+
+async def _safe_monthly_cs():
+    from services.cs_monthly import run_monthly_cs_reports
+    try:
+        await run_monthly_cs_reports()
+    except Exception as e:
+        logging.getLogger("cron").exception("cs-monthly-log failed: %s", e)
+
+
+@router.post("/cs-monthly-log/run-now")
+async def cs_monthly_log_now(authorization: Optional[str] = Header(None)):
+    """Synchronous variant for verification/tests (same secret)."""
+    from services.cs_monthly import run_monthly_cs_reports
+    _check_auth(authorization)
+    return await asyncio.wait_for(run_monthly_cs_reports(), timeout=120)

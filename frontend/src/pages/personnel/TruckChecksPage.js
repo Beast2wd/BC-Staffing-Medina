@@ -36,7 +36,7 @@ const StationSupplyCard = ({ station, sup }) => {
     <div className={`rounded-xl border transition-colors ${bad ? 'border-orange-500/50 bg-orange-500/5' : 'border-teal-500/40 bg-teal-500/5'}`} data-testid={`station-supply-card-${station.station_number}`}>
       <Link to={`/personnel/ems-supply?view=stations&station=${station.id}`} className="group block p-4 hover:bg-muted/30" data-testid={`station-supply-link-${station.station_number}`}>
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0"><div className="flex items-center gap-2 font-heading text-base font-bold uppercase tracking-wider"><Warehouse className="h-4 w-4 text-teal-500" /> EMS Station Supply</div><div className="text-xs text-muted-foreground">Medical equipment &amp; supplies kept at Station {station.station_number}</div></div>
+          <div className="min-w-0"><div className="flex items-center gap-2 font-heading text-base font-bold uppercase tracking-wider"><Warehouse className="h-4 w-4 text-teal-500" /> Station EMS Supply</div><div className="text-xs text-muted-foreground">Medical equipment &amp; supplies kept at Station {station.station_number}</div></div>
           <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
         </div>
         <div className="mt-3 flex flex-wrap gap-1.5 text-xs">

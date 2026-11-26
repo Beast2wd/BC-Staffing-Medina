@@ -105,7 +105,7 @@ export default function StationSupplyPage() {
           <>
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
-                <h1 className="flex items-center gap-2 font-heading text-3xl font-bold uppercase tracking-wider"><Warehouse className="h-7 w-7 text-teal-500" /> EMS Station Supply · Station {stock.station.station_number}</h1>
+                <h1 className="flex items-center gap-2 font-heading text-3xl font-bold uppercase tracking-wider"><Warehouse className="h-7 w-7 text-teal-500" /> Station EMS Supply · Station {stock.station.station_number}</h1>
                 <p className="mt-1 text-sm text-muted-foreground" data-testid="station-supply-summary">{controlled.length} controlled substance{controlled.length === 1 ? '' : 's'} in the station safe · {stock.rows.filter(r => r.on_hand > 0).length} items on hand</p>
               </div>
               <Button asChild variant="outline" size="sm"><Link to={`/personnel/ems-supply?view=stations&station=${stationId}`} data-testid="station-supply-stock-link">Station stock &amp; requests</Link></Button>

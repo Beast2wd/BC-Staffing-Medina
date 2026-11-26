@@ -16,7 +16,7 @@ from reportlab.platypus import SimpleDocTemplate, Spacer, Table, TableStyle
 
 from auth import get_current_user, get_shift_for_date
 from database import db
-from routes.ems_supply_routes import _editor, _log, _not_expired, _station
+from routes.ems_supply_routes import _editor, _log, _not_expired, _station, is_admin
 from routes.narcotic_routes import STATION_UNIT, _controlled_items, _rig_cfg, _sig_img, _sig_ok
 from routes.station_log_routes import _local_hhmm, _p, now_iso, who
 from routes.truck_check_routes import GREEN, GREY, GRID, RED, _local_date, config_of, is_command, narcotic_mode, rig_q
@@ -609,6 +609,32 @@ async def register(start: str, end: str, station_id: Optional[str] = None, item_
     return {"entries": [{k: v for k, v in e.items() if k not in ("signature", "witness_signature")} | {"has_signature": bool(e.get("signature")), "has_witness_signature": bool(e.get("witness_signature"))} for e in rows], "count": len(rows), "filters": subtitle}
 
 
+@router.get("/monthly-report")
+async def monthly_report_settings(user: dict = Depends(get_current_user)):
+    """Admin: monthly controlled-log email — options, resolved recipients, everyone who could be picked, last send."""
+    from services.cs_monthly import GROUPS, group_of, recipients_for
+    if not is_admin(user):
+        raise HTTPException(status_code=403, detail="Admins only")
+    tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
+    cfg = await config_of(tid)
+    opt = cfg.get("cs_monthly_report") or {}
+    people = await recipients_for(tid, cfg)
+    chosen = set(opt.get("user_ids") or [])
+    candidates = [{"id": u["id"], "name": u.get("name") or "", "rank": u.get("rank") or "", "email": u.get("email") or "", "group": group_of(u.get("rank"))}
+                  for u in await db.users.find({**scope, "is_active": {"$ne": False}}, {"_id": 0, "id": 1, "name": 1, "rank": 1, "email": 1}).sort("name", 1).to_list(5000) if u["id"] not in chosen]
+    last = await db.cs_monthly_sends.find_one({"tenant_id": tid}, {"_id": 0, "tenant_id": 0}, sort=[("at", -1)])
+    return {"options": opt, "groups": GROUPS, "recipients": people, "candidates": candidates, "last": last, "narcotic_enabled": bool(cfg.get("narcotic_enabled"))}
+
+
+@router.post("/monthly-report/send-now")
+async def monthly_report_send_now(user: dict = Depends(get_current_user)):
+    """Admin: send last month's controlled log to the configured recipients right now."""
+    from services.cs_monthly import send_monthly_report
+    if not is_admin(user):
+        raise HTTPException(status_code=403, detail="Admins only")
+    return await send_monthly_report(get_tenant_id(user), force=True)
+
+
 @router.get("/register/people")
 async def register_people(user: dict = Depends(get_current_user)):
     """Filter choices for the controlled log report: names that signed / accepted, apparatus that carried drugs, controlled drugs, control numbers."""
@@ -644,6 +670,10 @@ async def history(control_number: Optional[str] = None, lot: Optional[str] = Non
 
 
 def _pdf(rows: List[dict], title: str, filename: str, subtitle: str = ""):
+    return StreamingResponse(io.BytesIO(_pdf_bytes(rows, title, subtitle)), media_type="application/pdf", headers={"Content-Disposition": f"inline; filename={filename}"})
+
+
+def _pdf_bytes(rows: List[dict], title: str, subtitle: str = "") -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.4 * inch, rightMargin=0.4 * inch, topMargin=0.5 * inch, bottomMargin=0.5 * inch)
     story = [_p(title, 13, True, RED)]
@@ -673,5 +703,4 @@ def _pdf(rows: List[dict], title: str, filename: str, subtitle: str = ""):
                 st.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LINEBELOW", (0, 0), (-1, 0), 0.3, colors.HexColor("#cbd5e1"))]))
                 story.append(st)
     doc.build(story)
-    buf.seek(0)
-    return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f"inline; filename={filename}"})
+    return buf.getvalue()

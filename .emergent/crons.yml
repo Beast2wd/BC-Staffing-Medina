@@ -27,3 +27,10 @@ crons:
     method: POST
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true
+  - name: cs-monthly-log
+    description: "Monthly, 1st at 13:00 UTC (early morning US): emails last month's controlled substance log PDF to the department's chosen recipients"
+    cron: "0 13 1 * *"
+    endpoint: "{{BASE_URL}}/api/cron/cs-monthly-log"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true

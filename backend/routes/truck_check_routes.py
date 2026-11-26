@@ -31,7 +31,7 @@ PSI_BANDS = ("4500-4300", "4200-4000", "<4000")
 RETENTION_YEARS = (0, 1, 3, 5, 7, 10)   # 0 = keep forever
 FILL_RETENTION_YEARS = (5, 7, 10)        # air fill log must be kept ≥ 5 years
 CYLINDER_DURATIONS = (30, 45, 60)        # SCBA cylinder sizes (minutes) a department may turn on
-DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": [], "scba_all_pass": False, "flow_test_months": 12, "hydro_years": 5, "scba_rig_groups": [], "narcotic_enabled": False, "narcotic_cadence": "tour", "narcotic_numbers": ["control", "lot"], "narcotic_location": "apparatus", "narcotic_station_modes": {}, "narcotic_handoff": "both", "cs_recon_cadence": "monthly", "cs_biennial_form": False, "dea_registration_number": "", "narcotic_rig_groups": {"medic": True, "suppression": True, "brush": True, "tender": True, "support": True}, "ems_board_ranks": {"ems_supervisor": False, "captain": False, "lieutenant": False}, "ems_board_users": []}
+DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": [], "scba_all_pass": False, "flow_test_months": 12, "hydro_years": 5, "scba_rig_groups": [], "narcotic_enabled": False, "narcotic_cadence": "tour", "narcotic_numbers": ["control", "lot"], "narcotic_location": "apparatus", "narcotic_station_modes": {}, "narcotic_handoff": "both", "cs_recon_cadence": "monthly", "cs_biennial_form": False, "dea_registration_number": "", "narcotic_rig_groups": {"medic": True, "suppression": True, "brush": True, "tender": True, "support": True}, "ems_board_ranks": {"ems_supervisor": False, "captain": False, "lieutenant": False}, "ems_board_users": [], "cs_monthly_report": {"enabled": False, "command_staff": True, "chief_officers": True, "user_ids": []}}
 CADENCE_LABELS = {"shift": "Shift check", "weekly": "Weekly", "monthly": "Monthly", "asneeded": "As-needed"}
 
 
@@ -151,6 +151,7 @@ class ConfigIn(BaseModel):
     narcotic_rig_groups: Optional[Dict[str, bool]] = None  # which apparatus groups carry controlled substances when kept 'on the apparatus'
     ems_board_ranks: Optional[Dict[str, bool]] = None  # ranks below Battalion Chief allowed onto the main EMS Supply Board
     ems_board_users: Optional[List[str]] = None  # individual user ids allowed onto the main EMS Supply Board
+    cs_monthly_report: Optional[dict] = None  # monthly controlled log PDF email: enabled, command_staff, chief_officers, user_ids
     cs_recon_cadence: Optional[str] = None  # full controlled-substance reconciliation due: monthly | quarterly | biennial
     cs_biennial_form: Optional[bool] = None  # printable DEA-style biennial inventory form from a reconciliation (off by default)
     dea_registration_number: Optional[str] = None
@@ -273,6 +274,16 @@ async def set_config(body: ConfigIn, user: dict = Depends(get_current_user)):
         upd["settings.truck_checks.ems_board_ranks"] = cur
     if body.ems_board_users is not None:
         upd["settings.truck_checks.ems_board_users"] = [str(u) for u in body.ems_board_users][:500]
+    if body.cs_monthly_report is not None:
+        cur = dict((await config_of(get_tenant_id(user))).get("cs_monthly_report") or DEFAULT_CONFIG["cs_monthly_report"])
+        for k, v in body.cs_monthly_report.items():
+            if k in ("enabled", "command_staff", "chief_officers"):
+                cur[k] = bool(v)
+            elif k == "user_ids":
+                cur[k] = [str(u) for u in (v or [])][:500]
+            else:
+                raise HTTPException(status_code=400, detail=f"Unknown monthly report option {k}")
+        upd["settings.truck_checks.cs_monthly_report"] = cur
     if body.narcotic_handoff is not None:
         if body.narcotic_handoff not in ("both", "oncoming"):
             raise HTTPException(status_code=400, detail="narcotic_handoff must be both or oncoming")
