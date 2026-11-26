@@ -15,7 +15,7 @@ import { CylinderInventory } from './CylinderInventory';
 import { PackInventory } from './PackInventory';
 
 // [key, label, isSupportApparatus] — support rows inherit the legacy 'support' switch until set on their own
-const NARC_GROUPS = [['medic', 'Medic / ambulance units'], ['suppression', 'Engines, ladders, quints, rescues'], ['brush', 'Brush trucks'], ['tender', 'Tenders / tankers'], ['battalion', 'Battalion Chief (BC)', true], ['ems_supervisor', 'EMS Supervisor', true], ['chief_of_ems', 'Chief of EMS', true], ['fire_chief', 'Fire Chief', true], ['assistant_chief', 'Assistant Chief', true], ['deputy_chief', 'Deputy Chief', true], ['division_chief', 'Division Chief', true], ['support', 'Other support (utility, boat…)', true]];
+const NARC_GROUPS = [['medic', 'Medic / Ambulance Units'], ['suppression', 'Engines, Ladders, Quints, Rescues'], ['brush', 'Brush / Booster Trucks'], ['tender', 'Tenders / Tankers'], ['battalion', 'Battalion Chief (BC)', true], ['ems_supervisor', 'EMS / Medical Supervisor', true], ['chief_of_ems', 'Division Chief of EMS', true], ['fire_chief', 'Fire Chief', true], ['assistant_chief', 'Assistant Chief', true], ['deputy_chief', 'Deputy Chief', true], ['division_chief', 'Division Chief', true], ['support', 'Other Support (Utility, WPU, Boat…)', true]];
 
 const Choice = ({ value, current, onPick, title, desc, testId }) => (
   <button type="button" onClick={() => onPick(value)} className={`rounded-lg border p-3 text-left text-sm ${current === value ? 'border-red-500 bg-red-500/5' : ''}`} data-testid={testId}>
@@ -136,7 +136,7 @@ export const TruckChecksSettings = () => {
                     <span className={`ml-auto text-[10px] font-bold uppercase ${on ? 'text-purple-600 dark:text-purple-300' : 'text-muted-foreground'}`}>{on ? 'On' : 'Off'}</span>
                   </label>); })}
               </div>
-              <p className="mt-1 text-[11px] text-muted-foreground">Rigs in a group that is off get no controlled-substance section and cannot be issued drugs on a slip. Groups are decided from the apparatus name (Medic, Engine, Ladder, Brush, Tender, Battalion / BC, EMS Supervisor, Chief of EMS, Fire / Asst. / Deputy / Division Chief…).</p>
+              <p className="mt-1 text-[11px] text-muted-foreground">Rigs in a group that is off get no controlled-substance section and cannot be issued drugs on a slip. Groups are decided from the apparatus name (Medic, Engine, Ladder, Brush / Booster, Tender, Battalion / BC, EMS / Medical Supervisor, Division Chief of EMS, Fire / Asst. / Deputy / Division Chief…).</p>
             </div>
             <NarcoticStationOverrides cfg={cfg} save={save} />
             <div className="mt-3 border-t pt-3" data-testid="tc-narcotic-handoff">

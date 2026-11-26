@@ -37,7 +37,7 @@ CADENCE_LABELS = {"shift": "Shift check", "weekly": "Weekly", "monthly": "Monthl
 
 def rig_type(name: str) -> str:
     n = name.lower()
-    for k in ("engine", "ladder", "quint", "truck", "medic", "ambulance", "brush", "tender", "tanker", "rescue", "squad", "battalion", "chief", "boat", "utility"):
+    for k in ("engine", "ladder", "quint", "truck", "supervisor", "medic", "ambulance", "brush", "booster", "tender", "tanker", "rescue", "squad", "battalion", "chief", "boat", "utility"):
         if k in n:
             return k
     return "other"
@@ -45,13 +45,13 @@ def rig_type(name: str) -> str:
 
 # rigs that always carry SCBA checks, and the admin-switchable groups for everything else
 SCBA_ALWAYS = {"engine", "ladder", "quint", "truck", "rescue", "squad"}
-SCBA_GROUPS = {"medic": {"medic", "ambulance"}, "brush": {"brush"}, "tender": {"tender", "tanker"}, "support": {"battalion", "chief", "utility", "boat", "other"}}
+SCBA_GROUPS = {"medic": {"medic", "ambulance"}, "brush": {"brush", "booster"}, "tender": {"tender", "tanker"}, "support": {"battalion", "chief", "supervisor", "utility", "boat", "other"}}
 
 
-NARC_GROUPS = {"medic": {"medic", "ambulance"}, "suppression": {"engine", "ladder", "quint", "truck", "rescue", "squad"}, "brush": {"brush"}, "tender": {"tender", "tanker"}}
+NARC_GROUPS = {"medic": {"medic", "ambulance"}, "suppression": {"engine", "ladder", "quint", "truck", "rescue", "squad"}, "brush": {"brush", "booster"}, "tender": {"tender", "tanker"}}
 # support apparatus each get their own switch; matched on the rig name, most specific first
-NARC_SUPPORT = [("division_chief", ("division chief", "div chief", "div. chief")), ("deputy_chief", ("deputy chief", "dep chief", "dep. chief")), ("assistant_chief", ("assistant chief", "asst chief", "asst. chief", "asst.chief")),
-                ("chief_of_ems", ("chief of ems", "ems chief")), ("ems_supervisor", ("ems supervisor", "ems sup", "supervisor")), ("fire_chief", ("fire chief", "chief")), ("battalion", ("battalion",))]
+NARC_SUPPORT = [("chief_of_ems", ("chief of ems", "ems chief", "division chief of ems", "div chief of ems")), ("division_chief", ("division chief", "div chief", "div. chief")), ("deputy_chief", ("deputy chief", "dep chief", "dep. chief")),
+                ("assistant_chief", ("assistant chief", "asst chief", "asst. chief", "asst.chief")), ("ems_supervisor", ("ems supervisor", "medical supervisor", "ems sup", "med sup", "supervisor")), ("fire_chief", ("fire chief", "chief")), ("battalion", ("battalion",))]
 NARC_GROUP_KEYS = tuple(NARC_GROUPS) + tuple(g for g, _ in NARC_SUPPORT) + ("support",)
 
 
