@@ -1,0 +1,154 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useAuth } from '../../context/AuthContext';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { Label } from '../ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
+import { Printer, Download, ShieldAlert, PenLine } from 'lucide-react';
+import { toast } from 'sonner';
+import { shiftList, shiftBadgeClass } from '../../utils/shiftSchedule';
+
+const ANY = '__any__';
+const KIND = { adjust: 'Count edited', receipt: 'Receipt', restock: 'Restock', issue: 'Issued', signout: 'Signed out', safe_to_rig: 'Safe → apparatus', transfer: 'Transfer', custody_use: 'Administered', custody_waste: 'Partial waste', waste: 'Waste', destruction: 'Destruction', use: 'Used', count: 'Count', expired: 'Expired', custody_check: 'Custody check', station_use: 'Used at station', station_adjust: 'Station count' };
+const where = (e) => e.unit_label || (e.apparatus_name ? `${e.apparatus_name} (Sta ${e.station_number ?? ''})` : e.station_number ? `Station ${e.station_number}` : 'Board');
+const thisYear = new Date().getFullYear();
+
+const NamePicker = ({ label, value, onChange, names, testid }) => (
+  <div className="space-y-1">
+    <Label className="text-xs">{label}</Label>
+    <Select value={value && names.includes(value) ? value : ANY} onValueChange={(v) => onChange(v === ANY ? '' : v)}>
+      <SelectTrigger className="h-9" data-testid={`${testid}-select`}><SelectValue /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value={ANY}>Anyone</SelectItem>
+        {names.map((n) => <SelectItem key={n} value={n}>{n}</SelectItem>)}
+      </SelectContent>
+    </Select>
+    <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder="…or type part of a name" className="h-8 text-xs" data-testid={`${testid}-input`} />
+  </div>
+);
+
+export const ControlledLogReport = () => {
+  const { api } = useAuth();
+  const [mode, setMode] = useState('range');
+  const [year, setYear] = useState(String(thisYear));
+  const [start, setStart] = useState(new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10));
+  const [end, setEnd] = useState(new Date().toISOString().slice(0, 10));
+  const [shift, setShift] = useState('');
+  const [signedBy, setSignedBy] = useState('');
+  const [witness, setWitness] = useState('');
+  const [people, setPeople] = useState({ signers: [], witnesses: [] });
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => { api.get('/controlled/register/people').then((r) => setPeople(r.data)).catch(() => {}); }, [api]);
+
+  const params = useCallback(() => ({
+    start: mode === 'year' ? `${year}-01-01` : start, end: mode === 'year' ? `${year}-12-31` : end,
+    shift: shift || undefined, signed_by: signedBy.trim() || undefined, witness: witness.trim() || undefined,
+  }), [mode, year, start, end, shift, signedBy, witness]);
+
+  useEffect(() => {
+    const p = params();
+    if (!p.start || !p.end) return;
+    const t = setTimeout(() => {
+      setBusy(true);
+      api.get('/controlled/register', { params: p }).then((r) => setData(r.data)).catch((e) => toast.error(e.response?.data?.detail || 'Could not load the controlled log')).finally(() => setBusy(false));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [api, params]);
+
+  const pull = async (format) => {
+    try {
+      const p = params();
+      const resp = await api.get('/controlled/register', { params: { ...p, format }, responseType: 'blob' });
+      const url = URL.createObjectURL(resp.data);
+      if (format === 'csv') { const a = document.createElement('a'); a.href = url; a.download = `controlled-log-${p.start}-to-${p.end}.csv`; document.body.appendChild(a); a.click(); a.remove(); } else window.open(url, '_blank', 'noopener');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch { toast.error('Could not build the report'); }
+  };
+
+  const clear = () => { setShift(''); setSignedBy(''); setWitness(''); };
+  const entries = data?.entries || [];
+
+  return (
+    <div className="space-y-4" data-testid="controlled-log-report">
+      <div className="rounded-xl border bg-card p-3 space-y-3" data-testid="controlled-log-filters">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="space-y-1">
+            <Label className="text-xs">Period</Label>
+            <div className="flex gap-1">
+              <Button type="button" size="sm" variant={mode === 'range' ? 'default' : 'outline'} onClick={() => setMode('range')} data-testid="cl-mode-range">Dates</Button>
+              <Button type="button" size="sm" variant={mode === 'year' ? 'default' : 'outline'} onClick={() => setMode('year')} data-testid="cl-mode-year">Year</Button>
+            </div>
+          </div>
+          {mode === 'year' ? (
+            <div className="space-y-1">
+              <Label className="text-xs">Year</Label>
+              <Select value={year} onValueChange={setYear}>
+                <SelectTrigger className="h-9 w-28" data-testid="cl-year-select"><SelectValue /></SelectTrigger>
+                <SelectContent>{[...Array(6)].map((_, i) => { const y = String(thisYear - 4 + i); return <SelectItem key={y} value={y}>{y}</SelectItem>; })}</SelectContent>
+              </Select>
+            </div>
+          ) : (
+            <>
+              <div className="space-y-1"><Label className="text-xs">From</Label><Input type="date" value={start} onChange={(e) => setStart(e.target.value)} className="h-9" data-testid="cl-start" /></div>
+              <div className="space-y-1"><Label className="text-xs">To</Label><Input type="date" value={end} onChange={(e) => setEnd(e.target.value)} className="h-9" data-testid="cl-end" /></div>
+            </>
+          )}
+          <div className="space-y-1">
+            <Label className="text-xs">Shift</Label>
+            <Select value={shift || ANY} onValueChange={(v) => setShift(v === ANY ? '' : v)}>
+              <SelectTrigger className="h-9 w-32" data-testid="cl-shift-select"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY}>All shifts</SelectItem>
+                {shiftList().map((s) => <SelectItem key={s} value={s}>{s} Shift</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <NamePicker label="Signed / transferred by" value={signedBy} onChange={setSignedBy} names={people.signers} testid="cl-signed-by" />
+          <NamePicker label="Accepted / witnessed by" value={witness} onChange={setWitness} names={people.witnesses} testid="cl-witness" />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={() => pull('pdf')} disabled={busy} data-testid="cl-pdf-btn"><Printer className="mr-1 h-4 w-4" /> Pull PDF</Button>
+          <Button size="sm" variant="outline" onClick={() => pull('csv')} disabled={busy} data-testid="cl-csv-btn"><Download className="mr-1 h-4 w-4" /> CSV</Button>
+          {(shift || signedBy || witness) && <Button size="sm" variant="ghost" onClick={clear} data-testid="cl-clear-btn">Clear filters</Button>}
+          <span className="ml-auto text-xs text-muted-foreground" data-testid="cl-count">{busy ? 'Loading…' : `${data?.count ?? 0} event${data?.count === 1 ? '' : 's'}`}{data?.filters ? ` · ${data.filters}` : ''}</span>
+        </div>
+      </div>
+
+      {entries.length === 0 ? (
+        <div className="py-10 text-center text-sm text-muted-foreground" data-testid="cl-empty"><ShieldAlert className="mx-auto mb-2 h-8 w-8 opacity-40" />No controlled substance events match these filters.</div>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border" data-testid="cl-table">
+          <table className="w-full text-xs">
+            <thead className="bg-muted/60 text-left uppercase tracking-wider text-[10px]">
+              <tr><th className="px-2 py-2">Date</th><th className="px-2 py-2">Shift</th><th className="px-2 py-2">Event</th><th className="px-2 py-2">Drug</th><th className="px-2 py-2">Where</th><th className="px-2 py-2 text-right">Qty</th><th className="px-2 py-2">Control # / Lot #</th><th className="px-2 py-2">Signed by</th><th className="px-2 py-2">Accepted / witness</th><th className="px-2 py-2">Note</th></tr>
+            </thead>
+            <tbody>
+              {entries.map((e) => {
+                const red = e.discrepancy || ['destruction', 'waste', 'custody_waste'].includes(e.kind);
+                const qty = e.qty ?? e.change;
+                return (
+                  <tr key={e.id} className="border-t align-top" data-testid={`cl-row-${e.id}`}>
+                    <td className="whitespace-nowrap px-2 py-1.5 font-mono">{e.date} {e.time || ''}</td>
+                    <td className="px-2 py-1.5">{e.shift && <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${shiftBadgeClass(e.shift)}`}>{e.shift}</span>}</td>
+                    <td className={`px-2 py-1.5 font-semibold ${red ? 'text-red-600' : ''}`}>{KIND[e.kind] || e.kind}</td>
+                    <td className="px-2 py-1.5 font-semibold">{e.item_name}</td>
+                    <td className="px-2 py-1.5">{where(e)}</td>
+                    <td className="px-2 py-1.5 text-right font-mono">{qty}{e.kind === 'custody_check' && e.expected != null ? ` / ${e.expected}` : ''}</td>
+                    <td className="px-2 py-1.5 font-mono">{[e.control_number, e.lot_number].filter(Boolean).join(' / ')}</td>
+                    <td className="px-2 py-1.5">{e.issued_by || e.custody_holder || ''}{e.has_signature && <PenLine className="ml-1 inline h-3 w-3 text-emerald-600" />}</td>
+                    <td className="px-2 py-1.5">{e.witness || ''}{e.has_witness_signature && <PenLine className="ml-1 inline h-3 w-3 text-emerald-600" />}</td>
+                    <td className="px-2 py-1.5 text-muted-foreground">{[e.incident_number ? `EMS #${e.incident_number}` : null, e.waste_amount ? `wasted ${e.waste_amount}` : null, e.note].filter(Boolean).join(' · ')}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+};

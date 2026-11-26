@@ -507,14 +507,21 @@ def _reg_rows(scope, start, end):
     return {**scope, "controlled": True, "date": {"$gte": start, "$lte": end}}
 
 
-KIND_LABEL = {"receipt": "Receipt", "restock": "Restock", "issue": "Issued", "signout": "Signed out", "safe_to_rig": "Safe → apparatus", "transfer": "Transfer", "custody_use": "Administered", "custody_waste": "Partial waste", "waste": "Waste", "destruction": "Destruction", "use": "Used", "count": "Count", "expired": "Expired", "station_use": "Used at station", "station_adjust": "Station count"}
+KIND_LABEL = {"adjust": "Count edited", "receipt": "Receipt", "restock": "Restock", "issue": "Issued", "signout": "Signed out", "safe_to_rig": "Safe → apparatus", "transfer": "Transfer", "custody_use": "Administered", "custody_waste": "Partial waste", "waste": "Waste", "destruction": "Destruction", "use": "Used", "count": "Count", "expired": "Expired", "station_use": "Used at station", "station_adjust": "Station count"}
 
 
 def _where(e: dict) -> str:
     return e.get("unit_label") or (f"{e['apparatus_name']} (Sta {e.get('station_number')})" if e.get("apparatus_name") else (f"Station {e['station_number']}" if e.get("station_number") else "Board"))
 
 
-async def _register_entries(scope, start, end, station_id=None, item_id=None, control_number=None, lot=None):
+def _name_match(wanted: Optional[str], *names) -> bool:
+    if not wanted:
+        return True
+    w = wanted.strip().lower()
+    return any(w in (n or "").lower() for n in names)
+
+
+async def _register_entries(scope, start, end, station_id=None, item_id=None, control_number=None, lot=None, shift=None, signed_by=None, witness=None):
     q = _reg_rows(scope, start, end)
     if station_id:
         q["station_id"] = station_id
@@ -524,10 +531,14 @@ async def _register_entries(scope, start, end, station_id=None, item_id=None, co
         q["control_number"] = control_number
     if lot:
         q["lot_number"] = lot
+    if shift:
+        q["shift"] = shift
     rows = await db.ems_supply_log.find(q, {"_id": 0}).sort([("date", 1), ("at", 1)]).to_list(20000)
     cq = {**scope, "date": {"$gte": start, "$lte": end}}
     if station_id:
         cq["station_id"] = station_id
+    if shift:
+        cq["shift"] = shift
     checks = await db.narcotic_checks.find(cq, {"_id": 0, "signatures": 0}).to_list(20000)
     for c in checks:
         for r in c.get("items") or []:
@@ -537,30 +548,58 @@ async def _register_entries(scope, start, end, station_id=None, item_id=None, co
                 continue
             if lot and r.get("lot") != lot:
                 continue
-            rows.append({"id": f"{c['id']}:{r['item_id']}", "kind": "custody_check", "date": c["date"], "time": c.get("time"), "at": c["completed_at"], "item_id": r["item_id"], "item_name": r["name"], "unit_label": (f"Station {c.get('station_number')} safe" if c["apparatus_name"] == STATION_UNIT else c["apparatus_name"]),
+            rows.append({"id": f"{c['id']}:{r['item_id']}", "kind": "custody_check", "date": c["date"], "time": c.get("time"), "shift": c.get("shift"), "at": c["completed_at"], "item_id": r["item_id"], "item_name": r["name"], "unit_label": (f"Station {c.get('station_number')} safe" if c["apparatus_name"] == STATION_UNIT else c["apparatus_name"]),
                          "station_number": c.get("station_number"), "apparatus_name": c["apparatus_name"], "change": 0, "qty": r["count"], "expected": r.get("expected"), "control_number": r.get("control_number"), "lot_number": r.get("lot"),
                          "issued_by": c.get("offgoing_name"), "witness": c["oncoming_name"], "by": c["by"], "note": ("COUNT DISCREPANCY " if r.get("discrepancy") else "") + ("Change of custody" if c.get("reason") == "custody" else "Shift count") + (f" · {r['note']}" if r.get("note") else ""), "discrepancy": r.get("discrepancy")})
+    if signed_by:
+        rows = [e for e in rows if _name_match(signed_by, e.get("issued_by"), e.get("custody_holder"), e.get("by"))]
+    if witness:
+        rows = [e for e in rows if _name_match(witness, e.get("witness"))]
     rows.sort(key=lambda e: (e.get("date") or "", e.get("at") or ""))
     return rows
 
 
+def _filter_line(shift=None, signed_by=None, witness=None, station_number=None) -> str:
+    parts = [f"Shift {shift}" if shift else None, f"Signed / transferred by: {signed_by}" if signed_by else None, f"Accepted / witnessed by: {witness}" if witness else None, f"Station {station_number}" if station_number else None]
+    return " · ".join(p for p in parts if p)
+
+
 @router.get("/register")
-async def register(start: str, end: str, station_id: Optional[str] = None, item_id: Optional[str] = None, control_number: Optional[str] = None, lot: Optional[str] = None, format: str = "json", user: dict = Depends(get_current_user)):
-    """Readily-retrievable controlled substance register: every event in a date range (json | csv | pdf)."""
+async def register(start: str, end: str, station_id: Optional[str] = None, item_id: Optional[str] = None, control_number: Optional[str] = None, lot: Optional[str] = None, shift: Optional[str] = None, signed_by: Optional[str] = None, witness: Optional[str] = None, format: str = "json", user: dict = Depends(get_current_user)):
+    """Readily-retrievable controlled substance register: every event in a date range (json | csv | pdf), filterable by shift and by who signed / who accepted."""
     await _editor(user)
     scope = add_tenant_to_query({}, user)
-    rows = await _register_entries(scope, start, end, station_id, item_id, control_number, lot)
+    shift = (shift or "").strip().upper() or None
+    signed_by = (signed_by or "").strip() or None
+    witness = (witness or "").strip() or None
+    rows = await _register_entries(scope, start, end, station_id, item_id, control_number, lot, shift, signed_by, witness)
+    station_number = None
+    if station_id:
+        st = await db.stations.find_one({**scope, "id": station_id}, {"_id": 0, "number": 1, "name": 1})
+        station_number = (st or {}).get("number") or (st or {}).get("name")
+    subtitle = _filter_line(shift, signed_by, witness, station_number)
     if format == "csv":
         buf = io.StringIO()
         w = csv.writer(buf)
-        w.writerow(["Date", "Time", "Event", "Controlled substance", "Where", "Qty / change", "Expected", "Control #", "Lot #", "EMS incident #", "Wasted", "Issued / handed by", "Witness / received by", "Logged by", "Note", "Issuer signed", "Witness signed"])
+        w.writerow(["Date", "Time", "Shift", "Event", "Controlled substance", "Where", "Qty / change", "Expected", "Control #", "Lot #", "EMS incident #", "Wasted", "Signed / transferred by", "Accepted / witnessed by", "Logged by", "Note", "Issuer signed", "Witness signed"])
         for e in rows:
-            w.writerow([e.get("date"), e.get("time"), KIND_LABEL.get(e["kind"], e["kind"].replace("_", " ").title()), e.get("item_name"), _where(e), e.get("qty") if e.get("qty") is not None else e.get("change"), e.get("expected", ""), e.get("control_number") or "", e.get("lot_number") or "",
+            w.writerow([e.get("date"), e.get("time"), e.get("shift") or "", KIND_LABEL.get(e["kind"], e["kind"].replace("_", " ").title()), e.get("item_name"), _where(e), e.get("qty") if e.get("qty") is not None else e.get("change"), e.get("expected", ""), e.get("control_number") or "", e.get("lot_number") or "",
                         e.get("incident_number") or "", e.get("waste_amount") or "", e.get("issued_by") or e.get("custody_holder") or "", e.get("witness") or "", e.get("by"), e.get("note") or "", "yes" if e.get("signature") else "", "yes" if e.get("witness_signature") else ""])
         return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename=controlled-register-{start}-to-{end}.csv"})
     if format == "pdf":
-        return _pdf(rows, f"CONTROLLED SUBSTANCE REGISTER · {start} to {end}", f"controlled-register-{start}-to-{end}.pdf")
-    return {"entries": [{k: v for k, v in e.items() if k not in ("signature", "witness_signature")} | {"has_signature": bool(e.get("signature")), "has_witness_signature": bool(e.get("witness_signature"))} for e in rows], "count": len(rows)}
+        return _pdf(rows, f"CONTROLLED SUBSTANCE LOG · {start} to {end}", f"controlled-log-{start}-to-{end}.pdf", subtitle)
+    return {"entries": [{k: v for k, v in e.items() if k not in ("signature", "witness_signature")} | {"has_signature": bool(e.get("signature")), "has_witness_signature": bool(e.get("witness_signature"))} for e in rows], "count": len(rows), "filters": subtitle}
+
+
+@router.get("/register/people")
+async def register_people(user: dict = Depends(get_current_user)):
+    """Names that appear on the controlled log — who signed / transferred and who accepted / witnessed — for the report filter pickers."""
+    await _editor(user)
+    scope = add_tenant_to_query({}, user)
+    q = {**scope, "controlled": True}
+    signers = set(filter(None, await db.ems_supply_log.distinct("issued_by", q) + await db.ems_supply_log.distinct("custody_holder", q) + await db.narcotic_checks.distinct("offgoing_name", scope)))
+    witnesses = set(filter(None, await db.ems_supply_log.distinct("witness", q) + await db.narcotic_checks.distinct("oncoming_name", scope)))
+    return {"signers": sorted(signers, key=str.lower), "witnesses": sorted(witnesses, key=str.lower)}
 
 
 @router.get("/history")
@@ -577,22 +616,25 @@ async def history(control_number: Optional[str] = None, lot: Optional[str] = Non
     return {"entries": [{k: v for k, v in e.items() if k not in ("signature", "witness_signature")} | {"has_signature": bool(e.get("signature")), "has_witness_signature": bool(e.get("witness_signature"))} for e in rows], "count": len(rows), "title": title}
 
 
-def _pdf(rows: List[dict], title: str, filename: str):
+def _pdf(rows: List[dict], title: str, filename: str, subtitle: str = ""):
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.4 * inch, rightMargin=0.4 * inch, topMargin=0.5 * inch, bottomMargin=0.5 * inch)
-    story = [_p(title, 13, True, RED), _p(f"{len(rows)} event{'s' if len(rows) != 1 else ''} · generated {now_iso()[:16].replace('T', ' ')} UTC · DEA PPAEMA readily-retrievable record", 8, color=GREY), Spacer(1, 8)]
+    story = [_p(title, 13, True, RED)]
+    if subtitle:
+        story.append(_p(f"Filters: {subtitle}", 8.5, True))
+    story += [_p(f"{len(rows)} event{'s' if len(rows) != 1 else ''} · generated {now_iso()[:16].replace('T', ' ')} UTC · DEA PPAEMA readily-retrievable record", 8, color=GREY), Spacer(1, 8)]
     if not rows:
-        story.append(_p("No controlled substance events in this range.", 9, color=colors.grey))
+        story.append(_p("No controlled substance events match these filters.", 9, color=colors.grey))
     else:
-        tbl = [[_p(h, 7, True) for h in ("Date / time", "Event", "Drug", "Where", "Qty", "Control # / Lot #", "People", "Note")]]
+        tbl = [[_p(h, 7, True) for h in ("Date / time", "Shift", "Event", "Drug", "Where", "Qty", "Control # / Lot #", "Signed by → accepted by", "Note")]]
         for e in rows:
             qty = e.get("qty") if e.get("qty") is not None else e.get("change")
             qtxt = f"{qty}" + (f" / exp {e['expected']}" if e.get("expected") is not None and e["kind"] == "custody_check" else "")
-            people = " · ".join(x for x in [f"by {e['issued_by'] or e.get('custody_holder')}" if (e.get("issued_by") or e.get("custody_holder")) else None, f"witness {e['witness']}" if e.get("witness") else None, f"EMS #{e['incident_number']}" if e.get("incident_number") else None, f"wasted {e['waste_amount']}" if e.get("waste_amount") else None] if x)
+            people = " · ".join(x for x in [f"by {e['issued_by'] or e.get('custody_holder')}" if (e.get("issued_by") or e.get("custody_holder")) else None, f"accepted/witness {e['witness']}" if e.get("witness") else None, f"EMS #{e['incident_number']}" if e.get("incident_number") else None, f"wasted {e['waste_amount']}" if e.get("waste_amount") else None] if x)
             red = e.get("discrepancy") or e["kind"] in ("destruction", "waste", "custody_waste")
-            tbl.append([_p(f"{e.get('date')} {e.get('time') or ''}", 7), _p(KIND_LABEL.get(e["kind"], e["kind"].replace("_", " ").title()), 7, True, RED if red else colors.black), _p(e.get("item_name") or "", 7, True), _p(_where(e), 7), _p(qtxt, 7),
+            tbl.append([_p(f"{e.get('date')} {e.get('time') or ''}", 7), _p(e.get("shift") or "", 7, True), _p(KIND_LABEL.get(e["kind"], e["kind"].replace("_", " ").title()), 7, True, RED if red else colors.black), _p(e.get("item_name") or "", 7, True), _p(_where(e), 7), _p(qtxt, 7),
                         _p(" / ".join(x for x in [e.get("control_number"), e.get("lot_number")] if x), 6.5), _p(people, 6.5), _p(e.get("note") or "", 6.5)])
-        t = Table(tbl, colWidths=[0.85 * inch, 0.8 * inch, 1.2 * inch, 1.05 * inch, 0.55 * inch, 0.95 * inch, 1.3 * inch, 1.0 * inch], repeatRows=1)
+        t = Table(tbl, colWidths=[0.85 * inch, 0.4 * inch, 0.8 * inch, 1.1 * inch, 1.0 * inch, 0.55 * inch, 0.9 * inch, 1.3 * inch, 0.8 * inch], repeatRows=1)
         t.setStyle(TableStyle(GRID))
         story.append(t)
         signed = [e for e in rows if e.get("signature") or e.get("witness_signature")]

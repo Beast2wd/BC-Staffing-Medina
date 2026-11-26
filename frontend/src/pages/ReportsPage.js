@@ -4,6 +4,7 @@ import { deploymentPrintHtml, deploymentCsv, deploymentPdf } from '../components
 import { FillInSummary } from '../components/reports/FillInSummary';
 import { ChiefVoiceReport } from '../components/reports/ChiefVoiceReport';
 import { TacticalIncidentReport } from '../components/reports/TacticalIncidentReport';
+import { ControlledLogReport } from '../components/reports/ControlledLogReport';
 import { fillInPrintHtml, fillInCsv, fillInPdf } from '../components/reports/fillInReportExport';
 import { Navbar } from '../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -292,6 +293,7 @@ export const ReportsPage = () => {
     voiceRef.current.pending = false;
     if (reportType === 'chief-voice') { afterVoiceGenerate({ note: 'Chief Voice Command log is on screen' }); return; }
     if (reportType === 'tactical') { afterVoiceGenerate({ note: 'Incident History is on screen' }); return; }
+    if (reportType === 'controlled-log') { afterVoiceGenerate({ note: 'Controlled Substance Log is on screen' }); return; }
     if (reportType === 'personnel' || reportType === 'voice-feedback-export' || reportType === 'deployment-roster-export') { chiefAudio.speak(`The ${reportType.replace(/-/g, ' ')} needs a selection on screen first.`); return; }
     const t = setTimeout(generateReport, 50);
     return () => clearTimeout(t);
@@ -301,7 +303,7 @@ export const ReportsPage = () => {
   const afterVoiceGenerate = async (data) => {
     const { say, action } = voiceRef.current;
     voiceRef.current.say = false; voiceRef.current.action = null;
-    const title = ({ daily: 'Daily Staffing Summary', overtime: 'Overtime Summary', deployment: 'Deployment Summary', 'fill-in': 'Fill-In / Detail Summary', 'chief-voice': 'Chief Voice Command', tactical: 'Incident History (Tactical Worksheet)', 'volunteer-hours': 'Volunteer Hours Summary', 'time-off': 'Time Off Summary', 'part-time-hours': 'Part-Time Hours Report', 'leave-accrual-audit': 'Leave Accrual Audit', 'shift-coverage-heatmap': 'Shift Coverage Heatmap' })[reportType] || 'Report';
+    const title = ({ daily: 'Daily Staffing Summary', overtime: 'Overtime Summary', deployment: 'Deployment Summary', 'fill-in': 'Fill-In / Detail Summary', 'chief-voice': 'Chief Voice Command', tactical: 'Incident History (Tactical Worksheet)', 'controlled-log': 'Controlled Substance Log', 'volunteer-hours': 'Volunteer Hours Summary', 'time-off': 'Time Off Summary', 'part-time-hours': 'Part-Time Hours Report', 'leave-accrual-audit': 'Leave Accrual Audit', 'shift-coverage-heatmap': 'Shift Coverage Heatmap' })[reportType] || 'Report';
     if (say) {
       try {
         const { data: s } = await api.post('/voice-command/summarize-report', { report_type: reportType, title, start_date: startDate, end_date: endDate, data: data || {} });
@@ -1118,6 +1120,7 @@ export const ReportsPage = () => {
                     <SelectItem value="fill-in">Fill-In / Detail Summary</SelectItem>
                     <SelectItem value="chief-voice">Chief Voice Command</SelectItem>
                     <SelectItem value="tactical">Incident History (Tactical Worksheet)</SelectItem>
+                    <SelectItem value="controlled-log">Controlled Substance Log</SelectItem>
                     <SelectItem value="volunteer-hours">Volunteer Hours Summary</SelectItem>
                     <SelectItem value="part-time-hours">Part-Time Hours Report</SelectItem>
                     <SelectItem value="time-off">Time Off Summary</SelectItem>
@@ -1415,7 +1418,7 @@ export const ReportsPage = () => {
               )}
 
               {/* Date inputs for non-part-time reports */}
-              {reportType !== 'part-time-hours' && reportType !== 'voice-feedback-export' && reportType !== 'deployment-roster-export' && (
+              {reportType !== 'part-time-hours' && reportType !== 'voice-feedback-export' && reportType !== 'deployment-roster-export' && reportType !== 'controlled-log' && (
                 <div className="space-y-2">
                   <Label>{reportType === 'daily' ? 'Date' : 'Start Date'}</Label>
                   <Input
@@ -1439,7 +1442,7 @@ export const ReportsPage = () => {
                 </div>
               )}
 
-              {reportType !== 'chief-voice' && reportType !== 'tactical' && <Button 
+              {reportType !== 'chief-voice' && reportType !== 'tactical' && reportType !== 'controlled-log' && <Button 
                 onClick={generateReport} 
                 disabled={loading || (reportType === 'personnel' && !selectedPersonnelId) || (reportType === 'leave-accrual-audit' && auditPersonnelMode === 'single' && !selectedPersonnelId)}
                 className="w-full"
@@ -1449,6 +1452,7 @@ export const ReportsPage = () => {
                 {loading ? 'Generating...' : 'Generate Report'}
               </Button>}
               {(reportType === 'chief-voice' || reportType === 'tactical') && <p className="text-xs text-muted-foreground">Live view — updates as you change the dates.</p>}
+              {reportType === 'controlled-log' && <p className="text-xs text-muted-foreground" data-testid="controlled-log-hint">Filter by shift, dates or year, who signed the transfer and who accepted it in the preview, then pull the PDF or CSV.</p>}
             </CardContent>
           </Card>
 
@@ -1496,6 +1500,8 @@ export const ReportsPage = () => {
                 <ChiefVoiceReport startDate={startDate} endDate={endDate} />
               ) : reportType === 'tactical' ? (
                 <TacticalIncidentReport startDate={startDate} endDate={endDate} />
+              ) : reportType === 'controlled-log' ? (
+                <ControlledLogReport />
               ) : !reportData ? (
                 <div className="text-center py-12 text-muted-foreground">
                   <Calendar className="h-12 w-12 mx-auto mb-4 opacity-50" />
