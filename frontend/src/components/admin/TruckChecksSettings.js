@@ -14,6 +14,9 @@ import { EquipmentAlertRoster } from './EquipmentAlertRoster';
 import { CylinderInventory } from './CylinderInventory';
 import { PackInventory } from './PackInventory';
 
+// [key, label, isSupportApparatus] — support rows inherit the legacy 'support' switch until set on their own
+const NARC_GROUPS = [['medic', 'Medic / ambulance units'], ['suppression', 'Engines, ladders, quints, rescues'], ['brush', 'Brush trucks'], ['tender', 'Tenders / tankers'], ['battalion', 'Battalion Chief (BC)', true], ['ems_supervisor', 'EMS Supervisor', true], ['chief_of_ems', 'Chief of EMS', true], ['fire_chief', 'Fire Chief', true], ['assistant_chief', 'Assistant Chief', true], ['deputy_chief', 'Deputy Chief', true], ['division_chief', 'Division Chief', true], ['support', 'Other support (utility, boat…)', true]];
+
 const Choice = ({ value, current, onPick, title, desc, testId }) => (
   <button type="button" onClick={() => onPick(value)} className={`rounded-lg border p-3 text-left text-sm ${current === value ? 'border-red-500 bg-red-500/5' : ''}`} data-testid={testId}>
     <span className="block font-medium">{title}</span><span className="text-xs text-muted-foreground">{desc}</span>
@@ -126,14 +129,14 @@ export const TruckChecksSettings = () => {
             <div className="mt-3" data-testid="tc-narcotic-groups">
               <div className="text-xs font-medium">Which apparatus carry controlled substances (on-the-apparatus mode)</div>
               <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
-                {[['medic', 'Medic / ambulance units'], ['suppression', 'Engines, ladders, quints, rescues'], ['brush', 'Brush trucks'], ['tender', 'Tenders / tankers'], ['support', 'Support vehicles (BC, EMS Supervisor, Chief of EMS, Fire / Asst. / Deputy / Division Chief)']].map(([g, l]) => { const on = (cfg.narcotic_rig_groups || {})[g] !== false; return (
+                {NARC_GROUPS.map(([g, l, sub]) => { const grp = cfg.narcotic_rig_groups || {}; const on = (grp[g] ?? (sub ? grp.support : undefined)) !== false; return (
                   <label key={g} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${on ? 'border-purple-500/60 bg-purple-500/10' : 'hover:bg-muted'}`} data-testid={`tc-narcotic-group-${g}`}>
                     <Switch checked={on} onCheckedChange={(v) => save({ narcotic_rig_groups: { [g]: v } })} className="h-4 w-7 data-[state=checked]:bg-purple-600 [&>span]:h-3 [&>span]:w-3 [&>span]:data-[state=checked]:translate-x-3" aria-label={l} data-testid={`tc-narcotic-group-${g}-switch`} />
                     <span className={on ? 'font-medium text-purple-700 dark:text-purple-300' : 'text-muted-foreground'}>{l}</span>
                     <span className={`ml-auto text-[10px] font-bold uppercase ${on ? 'text-purple-600 dark:text-purple-300' : 'text-muted-foreground'}`}>{on ? 'On' : 'Off'}</span>
                   </label>); })}
               </div>
-              <p className="mt-1 text-[11px] text-muted-foreground">Rigs in a group that is off get no controlled-substance section and cannot be issued drugs on a slip. Groups are decided from the apparatus name (Medic, Engine, Ladder, Brush, Tender, Battalion, Chief…).</p>
+              <p className="mt-1 text-[11px] text-muted-foreground">Rigs in a group that is off get no controlled-substance section and cannot be issued drugs on a slip. Groups are decided from the apparatus name (Medic, Engine, Ladder, Brush, Tender, Battalion / BC, EMS Supervisor, Chief of EMS, Fire / Asst. / Deputy / Division Chief…).</p>
             </div>
             <NarcoticStationOverrides cfg={cfg} save={save} />
             <div className="mt-3 border-t pt-3" data-testid="tc-narcotic-handoff">

@@ -49,12 +49,32 @@ SCBA_GROUPS = {"medic": {"medic", "ambulance"}, "brush": {"brush"}, "tender": {"
 
 
 NARC_GROUPS = {"medic": {"medic", "ambulance"}, "suppression": {"engine", "ladder", "quint", "truck", "rescue", "squad"}, "brush": {"brush"}, "tender": {"tender", "tanker"}}
+# support apparatus each get their own switch; matched on the rig name, most specific first
+NARC_SUPPORT = [("division_chief", ("division chief", "div chief", "div. chief")), ("deputy_chief", ("deputy chief", "dep chief", "dep. chief")), ("assistant_chief", ("assistant chief", "asst chief", "asst. chief", "asst.chief")),
+                ("chief_of_ems", ("chief of ems", "ems chief")), ("ems_supervisor", ("ems supervisor", "ems sup", "supervisor")), ("fire_chief", ("fire chief", "chief")), ("battalion", ("battalion",))]
+NARC_GROUP_KEYS = tuple(NARC_GROUPS) + tuple(g for g, _ in NARC_SUPPORT) + ("support",)
 
 
 def narcotic_group(name: str) -> str:
-    """Which admin switch governs controlled-substance custody on this rig: medic | suppression | brush | tender | support (BC, chiefs, EMS supervisor, utility…)."""
+    """Which admin switch governs controlled-substance custody on this rig: medic | suppression | brush | tender | one of the support apparatus (battalion, ems_supervisor, chief_of_ems, fire_chief, assistant_chief, deputy_chief, division_chief) | support (utility, boat, other)."""
     t = rig_type(name)
-    return next((g for g, types in NARC_GROUPS.items() if t in types), "support")
+    g = next((g for g, types in NARC_GROUPS.items() if t in types), None)
+    if g:
+        return g
+    n = name.lower()
+    if re.search(r"\bbc\b", n):
+        return "battalion"
+    return next((g for g, keys in NARC_SUPPORT if any(k in n for k in keys)), "support")
+
+
+def narcotic_group_on(cfg: dict, name: str) -> bool:
+    """Is this rig's switch on? Support apparatus switches inherit the old 'support' switch until set on their own."""
+    groups = cfg.get("narcotic_rig_groups") or {}
+    g = narcotic_group(name)
+    v = groups.get(g)
+    if v is None and g not in NARC_GROUPS:
+        v = groups.get("support")
+    return v is not False
 
 
 def scba_group(name: str) -> Optional[str]:
@@ -238,7 +258,7 @@ async def set_config(body: ConfigIn, user: dict = Depends(get_current_user)):
     if body.narcotic_rig_groups is not None:
         cur = dict((await config_of(get_tenant_id(user))).get("narcotic_rig_groups") or {})
         for g, on in body.narcotic_rig_groups.items():
-            if g not in ("medic", "suppression", "brush", "tender", "support"):
+            if g not in NARC_GROUP_KEYS:
                 raise HTTPException(status_code=400, detail=f"Unknown apparatus group {g}")
             cur[g] = bool(on)
         upd["settings.truck_checks.narcotic_rig_groups"] = cur

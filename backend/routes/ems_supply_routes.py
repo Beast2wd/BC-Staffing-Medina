@@ -622,11 +622,11 @@ async def issue_to_station(body: IssueIn, user: dict = Depends(get_current_user)
     for k in merged:
         _not_expired(items[k], _today)
     if has_controlled:
-        from routes.truck_check_routes import config_of, narcotic_group, narcotic_mode
+        from routes.truck_check_routes import config_of, narcotic_group_on, narcotic_mode
         _cfg = await config_of(tid)
         if not rig and narcotic_mode(_cfg, st["id"]) != "station":
             raise HTTPException(status_code=400, detail=f"Station {st.get('station_number')} tracks controlled substances on its apparatus — pick the apparatus this slip goes to")
-        if rig and narcotic_mode(_cfg, st["id"]) == "apparatus" and (_cfg.get("narcotic_rig_groups") or {}).get(narcotic_group(rig), True) is False:
+        if rig and narcotic_mode(_cfg, st["id"]) == "apparatus" and not narcotic_group_on(_cfg, rig):
             raise HTTPException(status_code=400, detail=f"{rig} is in an apparatus group that does not carry controlled substances (Apparatus Checks settings)")
     if has_controlled:
         _custody_ok(body.issued_by_name, body.signature)
