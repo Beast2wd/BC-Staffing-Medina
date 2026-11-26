@@ -31,7 +31,7 @@ PSI_BANDS = ("4500-4300", "4200-4000", "<4000")
 RETENTION_YEARS = (0, 1, 3, 5, 7, 10)   # 0 = keep forever
 FILL_RETENTION_YEARS = (5, 7, 10)        # air fill log must be kept ≥ 5 years
 CYLINDER_DURATIONS = (30, 45, 60)        # SCBA cylinder sizes (minutes) a department may turn on
-DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": [], "scba_all_pass": False, "flow_test_months": 12, "hydro_years": 5, "scba_rig_groups": [], "narcotic_enabled": False, "narcotic_cadence": "tour", "narcotic_numbers": ["control", "lot"], "narcotic_location": "apparatus", "narcotic_station_modes": {}, "narcotic_handoff": "both", "cs_recon_cadence": "monthly", "cs_biennial_form": False, "dea_registration_number": ""}
+DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": [], "scba_all_pass": False, "flow_test_months": 12, "hydro_years": 5, "scba_rig_groups": [], "narcotic_enabled": False, "narcotic_cadence": "tour", "narcotic_numbers": ["control", "lot"], "narcotic_location": "apparatus", "narcotic_station_modes": {}, "narcotic_handoff": "both", "cs_recon_cadence": "monthly", "cs_biennial_form": False, "dea_registration_number": "", "narcotic_rig_groups": {"medic": True, "suppression": True, "brush": True, "tender": True, "support": True}}
 CADENCE_LABELS = {"shift": "Shift check", "weekly": "Weekly", "monthly": "Monthly", "asneeded": "As-needed"}
 
 
@@ -46,6 +46,15 @@ def rig_type(name: str) -> str:
 # rigs that always carry SCBA checks, and the admin-switchable groups for everything else
 SCBA_ALWAYS = {"engine", "ladder", "quint", "truck", "rescue", "squad"}
 SCBA_GROUPS = {"medic": {"medic", "ambulance"}, "brush": {"brush"}, "tender": {"tender", "tanker"}, "support": {"battalion", "chief", "utility", "boat", "other"}}
+
+
+NARC_GROUPS = {"medic": {"medic", "ambulance"}, "suppression": {"engine", "ladder", "quint", "truck", "rescue", "squad"}, "brush": {"brush"}, "tender": {"tender", "tanker"}}
+
+
+def narcotic_group(name: str) -> str:
+    """Which admin switch governs controlled-substance custody on this rig: medic | suppression | brush | tender | support (BC, chiefs, EMS supervisor, utility…)."""
+    t = rig_type(name)
+    return next((g for g, types in NARC_GROUPS.items() if t in types), "support")
 
 
 def scba_group(name: str) -> Optional[str]:
@@ -119,6 +128,7 @@ class ConfigIn(BaseModel):
     narcotic_location: Optional[str] = None  # department default: apparatus (drugs ride on rigs) | station (station safe + any rig issued drugs)
     narcotic_station_modes: Optional[Dict[str, str]] = None  # per-station override {station_id: apparatus | station | none | default}
     narcotic_handoff: Optional[str] = None  # both (off-going + on-coming sign every hand-off) | oncoming
+    narcotic_rig_groups: Optional[Dict[str, bool]] = None  # which apparatus groups carry controlled substances when kept 'on the apparatus'
     cs_recon_cadence: Optional[str] = None  # full controlled-substance reconciliation due: monthly | quarterly | biennial
     cs_biennial_form: Optional[bool] = None  # printable DEA-style biennial inventory form from a reconciliation (off by default)
     dea_registration_number: Optional[str] = None
@@ -225,6 +235,13 @@ async def set_config(body: ConfigIn, user: dict = Depends(get_current_user)):
         if body.narcotic_location not in NARC_MODES[:2]:
             raise HTTPException(status_code=400, detail="narcotic_location must be apparatus or station")
         upd["settings.truck_checks.narcotic_location"] = body.narcotic_location
+    if body.narcotic_rig_groups is not None:
+        cur = dict((await config_of(get_tenant_id(user))).get("narcotic_rig_groups") or {})
+        for g, on in body.narcotic_rig_groups.items():
+            if g not in ("medic", "suppression", "brush", "tender", "support"):
+                raise HTTPException(status_code=400, detail=f"Unknown apparatus group {g}")
+            cur[g] = bool(on)
+        upd["settings.truck_checks.narcotic_rig_groups"] = cur
     if body.narcotic_handoff is not None:
         if body.narcotic_handoff not in ("both", "oncoming"):
             raise HTTPException(status_code=400, detail="narcotic_handoff must be both or oncoming")

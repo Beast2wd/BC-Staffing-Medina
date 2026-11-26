@@ -16,7 +16,7 @@ from reportlab.platypus import Image as RLImage, PageBreak, SimpleDocTemplate, S
 from auth import get_current_user, get_shift_for_date
 from database import db
 from routes.station_log_routes import who, now_iso, _local_hhmm, _p
-from routes.truck_check_routes import GREEN, GREY, GRID, RED, _admin, _hydro_date, _local_date, _nice, config_of, is_admin, narcotic_mode, rig_q, rig_type
+from routes.truck_check_routes import GREEN, GREY, GRID, RED, _admin, _hydro_date, _local_date, _nice, config_of, is_admin, narcotic_group, narcotic_mode, rig_q, rig_type
 from services.alerts import dispatch_alert, roster_recipients
 from shift_schedule import get_tour_info
 from tenant_utils import add_tenant_to_query, get_tenant_id
@@ -76,9 +76,9 @@ async def rig_summary(scope: dict, tid, cfg: dict, station_id: str, apparatus_na
     elif mode == "station":
         on = _carries(await _rig_cfg(scope, station_id, apparatus_name))  # only rigs that were issued drugs
     else:
-        on = mode == "apparatus"
+        on = mode == "apparatus" and (cfg.get("narcotic_rig_groups") or {}).get(narcotic_group(apparatus_name), True)
     if not on:
-        return {"enabled": False, "mode": mode}
+        return {"enabled": False, "mode": mode, "group": narcotic_group(apparatus_name)}
     start = _window_start(cfg, date, tid)
     last = await db.narcotic_checks.find_one(rig_q(scope, station_id, apparatus_name), {"_id": 0, "signatures": 0, "items": 0}, sort=[("completed_at", -1)])
     covered = await db.narcotic_checks.find_one({**rig_q(scope, station_id, apparatus_name), "date": {"$gte": start, "$lte": date}}, {"_id": 0, "id": 1, "by": 1, "oncoming_name": 1, "completed_at": 1, "discrepancy": 1}, sort=[("completed_at", -1)])

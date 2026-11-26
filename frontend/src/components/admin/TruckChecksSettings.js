@@ -120,8 +120,16 @@ export const TruckChecksSettings = () => {
           {cfg.narcotic_enabled && <div className="mt-3 border-t pt-3" data-testid="tc-narcotic-location">
             <div className="text-xs font-medium">Where controlled substances are kept — department default</div>
             <div className="mt-2 flex flex-wrap gap-2">
-              <Choice value="apparatus" current={cfg.narcotic_location || 'apparatus'} onPick={() => save({ narcotic_location: 'apparatus' })} title="On the apparatus" desc="Every rig gets the count-and-sign section; drugs are issued to each unit." testId="tc-narcotic-loc-apparatus" />
+              <Choice value="apparatus" current={cfg.narcotic_location || 'apparatus'} onPick={() => save({ narcotic_location: 'apparatus' })} title="On the apparatus" desc="Every rig in the groups ticked below gets the count-and-sign section; drugs are issued to each unit." testId="tc-narcotic-loc-apparatus" />
               <Choice value="station" current={cfg.narcotic_location || 'apparatus'} onPick={() => save({ narcotic_location: 'station' })} title="Station safe" desc="The EMS Station Supply gets the count-and-sign check-off; only rigs that were issued drugs get one too." testId="tc-narcotic-loc-station" />
+            </div>
+            <div className="mt-3" data-testid="tc-narcotic-groups">
+              <div className="text-xs font-medium">Which apparatus carry controlled substances (on-the-apparatus mode)</div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {[['medic', 'Medic / ambulance units'], ['suppression', 'Engines, ladders, quints, rescues'], ['brush', 'Brush trucks'], ['tender', 'Tenders / tankers'], ['support', 'Support vehicles (BC, EMS Supervisor, Chief of EMS, Fire / Asst. / Deputy / Division Chief)']].map(([g, l]) => { const on = (cfg.narcotic_rig_groups || {})[g] !== false; return (
+                  <button key={g} type="button" onClick={() => save({ narcotic_rig_groups: { [g]: !on } })} className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${on ? 'border-purple-500 bg-purple-500/10 text-purple-700 dark:text-purple-300' : 'hover:bg-muted'}`} aria-pressed={on} data-testid={`tc-narcotic-group-${g}`}>{on ? '✓ ' : ''}{l}</button>); })}
+              </div>
+              <p className="mt-1 text-[11px] text-muted-foreground">Rigs in a group that is off get no controlled-substance section and cannot be issued drugs on a slip. Groups are decided from the apparatus name (Medic, Engine, Ladder, Brush, Tender, Battalion, Chief…).</p>
             </div>
             <NarcoticStationOverrides cfg={cfg} save={save} />
             <div className="mt-3 border-t pt-3" data-testid="tc-narcotic-handoff">

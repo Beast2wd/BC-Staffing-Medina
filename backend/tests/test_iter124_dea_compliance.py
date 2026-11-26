@@ -189,3 +189,24 @@ def test_expired_lockout_and_biennial_form(ctx):
     pdf = requests.get(f"{API}/api/controlled/reconciliations/{rid}/biennial.pdf", headers=a)
     assert pdf.status_code == 200 and pdf.headers["content-type"].startswith("application/pdf") and len(pdf.content) > 2000
     cfg_put(a, {"cs_biennial_form": bool(ctx["cfg0"].get("cs_biennial_form")), "dea_registration_number": ctx["cfg0"].get("dea_registration_number") or ""})
+
+
+def test_apparatus_groups_switch(ctx):
+    a, drug, st, r1 = ctx["a"], ctx["drug"], ctx["st"], ctx["r1"]
+    requests.put(f"{API}/api/ems-supply/items/{drug['id']}", json={"expiration": "2030-01-01"}, headers=a)
+    cfg_put(a, {"narcotic_location": "apparatus", "narcotic_station_modes": {st["id"]: "default"}})
+    g = requests.get(f"{API}/api/truck-checks/narcotics/rig", params={"station_id": st["id"], "apparatus_name": r1}, headers=a).json()
+    assert g["enabled"] is True
+    grp = requests.get(f"{API}/api/truck-checks/config", headers=a).json()["narcotic_rig_groups"]
+    assert all(grp.get(k, True) for k in ("medic", "suppression", "brush", "tender", "support"))
+    from routes.truck_check_routes import narcotic_group
+    mine = narcotic_group(r1)
+    assert requests.put(f"{API}/api/truck-checks/config", json={"narcotic_rig_groups": {"bogus": True}}, headers=a).status_code == 400
+    c = cfg_put(a, {"narcotic_rig_groups": {mine: False}})
+    assert c["narcotic_rig_groups"][mine] is False
+    g = requests.get(f"{API}/api/truck-checks/narcotics/rig", params={"station_id": st["id"], "apparatus_name": r1}, headers=a).json()
+    assert g["enabled"] is False and g["group"] == mine
+    r = requests.post(f"{API}/api/ems-supply/issues", json={"station_id": st["id"], "apparatus_name": r1, "lines": [{"item_id": drug["id"], "qty": 1}], "issued_by_name": "Chief", **SIGS}, headers=a)
+    assert r.status_code == 400 and "does not carry controlled" in r.json()["detail"]
+    cfg_put(a, {"narcotic_rig_groups": {mine: True}, "narcotic_location": "station", "narcotic_station_modes": {st["id"]: "station"}})
+    assert requests.get(f"{API}/api/truck-checks/narcotics/rig", params={"station_id": st["id"], "apparatus_name": r1}, headers=a).json()["enabled"] is True
