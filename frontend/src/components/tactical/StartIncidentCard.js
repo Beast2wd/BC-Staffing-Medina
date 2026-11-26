@@ -26,15 +26,15 @@ export const StartIncidentCard = ({ templates, defaultTemplate, onStart, startin
     return { ...f, incident_type: v, template: auto || (['brush', 'hazmat', 'mvc'].includes(f.template) ? (defaultTemplate || 'standard') : f.template) };
   });
   return (
-    <div className="rounded-xl border border-red-500/40 bg-gradient-to-br from-red-950/40 via-card to-card p-6 space-y-5" data-testid="start-incident-card">
+    <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-red-500/40 bg-gradient-to-br from-red-950/40 via-card to-card p-4 sm:p-6 space-y-5" data-testid="start-incident-card">
       <div className="flex items-center gap-3">
-        <div className="h-11 w-11 rounded-full bg-red-600 flex items-center justify-center shadow-lg shadow-red-900/40"><Flame className="h-6 w-6 text-white" /></div>
-        <div>
+        <div className="h-11 w-11 shrink-0 rounded-full bg-red-600 flex items-center justify-center shadow-lg shadow-red-900/40"><Flame className="h-6 w-6 text-white" /></div>
+        <div className="min-w-0">
           <h2 className="font-heading text-2xl uppercase tracking-wide">Start Incident</h2>
           <p className="text-sm text-muted-foreground">Today's rigs and crews load automatically. Details can be added later.</p>
         </div>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 [&>*]:min-w-0">
         <div className="space-y-1.5 sm:col-span-2">
           <Label>Address / Location</Label>
           <AddressInput value={form} onChange={(patch) => setForm(f => ({ ...f, ...patch }))} />

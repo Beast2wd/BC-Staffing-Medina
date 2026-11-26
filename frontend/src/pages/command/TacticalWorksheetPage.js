@@ -205,6 +205,7 @@ export default function TacticalWorksheetPage() {
   }, [api]);
   useEffect(() => { api.get('/tactical/settings').then(r => setSettings(r.data)).catch(() => {}); }, [api]);
   useEffect(() => { if (!incidentId) loadLists(); }, [incidentId, loadLists]);
+  useEffect(() => { for (const el of [document.body, document.documentElement]) { el.style.overflow = ''; el.style.position = ''; el.style.touchAction = ''; el.style.pointerEvents = ''; } window.scrollTo(0, 0); }, [incidentId]);
   // Division officer auto-landing: riding the officer unit of a division on an active board → open that division's view straight away (once per visit)
   const landed = useRef(false);
   useEffect(() => {
@@ -229,7 +230,7 @@ export default function TacticalWorksheetPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background overflow-x-hidden tactical-daylight" data-testid="tactical-page">
+    <div className="min-h-screen bg-background overflow-x-clip tactical-daylight" data-testid="tactical-page">
       <Navbar />
       <main className="mx-auto max-w-[1800px] px-3 py-4 md:px-6 space-y-4">
         <div className="flex items-center justify-between gap-3">
@@ -251,7 +252,7 @@ export default function TacticalWorksheetPage() {
               ? <HazmatRoleView incident={incident} roleKey={roleKey} act={act} onExit={() => setRole(null)} />
               : <Board incident={incident} act={act} busy={busy} settings={settings} onSettingsSaved={setSettings} openPanel={openPanel} onPanelHandled={clearPanel} focusGroup={focusGroup} onFocus={setFocus} viewOnly={viewOnly} onRole={setRole} />
         ) : (
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,560px)_1fr]">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,560px)_1fr]">
             {viewOnly ? (
               <div className="rounded-xl border border-sky-500/40 bg-sky-500/5 p-5 space-y-2 self-start" data-testid="viewonly-card">
                 <p className="font-heading text-lg uppercase tracking-wide flex items-center gap-2 text-sky-200"><Eye className="h-5 w-5" /> Live view</p>
