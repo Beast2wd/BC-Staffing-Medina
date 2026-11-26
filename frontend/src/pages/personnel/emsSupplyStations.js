@@ -166,10 +166,11 @@ export const RequestsPanel = ({ api, onFill, refreshKey, onChanged }) => {
 };
 
 // Station stock: what each station has on hand; crews mark used; officers set par / correct counts; issue history
-export const StationsPanel = ({ api, canEdit, refreshKey, onIssue, onRequest, initialStation = null }) => {
+export const StationsPanel = ({ api, canEdit: boardEdit, refreshKey, onIssue, onRequest, initialStation = null }) => {
   const [ov, setOv] = useState(null);
   const [sel, setSel] = useState(initialStation);
   const [stock, setStock] = useState(null);
+  const canEdit = stock?.can_edit ?? boardEdit;
   const loadOv = () => api.get('/ems-supply/stations').then(r => { setOv(r.data); if (!sel) setSel(r.data.my_station_id && r.data.stations.some(s => s.station_id === r.data.my_station_id) ? r.data.my_station_id : r.data.stations[0]?.station_id || null); }).catch(() => toast.error('Could not load stations'));
   const loadStock = () => sel && api.get(`/ems-supply/stations/${sel}/stock`).then(r => setStock(r.data)).catch(() => toast.error('Could not load station stock'));
   useEffect(() => { loadOv(); }, [refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -192,7 +193,7 @@ export const StationsPanel = ({ api, canEdit, refreshKey, onIssue, onRequest, in
         {cur && <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-heading text-xl font-bold uppercase tracking-wider">Station {cur.station_number} stock</h2>
           <span className="text-sm text-muted-foreground">{cur.items} item{cur.items === 1 ? '' : 's'}{cur.low ? ` · ${cur.low} below station par` : ''}</span>
-          <div className="ml-auto flex gap-2">{stock?.station?.narcotic_mode === 'station' && <Button asChild size="sm" variant="outline" className="border-purple-500/50 text-purple-700 dark:text-purple-300"><Link to={`/personnel/truck-checks/station/${sel}/supply`} data-testid="ems-station-safe-link"><Lock className="mr-1 h-4 w-4" /> EMS station safe</Link></Button>}<Button size="sm" variant="outline" onClick={() => onRequest(sel)} data-testid="ems-station-request"><Inbox className="mr-1 h-4 w-4" /> Request supplies</Button>{canEdit && <Button size="sm" onClick={() => onIssue(sel)} data-testid="ems-station-issue"><Truck className="mr-1 h-4 w-4" /> Issue to this station</Button>}</div>
+          <div className="ml-auto flex gap-2">{stock?.station?.narcotic_mode === 'station' && <Button asChild size="sm" variant="outline" className="border-purple-500/50 text-purple-700 dark:text-purple-300"><Link to={`/personnel/truck-checks/station/${sel}/supply`} data-testid="ems-station-safe-link"><Lock className="mr-1 h-4 w-4" /> EMS station safe</Link></Button>}<Button size="sm" variant="outline" onClick={() => onRequest(sel)} data-testid="ems-station-request"><Inbox className="mr-1 h-4 w-4" /> Request supplies</Button>{(stock?.can_issue ?? boardEdit) && <Button size="sm" onClick={() => onIssue(sel)} data-testid="ems-station-issue"><Truck className="mr-1 h-4 w-4" /> Issue to this station</Button>}</div>
         </div>}
         {!stock ? <Loader2 className="mx-auto h-6 w-6 animate-spin" /> : stock.rows.length === 0 ? <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground" data-testid="ems-station-empty">Nothing currently on hand at this station.</div> : (
           <div className="overflow-x-auto rounded-xl border" data-testid="ems-station-table">

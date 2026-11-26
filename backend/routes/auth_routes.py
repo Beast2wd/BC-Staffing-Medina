@@ -146,6 +146,8 @@ async def register(user_data: UserCreate, current_user: dict = Depends(require_r
         "phone_number": user_data.phone_number,
         "must_change_password": user_data.must_change_password
     }
+    if current_user.get("tenant_id"):
+        user_doc["tenant_id"] = current_user["tenant_id"]
     
     await db.users.insert_one(user_doc)
     

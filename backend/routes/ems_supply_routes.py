@@ -46,13 +46,48 @@ def is_admin(user) -> bool:
     return bool(user.get("_is_super_admin")) or user.get("role") == UserRole.ADMIN
 
 
+# Main EMS Supply Board: admins and Battalion Chief & above, plus the ranks an admin switches on
+BOARD_RANKS = {"ems_supervisor": ("ems supervisor", "medical supervisor", "ems sup", "med sup", "supervisor"), "captain": ("captain", "capt"), "lieutenant": ("lieutenant", "lt")}
+
+
+async def _rank_of(user) -> str:
+    rank = (user.get("rank") or "").strip().lower()
+    if not rank and user.get("payroll_number"):
+        me = await db.personnel.find_one(add_tenant_to_query({"payroll_number": user["payroll_number"]}, user), {"_id": 0, "rank": 1})
+        rank = ((me or {}).get("rank") or "").strip().lower()
+    return rank
+
+
+async def board_access(user) -> bool:
+    """Who may open the main EMS Supply Board (department stock, issue slips, DEA compliance)."""
+    if is_admin(user):
+        return True
+    rank = await _rank_of(user)
+    if "chief" in rank:
+        return True
+    from routes.truck_check_routes import config_of
+    on = (await config_of(get_tenant_id(user))).get("ems_board_ranks") or {}
+    toks = rank.replace(".", " ").split()
+    return any(on.get(k) and any((w in toks) if len(w) <= 4 else (w in rank) for w in words) for k, words in BOARD_RANKS.items())
+
+
 async def can_edit(user) -> bool:
+    return await board_access(user)
+
+
+async def officer_edit(user) -> bool:
+    """Station-level corrections (pars, counts, safe → apparatus): officers and admins, as before."""
     return is_admin(user) or (await officer_access(user))["can_view"]
 
 
 async def _editor(user):
-    if not await can_edit(user):
-        raise HTTPException(status_code=403, detail="Only officers and admins can change the EMS supply board")
+    if not await board_access(user):
+        raise HTTPException(status_code=403, detail="The EMS Supply Board is limited to Battalion Chief and above (admins can add EMS Supervisor, Captain and Lieutenant under Apparatus Check settings)")
+
+
+async def _officer(user):
+    if not await officer_edit(user):
+        raise HTTPException(status_code=403, detail="Only officers and admins can change station stock")
 
 
 async def _local_date(tid) -> str:
@@ -193,6 +228,7 @@ async def _log(tid, user, item: dict, kind: str, change: int, note: Optional[str
 @router.get("/board")
 async def board(user: dict = Depends(get_current_user)):
     from routes.truck_check_routes import config_of
+    await _editor(user)
     tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
     today = await _local_date(tid)
     items = [decorate(i, today) for i in await db.ems_supply_items.find(scope, {"_id": 0}).to_list(5000)]
@@ -390,6 +426,7 @@ async def import_csv(body: ImportIn, user: dict = Depends(get_current_user)):
 
 @router.get("/export")
 async def export_csv(user: dict = Depends(get_current_user)):
+    await _editor(user)
     scope = add_tenant_to_query({}, user)
     items = await db.ems_supply_items.find(scope, {"_id": 0}).sort([("category", 1), ("name", 1)]).to_list(5000)
     buf = io.StringIO()
@@ -588,7 +625,7 @@ async def station_stock(station_id: str, user: dict = Depends(get_current_user))
             continue
         r["apparatus"] = [{"apparatus_name": g.get("apparatus_name"), "assigned": int(a.get("expected") or 0), "control_number": a.get("control_number"), "lot": a.get("lot"), "asset_number": a.get("asset_number")}
                           for g in rigs for k, a in (g.get("items") or {}).items() if k == r["item_id"] and a.get("carried")]
-    return {"station": st, "rows": rows, "issues": issues, "can_edit": await can_edit(user)}
+    return {"station": st, "rows": rows, "issues": issues, "can_edit": await officer_edit(user), "can_issue": await board_access(user)}
 
 
 @router.post("/issues")
@@ -673,6 +710,7 @@ async def issue_to_station(body: IssueIn, user: dict = Depends(get_current_user)
 
 @router.get("/issues")
 async def list_issues(station_id: Optional[str] = None, limit: int = 100, user: dict = Depends(get_current_user)):
+    await _editor(user)
     q = add_tenant_to_query({}, user)
     if station_id:
         q["station_id"] = station_id
@@ -711,7 +749,7 @@ class SafeMoveIn(BaseModel):
 @router.post("/stations/{station_id}/safe-to-apparatus")
 async def safe_to_apparatus(station_id: str, body: SafeMoveIn, user: dict = Depends(get_current_user)):
     """One tap: move a controlled drug from the station safe onto a rig — control # / lot ride along onto that unit's check-off."""
-    await _editor(user)
+    await _officer(user)
     tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
     from routes.narcotic_routes import STATION_UNIT, _rig_cfg
     from routes.truck_check_routes import config_of, narcotic_mode
@@ -778,7 +816,7 @@ async def station_use(station_id: str, body: StationUseIn, user: dict = Depends(
 @router.put("/stations/{station_id}/stock/{item_id}")
 async def station_stock_patch(station_id: str, item_id: str, body: StationStockPatch, user: dict = Depends(get_current_user)):
     """Officers/admins: set a station par or correct its count."""
-    await _editor(user)
+    await _officer(user)
     tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
     st = await _station(scope, station_id)
     row = await db.ems_station_stock.find_one({**scope, "station_id": station_id, "item_id": item_id}, {"_id": 0})
@@ -823,6 +861,7 @@ async def create_request(body: RequestIn, user: dict = Depends(get_current_user)
 
 @router.get("/requests")
 async def list_requests(status: str = "open", station_id: Optional[str] = None, limit: int = 200, user: dict = Depends(get_current_user)):
+    await _editor(user)
     q = add_tenant_to_query({}, user)
     if status != "all":
         q["status"] = status

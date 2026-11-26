@@ -35,8 +35,9 @@ def test_board_loads_and_permissions(ctx):
     a, ff = ctx["a"], ctx["ff"]
     r = requests.get(f"{API}/api/ems-supply/board", headers=a)
     assert r.status_code == 200 and r.json()["can_edit"] is True and r.json()["is_admin"] is True and "Controlled Substance" in r.json()["categories"]
-    r = requests.get(f"{API}/api/ems-supply/board", headers=ff)
-    assert r.status_code == 200 and r.json()["can_edit"] is False
+    # main board is limited to Battalion Chief & above (admins can add EMS Supervisor / Captain / Lieutenant); station stock stays open
+    assert requests.get(f"{API}/api/ems-supply/board", headers=ff).status_code == 403
+    assert requests.get(f"{API}/api/ems-supply/stations", headers=ff).status_code == 200
     assert requests.post(f"{API}/api/ems-supply/items", json={"name": PFX + "Nope"}, headers=ff).status_code == 403
     assert requests.get(f"{API}/api/ems-supply/log", headers=ff).status_code == 403
 
@@ -81,7 +82,8 @@ def test_adjust_and_controlled_signout(ctx):
     assert requests.post(f"{API}/api/ems-supply/items/{epi['id']}/adjust", json={"kind": "use", "qty": 99}, headers=a).status_code == 400   # cannot remove more than on hand
     # controlled: witness required
     assert requests.post(f"{API}/api/ems-supply/items/{fent['id']}/adjust", json={"kind": "signout", "qty": 1}, headers=a).status_code == 400
-    r = requests.post(f"{API}/api/ems-supply/items/{fent['id']}/adjust", json={"kind": "signout", "qty": 1, "witness": "Medic Jones", "note": "Run 555"}, headers=a)
+    SIG = "data:image/png;base64," + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" * 4
+    r = requests.post(f"{API}/api/ems-supply/items/{fent['id']}/adjust", json={"kind": "signout", "qty": 1, "witness": "Medic Jones", "note": "Run 555", "issued_by_name": "Al Castillo", "signature": SIG, "witness_signature": SIG}, headers=a)
     assert r.status_code == 200 and r.json()["item"]["on_hand"] == 3 and r.json()["log"]["witness"] == "Medic Jones" and r.json()["log"]["controlled"] is True
     log = requests.get(f"{API}/api/ems-supply/log", params={"item_id": epi["id"]}, headers=a).json()["entries"]
     assert [e["kind"] for e in log][:3] == ["adjust", "use", "use"] and all(e["by"] for e in log)

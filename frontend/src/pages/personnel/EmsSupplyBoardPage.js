@@ -34,7 +34,8 @@ export default function EmsSupplyBoardPage() {
   const initialStation = qs.get('station') || null;
   const [stations, setStations] = useState([]);
   const [tick, setTick] = useState(0);
-  const load = () => { setTick(n => n + 1); api.get('/ems-supply/stations').then(r => setStations(r.data.stations)).catch(() => {}); return api.get('/ems-supply/board').then(r => setData(r.data)).catch(e => toast.error(e.response?.data?.detail || 'Could not load the supply board')); };
+  const [locked, setLocked] = useState(false);
+  const load = () => { setTick(n => n + 1); api.get('/ems-supply/stations').then(r => setStations(r.data.stations)).catch(() => {}); return api.get('/ems-supply/board').then(r => { setData(r.data); setLocked(false); }).catch(e => { if (e.response?.status === 403) { setLocked(true); setView(v => v === 'board' || v === 'requests' ? 'stations' : v); return; } toast.error(e.response?.data?.detail || 'Could not load the supply board'); }); };
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const items = useMemo(() => {
     if (!data) return [];
@@ -54,7 +55,7 @@ export default function EmsSupplyBoardPage() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="flex items-center gap-2 font-heading text-3xl font-bold uppercase tracking-wider"><Pill className="h-7 w-7 text-red-500" /> EMS Supply & Expiration Board</h1>
-            <p className="mt-1 text-sm text-muted-foreground" data-testid="ems-summary-line">{data ? `${s.total} items · ${s.expired} expired · ${s.d30} within 30 days · ${s.low} below par${edit ? '' : ' · view only — officers and admins update counts'}` : 'Loading…'}</p>
+            <p className="mt-1 text-sm text-muted-foreground" data-testid="ems-summary-line">{data ? `${s.total} items · ${s.expired} expired · ${s.d30} within 30 days · ${s.low} below par${edit ? '' : ' · view only — officers and admins update counts'}` : locked ? 'Main supply board is limited to Battalion Chief and above — your station stock is below' : 'Loading…'}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline" size="sm"><Link to="/personnel/truck-checks" data-testid="ems-to-checks"><ClipboardCheck className="mr-1 h-4 w-4" /> Apparatus Checks</Link></Button>
@@ -63,14 +64,14 @@ export default function EmsSupplyBoardPage() {
             {edit && <Button variant="outline" size="sm" className="border-teal-500/50 text-teal-700 dark:text-teal-300" onClick={() => setDlg({ type: 'partmpl' })} data-testid="ems-par-template"><SlidersHorizontal className="mr-1 h-4 w-4" /> Station par template</Button>}
             {edit && data?.narcotic_enabled && <Button asChild variant="outline" size="sm" className="border-purple-500/50"><Link to="/personnel/controlled" data-testid="ems-cs-compliance"><ShieldCheck className="mr-1 h-4 w-4" /> DEA compliance</Link></Button>}
             {edit && <Button variant="outline" size="sm" onClick={() => setDlg({ type: 'clog' })} data-testid="ems-controlled-log"><ShieldCheck className="mr-1 h-4 w-4" /> Controlled log</Button>}
-            <Button variant="outline" size="sm" onClick={exportCsv} data-testid="ems-export"><Download className="mr-1 h-4 w-4" /> CSV</Button>
+            {!locked && <Button variant="outline" size="sm" onClick={exportCsv} data-testid="ems-export"><Download className="mr-1 h-4 w-4" /> CSV</Button>}
             {edit && <Button variant="outline" size="sm" onClick={() => setDlg({ type: 'import' })} data-testid="ems-import"><Upload className="mr-1 h-4 w-4" /> Import CSV</Button>}
             {edit && <Button size="sm" onClick={() => setDlg({ type: 'item' })} data-testid="ems-add"><Plus className="mr-1 h-4 w-4" /> Add item</Button>}
           </div>
         </div>
 
         <div className="flex gap-1 rounded-lg border bg-muted/30 p-1 w-fit" data-testid="ems-views">
-          {[['board', 'Supply board', Pill], ['stations', 'Station stock', Warehouse], ['requests', `Requests${data?.open_requests ? ` (${data.open_requests})` : ''}`, Inbox]].map(([k, l, I]) => (
+          {[['board', 'Supply board', Pill], ['stations', 'Station stock', Warehouse], ['requests', `Requests${data?.open_requests ? ` (${data.open_requests})` : ''}`, Inbox]].filter(([k]) => !locked || k === 'stations').map(([k, l, I]) => (
             <button key={k} type="button" onClick={() => setView(k)} className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${view === k ? 'bg-background shadow' : 'text-muted-foreground hover:text-foreground'}`} data-testid={`ems-view-${k}`}><I className="h-4 w-4" /> {l}</button>
           ))}
         </div>

@@ -66,3 +66,9 @@ The following roles have view-only access to Daily Worksheet (can see staffing g
 - UIREQ2 / testpass1 — Mike Chen, Engineer (trade partner)
 - UIREQ3 / testpass1 — Lt Pat Reyes, Lieutenant (can approve trades; benefit-time approval only after BC flags them in Leave Management › Shift Trade › approvers)
 - UIBC1 / changeme123 — Sam Hill, Battalion Chief, A shift Sta 10 (linked personnel; can accept & approve / self-approve trades). Has an approved demo trade with Dana Ortiz: BC works 12/15, Dana works 12/21.
+
+## EMS Supply Board access QA accounts (created 2026-06, tenant-medina-county, Station 10, A shift)
+- QACAPT / qapass123 — QA Captain (rank Captain, role captain)
+- QAFF / qapass123 — QA Firefighter (rank Firefighter)
+- QAEMSSUP / qapass123 — QA EMS Supervisor (rank "EMS Supervisor", role captain)
+Use to test the main EMS Supply Board lock (BC & above) and the admin rank switches (ems_board_ranks).
