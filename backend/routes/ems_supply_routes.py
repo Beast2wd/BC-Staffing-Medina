@@ -192,12 +192,13 @@ async def _log(tid, user, item: dict, kind: str, change: int, note: Optional[str
 
 @router.get("/board")
 async def board(user: dict = Depends(get_current_user)):
+    from routes.truck_check_routes import config_of
     tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
     today = await _local_date(tid)
     items = [decorate(i, today) for i in await db.ems_supply_items.find(scope, {"_id": 0}).to_list(5000)]
     order = {"expired": 0, "30": 1, "60": 2, "90": 3, "ok": 4, "none": 5}
     items.sort(key=lambda i: (not i["out"], not i["low"], order[i["expiry_level"]], i["category"], i["name"].lower()))
-    return {"items": items, "summary": summarize(items), "categories": list(CATEGORIES), "bands": list(BANDS), "can_edit": await can_edit(user), "is_admin": is_admin(user), "today": today,
+    return {"items": items, "summary": summarize(items), "categories": list(CATEGORIES), "bands": list(BANDS), "can_edit": await can_edit(user), "is_admin": is_admin(user), "today": today, "narcotic_enabled": bool((await config_of(tid)).get("narcotic_enabled")),
             "recent": await db.ems_supply_log.find(scope, {"_id": 0}).sort("at", -1).to_list(12), "open_requests": await db.ems_requests.count_documents({**scope, "status": "open"})}
 
 
@@ -647,7 +648,7 @@ async def issue_to_station(body: IssueIn, user: dict = Depends(get_current_user)
         log = await _log(tid, user, {**it, "on_hand": new_oh}, "issue", -qty, f"Issued to Station {st.get('station_number')}" + (f" — {slip['note']}" if slip["note"] else ""),
                          body.witness if it.get("controlled") else None, None, slip["issued_by"] if it.get("controlled") else None, slip["signature"] if it.get("controlled") else None,
                          slip["witness_signature"] if it.get("controlled") else None)
-        await db.ems_supply_log.update_one({"id": log["id"]}, {"$set": {"station_id": st["id"], "issue_id": slip["id"]}})
+        await db.ems_supply_log.update_one({"id": log["id"]}, {"$set": {"station_id": st["id"], "station_number": st.get("station_number"), "issue_id": slip["id"], "apparatus_name": rig}})
         row = await db.ems_station_stock.find_one({**scope, "station_id": st["id"], "item_id": item_id}, {"_id": 0})
         if row:
             await db.ems_station_stock.update_one({"id": row["id"]}, {"$set": {"on_hand": int(row["on_hand"]) + qty, "item_name": it["name"], "unit": it.get("unit"), "category": it["category"], "controlled": bool(it.get("controlled")), "updated_at": now_iso()}})

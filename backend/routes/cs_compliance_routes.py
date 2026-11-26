@@ -490,6 +490,7 @@ async def add_reconciliation(body: ReconciliationIn, user: dict = Depends(get_cu
 @router.get("/dashboard")
 async def dashboard(user: dict = Depends(get_current_user)):
     await _editor(user)
+    await _checks_on(user)
     tid, scope = get_tenant_id(user), add_tenant_to_query({}, user)
     cfg = await config_of(tid)
     locs = await _snapshot(tid, scope, cfg)
@@ -521,7 +522,7 @@ def _name_match(wanted: Optional[str], *names) -> bool:
     return any(w in (n or "").lower() for n in names)
 
 
-async def _register_entries(scope, start, end, station_id=None, item_id=None, control_number=None, lot=None, shift=None, signed_by=None, witness=None):
+async def _register_entries(scope, start, end, station_id=None, item_id=None, control_number=None, lot=None, shift=None, signed_by=None, witness=None, apparatus_name=None):
     q = _reg_rows(scope, start, end)
     if station_id:
         q["station_id"] = station_id
@@ -533,12 +534,16 @@ async def _register_entries(scope, start, end, station_id=None, item_id=None, co
         q["lot_number"] = lot
     if shift:
         q["shift"] = shift
+    if apparatus_name:
+        q["$or"] = [{"apparatus_name": apparatus_name}, {"from_apparatus": apparatus_name}]
     rows = await db.ems_supply_log.find(q, {"_id": 0}).sort([("date", 1), ("at", 1)]).to_list(20000)
     cq = {**scope, "date": {"$gte": start, "$lte": end}}
     if station_id:
         cq["station_id"] = station_id
     if shift:
         cq["shift"] = shift
+    if apparatus_name:
+        cq["apparatus_name"] = apparatus_name
     checks = await db.narcotic_checks.find(cq, {"_id": 0, "signatures": 0}).to_list(20000)
     for c in checks:
         for r in c.get("items") or []:
@@ -559,8 +564,9 @@ async def _register_entries(scope, start, end, station_id=None, item_id=None, co
     return rows
 
 
-def _filter_line(shift=None, signed_by=None, witness=None, station_number=None) -> str:
-    parts = [f"Shift {shift}" if shift else None, f"Signed / transferred by: {signed_by}" if signed_by else None, f"Accepted / witnessed by: {witness}" if witness else None, f"Station {station_number}" if station_number else None]
+def _filter_line(shift=None, signed_by=None, witness=None, station_number=None, apparatus_name=None, drug=None, control_number=None) -> str:
+    parts = [f"Shift {shift}" if shift else None, ("Station safe" if apparatus_name == STATION_UNIT else apparatus_name) if apparatus_name else None, drug, f"Control # {control_number}" if control_number else None,
+             f"Signed / transferred by: {signed_by}" if signed_by else None, f"Accepted / witnessed by: {witness}" if witness else None, f"Station {station_number}" if station_number else None]
     return " · ".join(p for p in parts if p)
 
 
@@ -570,20 +576,26 @@ async def _checks_on(user):
 
 
 @router.get("/register")
-async def register(start: str, end: str, station_id: Optional[str] = None, item_id: Optional[str] = None, control_number: Optional[str] = None, lot: Optional[str] = None, shift: Optional[str] = None, signed_by: Optional[str] = None, witness: Optional[str] = None, format: str = "json", user: dict = Depends(get_current_user)):
-    """Readily-retrievable controlled substance register: every event in a date range (json | csv | pdf), filterable by shift and by who signed / who accepted."""
+async def register(start: str, end: str, station_id: Optional[str] = None, item_id: Optional[str] = None, control_number: Optional[str] = None, lot: Optional[str] = None, shift: Optional[str] = None, signed_by: Optional[str] = None, witness: Optional[str] = None, apparatus_name: Optional[str] = None, format: str = "json", user: dict = Depends(get_current_user)):
+    """Readily-retrievable controlled substance register: every event in a date range (json | csv | pdf), filterable by shift, apparatus, drug / control # and by who signed / who accepted."""
     await _editor(user)
     await _checks_on(user)
     scope = add_tenant_to_query({}, user)
     shift = (shift or "").strip().upper() or None
     signed_by = (signed_by or "").strip() or None
     witness = (witness or "").strip() or None
-    rows = await _register_entries(scope, start, end, station_id, item_id, control_number, lot, shift, signed_by, witness)
+    apparatus_name = (apparatus_name or "").strip() or None
+    control_number = (control_number or "").strip() or None
+    rows = await _register_entries(scope, start, end, station_id, item_id, control_number, lot, shift, signed_by, witness, apparatus_name)
     station_number = None
     if station_id:
         st = await db.stations.find_one({**scope, "id": station_id}, {"_id": 0, "number": 1, "name": 1})
         station_number = (st or {}).get("number") or (st or {}).get("name")
-    subtitle = _filter_line(shift, signed_by, witness, station_number)
+    drug = None
+    if item_id:
+        it = await db.ems_supply_items.find_one({**scope, "id": item_id}, {"_id": 0, "name": 1})
+        drug = (it or {}).get("name") or "drug"
+    subtitle = _filter_line(shift, signed_by, witness, station_number, apparatus_name, drug, control_number)
     if format == "csv":
         buf = io.StringIO()
         w = csv.writer(buf)
@@ -599,14 +611,22 @@ async def register(start: str, end: str, station_id: Optional[str] = None, item_
 
 @router.get("/register/people")
 async def register_people(user: dict = Depends(get_current_user)):
-    """Names that appear on the controlled log — who signed / transferred and who accepted / witnessed — for the report filter pickers."""
+    """Filter choices for the controlled log report: names that signed / accepted, apparatus that carried drugs, controlled drugs, control numbers."""
     await _editor(user)
     await _checks_on(user)
     scope = add_tenant_to_query({}, user)
     q = {**scope, "controlled": True}
     signers = set(filter(None, await db.ems_supply_log.distinct("issued_by", q) + await db.ems_supply_log.distinct("custody_holder", q) + await db.narcotic_checks.distinct("offgoing_name", scope)))
     witnesses = set(filter(None, await db.ems_supply_log.distinct("witness", q) + await db.narcotic_checks.distinct("oncoming_name", scope)))
-    return {"signers": sorted(signers, key=str.lower), "witnesses": sorted(witnesses, key=str.lower)}
+    rigs = set(filter(None, await db.narcotic_rig_items.distinct("apparatus_name", scope) + await db.ems_supply_log.distinct("apparatus_name", q) + await db.ems_supply_log.distinct("from_apparatus", q) + await db.narcotic_checks.distinct("apparatus_name", scope)))
+    apparatus = sorted(r for r in rigs if r != STATION_UNIT) + ([STATION_UNIT] if STATION_UNIT in rigs else [])
+    drugs = [{"id": i["id"], "name": i["name"]} for i in await _controlled_items(scope)]
+    controls = set(filter(None, await db.ems_supply_log.distinct("control_number", q) + [i.get("control_number") for i in await db.ems_supply_items.find({**scope, "controlled": True}, {"_id": 0, "control_number": 1}).to_list(500)]))
+    for g in await db.narcotic_rig_items.find(scope, {"_id": 0, "items": 1}).to_list(500):
+        for a in (g.get("items") or {}).values():
+            if isinstance(a, dict) and a.get("control_number"):
+                controls.add(a["control_number"])
+    return {"signers": sorted(signers, key=str.lower), "witnesses": sorted(witnesses, key=str.lower), "apparatus": apparatus, "station_unit": STATION_UNIT, "drugs": drugs, "control_numbers": sorted(controls, key=str.lower)}
 
 
 @router.get("/history")

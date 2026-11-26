@@ -37,7 +37,10 @@ export const ControlledLogReport = () => {
   const [shift, setShift] = useState('');
   const [signedBy, setSignedBy] = useState('');
   const [witness, setWitness] = useState('');
-  const [people, setPeople] = useState({ signers: [], witnesses: [] });
+  const [rig, setRig] = useState('');
+  const [drug, setDrug] = useState('');
+  const [control, setControl] = useState('');
+  const [people, setPeople] = useState({ signers: [], witnesses: [], apparatus: [], drugs: [], control_numbers: [], station_unit: '' });
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -46,7 +49,8 @@ export const ControlledLogReport = () => {
   const params = useCallback(() => ({
     start: mode === 'year' ? `${year}-01-01` : start, end: mode === 'year' ? `${year}-12-31` : end,
     shift: shift || undefined, signed_by: signedBy.trim() || undefined, witness: witness.trim() || undefined,
-  }), [mode, year, start, end, shift, signedBy, witness]);
+    apparatus_name: rig || undefined, item_id: drug || undefined, control_number: control.trim() || undefined,
+  }), [mode, year, start, end, shift, signedBy, witness, rig, drug, control]);
 
   useEffect(() => {
     const p = params();
@@ -69,7 +73,8 @@ export const ControlledLogReport = () => {
     } catch { toast.error('Could not build the CSV'); }
   };
 
-  const clear = () => { setShift(''); setSignedBy(''); setWitness(''); };
+  const clear = () => { setShift(''); setSignedBy(''); setWitness(''); setRig(''); setDrug(''); setControl(''); };
+  const filtered = shift || signedBy || witness || rig || drug || control;
   const entries = data?.entries || [];
 
   return (
@@ -108,6 +113,39 @@ export const ControlledLogReport = () => {
             </Select>
           </div>
         </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="space-y-1">
+            <Label className="text-xs">Apparatus</Label>
+            <Select value={rig || ANY} onValueChange={(v) => setRig(v === ANY ? '' : v)}>
+              <SelectTrigger className="h-9" data-testid="cl-apparatus-select"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY}>All apparatus</SelectItem>
+                {people.apparatus.map((a) => <SelectItem key={a} value={a}>{a === people.station_unit ? 'Station safe' : a}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Drug</Label>
+            <Select value={drug || ANY} onValueChange={(v) => setDrug(v === ANY ? '' : v)}>
+              <SelectTrigger className="h-9" data-testid="cl-drug-select"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY}>All controlled drugs</SelectItem>
+                {people.drugs.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Control #</Label>
+            <Select value={control && people.control_numbers.includes(control) ? control : ANY} onValueChange={(v) => setControl(v === ANY ? '' : v)}>
+              <SelectTrigger className="h-9" data-testid="cl-control-select"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY}>Any control #</SelectItem>
+                {people.control_numbers.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Input value={control} onChange={(e) => setControl(e.target.value)} placeholder="…or type a control #" className="h-8 text-xs" data-testid="cl-control-input" />
+          </div>
+        </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <NamePicker label="Signed / transferred by" value={signedBy} onChange={setSignedBy} names={people.signers} testid="cl-signed-by" />
           <NamePicker label="Accepted / witnessed by" value={witness} onChange={setWitness} names={people.witnesses} testid="cl-witness" />
@@ -115,7 +153,7 @@ export const ControlledLogReport = () => {
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" onClick={() => pull('pdf')} disabled={busy} data-testid="cl-pdf-btn"><Printer className="mr-1 h-4 w-4" /> Pull PDF</Button>
           <Button size="sm" variant="outline" onClick={() => pull('csv')} disabled={busy} data-testid="cl-csv-btn"><Download className="mr-1 h-4 w-4" /> CSV</Button>
-          {(shift || signedBy || witness) && <Button size="sm" variant="ghost" onClick={clear} data-testid="cl-clear-btn">Clear filters</Button>}
+          {filtered && <Button size="sm" variant="ghost" onClick={clear} data-testid="cl-clear-btn">Clear filters</Button>}
           <span className="ml-auto text-xs text-muted-foreground" data-testid="cl-count">{busy ? 'Loading…' : `${data?.count ?? 0} event${data?.count === 1 ? '' : 's'}`}{data?.filters ? ` · ${data.filters}` : ''}</span>
         </div>
       </div>

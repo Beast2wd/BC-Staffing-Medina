@@ -171,10 +171,22 @@ const Reports = ({ api }) => {
 export default function ControlledCompliancePage() {
   const { api } = useAuth();
   const [d, setD] = useState(null);
+  const [off, setOff] = useState(false);
   const [tab, setTab] = useState('overview');
   const [dlg, setDlg] = useState(null);
-  const load = () => api.get('/controlled/dashboard').then(r => setD(r.data)).catch(() => toast.error('Could not load'));
+  const load = () => api.get('/controlled/dashboard').then(r => setD(r.data)).catch(e => { if (e.response?.status === 403) setOff(true); else toast.error(e.response?.data?.detail || 'Could not load'); });
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (off) return (
+    <div className="min-h-screen bg-background">
+      <Navbar />
+      <main className="mx-auto max-w-3xl space-y-4 px-4 py-10 text-center" data-testid="cs-compliance-off">
+        <ShieldCheck className="mx-auto h-10 w-10 text-muted-foreground/50" />
+        <h1 className="font-heading text-2xl font-bold uppercase tracking-wider">Controlled substance tracking is off</h1>
+        <p className="text-sm text-muted-foreground">An admin can turn it on under Admin → Apparatus Checks → Controlled substances. Until then nothing controlled-related is shown.</p>
+        <Button asChild variant="outline" size="sm"><Link to="/personnel/truck-checks" data-testid="cs-off-back"><ArrowLeft className="mr-1 h-4 w-4" /> Apparatus Checks</Link></Button>
+      </main>
+    </div>
+  );
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
