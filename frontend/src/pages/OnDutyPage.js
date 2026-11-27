@@ -221,12 +221,12 @@ export const OnDutyPage = () => {
 
         <div className="flex flex-col lg:flex-row gap-6">
           {/* Calendar Section - Using same ShiftCalendar component as Daily Worksheet */}
-          <div className="lg:w-80 flex-shrink-0">
+          <div className="flex-shrink-0 lg:w-auto" data-testid="on-duty-calendar-col">
             <ShiftCalendar />
           </div>
 
           {/* Stations Personnel Section */}
-          <div className="flex-1 space-y-4">
+          <div className="flex-1 min-w-0 space-y-4" data-testid="on-duty-stations-col">
             {stations.map(station => {
               const { apparatusGroups, unassignedPersonnel, unassignedVolunteers } = getStationApparatusWithPersonnel(station.id);
               const stationVolunteers = getStationVolunteers(station.id);
