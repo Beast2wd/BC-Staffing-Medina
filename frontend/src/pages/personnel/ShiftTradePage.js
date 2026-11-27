@@ -29,7 +29,7 @@ export default function ShiftTradePage() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="font-heading text-3xl uppercase tracking-wider font-bold">Shift Trade</h1>
-            <p className="text-muted-foreground mt-1">Ask a coworker on another shift to trade. They accept first, then your Battalion Chief is notified to approve it.</p>
+            <p className="text-muted-foreground mt-1">Ask a coworker on another shift to trade. They accept first, then your station officer — or your Battalion Chief if you are a Lieutenant or Captain — is notified to approve it.</p>
           </div>
           {linked && <Button onClick={() => { setEditTrade(null); setOpen(true); }} data-testid="shift-trade-request-btn"><ArrowRightLeft className="mr-2 h-4 w-4" /> Request shift trade</Button>}
         </div>

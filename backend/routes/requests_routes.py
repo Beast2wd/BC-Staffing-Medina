@@ -70,6 +70,29 @@ async def notify_approvers(user: dict, roles: List[str], title: str, message: st
         await create_notification(u["id"], title, message, "request", LEAVE_LINK, link_label, None, tid)
 
 
+def _is_officer_rank(rank: str) -> bool:
+    r = (rank or "").lower().replace(".", " ")
+    return any(k in r for k in ("lieutenant", "captain", "chief", "supervisor")) or "lt" in r.split()
+
+
+async def notify_trade_approvers(user: dict, person: dict, title: str, message: str, link_label: str):
+    """Who approves this member's trade: a firefighter / engineer / paramedic → their station officer (Lt or Capt, same shift first);
+    a Lieutenant / Captain (or above) → their Battalion Chief. Falls back to the BC when the station has no officer."""
+    if _is_officer_rank(person.get("rank")):
+        return await notify_member_bcs(user, [person], title, message, link_label)
+    tid = get_tenant_id(user)
+    scope = {"tenant_id": tid} if tid else {}
+    q = {**scope, "station_id": person.get("station_id"), "is_active": True, "rank": {"$regex": "lieutenant|captain|\\blt\\b", "$options": "i"}, "id": {"$ne": person.get("id")}}
+    officers = await db.personnel.find(q, {"_id": 0, "payroll_number": 1, "shift": 1}).to_list(50) if person.get("station_id") else []
+    same_shift = [o for o in officers if o.get("shift") == person.get("shift")]
+    chosen = same_shift or officers
+    users = await db.users.find({**scope, "payroll_number": {"$in": [o["payroll_number"] for o in chosen]}, "is_active": True}, {"_id": 0, "id": 1}).to_list(50) if chosen else []
+    if not users:
+        return await notify_member_bcs(user, [person], title, message, link_label)
+    for u in users:
+        await create_notification(u["id"], title, message, "request", LEAVE_LINK, link_label, None, tid)
+
+
 async def notify_member_bcs(user: dict, people: List[dict], title: str, message: str, link_label: str):
     """Battalion Chief(s) of these members (by battalion) + admins. Falls back to every BC when a member has no battalion match."""
     tid = get_tenant_id(user)
@@ -543,8 +566,8 @@ async def confirm_payback_date(request_id: str, decision: str, current_user: dic
         if r.get("trade_id"):
             await db.shift_trades.update_one({"id": r["trade_id"]}, {"$set": {"partner_date": prop["date"]}})
         await create_notification_for_personnel(prop["by_personnel_id"], f"Payback day confirmed: {prop['date']}", f"{me_l} confirmed {prop['date']}. {label(r, 'requester')} works for {label(r, 'partner')} that day.", "request", "/personnel/shift-trade", "Open Shift Trade", None, tid)
-        partner_p = await db.personnel.find_one({"id": r["partner_personnel_id"]}, {"_id": 0, "battalion_id": 1}) or {}
-        await notify_member_bcs(current_user, [partner_p], f"Trade payback day set — {label(r, 'requester')} ⇄ {label(r, 'partner')}", f"{label(r, 'requester')} will work {prop['date']} for {label(r, 'partner')} (payback for {r['my_date']}).", "Open Leave Management › Shift Trade")
+        partner_p = await db.personnel.find_one({"id": r["partner_personnel_id"]}, {"_id": 0}) or {}
+        await notify_trade_approvers(current_user, partner_p, f"Trade payback day set — {label(r, 'requester')} ⇄ {label(r, 'partner')}", f"{label(r, 'requester')} will work {prop['date']} for {label(r, 'partner')} (payback for {r['my_date']}).", "Open Leave Management › Shift Trade")
     return public(await db.member_requests.find_one({"id": request_id}))
 
 
@@ -655,9 +678,11 @@ async def accept_trade(request_id: str, body: AcceptBody = AcceptBody(), current
     await attach_ranks([r], current_user)
     rq, pt = label(r, "requester"), label(r, "partner")
     await create_notification_for_personnel(r["requester_personnel_id"], "Trade accepted", f"{pt} accepted your shift trade. It now goes to an officer for approval.", "request", "/personnel/shift-trade", "Open Shift Trade", None, get_tenant_id(current_user))
-    requester = await db.personnel.find_one({"id": r["requester_personnel_id"]}, {"_id": 0, "battalion_id": 1}) or {}
-    people = [requester] + ([me] if r.get("partner_date") else [])
-    await notify_member_bcs(current_user, people, f"Shift trade needs your approval — {rq} ⇄ {pt}", f"{pt} agreed to work for {rq} on {r['my_date']} · payback: {pt} off {fmt_payback(r['partner_date'])} ({rq} works). Approve or deny in Leave Management › Shift Trade.", "Review in Leave Management › Shift Trade")
+    requester = await db.personnel.find_one({"id": r["requester_personnel_id"]}, {"_id": 0}) or {}
+    title, msg = f"Shift trade needs your approval — {rq} ⇄ {pt}", f"{pt} agreed to work for {rq} on {r['my_date']} · payback: {pt} off {fmt_payback(r['partner_date'])} ({rq} works). Approve or deny in Leave Management › Shift Trade."
+    await notify_trade_approvers(current_user, requester, title, msg, "Review in Leave Management › Shift Trade")
+    if r.get("partner_date") and (me.get("station_id"), _is_officer_rank(me.get("rank"))) != (requester.get("station_id"), _is_officer_rank(requester.get("rank"))):
+        await notify_trade_approvers(current_user, me, title, msg, "Review in Leave Management › Shift Trade")
     return public(await db.member_requests.find_one({"id": request_id}))
 
 

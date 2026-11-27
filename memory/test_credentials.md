@@ -73,3 +73,4 @@ The following roles have view-only access to Daily Worksheet (can see staffing g
 - QAEMSSUP / qapass123 — QA EMS Supervisor (rank "EMS Supervisor", role captain)
 Use to test the main EMS Supply Board lock (BC & above) and the admin rank switches (ems_board_ranks).
 - QAFFC / qapass123 — QA Firefighter C (rank Firefighter, C shift, sta-10, bat-8110) — trade partner for shift-trade tests
+- QAFF now has a personnel record (Firefighter, sta-10, A shift, bat-8110); QACAPT personnel is sta-10 A, bat-8110.
