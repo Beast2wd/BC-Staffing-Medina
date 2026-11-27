@@ -6,6 +6,8 @@ from typing import List, Optional
 from datetime import datetime, timezone
 from pydantic import BaseModel
 import uuid
+import os
+import logging
 
 from database import db
 from auth import get_current_user
@@ -136,6 +138,8 @@ async def delete_notification(
 
 from websocket_manager import manager
 
+logger = logging.getLogger("notifications")
+
 async def create_notification(
     user_id: str,
     title: str,
@@ -172,8 +176,33 @@ async def create_notification(
         await manager.send_user_notification(user_id, notification_doc)
     except Exception:
         pass  # Non-critical if WS fails
+
+    # Mirror to email when the user has an address on file (and hasn't turned email off)
+    try:
+        await _email_copy(user_id, title, message, notification_type, link, link_label)
+    except Exception as e:
+        logger.warning("notification email skipped for %s: %s", user_id, e)
     
     return notification_id
+
+
+async def _email_copy(user_id, title, message, notification_type, link, link_label):
+    from html import escape
+    from services import mailer
+    if not mailer.configured():
+        return
+    user = await db.users.find_one({"id": user_id}, {"_id": 0, "email": 1, "name": 1, "is_active": 1, "email_notifications": 1})
+    if not user or not user.get("email") or user.get("is_active") is False or user.get("email_notifications") is False:
+        return
+    body = f"<p style='font-size:15px'><b>{escape(title)}</b></p><p>{escape(message).replace(chr(10), '<br>')}</p>"
+    base = (os.environ.get("APP_PUBLIC_URL") or "").rstrip("/")
+    if link and base.startswith("https://"):
+        body += f"<p><a href='{escape(base + link)}' style='display:inline-block;background:#b91c1c;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none'>{escape(link_label or 'Open in BC Staffing 360')}</a></p>"
+    elif link_label:
+        body += f"<p style='color:#666;font-size:12px'>Open BC Staffing 360 → {escape(link_label)}</p>"
+    r = await mailer.send_email(to=user["email"], recipient_name=user.get("name") or "", subject=f"{title} · BC Staffing 360", html=mailer.wrap_html(user.get("name") or "", body))
+    if not r["success"]:
+        logger.warning("notification email to user %s failed: %s", user_id, r.get("error"))
 
 
 async def create_notification_for_personnel(

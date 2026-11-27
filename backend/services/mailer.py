@@ -141,6 +141,7 @@ async def send_email(*, to: str, recipient_name: str, subject: str, html: str, a
             resp = await client.post(RESEND_URL, headers={"Authorization": f"Bearer {key}"}, json=payload)
         if resp.status_code in (200, 201, 202):
             result["success"], result["id"], result["status_code"] = True, resp.json().get("id"), resp.status_code
+            logger.info("Resend accepted email to %s: %s", to, subject)
             return result
         try:
             msg = resp.json().get("message") or resp.text
