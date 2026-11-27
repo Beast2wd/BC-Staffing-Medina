@@ -1,12 +1,15 @@
 """Member requests: time-off (vacation / holiday / sick) and shift trades, with coworker acceptance and officer approval."""
 import uuid
+import os
+import secrets
+import hashlib
 from datetime import datetime, timedelta, timezone, date
 from typing import Optional, List
-
+from html import escape as esc
 import io
 import re
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Request
+from fastapi.responses import StreamingResponse, HTMLResponse
 from pydantic import BaseModel
 
 from auth import get_current_user, require_role
@@ -75,11 +78,11 @@ def _is_officer_rank(rank: str) -> bool:
     return any(k in r for k in ("lieutenant", "captain", "chief", "supervisor")) or "lt" in r.split()
 
 
-async def notify_trade_approvers(user: dict, person: dict, title: str, message: str, link_label: str):
+async def trade_approver_ids(user: dict, person: dict) -> set:
     """Who approves this member's trade: a firefighter / engineer / paramedic → their station officer (Lt or Capt, same shift first);
-    a Lieutenant / Captain (or above) → their Battalion Chief. Falls back to the BC when the station has no officer."""
+    a Lieutenant / Captain (or above) → their Battalion Chief. Falls back to the BC when the station has no officer. Admins are not notified."""
     if _is_officer_rank(person.get("rank")):
-        return await notify_member_bcs(user, [person], title, message, link_label)
+        return await member_bc_ids(user, [person])
     tid = get_tenant_id(user)
     scope = {"tenant_id": tid} if tid else {}
     q = {**scope, "station_id": person.get("station_id"), "is_active": True, "rank": {"$regex": "lieutenant|captain|\\blt\\b", "$options": "i"}, "id": {"$ne": person.get("id")}}
@@ -87,14 +90,19 @@ async def notify_trade_approvers(user: dict, person: dict, title: str, message: 
     same_shift = [o for o in officers if o.get("shift") == person.get("shift")]
     chosen = same_shift or officers
     users = await db.users.find({**scope, "payroll_number": {"$in": [o["payroll_number"] for o in chosen]}, "is_active": True}, {"_id": 0, "id": 1}).to_list(50) if chosen else []
-    if not users:
-        return await notify_member_bcs(user, [person], title, message, link_label)
-    for u in users:
-        await create_notification(u["id"], title, message, "request", LEAVE_LINK, link_label, None, tid)
+    return set(u["id"] for u in users) or await member_bc_ids(user, [person])
 
 
-async def notify_member_bcs(user: dict, people: List[dict], title: str, message: str, link_label: str):
-    """Battalion Chief(s) of these members (by battalion) + admins. Falls back to every BC when a member has no battalion match."""
+async def notify_trade_approvers(user: dict, person: dict, title: str, message: str, link_label: str, request_id: Optional[str] = None, base: str = ""):
+    """Bell + email to the member's trade approvers. With request_id + https base, the email carries one-tap Approve / Deny buttons."""
+    tid = get_tenant_id(user)
+    for uid in await trade_approver_ids(user, person):
+        actions = await email_actions_for(request_id, uid, tid, base) if request_id and base else None
+        await create_notification(uid, title, message, "request", LEAVE_LINK, link_label, None, tid, email_actions=actions)
+
+
+async def member_bc_ids(user: dict, people: List[dict]) -> set:
+    """Battalion Chief(s) of these members (by battalion). Falls back to every BC when a member has no battalion match."""
     tid = get_tenant_id(user)
     scope = {"tenant_id": tid} if tid else {}
     bcs = await db.users.find({**scope, "role": UserRole.BATTALION_CHIEF, "is_active": True}, {"_id": 0, "id": 1, "payroll_number": 1, "battalion_id": 1}).to_list(200)
@@ -105,12 +113,32 @@ async def notify_member_bcs(user: dict, people: List[dict], title: str, message:
             pr = await db.personnel.find_one({**scope, "payroll_number": b.get("payroll_number")}, {"_id": 0, "battalion_id": 1})
             batt = (pr or {}).get("battalion_id")
         bc_batt[b["id"]] = batt
-    targets = set(u["id"] for u in await db.users.find({**scope, "role": UserRole.ADMIN, "is_active": True}, {"_id": 0, "id": 1}).to_list(50))
+    targets = set()
     for p in people:
         mine = [uid for uid, batt in bc_batt.items() if batt and batt == p.get("battalion_id")]
         targets.update(mine or bc_batt.keys())
-    for uid in targets:
-        await create_notification(uid, title, message, "request", LEAVE_LINK, link_label, None, tid)
+    return targets
+
+
+# ---------- one-tap approve / deny from email ----------
+EMAIL_ACTION_DAYS = 14
+
+
+def public_base(request: Request) -> str:
+    """https origin the email buttons point at: APP_PUBLIC_URL once published, else the caller's origin."""
+    base = (os.environ.get("APP_PUBLIC_URL") or request.headers.get("origin") or "").strip().rstrip("/")
+    return base if base.startswith("https://") else ""
+
+
+async def email_actions_for(request_id: str, user_id: str, tid: Optional[str], base: str) -> list:
+    raw = secrets.token_urlsafe(32)
+    doc = {"id": str(uuid.uuid4()), "token_hash": hashlib.sha256(raw.encode()).hexdigest(), "request_id": request_id, "user_id": user_id,
+           "created_at": now_iso(), "expires_at": (datetime.now(timezone.utc) + timedelta(days=EMAIL_ACTION_DAYS)).isoformat(), "used_at": None}
+    if tid:
+        doc["tenant_id"] = tid
+    await db.email_actions.insert_one(doc)
+    url = f"{base}/api/requests/email-action/{raw}"
+    return [{"label": "Approve", "url": f"{url}?do=approve", "color": "#15803d"}, {"label": "Deny", "url": f"{url}?do=deny", "color": "#b91c1c"}]
 
 
 # ---------- models ----------
@@ -664,7 +692,7 @@ class AcceptBody(BaseModel):
 
 
 @router.post("/{request_id}/accept")
-async def accept_trade(request_id: str, body: AcceptBody = AcceptBody(), current_user: dict = Depends(get_current_user)):
+async def accept_trade(request_id: str, request: Request, body: AcceptBody = AcceptBody(), current_user: dict = Depends(get_current_user)):
     r = await load_request(request_id, current_user)
     me = await my_person(current_user)
     if r["type"] != "trade" or r["partner_personnel_id"] != me["id"] or r["status"] != "pending_coworker":
@@ -679,10 +707,11 @@ async def accept_trade(request_id: str, body: AcceptBody = AcceptBody(), current
     rq, pt = label(r, "requester"), label(r, "partner")
     await create_notification_for_personnel(r["requester_personnel_id"], "Trade accepted", f"{pt} accepted your shift trade. It now goes to an officer for approval.", "request", "/personnel/shift-trade", "Open Shift Trade", None, get_tenant_id(current_user))
     requester = await db.personnel.find_one({"id": r["requester_personnel_id"]}, {"_id": 0}) or {}
-    title, msg = f"Shift trade needs your approval — {rq} ⇄ {pt}", f"{pt} agreed to work for {rq} on {r['my_date']} · payback: {pt} off {fmt_payback(r['partner_date'])} ({rq} works). Approve or deny in Leave Management › Shift Trade."
-    await notify_trade_approvers(current_user, requester, title, msg, "Review in Leave Management › Shift Trade")
+    title, msg = f"Shift trade needs your approval — {rq} ⇄ {pt}", f"{pt} agreed to work for {rq} on {r['my_date']} · payback: {pt} off {fmt_payback(r['partner_date'])} ({rq} works). Approve or deny below, or in Leave Management › Shift Trade."
+    base = public_base(request)
+    await notify_trade_approvers(current_user, requester, title, msg, "Review in Leave Management › Shift Trade", request_id, base)
     if r.get("partner_date") and (me.get("station_id"), _is_officer_rank(me.get("rank"))) != (requester.get("station_id"), _is_officer_rank(requester.get("rank"))):
-        await notify_trade_approvers(current_user, me, title, msg, "Review in Leave Management › Shift Trade")
+        await notify_trade_approvers(current_user, me, title, msg, "Review in Leave Management › Shift Trade", request_id, base)
     return public(await db.member_requests.find_one({"id": request_id}))
 
 
@@ -1136,10 +1165,58 @@ async def deny_request(request_id: str, body: Decision, current_user: dict = Dep
     require_decider(r, current_user)
     if r["status"] not in ("pending", "pending_coworker"):
         raise HTTPException(status_code=400, detail="Request already decided")
-    await db.member_requests.update_one({"id": request_id}, {"$set": {"status": "denied", "decided_by": current_user["name"], "decided_at": now_iso(), "decision_note": body.note.strip()[:300]}})
+    return await _deny(r, body.note, current_user)
+
+
+async def _deny(r: dict, note: str, current_user: dict):
+    request_id = r["id"]
+    await db.member_requests.update_one({"id": request_id}, {"$set": {"status": "denied", "decided_by": current_user["name"], "decided_at": now_iso(), "decision_note": note.strip()[:300]}})
     what = f"{r['leave_type']} request for {', '.join(request_days(r)) if r.get('days') else r['start_date']}" if r["type"] == "leave" else f"shift trade with {r['partner_name']}"
-    await create_notification_for_personnel(r["requester_personnel_id"], "Request denied", f"Your {what} was denied by {current_user['name']}." + (f" Note: {body.note}" if body.note else ""), "request", "/profile", "Open my profile", None, get_tenant_id(current_user))
+    await create_notification_for_personnel(r["requester_personnel_id"], "Request denied", f"Your {what} was denied by {current_user['name']}." + (f" Note: {note}" if note else ""), "request", "/profile", "Open my profile", None, get_tenant_id(current_user))
     return public(await db.member_requests.find_one({"id": request_id}))
+
+
+def _action_page(heading: str, detail: str, base: str, ok: bool = True) -> HTMLResponse:
+    color = "#15803d" if ok else "#b91c1c"
+    link = f"<p><a href='{esc(base + LEAVE_LINK)}' style='display:inline-block;background:#374151;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none'>Open Leave Management</a></p>" if base else ""
+    html = (f"<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>BC Staffing 360</title></head>"
+            f"<body style='margin:0;background:#f3f4f6;font-family:Arial,sans-serif;color:#111'><div style='max-width:520px;margin:40px auto;background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.08)'>"
+            f"<div style='background:#b91c1c;color:#fff;padding:16px 22px;font-weight:bold;font-size:17px'>BC Staffing 360</div>"
+            f"<div style='padding:24px 22px'><h2 data-testid='email-action-heading' style='margin:0 0 10px;color:{color};font-size:20px'>{esc(heading)}</h2>"
+            f"<p data-testid='email-action-detail' style='margin:0 0 18px;line-height:1.5'>{esc(detail)}</p>{link}</div></div></body></html>")
+    return HTMLResponse(html, status_code=200 if ok else 400)
+
+
+@router.get("/email-action/{token}", response_class=HTMLResponse, include_in_schema=False)
+async def email_action(token: str, request: Request, do: str = "approve"):
+    """One-tap Approve / Deny from the approver's email. The token is single-use, tied to one approver + one request, and expires."""
+    base = public_base(request)
+    doc = await db.email_actions.find_one({"token_hash": hashlib.sha256(token.encode()).hexdigest()}, {"_id": 0})
+    if not doc:
+        return _action_page("This link is not valid", "It may have been replaced by a newer email. Sign in to decide the request in Leave Management.", base, ok=False)
+    if doc.get("used_at"):
+        return _action_page("Already recorded", "You already used this link. Nothing more to do.", base)
+    if doc["expires_at"] < now_iso():
+        return _action_page("This link has expired", "Approval links are good for 14 days. Sign in to decide the request in Leave Management.", base, ok=False)
+    user = await db.users.find_one({"id": doc["user_id"]}, {"_id": 0})
+    if not user or user.get("is_active") is False or not can_approve_trades(user):
+        return _action_page("Not authorized", "Your account can no longer approve shift trades.", base, ok=False)
+    r = await db.member_requests.find_one({"id": doc["request_id"], **({"tenant_id": doc["tenant_id"]} if doc.get("tenant_id") else {})})
+    if not r or r["type"] != "trade":
+        return _action_page("Request not found", "This shift trade no longer exists.", base, ok=False)
+    who = f"{r['requester_name']} ⇄ {r['partner_name']} on {r['my_date']}"
+    if r["status"] != "pending":
+        state = {"approved": "approved", "denied": "denied", "cancelled": "cancelled by the member", "reversed": "reversed", "pending_coworker": "reopened and is waiting on the coworker again"}.get(r["status"], r["status"])
+        by = f" by {r['decided_by']}" if r.get("decided_by") and r["status"] in ("approved", "denied") else ""
+        return _action_page("Already decided", f"The shift trade {who} was already {state}{by}.", base)
+    if do not in ("approve", "deny"):
+        return _action_page("Unknown action", "Use the Approve or Deny button from your email.", base, ok=False)
+    await db.email_actions.update_one({"id": doc["id"]}, {"$set": {"used_at": now_iso(), "action": do}})
+    if do == "approve":
+        await _approve(r, "Approved from email", user)
+        return _action_page("Shift trade approved", f"{who} is approved and on the roster. Both members have been notified.", base)
+    await _deny(r, "Denied from email", user)
+    return _action_page("Shift trade denied", f"{who} was denied. The requesting member has been notified.", base)
 
 
 @router.post("/{request_id}/reverse")

@@ -149,9 +149,11 @@ async def create_notification(
     link_label: str = None,
     metadata: dict = None,
     tenant_id: str = None,
-    email: bool = True
+    email: bool = True,
+    email_actions: list = None
 ):
-    """Helper function to create a notification for a user (email=False when the caller emails on its own)"""
+    """Helper function to create a notification for a user (email=False when the caller emails on its own).
+    email_actions: [{"label", "url", "color"}] one-tap buttons rendered in the email copy only."""
     notification_id = str(uuid.uuid4())
     notification_doc = {
         "id": notification_id,
@@ -181,14 +183,14 @@ async def create_notification(
     # Mirror to email when the user has an address on file (and hasn't turned email off)
     try:
         if email:
-            await _email_copy(user_id, title, message, notification_type, link, link_label)
+            await _email_copy(user_id, title, message, notification_type, link, link_label, email_actions)
     except Exception as e:
         logger.warning("notification email skipped for %s: %s", user_id, e)
     
     return notification_id
 
 
-async def _email_copy(user_id, title, message, notification_type, link, link_label):
+async def _email_copy(user_id, title, message, notification_type, link, link_label, actions=None):
     from html import escape
     from services import mailer
     if not mailer.configured():
@@ -197,9 +199,13 @@ async def _email_copy(user_id, title, message, notification_type, link, link_lab
     if not user or not user.get("email") or user.get("is_active") is False or user.get("email_notifications") is False:
         return
     body = f"<p style='font-size:15px'><b>{escape(title)}</b></p><p>{escape(message).replace(chr(10), '<br>')}</p>"
+    btn = "display:inline-block;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none;font-weight:bold;margin-right:10px"
+    if actions:
+        body += "<p>" + "".join(f"<a href='{escape(a['url'])}' style='{btn};background:{a.get('color', '#b91c1c')}'>{escape(a['label'])}</a>" for a in actions if a.get("url", "").startswith("https://")) + "</p>"
+        body += "<p style='color:#666;font-size:12px'>One tap records your decision — no sign-in needed. Links expire in 14 days or once the request is decided.</p>"
     base = (os.environ.get("APP_PUBLIC_URL") or "").rstrip("/")
     if link and base.startswith("https://"):
-        body += f"<p><a href='{escape(base + link)}' style='display:inline-block;background:#b91c1c;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none'>{escape(link_label or 'Open in BC Staffing 360')}</a></p>"
+        body += f"<p><a href='{escape(base + link)}' style='{btn};background:#374151'>{escape(link_label or 'Open in BC Staffing 360')}</a></p>"
     elif link_label:
         body += f"<p style='color:#666;font-size:12px'>Open BC Staffing 360 → {escape(link_label)}</p>"
     r = await mailer.send_email(to=user["email"], recipient_name=user.get("name") or "", subject=f"{title} · BC Staffing 360", html=mailer.wrap_html(user.get("name") or "", body))

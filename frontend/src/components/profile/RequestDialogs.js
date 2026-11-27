@@ -197,7 +197,7 @@ export const TradeRequestDialog = ({ open, onClose, api, onDone, myShift, initia
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="sm:max-w-lg max-h-[92vh] overflow-y-auto" data-testid="trade-request-dialog">
         <form onSubmit={submit} className="space-y-4">
-          <DialogHeader><DialogTitle className="font-heading uppercase tracking-wide">{editing ? 'Reopen trade request' : 'Request a shift trade'}</DialogTitle><DialogDescription>Pick someone on a different shift. They accept first, then your station officer (or your Battalion Chief if you are an officer) is notified to approve it in Leave Management › Shift Trade.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle className="font-heading uppercase tracking-wide">{editing ? 'Reopen trade request' : 'Request a shift trade'}</DialogTitle><DialogDescription>Pick someone on a different shift. They accept first, then your station officer (or your Battalion Chief if you are an officer) is notified to approve it in Leave Management › Shift Trade — or with one tap from the email.</DialogDescription></DialogHeader>
           {editing && initial.status === 'approved' && <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-300" data-testid="trade-reopen-warning">This trade is already approved. Saving changes takes it off the roster until your coworker accepts and an officer approves it again.</p>}
           <div className="space-y-1.5"><Label>Coworker</Label>
             <Select value={f.partner_personnel_id} onValueChange={pickPartner}><SelectTrigger data-testid="trade-request-partner"><SelectValue placeholder="Pick a coworker" /></SelectTrigger>
