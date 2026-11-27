@@ -74,7 +74,7 @@ export const ShiftTabs = ({ data, selectedDate, onPickDate }) => {
             classNames={{ head_row: 'flex gap-1.5', head_cell: 'text-muted-foreground w-10 font-normal text-xs', row: 'flex w-full mt-2 gap-1.5',
               cell: 'relative p-0 text-center text-base [&:has([aria-selected])]:rounded-full',
               day: 'h-10 w-10 p-0 font-medium rounded-full inline-flex items-center justify-center hover:bg-accent aria-selected:opacity-100',
-              day_selected: '!bg-primary !text-primary-foreground ring-2 ring-offset-2 ring-offset-background ring-primary' }} />
+              day_selected: 'shift-pick-selected !text-white ring-2 ring-offset-2 ring-offset-background' }} className="shift-pick-cal" />
           <div className="flex flex-wrap items-center justify-center gap-3 border-t px-3 py-2 text-[11px] text-muted-foreground" data-testid="shift-date-legend">
             {shifts.map(s => <span key={s} className="flex items-center gap-1"><span className="h-3.5 w-3.5 rounded-full border" style={{ backgroundColor: `color-mix(in srgb, ${shiftColor(s)} 30%, transparent)`, borderColor: shiftColor(s) }} />{s} Shift</span>)}
             {tourMode && <span className="flex items-center gap-1"><span className="h-3.5 w-3.5 rounded-full border border-dashed border-muted-foreground/50" />later tour day (checks on day 1)</span>}

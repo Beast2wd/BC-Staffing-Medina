@@ -380,3 +380,10 @@ input[type="week"]::-webkit-calendar-picker-indicator {
 .payday-day { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: currentColor; }
 /* Apparatus Checks tour mode: days after tour day 1 (no checks due) are faded with a dashed ring */
 .later-tour-day:not([aria-selected="true"]) { background-color: transparent !important; border: 1px dashed color-mix(in srgb, currentColor 35%, transparent); opacity: .55; }
+/* Apparatus Checks picker: the highlighted day fills with that day's shift colour */
+.shift-pick-cal .shift-day-A.shift-pick-selected { background-color: var(--shift-A) !important; --tw-ring-color: var(--shift-A); }
+.shift-pick-cal .shift-day-B.shift-pick-selected { background-color: var(--shift-B) !important; --tw-ring-color: var(--shift-B); }
+.shift-pick-cal .shift-day-C.shift-pick-selected { background-color: var(--shift-C) !important; --tw-ring-color: var(--shift-C); }
+.shift-pick-cal .shift-day-D.shift-pick-selected { background-color: var(--shift-D) !important; --tw-ring-color: var(--shift-D); }
+.shift-pick-cal .shift-day-E.shift-pick-selected { background-color: var(--shift-E) !important; --tw-ring-color: var(--shift-E); }
+.shift-pick-cal .shift-day-F.shift-pick-selected { background-color: var(--shift-F) !important; --tw-ring-color: var(--shift-F); }
