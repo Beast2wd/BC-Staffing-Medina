@@ -5,13 +5,17 @@ import { Label } from '../../components/ui/label';
 import { Textarea } from '../../components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/dialog';
+import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover';
+import { Calendar } from '../../components/ui/calendar';
 import { toast } from 'sonner';
 import { shiftForDate, shiftColor, tourInfo } from '../../utils/shiftSchedule';
 import { useTimezone } from '../../context/TimezoneContext';
-import { CheckCircle2, Clock, Wrench, CalendarClock, Loader2, Plus, Repeat, Users } from 'lucide-react';
+import { CheckCircle2, Clock, Wrench, CalendarClock, CalendarDays, Loader2, Plus, Repeat, Users } from 'lucide-react';
 
 // timezone-safe day arithmetic on YYYY-MM-DD strings (UTC noon avoids DST / offset drift)
 const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const isoToLocal = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
+const localToIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 // first day of the tour that contains `iso`
 export const tourStart = (iso) => addDays(iso, -(tourInfo(iso).day - 1));
@@ -26,6 +30,7 @@ const fmtPick = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US'
 
 export const ShiftTabs = ({ data, selectedDate, onPickDate }) => {
   const { getTodayDate } = useTimezone();
+  const [dateOpen, setDateOpen] = useState(false);
   const today = () => getTodayDate();   // tenant-local date, same as the Daily Worksheet
   const shifts = data?.shifts || [];
   const tourMode = data?.config?.shift_cadence === 'tour';
@@ -46,10 +51,17 @@ export const ShiftTabs = ({ data, selectedDate, onPickDate }) => {
           </button>
         );
       })}
-      <label className="relative flex h-12 min-w-[12rem] cursor-pointer items-center justify-center rounded-xl border-2 border-border bg-card px-4 font-heading text-base font-semibold tracking-wide hover:bg-muted" data-testid="shift-date-display">
-        <span>{fmtPick(selectedDate)}</span>
-        <input type="date" value={selectedDate} onChange={(e) => e.target.value && pick(e.target.value)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label="Pick a date" data-testid="shift-date-picker" />
-      </label>
+      <Popover open={dateOpen} onOpenChange={setDateOpen}>
+        <PopoverTrigger asChild>
+          <button type="button" className="flex h-12 min-w-[12rem] cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-border bg-card px-4 font-heading text-base font-semibold tracking-wide hover:bg-muted" aria-label="Pick a date" data-testid="shift-date-display">
+            <CalendarDays className="h-4 w-4 text-muted-foreground" />{fmtPick(selectedDate)}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-auto p-0" data-testid="shift-date-picker">
+          <Calendar mode="single" selected={isoToLocal(selectedDate)} defaultMonth={isoToLocal(selectedDate)}
+            onSelect={(d) => { if (d) { pick(localToIso(d)); setDateOpen(false); } }} />
+        </PopoverContent>
+      </Popover>
       {selectedDate !== todayPick && <Button variant="ghost" size="sm" onClick={() => onPickDate(todayPick)} data-testid="shift-today">{tourMode ? 'This tour' : 'Today'}</Button>}
       {tourMode && <span className="text-xs text-muted-foreground" data-testid="tour-mode-hint">Checks run on tour day 1 — admins can switch to every shift day in Settings</span>}
     </div>
