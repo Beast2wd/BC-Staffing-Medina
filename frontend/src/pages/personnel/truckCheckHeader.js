@@ -28,6 +28,19 @@ export const lastDutyDay = (shift, from, tourMode) => {
 
 const fmtPick = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
+// calendar day: number + the shift's colour dot; in tour mode only tour day 1 (when checks are due) gets a solid dot
+const ShiftDay = ({ date, tourMode }) => {
+  const iso = localToIso(date);
+  const shift = shiftForDate(iso);
+  const due = !tourMode || tourInfo(iso).day === 1;
+  return (
+    <span className="flex flex-col items-center justify-center leading-none" data-testid={`shift-day-${iso}`} data-shift={shift} data-due={due ? '1' : '0'}>
+      <span>{date.getDate()}</span>
+      <span className="mt-1 h-1.5 w-1.5 rounded-full" style={{ backgroundColor: due ? shiftColor(shift) : 'currentColor', opacity: due ? 1 : 0.3 }} />
+    </span>
+  );
+};
+
 export const ShiftTabs = ({ data, selectedDate, onPickDate }) => {
   const { getTodayDate } = useTimezone();
   const [dateOpen, setDateOpen] = useState(false);
@@ -59,7 +72,14 @@ export const ShiftTabs = ({ data, selectedDate, onPickDate }) => {
         </PopoverTrigger>
         <PopoverContent align="start" className="w-auto p-0" data-testid="shift-date-picker">
           <Calendar mode="single" selected={isoToLocal(selectedDate)} defaultMonth={isoToLocal(selectedDate)}
-            onSelect={(d) => { if (d) { pick(localToIso(d)); setDateOpen(false); } }} />
+            onSelect={(d) => { if (d) { pick(localToIso(d)); setDateOpen(false); } }}
+            classNames={{ day: 'h-10 w-10 p-0 font-medium rounded-full inline-flex items-center justify-center hover:bg-accent aria-selected:opacity-100', cell: 'p-0 text-center text-sm' }}
+            components={{ DayContent: ({ date }) => <ShiftDay date={date} tourMode={tourMode} /> }} />
+          <div className="flex flex-wrap items-center justify-center gap-3 border-t px-3 py-2 text-[11px] text-muted-foreground" data-testid="shift-date-legend">
+            {shifts.map(s => <span key={s} className="flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ backgroundColor: shiftColor(s) }} />{s} Shift</span>)}
+            {tourMode && <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-foreground/30" />later tour day</span>}
+            <span>· dot = checks due</span>
+          </div>
         </PopoverContent>
       </Popover>
       {selectedDate !== todayPick && <Button variant="ghost" size="sm" onClick={() => onPickDate(todayPick)} data-testid="shift-today">{tourMode ? 'This tour' : 'Today'}</Button>}
