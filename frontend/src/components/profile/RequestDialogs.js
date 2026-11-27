@@ -197,11 +197,11 @@ export const TradeRequestDialog = ({ open, onClose, api, onDone, myShift, initia
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="sm:max-w-lg max-h-[92vh] overflow-y-auto" data-testid="trade-request-dialog">
         <form onSubmit={submit} className="space-y-4">
-          <DialogHeader><DialogTitle className="font-heading uppercase tracking-wide">{editing ? 'Reopen trade request' : 'Request a shift trade'}</DialogTitle><DialogDescription>Your coworker accepts first, then a Lieutenant or above approves it in Leave Management › Shift Trade.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle className="font-heading uppercase tracking-wide">{editing ? 'Reopen trade request' : 'Request a shift trade'}</DialogTitle><DialogDescription>Pick someone on a different shift. They accept first, then your Battalion Chief is notified to approve it in Leave Management › Shift Trade.</DialogDescription></DialogHeader>
           {editing && initial.status === 'approved' && <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-300" data-testid="trade-reopen-warning">This trade is already approved. Saving changes takes it off the roster until your coworker accepts and an officer approves it again.</p>}
           <div className="space-y-1.5"><Label>Coworker</Label>
             <Select value={f.partner_personnel_id} onValueChange={pickPartner}><SelectTrigger data-testid="trade-request-partner"><SelectValue placeholder="Pick a coworker" /></SelectTrigger>
-              <SelectContent className="max-h-72">{cw.map(c => <SelectItem key={c.id} value={c.id} data-testid={`trade-partner-${c.id}`}>{c.rank ? `${c.rank} ` : ''}{c.name}{c.shift ? ` · ${c.shift} Shift` : ''}{c.station_number ? ` · Sta ${c.station_number}` : ''}</SelectItem>)}</SelectContent></Select></div>
+              <SelectContent className="max-h-72">{cw.filter(c => !myShift || !c.shift || c.shift !== myShift).map(c => <SelectItem key={c.id} value={c.id} data-testid={`trade-partner-${c.id}`}>{c.rank ? `${c.rank} ` : ''}{c.name}{c.shift ? ` · ${c.shift} Shift` : ''}{c.station_number ? ` · Sta ${c.station_number}` : ''}</SelectItem>)}</SelectContent></Select></div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5"><Label>My shift they'll work</Label><ShiftDayButton value={f.my_date} placeholder="My shift day" active={picking === 'my'} onClick={() => setPicking(picking === 'my' ? null : 'my')} testId="trade-request-my-date" />{dayHint(f.my_date, myShift, 'me')}</div>
             <div className="space-y-1.5"><Label>Their shift I'll work</Label>

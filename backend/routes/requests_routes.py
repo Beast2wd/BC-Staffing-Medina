@@ -70,6 +70,26 @@ async def notify_approvers(user: dict, roles: List[str], title: str, message: st
         await create_notification(u["id"], title, message, "request", LEAVE_LINK, link_label, None, tid)
 
 
+async def notify_member_bcs(user: dict, people: List[dict], title: str, message: str, link_label: str):
+    """Battalion Chief(s) of these members (by battalion) + admins. Falls back to every BC when a member has no battalion match."""
+    tid = get_tenant_id(user)
+    scope = {"tenant_id": tid} if tid else {}
+    bcs = await db.users.find({**scope, "role": UserRole.BATTALION_CHIEF, "is_active": True}, {"_id": 0, "id": 1, "payroll_number": 1, "battalion_id": 1}).to_list(200)
+    bc_batt = {}
+    for b in bcs:
+        batt = b.get("battalion_id")
+        if not batt:
+            pr = await db.personnel.find_one({**scope, "payroll_number": b.get("payroll_number")}, {"_id": 0, "battalion_id": 1})
+            batt = (pr or {}).get("battalion_id")
+        bc_batt[b["id"]] = batt
+    targets = set(u["id"] for u in await db.users.find({**scope, "role": UserRole.ADMIN, "is_active": True}, {"_id": 0, "id": 1}).to_list(50))
+    for p in people:
+        mine = [uid for uid, batt in bc_batt.items() if batt and batt == p.get("battalion_id")]
+        targets.update(mine or bc_batt.keys())
+    for uid in targets:
+        await create_notification(uid, title, message, "request", LEAVE_LINK, link_label, None, tid)
+
+
 # ---------- models ----------
 class LeaveRequestIn(BaseModel):
     leave_type: str
@@ -388,6 +408,8 @@ async def validated_trade(data: TradeRequestIn, me: dict, current_user: dict) ->
     partner = await db.personnel.find_one(add_tenant_to_query({"id": data.partner_personnel_id, "is_active": True}, current_user), {"_id": 0})
     if not partner:
         raise HTTPException(status_code=404, detail="Coworker not found")
+    if me.get("shift") and partner.get("shift") and me["shift"] == partner["shift"]:
+        raise HTTPException(status_code=400, detail=f"You are both on {me['shift']} Shift — trades have to be with a member on a different shift")
     await check_works_that_day(me, data.my_date, current_user)
     if data.partner_date:
         if data.partner_date == data.my_date:
@@ -521,7 +543,8 @@ async def confirm_payback_date(request_id: str, decision: str, current_user: dic
         if r.get("trade_id"):
             await db.shift_trades.update_one({"id": r["trade_id"]}, {"$set": {"partner_date": prop["date"]}})
         await create_notification_for_personnel(prop["by_personnel_id"], f"Payback day confirmed: {prop['date']}", f"{me_l} confirmed {prop['date']}. {label(r, 'requester')} works for {label(r, 'partner')} that day.", "request", "/personnel/shift-trade", "Open Shift Trade", None, tid)
-        await notify_approvers(current_user, OFFICERS, f"Trade payback day set — {label(r, 'requester')} ⇄ {label(r, 'partner')}", f"{label(r, 'requester')} will work {prop['date']} for {label(r, 'partner')} (payback for {r['my_date']}).", "Open Leave Management › Shift Trade")
+        partner_p = await db.personnel.find_one({"id": r["partner_personnel_id"]}, {"_id": 0, "battalion_id": 1}) or {}
+        await notify_member_bcs(current_user, [partner_p], f"Trade payback day set — {label(r, 'requester')} ⇄ {label(r, 'partner')}", f"{label(r, 'requester')} will work {prop['date']} for {label(r, 'partner')} (payback for {r['my_date']}).", "Open Leave Management › Shift Trade")
     return public(await db.member_requests.find_one({"id": request_id}))
 
 
@@ -632,7 +655,9 @@ async def accept_trade(request_id: str, body: AcceptBody = AcceptBody(), current
     await attach_ranks([r], current_user)
     rq, pt = label(r, "requester"), label(r, "partner")
     await create_notification_for_personnel(r["requester_personnel_id"], "Trade accepted", f"{pt} accepted your shift trade. It now goes to an officer for approval.", "request", "/personnel/shift-trade", "Open Shift Trade", None, get_tenant_id(current_user))
-    await notify_approvers(current_user, OFFICERS, f"Shift trade — {rq} ⇄ {pt}", f"{rq} off {r['my_date']} ({pt} works) · {pt} off {fmt_payback(r['partner_date'])} ({rq} works)", "Review in Leave Management › Shift Trade")
+    requester = await db.personnel.find_one({"id": r["requester_personnel_id"]}, {"_id": 0, "battalion_id": 1}) or {}
+    people = [requester] + ([me] if r.get("partner_date") else [])
+    await notify_member_bcs(current_user, people, f"Shift trade needs your approval — {rq} ⇄ {pt}", f"{pt} agreed to work for {rq} on {r['my_date']} · payback: {pt} off {fmt_payback(r['partner_date'])} ({rq} works). Approve or deny in Leave Management › Shift Trade.", "Review in Leave Management › Shift Trade")
     return public(await db.member_requests.find_one({"id": request_id}))
 
 
