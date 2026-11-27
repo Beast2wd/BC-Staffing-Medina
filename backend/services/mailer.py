@@ -118,6 +118,7 @@ def wrap_html(recipient_name: str, inner_html: str, heading: str = BRAND) -> str
 
 async def send_email(*, to: str, recipient_name: str, subject: str, html: str, attachments: Optional[List[dict]] = None) -> dict:
     """attachments: [{"filename": str, "content": bytes}] → Resend base64 attachments. Returns {success, email, name, error, id}."""
+    to = (to or "").strip().lower()
     result = {"success": False, "email": to, "name": recipient_name, "error": None, "id": None}
     key = api_key()
     if not key:
