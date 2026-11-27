@@ -28,17 +28,13 @@ export const lastDutyDay = (shift, from, tourMode) => {
 
 const fmtPick = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
-// calendar day: number + the shift's colour dot; in tour mode only tour day 1 (when checks are due) gets a solid dot
-const ShiftDay = ({ date, tourMode }) => {
-  const iso = localToIso(date);
-  const shift = shiftForDate(iso);
-  const due = !tourMode || tourInfo(iso).day === 1;
-  return (
-    <span className="flex flex-col items-center justify-center leading-none" data-testid={`shift-day-${iso}`} data-shift={shift} data-due={due ? '1' : '0'}>
-      <span>{date.getDate()}</span>
-      <span className="mt-1 h-1.5 w-1.5 rounded-full" style={{ backgroundColor: due ? shiftColor(shift) : 'currentColor', opacity: due ? 1 : 0.3 }} />
-    </span>
-  );
+// calendar day modifiers: tinted circle in the shift's colour (same classes as the Daily Worksheet); in tour mode later tour days are faded
+const shiftModifiers = (shifts, tourMode) => {
+  const mods = {}, names = {};
+  shifts.forEach(s => { mods[`shift${s}`] = (d) => shiftForDate(localToIso(d)) === s; names[`shift${s}`] = `shift-day-${s} !rounded-full`; });
+  mods.laterTourDay = (d) => tourMode && tourInfo(localToIso(d)).day !== 1;
+  names.laterTourDay = 'later-tour-day';
+  return { mods, names };
 };
 
 export const ShiftTabs = ({ data, selectedDate, onPickDate }) => {
@@ -50,6 +46,7 @@ export const ShiftTabs = ({ data, selectedDate, onPickDate }) => {
   const info = tourInfo(selectedDate);
   const pick = (iso) => onPickDate(tourMode ? tourStart(iso) : iso);
   const todayPick = tourMode ? tourStart(today()) : today();
+  const { mods, names } = shiftModifiers(shifts, tourMode);
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid="shift-tabs">
       {shifts.map(s => {
@@ -73,12 +70,14 @@ export const ShiftTabs = ({ data, selectedDate, onPickDate }) => {
         <PopoverContent align="start" className="w-auto p-0" data-testid="shift-date-picker">
           <Calendar mode="single" selected={isoToLocal(selectedDate)} defaultMonth={isoToLocal(selectedDate)}
             onSelect={(d) => { if (d) { pick(localToIso(d)); setDateOpen(false); } }}
-            classNames={{ day: 'h-10 w-10 p-0 font-medium rounded-full inline-flex items-center justify-center hover:bg-accent aria-selected:opacity-100', cell: 'p-0 text-center text-sm' }}
-            components={{ DayContent: ({ date }) => <ShiftDay date={date} tourMode={tourMode} /> }} />
+            modifiers={mods} modifiersClassNames={names}
+            classNames={{ head_row: 'flex gap-1.5', head_cell: 'text-muted-foreground w-10 font-normal text-xs', row: 'flex w-full mt-2 gap-1.5',
+              cell: 'relative p-0 text-center text-base [&:has([aria-selected])]:rounded-full',
+              day: 'h-10 w-10 p-0 font-medium rounded-full inline-flex items-center justify-center hover:bg-accent aria-selected:opacity-100',
+              day_selected: '!bg-primary !text-primary-foreground ring-2 ring-offset-2 ring-offset-background ring-primary' }} />
           <div className="flex flex-wrap items-center justify-center gap-3 border-t px-3 py-2 text-[11px] text-muted-foreground" data-testid="shift-date-legend">
-            {shifts.map(s => <span key={s} className="flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ backgroundColor: shiftColor(s) }} />{s} Shift</span>)}
-            {tourMode && <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-foreground/30" />later tour day</span>}
-            <span>· dot = checks due</span>
+            {shifts.map(s => <span key={s} className="flex items-center gap-1"><span className="h-3.5 w-3.5 rounded-full border" style={{ backgroundColor: `color-mix(in srgb, ${shiftColor(s)} 30%, transparent)`, borderColor: shiftColor(s) }} />{s} Shift</span>)}
+            {tourMode && <span className="flex items-center gap-1"><span className="h-3.5 w-3.5 rounded-full border border-dashed border-muted-foreground/50" />later tour day (checks on day 1)</span>}
           </div>
         </PopoverContent>
       </Popover>

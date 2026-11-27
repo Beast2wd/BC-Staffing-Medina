@@ -378,3 +378,5 @@ input[type="week"]::-webkit-calendar-picker-indicator {
 .shift-day-A[aria-disabled="true"], .shift-day-B[aria-disabled="true"], .shift-day-C[aria-disabled="true"], .shift-day-D[aria-disabled="true"], .shift-day-E[aria-disabled="true"], .shift-day-F[aria-disabled="true"] { opacity: .35; }
 /* Payday: a line struck under the day number */
 .payday-day { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: currentColor; }
+/* Apparatus Checks tour mode: days after tour day 1 (no checks due) are faded with a dashed ring */
+.later-tour-day:not([aria-selected="true"]) { background-color: transparent !important; border: 1px dashed color-mix(in srgb, currentColor 35%, transparent); opacity: .55; }
