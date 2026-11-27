@@ -52,7 +52,7 @@ async def dispatch_alert(tenant_id: Optional[str], *, kind: str, title: str, mes
     for u in recipients:
         summary["recipients"].append(u.get("name"))
         if channels.get("inapp"):
-            await create_notification(u["id"], title, message, kind, link, link_label, metadata, tenant_id)
+            await create_notification(u["id"], title, message, kind, link, link_label, metadata, tenant_id, email=not (channels.get("email") and u.get("email")))
             summary["inapp"] += 1
         for ch, addr in (("email", u.get("email")), ("sms", u.get("phone_number"))):
             if channels.get(ch) and addr:

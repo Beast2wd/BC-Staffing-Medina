@@ -148,9 +148,10 @@ async def create_notification(
     link: str = None,
     link_label: str = None,
     metadata: dict = None,
-    tenant_id: str = None
+    tenant_id: str = None,
+    email: bool = True
 ):
-    """Helper function to create a notification for a user"""
+    """Helper function to create a notification for a user (email=False when the caller emails on its own)"""
     notification_id = str(uuid.uuid4())
     notification_doc = {
         "id": notification_id,
@@ -179,7 +180,8 @@ async def create_notification(
 
     # Mirror to email when the user has an address on file (and hasn't turned email off)
     try:
-        await _email_copy(user_id, title, message, notification_type, link, link_label)
+        if email:
+            await _email_copy(user_id, title, message, notification_type, link, link_label)
     except Exception as e:
         logger.warning("notification email skipped for %s: %s", user_id, e)
     
