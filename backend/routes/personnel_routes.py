@@ -238,6 +238,12 @@ async def update_personnel(
         user_update_fields["is_active"] = update_data["is_active"]
     if "payroll_number" in update_data:
         user_update_fields["payroll_number"] = update_data["payroll_number"]
+    if "contact_email" in update_data:
+        user_update_fields["email"] = (update_data["contact_email"] or "").strip().lower() or None
+    if "contact_phone" in update_data:
+        user_update_fields["phone_number"] = (update_data["contact_phone"] or "").strip() or None
+    if "battalion_id" in update_data:
+        user_update_fields["battalion_id"] = update_data["battalion_id"]
     
     if user_update_fields:
         # Update user by the old payroll_number within the same tenant
