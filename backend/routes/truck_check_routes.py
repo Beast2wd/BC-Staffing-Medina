@@ -31,7 +31,7 @@ PSI_BANDS = ("4500-4300", "4200-4000", "<4000")
 RETENTION_YEARS = (0, 1, 3, 5, 7, 10)   # 0 = keep forever
 FILL_RETENTION_YEARS = (5, 7, 10)        # air fill log must be kept ≥ 5 years
 CYLINDER_DURATIONS = (30, 45, 60)        # SCBA cylinder sizes (minutes) a department may turn on
-DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": [], "scba_all_pass": False, "flow_test_months": 12, "hydro_years": 5, "scba_rig_groups": [], "narcotic_enabled": False, "narcotic_cadence": "tour", "narcotic_numbers": ["control", "lot"], "narcotic_location": "apparatus", "narcotic_station_modes": {}, "narcotic_handoff": "both", "cs_recon_cadence": "monthly", "cs_biennial_form": False, "dea_registration_number": "", "narcotic_rig_groups": {"medic": True, "suppression": True, "brush": True, "tender": True, "support": True}, "ems_board_ranks": {"ems_supervisor": False, "captain": False, "lieutenant": False}, "ems_board_users": [], "cs_monthly_report": {"enabled": False, "command_staff": True, "chief_officers": True, "user_ids": []}}
+DEFAULT_CONFIG = {"who": "anyone", "shift_cadence": "tour", "default_station": "mine", "scba_psi_min": 4000, "o2_psi_min": 500, "retention_years": 0, "fill_retention_years": 5, "cylinder_durations": [], "scba_all_pass": False, "flow_test_months": 12, "hydro_years": 5, "scba_rig_groups": [], "narcotic_enabled": False, "narcotic_cadence": "tour", "narcotic_numbers": ["control", "lot"], "narcotic_location": "apparatus", "narcotic_station_modes": {}, "narcotic_handoff": "both", "cs_recon_cadence": "monthly", "cs_biennial_form": False, "dea_registration_number": "", "narcotic_rig_groups": {"medic": True, "suppression": True, "brush": True, "tender": True, "support": True}, "ems_board_ranks": {"ems_supervisor": False, "captain": False, "lieutenant": False}, "ems_board_users": [], "cs_monthly_report": {"enabled": False, "command_staff": True, "chief_officers": True, "user_ids": []}}
 CADENCE_LABELS = {"shift": "Shift check", "weekly": "Weekly", "monthly": "Monthly", "asneeded": "As-needed"}
 
 
@@ -96,6 +96,20 @@ def is_admin(user) -> bool:
     return bool(user.get("_is_super_admin")) or user.get("role") == UserRole.ADMIN
 
 
+async def my_station_id(user: dict) -> Optional[str]:
+    """The member's assigned station: the login's station_id, else their linked personnel record's."""
+    if user.get("station_id"):
+        return user["station_id"]
+    if not user.get("payroll_number"):
+        return None
+    q = {"payroll_number": user["payroll_number"]}
+    if get_tenant_id(user):
+        q["tenant_id"] = get_tenant_id(user)
+    pr = await db.personnel.find_one(q, {"_id": 0, "station_id": 1})
+    return (pr or {}).get("station_id")
+
+
+
 NARC_MODES = ["apparatus", "station", "none"]
 COMMAND_RANKS = ("fire chief", "asst. chief", "assistant chief", "asst chief", "deputy chief", "chief")
 
@@ -133,6 +147,7 @@ async def can_check(user: dict, station_id: str, apparatus_name: str, date: str)
 class ConfigIn(BaseModel):
     who: Optional[str] = None            # anyone | assigned
     shift_cadence: Optional[str] = None  # tour (first day of tour) | daily
+    default_station: Optional[str] = None  # mine (member's assigned station) | all
     scba_psi_min: Optional[int] = None
     o2_psi_min: Optional[int] = None
     retention_years: Optional[int] = None  # 0 = forever; else checks older than N years are purged nightly
@@ -211,6 +226,10 @@ async def set_config(body: ConfigIn, user: dict = Depends(get_current_user)):
         if body.shift_cadence not in ("tour", "daily"):
             raise HTTPException(status_code=400, detail="shift_cadence must be tour|daily")
         upd["settings.truck_checks.shift_cadence"] = body.shift_cadence
+    if body.default_station is not None:
+        if body.default_station not in ("mine", "all"):
+            raise HTTPException(status_code=400, detail="default_station must be mine|all")
+        upd["settings.truck_checks.default_station"] = body.default_station
     for k in ("scba_psi_min", "o2_psi_min"):
         v = getattr(body, k)
         if v is not None:
@@ -472,7 +491,7 @@ async def overview(date: Optional[str] = None, user: dict = Depends(get_current_
     from shift_schedule import cached_settings, schedule_of, shifts_in
     tour = get_tour_info(date, tid)
     return {"date": date, "shift": get_shift_for_date(date, tid), "shifts": shifts_in(schedule_of(cached_settings(tid))), "tour_day": tour["day"], "tour_length": tour["length"],
-            "config": cfg, "is_admin": is_admin(user), "can_seed": await feature_on(user, "truck_checks_templates"), "stations": out, "my_station_id": user.get("station_id"),
+            "config": cfg, "is_admin": is_admin(user), "can_seed": await feature_on(user, "truck_checks_templates"), "stations": out, "my_station_id": await my_station_id(user),
             "recurring": sorted(recurring.values(), key=lambda r: (r["cadence"] != "weekly", r["name"]))}
 
 

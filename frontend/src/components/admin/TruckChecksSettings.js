@@ -82,6 +82,10 @@ export const TruckChecksSettings = () => {
           <Choice value="tour" current={cfg.shift_cadence} onPick={(v) => save({ shift_cadence: v })} title="Shift check on Day 1 of the tour" desc="Back-to-back shifts (48/96) check once per tour; 24-hr shifts check every shift." testId="tc-cadence-tour" />
           <Choice value="daily" current={cfg.shift_cadence} onPick={(v) => save({ shift_cadence: v })} title="Shift check every shift day" desc="Every calendar day a shift is on duty shows a due shift check." testId="tc-cadence-daily" />
         </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Choice value="mine" current={cfg.default_station || 'mine'} onPick={(v) => save({ default_station: v })} title="Open to the member's own station" desc="Apparatus Checks starts on the station each member is assigned to; they can still switch stations from the picker." testId="tc-default-station-mine" />
+          <Choice value="all" current={cfg.default_station || 'mine'} onPick={(v) => save({ default_station: v })} title="Open to all stations" desc="Everyone sees every station's rigs first and narrows down with the picker." testId="tc-default-station-all" />
+        </div>
         <div className="flex flex-wrap items-end gap-3">
           <div><Label className="text-xs">SCBA cylinder minimum PSI</Label><Input type="number" defaultValue={cfg.scba_psi_min} onBlur={(e) => Number(e.target.value) !== cfg.scba_psi_min && save({ scba_psi_min: Number(e.target.value) })} className="h-9 w-32" data-testid="tc-scba-psi" /></div>
           <div><Label className="text-xs">O₂ cylinder minimum PSI</Label><Input type="number" defaultValue={cfg.o2_psi_min} onBlur={(e) => Number(e.target.value) !== cfg.o2_psi_min && save({ o2_psi_min: Number(e.target.value) })} className="h-9 w-32" data-testid="tc-o2-psi" /></div>
