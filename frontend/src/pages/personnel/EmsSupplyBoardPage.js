@@ -55,7 +55,7 @@ export default function EmsSupplyBoardPage() {
       <main className="mx-auto max-w-7xl space-y-5 px-4 py-6" data-testid="ems-supply-page">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="flex items-center gap-2 font-heading text-3xl font-bold uppercase tracking-wider"><Pill className="h-7 w-7 text-red-500" /> Central EMS Supply & Expiration Board</h1>
+            <h1 className="flex items-center gap-2 font-heading text-3xl font-bold uppercase tracking-wider"><img src="/bc-shield-red.png" alt="BC EMS shield" className="h-9 w-9 shrink-0" data-testid="ems-board-logo" /> Central EMS Supply & Expiration Board</h1>
             <p className="mt-1 text-sm text-muted-foreground" data-testid="ems-summary-line">{data ? `${s.total} items · ${s.expired} expired · ${s.d30} within 30 days · ${s.low} below par${edit ? '' : ' · view only — officers and admins update counts'}` : locked ? 'Main supply board is limited to Battalion Chief and above — your station stock is below' : 'Loading…'}</p>
           </div>
           <div className="flex flex-wrap gap-2">
