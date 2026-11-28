@@ -43,6 +43,7 @@ import { Pill,
   Palette,
   TrendingUp,
   Mic, ArrowRightLeft, Building2, CalendarRange, UserCircle, Tv } from 'lucide-react';
+import { OvertimeIcon } from '../icons/OvertimeIcon';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { NotificationBell } from './NotificationBell';
 
@@ -250,7 +251,7 @@ export const Navbar = () => {
                 {on('/battalion-chief/overtime') && (
                 <DropdownMenuItem asChild>
                   <Link to="/battalion-chief/overtime" className="flex items-center gap-2" data-testid="nav-overtime">
-                    <Clock className="h-4 w-4" /> Overtime Availability
+                    <OvertimeIcon className="h-4 w-4" /> Overtime Availability
                   </Link>
                 </DropdownMenuItem>
                 )}
@@ -369,7 +370,7 @@ export const Navbar = () => {
               {!isVolunteer && on('/overtime') && (
                 <DropdownMenuItem asChild>
                   <Link to="/overtime" className="flex items-center gap-2" data-testid="nav-overtime-personnel">
-                    <Clock className="h-4 w-4" /> Overtime
+                    <OvertimeIcon className="h-4 w-4" /> Overtime
                   </Link>
                 </DropdownMenuItem>
               )}
@@ -662,7 +663,7 @@ export const Navbar = () => {
                 )}
                 {on('/battalion-chief/overtime') && (
                 <Link to="/battalion-chief/overtime" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
-                  <Clock className="h-4 w-4 inline mr-2" /> Overtime Availability
+                  <OvertimeIcon className="h-4 w-4 mr-2" /> Overtime Availability
                 </Link>
                 )}
                 {on('/battalion-chief/part-time') && (
@@ -723,7 +724,7 @@ export const Navbar = () => {
             <div className="px-4 py-2 text-xs font-bold uppercase text-muted-foreground mt-2 border-t pt-3">Personnel</div>
             {!isVolunteer && on('/overtime') && (
               <Link to="/overtime" className="px-4 py-2 hover:bg-muted rounded-md pl-6" data-testid="mobile-nav-overtime" onClick={() => setMobileMenuOpen(false)}>
-                <Clock className="h-4 w-4 inline mr-2" /> Overtime
+                <OvertimeIcon className="h-4 w-4 mr-2" /> Overtime
               </Link>
             )}
             {on('/part-time') && (

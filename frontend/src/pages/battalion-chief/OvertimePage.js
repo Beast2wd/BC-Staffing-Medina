@@ -11,6 +11,7 @@ import { useOvertimeUpdates } from '../../contexts/WebSocketContext';
 import { BattalionSelector } from '../../components/dashboard/BattalionSelector';
 import { toast } from 'sonner';
 import { Plus, Save, ChevronLeft, ChevronRight, Phone, Trash2, Clock, Send, Mail, MessageSquare, Users, User, Shield, Stethoscope, X, Search, Wifi, WifiOff } from 'lucide-react';
+import { OvertimeIcon } from '../../components/icons/OvertimeIcon';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../../components/ui/dialog';
 import { Label } from '../../components/ui/label';
 import { Textarea } from '../../components/ui/textarea';
@@ -475,8 +476,8 @@ export const OvertimePage = () => {
       <main className="container mx-auto px-4 py-6">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-6">
           <div>
-            <h1 className="font-heading text-3xl uppercase tracking-wider font-bold">
-              Overtime Availability
+            <h1 className="flex items-center gap-2 font-heading text-3xl uppercase tracking-wider font-bold">
+              <OvertimeIcon className="h-8 w-8 text-red-500" data-testid="overtime-page-logo" /> Overtime Availability
             </h1>
             <p className="text-muted-foreground mt-1">
               Personnel available for overtime
