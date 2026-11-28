@@ -498,14 +498,14 @@ async def dashboard(user: dict = Depends(get_current_user)):
     soon = (date_cls.fromisoformat(today) + timedelta(days=90)).isoformat()
     items = await _controlled_items(scope)
     open_cases = await db.cs_discrepancies.count_documents({**scope, "status": {"$ne": "closed"}})
-    recent = await db.ems_supply_log.find({**scope, "controlled": True}, {"_id": 0, "signature": 0, "witness_signature": 0}).sort("at", -1).to_list(15)
+    recent = await db.ems_supply_log.find({**scope, "controlled": True, "deleted_at": None}, {"_id": 0, "signature": 0, "witness_signature": 0}).sort("at", -1).to_list(15)
     return {"locations": locs, "total_on_hand": sum(r["expected"] for l in locs for r in l["items"]), "open_cases": open_cases, "reconciliation": await _recon_status(tid, scope, cfg),
             "expiring": [{"item_id": i["id"], "name": i["name"], "expiration": i.get("expiration"), "lot": i.get("lot_number")} for i in items if i.get("expiration") and i["expiration"] <= soon],
             "recent": recent, "is_command": is_command(user), "handoff": cfg.get("narcotic_handoff", "both"), "biennial_form": bool(cfg.get("cs_biennial_form"))}
 
 
 def _reg_rows(scope, start, end):
-    return {**scope, "controlled": True, "date": {"$gte": start, "$lte": end}}
+    return {**scope, "controlled": True, "date": {"$gte": start, "$lte": end}, "deleted_at": None}
 
 
 KIND_LABEL = {"adjust": "Count edited", "receipt": "Receipt", "restock": "Restock", "issue": "Issued", "signout": "Signed out", "safe_to_rig": "Safe → apparatus", "transfer": "Transfer", "custody_use": "Administered", "custody_waste": "Partial waste", "waste": "Waste", "destruction": "Destruction", "use": "Used", "count": "Count", "expired": "Expired", "station_use": "Used at station", "station_adjust": "Station count"}
@@ -537,7 +537,7 @@ async def _register_entries(scope, start, end, station_id=None, item_id=None, co
     if apparatus_name:
         q["$or"] = [{"apparatus_name": apparatus_name}, {"from_apparatus": apparatus_name}]
     rows = await db.ems_supply_log.find(q, {"_id": 0}).sort([("date", 1), ("at", 1)]).to_list(20000)
-    cq = {**scope, "date": {"$gte": start, "$lte": end}}
+    cq = {**scope, "date": {"$gte": start, "$lte": end}, "deleted_at": None}
     if station_id:
         cq["station_id"] = station_id
     if shift:
@@ -547,6 +547,8 @@ async def _register_entries(scope, start, end, station_id=None, item_id=None, co
     checks = await db.narcotic_checks.find(cq, {"_id": 0, "signatures": 0}).to_list(20000)
     for c in checks:
         for r in c.get("items") or []:
+            if r.get("deleted_at"):
+                continue
             if item_id and r["item_id"] != item_id:
                 continue
             if control_number and r.get("control_number") != control_number:
@@ -578,7 +580,7 @@ async def _checks_on(user):
 @router.get("/register")
 async def register(start: str, end: str, station_id: Optional[str] = None, item_id: Optional[str] = None, control_number: Optional[str] = None, lot: Optional[str] = None, shift: Optional[str] = None, signed_by: Optional[str] = None, witness: Optional[str] = None, apparatus_name: Optional[str] = None, format: str = "json", user: dict = Depends(get_current_user)):
     """Readily-retrievable controlled substance register: every event in a date range (json | csv | pdf), filterable by shift, apparatus, drug / control # and by who signed / who accepted."""
-    await _editor(user)
+    await _register_access(user)
     await _checks_on(user)
     scope = add_tenant_to_query({}, user)
     shift = (shift or "").strip().upper() or None
@@ -606,7 +608,80 @@ async def register(start: str, end: str, station_id: Optional[str] = None, item_
         return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename=controlled-register-{start}-to-{end}.csv"})
     if format == "pdf":
         return _pdf(rows, f"CONTROLLED SUBSTANCE LOG · {start} to {end}", f"controlled-log-{start}-to-{end}.pdf", subtitle)
-    return {"entries": [{k: v for k, v in e.items() if k not in ("signature", "witness_signature")} | {"has_signature": bool(e.get("signature")), "has_witness_signature": bool(e.get("witness_signature"))} for e in rows], "count": len(rows), "filters": subtitle}
+    return {"entries": [{k: v for k, v in e.items() if k not in ("signature", "witness_signature")} | {"has_signature": bool(e.get("signature")), "has_witness_signature": bool(e.get("witness_signature"))} for e in rows], "count": len(rows), "filters": subtitle,
+            "can_delete": await _can_delete_log(user)}
+
+
+async def _register_access(user):
+    """Board-level access, or someone an admin appointed to delete log entries (they need to see the log to do it)."""
+    from routes.ems_supply_routes import board_access
+    if not (await board_access(user) or await _can_delete_log(user)):
+        await _editor(user)
+
+
+# ---------- deleting controlled log entries (admins + admin-appointed people; every deletion is recorded) ----------
+async def _can_delete_log(user) -> bool:
+    if is_admin(user):
+        return True
+    return user["id"] in ((await config_of(get_tenant_id(user))).get("cs_log_deleters") or [])
+
+
+class DeleteBody(BaseModel):
+    reason: str
+
+
+@router.delete("/register/{entry_id}")
+async def delete_register_entry(entry_id: str, body: DeleteBody, user: dict = Depends(get_current_user)):
+    """Soft-delete one controlled log entry (log row, or one drug line of a custody check). Who / when / why is kept in cs_log_deletions and shown under Deletions."""
+    await _checks_on(user)
+    if not await _can_delete_log(user):
+        raise HTTPException(status_code=403, detail="Only admins and people an admin has appointed can delete controlled log entries")
+    reason = (body.reason or "").strip()
+    if len(reason) < 3:
+        raise HTTPException(status_code=400, detail="Give a reason for the deletion")
+    scope, tid, ts = add_tenant_to_query({}, user), get_tenant_id(user), now_iso()
+    stamp = {"deleted_at": ts, "deleted_by": user.get("name"), "deleted_by_id": user["id"], "delete_reason": reason[:300]}
+    if ":" in entry_id:
+        check_id, item_id = entry_id.split(":", 1)
+        c = await db.narcotic_checks.find_one({**scope, "id": check_id}, {"_id": 0, "signatures": 0})
+        row = next((r for r in (c or {}).get("items") or [] if r["item_id"] == item_id and not r.get("deleted_at")), None)
+        if not row:
+            raise HTTPException(status_code=404, detail="Entry not found")
+        await db.narcotic_checks.update_one({"id": check_id, "items.item_id": item_id}, {"$set": {f"items.$.{k}": v for k, v in stamp.items()}})
+        entry = {"kind": "custody_check", "date": c["date"], "time": c.get("time"), "shift": c.get("shift"), "item_name": row["name"], "qty": row["count"], "control_number": row.get("control_number"), "lot_number": row.get("lot"),
+                 "apparatus_name": c["apparatus_name"], "station_number": c.get("station_number"), "issued_by": c.get("offgoing_name"), "witness": c["oncoming_name"]}
+    else:
+        e = await db.ems_supply_log.find_one({**scope, "id": entry_id, "controlled": True, "deleted_at": None}, {"_id": 0, "signature": 0, "witness_signature": 0})
+        if not e:
+            raise HTTPException(status_code=404, detail="Entry not found")
+        await db.ems_supply_log.update_one({"id": entry_id}, {"$set": stamp})
+        entry = {k: e.get(k) for k in ("kind", "date", "time", "shift", "item_name", "qty", "change", "control_number", "lot_number", "apparatus_name", "station_number", "unit_label", "issued_by", "witness", "by", "note")}
+    rec = {"id": str(uuid.uuid4()), "tenant_id": tid, "entry_id": entry_id, "entry": entry, "at": ts, "date": await _local_date(tid), "by": user.get("name"), "by_id": user["id"], "rank": user.get("rank"), "role": user.get("role"), "reason": reason[:300]}
+    await db.cs_log_deletions.insert_one(dict(rec))
+    return {"ok": True, "deletion": {k: v for k, v in rec.items() if k != "tenant_id"}}
+
+
+@router.get("/register/deletions")
+async def register_deletions(start: Optional[str] = None, end: Optional[str] = None, user: dict = Depends(get_current_user)):
+    """Deletion trail for the controlled log: what was removed, by whom, when and why."""
+    await _register_access(user)
+    await _checks_on(user)
+    q = add_tenant_to_query({}, user)
+    if start and end:
+        q["at"] = {"$gte": start, "$lte": end + "T23:59:59"}
+    rows = await db.cs_log_deletions.find(q, {"_id": 0, "tenant_id": 0}).sort("at", -1).to_list(2000)
+    return {"deletions": rows, "count": len(rows), "can_delete": await _can_delete_log(user)}
+
+
+@router.get("/register/deleters")
+async def register_deleters(user: dict = Depends(get_current_user)):
+    """Admin: who may delete controlled log entries + everyone who could be appointed."""
+    if not is_admin(user):
+        raise HTTPException(status_code=403, detail="Admins only")
+    scope = add_tenant_to_query({}, user)
+    ids = (await config_of(get_tenant_id(user))).get("cs_log_deleters") or []
+    users = await db.users.find({**scope, "is_active": {"$ne": False}}, {"_id": 0, "id": 1, "name": 1, "rank": 1, "role": 1}).sort("name", 1).to_list(5000)
+    return {"appointed": [u for u in users if u["id"] in ids], "candidates": [u for u in users if u["id"] not in ids and u.get("role") != "admin"]}
 
 
 @router.get("/monthly-report")

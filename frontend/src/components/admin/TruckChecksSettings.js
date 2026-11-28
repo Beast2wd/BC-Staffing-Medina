@@ -9,6 +9,7 @@ import { useAuth } from '../../context/AuthContext';
 import { ClipboardCheck, Loader2, FileText } from 'lucide-react';
 import { BoardAccessBlock } from './BoardAccessBlock';
 import { MonthlyLogEmailBlock } from './MonthlyLogEmailBlock';
+import { CsLogDeletersBlock } from './CsLogDeletersBlock';
 import { Switch } from '../ui/switch';
 import { ScbaBottle } from '../icons/ScbaBottle';
 import { InspectionTemplatesEditor } from './InspectionTemplatesEditor';
@@ -159,6 +160,7 @@ export const TruckChecksSettings = () => {
               {cfg.cs_biennial_form && <div className="mt-2 flex items-center gap-2 text-xs"><span className="shrink-0 font-medium">DEA registration #</span><Input defaultValue={cfg.dea_registration_number || ''} onBlur={(e) => e.target.value !== (cfg.dea_registration_number || '') && save({ dea_registration_number: e.target.value })} placeholder="e.g. MF1234567" className="h-8 max-w-xs font-mono" data-testid="tc-dea-number" /></div>}
             </div>
             <MonthlyLogEmailBlock api={api} cfg={cfg} save={save} />
+            <CsLogDeletersBlock api={api} cfg={cfg} save={save} />
             <div className="mt-3 border-t pt-3" data-testid="tc-recon-cadence">
               <div className="text-xs font-medium">Full controlled-substance reconciliation due</div>
               <div className="mt-2 flex flex-wrap gap-2">
