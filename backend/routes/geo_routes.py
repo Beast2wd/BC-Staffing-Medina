@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from auth import get_current_user, require_role
 from database import db
 from models import UserRole
-from routes.tactical_routes import public
+from routes.tactical_routes import public, require_runner
 from tenant_utils import add_tenant_to_query, get_tenant_id
 from websocket_manager import manager
 
@@ -147,7 +147,7 @@ async def marker_types(user: dict = Depends(get_current_user)):
 
 
 @router.post("/incidents/{incident_id}/markers")
-async def add_marker(incident_id: str, m: MarkerBody, user: dict = Depends(require_role(OFFICERS))):
+async def add_marker(incident_id: str, m: MarkerBody, user: dict = Depends(require_runner)):
     inc = await active_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
@@ -162,7 +162,7 @@ async def add_marker(incident_id: str, m: MarkerBody, user: dict = Depends(requi
 
 
 @router.delete("/incidents/{incident_id}/markers/{marker_id}")
-async def remove_marker(incident_id: str, marker_id: str, user: dict = Depends(require_role(OFFICERS))):
+async def remove_marker(incident_id: str, marker_id: str, user: dict = Depends(require_runner)):
     inc = await active_incident(incident_id, user)
     markers = [x for x in inc.get("map_markers") or [] if x["id"] != marker_id]
     if len(markers) == len(inc.get("map_markers") or []):

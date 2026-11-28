@@ -28,6 +28,20 @@ router = APIRouter(prefix="/tactical", tags=["tactical"])
 
 OFFICERS = [UserRole.ADMIN, UserRole.BATTALION_CHIEF, UserRole.CAPTAIN, UserRole.LIEUTENANT]
 SETTINGS_EDITORS = [UserRole.ADMIN, UserRole.BATTALION_CHIEF]
+COMMAND_ACCESS = ("all", "officers")  # who may open / run a command board (admin setting; default every rank)
+
+
+async def can_run_board(user: dict) -> bool:
+    if user.get("_is_super_admin") or user.get("role") in OFFICERS:
+        return True
+    return (await get_settings(get_tenant_id(user))).get("command_access", "all") == "all"
+
+
+async def require_runner(user: dict = Depends(get_current_user)) -> dict:
+    """Board runner: officers always; every rank when the department's Command Board access is set to all ranks."""
+    if not await can_run_board(user):
+        raise HTTPException(status_code=403, detail="Running the command board is limited to officers (Lt and above) by your department's settings")
+    return user
 
 TEMPLATES = {  # order = order shown under "Board layout"
     "minimal": ["Staging", "Fire Attack", "Search", "RIT", "Rehab"],
@@ -60,7 +74,7 @@ def new_hazmat_state() -> dict:
 
 def new_mvc_state() -> dict:
     return {"vehicles": [], "patients": [], "hazards": {}, "hazard_override": None, "override_log": [], "blocking": {}, "lz": {}}
-DEFAULT_SETTINGS = {"par_interval_min": 30, "default_template": "standard", "custom_groups": [], "rit_clock_enabled": True, "rit_clock_min": 15, "rit_callouts_enabled": True,
+DEFAULT_SETTINGS = {"command_access": "all", "par_interval_min": 30, "default_template": "standard", "custom_groups": [], "rit_clock_enabled": True, "rit_clock_min": 15, "rit_callouts_enabled": True,
                     "benchmark_order": {}, "hazmat_checklists": {}}  # board kind -> [benchmark keys] in the department's preferred order; hazmat position -> custom checklist
 STRATEGIES = {"offensive", "defensive", "transitional"}
 
@@ -164,16 +178,22 @@ class SettingsUpdate(BaseModel):
     rit_callouts_enabled: Optional[bool] = None
     benchmark_order: Optional[Dict[str, List[str]]] = None
     hazmat_checklists: Optional[Dict[str, List[str]]] = None  # position key -> items (empty list = use default)
+    command_access: Optional[str] = None  # all | officers — admin only
 
 
 @router.get("/settings")
 async def read_settings(user: dict = Depends(get_current_user)):
-    return {**await get_settings(get_tenant_id(user)), "templates": TEMPLATES}
+    return {**await get_settings(get_tenant_id(user)), "templates": TEMPLATES, "can_run": await can_run_board(user)}
 
 
 @router.put("/settings")
 async def write_settings(data: SettingsUpdate, user: dict = Depends(require_role(SETTINGS_EDITORS))):
     upd = {k: v for k, v in data.model_dump().items() if v is not None}
+    if "command_access" in upd:
+        if upd["command_access"] not in COMMAND_ACCESS:
+            raise HTTPException(status_code=400, detail="command_access must be all or officers")
+        if not (user.get("_is_super_admin") or user.get("role") == UserRole.ADMIN):
+            raise HTTPException(status_code=403, detail="Only an admin can change who may run the command board")
     if "par_interval_min" in upd and (upd["par_interval_min"] < 10 or upd["par_interval_min"] % 10 or upd["par_interval_min"] > 120):
         raise HTTPException(status_code=400, detail="PAR interval must be 10–120 minutes in steps of 10")
     if "default_template" in upd and upd["default_template"] not in TEMPLATES and upd["default_template"] != "custom":
@@ -193,7 +213,7 @@ async def write_settings(data: SettingsUpdate, user: dict = Depends(require_role
                 raise HTTPException(status_code=400, detail=f"{kind} order must list every benchmark exactly once")
     tenant_id = get_tenant_id(user)
     await db.tactical_settings.update_one({"tenant_id": tenant_id}, {"$set": {**upd, "tenant_id": tenant_id, "updated_at": now_iso(), "updated_by": who(user)}}, upsert=True)
-    return {**await get_settings(tenant_id), "templates": TEMPLATES}
+    return {**await get_settings(tenant_id), "templates": TEMPLATES, "can_run": await can_run_board(user)}
 
 
 # ---------- today's rigs & crews (same source as On Duty / Daily Worksheet / Day of Staffing) ----------
@@ -257,7 +277,7 @@ async def worksheet_units(date: str, user: dict) -> List[dict]:
 
 
 @router.get("/available-units")
-async def available_units(date: str, user: dict = Depends(require_role(OFFICERS))):
+async def available_units(date: str, user: dict = Depends(require_runner)):
     return await worksheet_units(date, user)
 
 
@@ -357,7 +377,7 @@ BOARD_FEATURE = {"structure": "tactical_structure", "hazmat": "tactical_hazmat",
 
 
 @router.post("/incidents")
-async def create_incident(data: IncidentCreate, user: dict = Depends(require_role(OFFICERS))):
+async def create_incident(data: IncidentCreate, user: dict = Depends(require_runner)):
     tenant_id = get_tenant_id(user)
     settings = await get_settings(tenant_id)
     # Picking a type-specific layout with a mismatched incident type (e.g. "Structure Fire" + MVC layout) makes the board that type.
@@ -408,7 +428,7 @@ async def read_incident(incident_id: str, user: dict = Depends(get_current_user)
 
 
 @router.patch("/incidents/{incident_id}")
-async def patch_incident(incident_id: str, data: IncidentPatch, user: dict = Depends(require_role(OFFICERS))):
+async def patch_incident(incident_id: str, data: IncidentPatch, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     upd = {k: v for k, v in data.model_dump().items() if v is not None}
     if "strategy" in upd and upd["strategy"] not in STRATEGIES:
@@ -432,7 +452,7 @@ async def patch_incident(incident_id: str, data: IncidentPatch, user: dict = Dep
 
 
 @router.post("/incidents/{incident_id}/timer/start")
-async def start_timer(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
+async def start_timer(incident_id: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
@@ -442,7 +462,7 @@ async def start_timer(incident_id: str, user: dict = Depends(require_role(OFFICE
 
 
 @router.post("/incidents/{incident_id}/tap-out")
-async def tap_out(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
+async def tap_out(incident_id: str, user: dict = Depends(require_runner)):
     """Tap Out = fire/emergency stopped. Clock keeps running, units stay where they are, board stays live."""
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
@@ -458,7 +478,7 @@ async def tap_out(incident_id: str, user: dict = Depends(require_role(OFFICERS))
 
 
 @router.post("/incidents/{incident_id}/terminate")
-async def terminate_command(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
+async def terminate_command(incident_id: str, user: dict = Depends(require_runner)):
     """Terminate Command = incident over. Clock stops, incident closes, every unit is released."""
     inc = await load_incident(incident_id, user)
     if inc.get("status") == "closed":
@@ -480,7 +500,7 @@ async def terminate_command(incident_id: str, user: dict = Depends(require_role(
 
 
 @router.post("/incidents/{incident_id}/reopen")
-async def reopen(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
+async def reopen(incident_id: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if inc.get("locked"):
         raise HTTPException(status_code=423, detail="Worksheet is locked — unlock it with the IC password first")
@@ -493,7 +513,7 @@ class LockBody(BaseModel):
 
 
 @router.post("/incidents/{incident_id}/lock")
-async def lock_incident(incident_id: str, data: LockBody, user: dict = Depends(require_role(OFFICERS))):
+async def lock_incident(incident_id: str, data: LockBody, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "closed":
         raise HTTPException(status_code=400, detail="Terminate command first — only a completed incident can be locked")
@@ -512,7 +532,7 @@ class UnlockBody(BaseModel):
 
 
 @router.post("/incidents/{incident_id}/unlock")
-async def unlock_incident(incident_id: str, data: UnlockBody, user: dict = Depends(require_role(OFFICERS))):
+async def unlock_incident(incident_id: str, data: UnlockBody, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if not inc.get("locked"):
         return public(inc)
@@ -530,7 +550,7 @@ async def unlock_incident(incident_id: str, data: UnlockBody, user: dict = Depen
 
 
 @router.delete("/incidents/{incident_id}")
-async def delete_incident(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
+async def delete_incident(incident_id: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if inc.get("locked"):
         raise HTTPException(status_code=423, detail="This worksheet is locked — unlock it on the board before deleting")
@@ -546,7 +566,7 @@ async def delete_incident(incident_id: str, user: dict = Depends(require_role(OF
 
 # ---------- groups ----------
 @router.post("/incidents/{incident_id}/groups")
-async def add_group(incident_id: str, data: GroupCreate, user: dict = Depends(require_role(OFFICERS))):
+async def add_group(incident_id: str, data: GroupCreate, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     name = data.name.strip()
     if not name:
@@ -560,7 +580,7 @@ class ReorderBody(BaseModel):
 
 
 @router.post("/incidents/{incident_id}/groups/reorder")
-async def reorder_groups(incident_id: str, data: ReorderBody, user: dict = Depends(require_role(OFFICERS))):
+async def reorder_groups(incident_id: str, data: ReorderBody, user: dict = Depends(require_runner)):
     """IC arranges columns / division blocks. Only the listed siblings are renumbered; everything else keeps its place."""
     inc = await load_incident(incident_id, user)
     by_id = {g["id"]: g for g in inc["groups"]}
@@ -577,7 +597,7 @@ async def reorder_groups(incident_id: str, data: ReorderBody, user: dict = Depen
 
 
 @router.patch("/incidents/{incident_id}/groups/{group_id}")
-async def patch_group(incident_id: str, group_id: str, data: GroupPatch, user: dict = Depends(require_role(OFFICERS))):
+async def patch_group(incident_id: str, group_id: str, data: GroupPatch, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     g = next((g for g in inc["groups"] if g["id"] == group_id), None)
     if not g:
@@ -630,7 +650,7 @@ async def patch_group(incident_id: str, group_id: str, data: GroupPatch, user: d
 
 
 @router.delete("/incidents/{incident_id}/groups/{group_id}")
-async def delete_group(incident_id: str, group_id: str, user: dict = Depends(require_role(OFFICERS))):
+async def delete_group(incident_id: str, group_id: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     g = next((g for g in inc["groups"] if g["id"] == group_id), None)
     if not g:
@@ -653,7 +673,7 @@ REQUEST_STEPS = ("requested", "on_scene")
 
 
 @router.post("/incidents/{incident_id}/requests/{key}/toggle")
-async def toggle_agency_request(incident_id: str, key: str, user: dict = Depends(require_role(OFFICERS))):
+async def toggle_agency_request(incident_id: str, key: str, user: dict = Depends(require_runner)):
     """Tap 1: REQUESTED (stamped). Tap 2: ON SCENE. Tap 3: cleared. Every step hits the timeline."""
     inc = await load_incident(incident_id, user)
     if key not in AGENCY_REQUESTS:
@@ -685,7 +705,7 @@ class PositionBody(BaseModel):
 
 
 @router.post("/incidents/{incident_id}/positions/{key}")
-async def set_ics_position(incident_id: str, key: str, data: PositionBody, user: dict = Depends(require_role(OFFICERS))):
+async def set_ics_position(incident_id: str, key: str, data: PositionBody, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if key not in ICS_POSITIONS:
         raise HTTPException(status_code=404, detail="Unknown ICS position")
@@ -757,7 +777,7 @@ async def hazmat_checklists(user: dict = Depends(get_current_user)):
 
 
 @router.post("/incidents/{incident_id}/hazmat/positions/{key}")
-async def set_hazmat_position(incident_id: str, key: str, data: PositionBody, user: dict = Depends(require_role(OFFICERS))):
+async def set_hazmat_position(incident_id: str, key: str, data: PositionBody, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if key not in HAZMAT_POSITIONS:
         raise HTTPException(status_code=404, detail="Unknown hazmat position")
@@ -849,7 +869,7 @@ async def hazmat_check(incident_id: str, key: str, idx: int, data: CheckBody, us
 
 # ---------- units ----------
 @router.post("/incidents/{incident_id}/units")
-async def add_unit(incident_id: str, data: ManualUnit, user: dict = Depends(require_role(OFFICERS))):
+async def add_unit(incident_id: str, data: ManualUnit, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     name = data.name.strip()
     if not name:
@@ -865,7 +885,7 @@ async def add_unit(incident_id: str, data: ManualUnit, user: dict = Depends(requ
 
 
 @router.post("/incidents/{incident_id}/units/{unit_id}/assign")
-async def assign_unit(incident_id: str, unit_id: str, data: AssignBody, user: dict = Depends(require_role(OFFICERS))):
+async def assign_unit(incident_id: str, unit_id: str, data: AssignBody, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
@@ -909,7 +929,7 @@ class TaskBody(BaseModel):
 
 
 @router.post("/incidents/{incident_id}/units/{unit_id}/task")
-async def set_unit_task(incident_id: str, unit_id: str, data: TaskBody, user: dict = Depends(require_role(OFFICERS))):
+async def set_unit_task(incident_id: str, unit_id: str, data: TaskBody, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
@@ -924,7 +944,7 @@ async def set_unit_task(incident_id: str, unit_id: str, data: TaskBody, user: di
 
 
 @router.post("/incidents/{incident_id}/notes")
-async def add_note(incident_id: str, data: NoteBody, user: dict = Depends(require_role(OFFICERS))):
+async def add_note(incident_id: str, data: NoteBody, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     text = data.text.strip()
     if not text:
@@ -945,7 +965,7 @@ def fmt_place(p: dict) -> str:
 
 
 @router.get("/geocode")
-async def geocode(q: str, lat: Optional[float] = None, lon: Optional[float] = None, user: dict = Depends(require_role(OFFICERS))):
+async def geocode(q: str, lat: Optional[float] = None, lon: Optional[float] = None, user: dict = Depends(require_runner)):
     import httpx
     if len(q.strip()) < 3:
         return []
@@ -969,7 +989,7 @@ async def geocode(q: str, lat: Optional[float] = None, lon: Optional[float] = No
 
 
 @router.get("/reverse-geocode")
-async def reverse_geocode(lat: float, lon: float, user: dict = Depends(require_role(OFFICERS))):
+async def reverse_geocode(lat: float, lon: float, user: dict = Depends(require_runner)):
     import httpx
     try:
         async with httpx.AsyncClient(timeout=6, headers=GEO_HEADERS) as c:
@@ -1047,7 +1067,7 @@ class BenchBody(BaseModel):
 
 
 @router.post("/incidents/{incident_id}/benchmarks/{key}/toggle")
-async def toggle_benchmark(incident_id: str, key: str, body: Optional[BenchBody] = None, user: dict = Depends(require_role(OFFICERS))):
+async def toggle_benchmark(incident_id: str, key: str, body: Optional[BenchBody] = None, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
@@ -1117,7 +1137,7 @@ def has_weather(inc: dict) -> bool:
 
 
 @router.post("/incidents/{incident_id}/brush/checklist/{key}/toggle")
-async def brush_check(incident_id: str, key: str, user: dict = Depends(require_role(OFFICERS))):
+async def brush_check(incident_id: str, key: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
@@ -1134,7 +1154,7 @@ async def brush_check(incident_id: str, key: str, user: dict = Depends(require_r
 
 
 @router.post("/incidents/{incident_id}/brush/weather")
-async def brush_weather(incident_id: str, data: WeatherObs, tz: int = 0, user: dict = Depends(require_role(OFFICERS))):
+async def brush_weather(incident_id: str, data: WeatherObs, tz: int = 0, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
@@ -1154,7 +1174,7 @@ class ReminderToggle(BaseModel):
 
 
 @router.post("/incidents/{incident_id}/reminders")
-async def toggle_reminders(incident_id: str, data: ReminderToggle, user: dict = Depends(require_role(OFFICERS))):
+async def toggle_reminders(incident_id: str, data: ReminderToggle, user: dict = Depends(require_runner)):
     """IC turns the 30-minute weather checks and/or PAR timer prompts off (or back on) — applies on every device."""
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
@@ -1173,7 +1193,7 @@ async def toggle_reminders(incident_id: str, data: ReminderToggle, user: dict = 
 
 
 @router.post("/incidents/{incident_id}/brush/weather/auto")
-async def brush_weather_auto(incident_id: str, tz: int = 0, user: dict = Depends(require_role(OFFICERS))):
+async def brush_weather_auto(incident_id: str, tz: int = 0, user: dict = Depends(require_runner)):
     """One tap: pull current temp / RH / wind for the incident location (or the department's weather city) into the log."""
     import httpx
     inc = await load_incident(incident_id, user)
@@ -1206,7 +1226,7 @@ async def brush_weather_auto(incident_id: str, tz: int = 0, user: dict = Depends
 
 
 @router.patch("/incidents/{incident_id}/brush/briefing")
-async def brush_briefing(incident_id: str, data: BriefingPatch, user: dict = Depends(require_role(OFFICERS))):
+async def brush_briefing(incident_id: str, data: BriefingPatch, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if data.field not in BRIEFING_FIELDS:
         raise HTTPException(status_code=404, detail="Unknown briefing field")
@@ -1371,7 +1391,7 @@ def meter_flags(r: dict, niosh: Optional[dict]) -> list:
 
 
 @router.post("/incidents/{incident_id}/hazmat/meter")
-async def hazmat_meter(incident_id: str, data: MeterReading, user: dict = Depends(require_role(OFFICERS))):
+async def hazmat_meter(incident_id: str, data: MeterReading, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     h = hazmat_state(inc)
     vals = {k: getattr(data, k) for k in ("lel", "ppm", "o2", "co", "h2s") if getattr(data, k) is not None}
@@ -1387,7 +1407,7 @@ async def hazmat_meter(incident_id: str, data: MeterReading, user: dict = Depend
 
 
 @router.delete("/incidents/{incident_id}/hazmat/meter/{reading_id}")
-async def hazmat_meter_delete(incident_id: str, reading_id: str, user: dict = Depends(require_role(OFFICERS))):
+async def hazmat_meter_delete(incident_id: str, reading_id: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     h = hazmat_state(inc)
     h["meters"] = [m for m in h.get("meters", []) if m["id"] != reading_id]
@@ -1395,7 +1415,7 @@ async def hazmat_meter_delete(incident_id: str, reading_id: str, user: dict = De
 
 
 @router.patch("/incidents/{incident_id}/hazmat/field")
-async def hazmat_field(incident_id: str, data: HazmatField, tz: int = 0, user: dict = Depends(require_role(OFFICERS))):
+async def hazmat_field(incident_id: str, data: HazmatField, tz: int = 0, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if data.field not in HAZMAT_FIELDS.get(data.section, ()):
         raise HTTPException(status_code=404, detail="Unknown hazmat field")
@@ -1411,7 +1431,7 @@ async def hazmat_field(incident_id: str, data: HazmatField, tz: int = 0, user: d
 
 
 @router.post("/incidents/{incident_id}/hazmat/zones/{zone}/toggle")
-async def hazmat_zone(incident_id: str, zone: str, user: dict = Depends(require_role(OFFICERS))):
+async def hazmat_zone(incident_id: str, zone: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
@@ -1433,7 +1453,7 @@ async def hazmat_zone(incident_id: str, zone: str, user: dict = Depends(require_
 
 
 @router.post("/incidents/{incident_id}/hazmat/termination/{key}/toggle")
-async def hazmat_termination(incident_id: str, key: str, user: dict = Depends(require_role(OFFICERS))):
+async def hazmat_termination(incident_id: str, key: str, user: dict = Depends(require_runner)):
     """Termination mini-checklist (turnover / debrief / documentation); all three stamp the Termination benchmark."""
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
@@ -1456,7 +1476,7 @@ async def hazmat_termination(incident_id: str, key: str, user: dict = Depends(re
 
 
 @router.patch("/incidents/{incident_id}/hazmat/ppe")
-async def hazmat_ppe(incident_id: str, data: HazmatPpe, user: dict = Depends(require_role(OFFICERS))):
+async def hazmat_ppe(incident_id: str, data: HazmatPpe, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if data.level not in HAZMAT_PPE:
         raise HTTPException(status_code=404, detail="PPE level must be A, B, C or D")
@@ -1475,7 +1495,7 @@ async def hazmat_ppe(incident_id: str, data: HazmatPpe, user: dict = Depends(req
 
 
 @router.post("/incidents/{incident_id}/hazmat/tactics/{key}/toggle")
-async def hazmat_tactic(incident_id: str, key: str, user: dict = Depends(require_role(OFFICERS))):
+async def hazmat_tactic(incident_id: str, key: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
@@ -1492,7 +1512,7 @@ async def hazmat_tactic(incident_id: str, key: str, user: dict = Depends(require
 
 
 @router.post("/incidents/{incident_id}/hazmat/notify/{key}/toggle")
-async def hazmat_notify(incident_id: str, key: str, user: dict = Depends(require_role(OFFICERS))):
+async def hazmat_notify(incident_id: str, key: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if key not in HAZMAT_NOTIFY:
         raise HTTPException(status_code=404, detail="Unknown agency")
@@ -1507,7 +1527,7 @@ async def hazmat_notify(incident_id: str, key: str, user: dict = Depends(require
 
 
 @router.post("/incidents/{incident_id}/hazmat/entry")
-async def hazmat_entry_start(incident_id: str, data: HazmatEntry, user: dict = Depends(require_role(OFFICERS))):
+async def hazmat_entry_start(incident_id: str, data: HazmatEntry, user: dict = Depends(require_runner)):
     """Entry team goes into the hot zone — starts the air clock the board alarms on."""
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
@@ -1532,7 +1552,7 @@ async def hazmat_entry_start(incident_id: str, data: HazmatEntry, user: dict = D
 
 
 @router.post("/incidents/{incident_id}/hazmat/entry/{entry_id}/exit")
-async def hazmat_entry_exit(incident_id: str, entry_id: str, user: dict = Depends(require_role(OFFICERS))):
+async def hazmat_entry_exit(incident_id: str, entry_id: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     e = next((x for x in hazmat_state(inc)["entries"] if x["id"] == entry_id), None)
     if not e:
@@ -1583,7 +1603,7 @@ def held_in_team(h: dict, team: str) -> List[dict]:
 
 
 @router.post("/incidents/{incident_id}/hazmat/rehab-hold")
-async def hazmat_rehab_hold(incident_id: str, data: RehabHold, user: dict = Depends(require_role(OFFICERS))):
+async def hazmat_rehab_hold(incident_id: str, data: RehabHold, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
@@ -1594,7 +1614,7 @@ async def hazmat_rehab_hold(incident_id: str, data: RehabHold, user: dict = Depe
 
 
 @router.post("/incidents/{incident_id}/hazmat/rehab-hold/{hold_id}/release")
-async def hazmat_rehab_release(incident_id: str, hold_id: str, user: dict = Depends(require_role(OFFICERS))):
+async def hazmat_rehab_release(incident_id: str, hold_id: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     r = next((x for x in hazmat_state(inc).get("rehab_holds") or [] if x["id"] == hold_id), None)
     if not r:
@@ -1621,7 +1641,7 @@ def vitals_flags(m: dict) -> List[str]:
 
 
 @router.post("/incidents/{incident_id}/hazmat/entry/{entry_id}/vitals/{phase}")
-async def hazmat_entry_vitals(incident_id: str, entry_id: str, phase: str, body: Optional[VitalsBody] = None, user: dict = Depends(require_role(OFFICERS))):
+async def hazmat_entry_vitals(incident_id: str, entry_id: str, phase: str, body: Optional[VitalsBody] = None, user: dict = Depends(require_runner)):
     """Pre / post-entry baseline vitals per team member; out-of-range values are flagged on the board, timeline and worksheet."""
     inc = await load_incident(incident_id, user)
     if phase not in ("pre", "post"):
@@ -1654,7 +1674,7 @@ async def hazmat_entry_vitals(incident_id: str, entry_id: str, phase: str, body:
 
 
 @router.post("/incidents/{incident_id}/hazmat/entry/{entry_id}/decon")
-async def hazmat_entry_decon(incident_id: str, entry_id: str, user: dict = Depends(require_role(OFFICERS))):
+async def hazmat_entry_decon(incident_id: str, entry_id: str, user: dict = Depends(require_runner)):
     """Decon complete — closes out the suit clock (hot-zone time + decon time = total time in suit)."""
     inc = await load_incident(incident_id, user)
     e = next((x for x in hazmat_state(inc)["entries"] if x["id"] == entry_id), None)
@@ -1799,7 +1819,7 @@ def _txt(v, n=200):
 
 
 @router.patch("/incidents/{incident_id}/mvc/field")
-async def mvc_field(incident_id: str, data: MvcField, user: dict = Depends(require_role(OFFICERS))):
+async def mvc_field(incident_id: str, data: MvcField, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if data.field not in MVC_FIELDS.get(data.section, ()):
         raise HTTPException(status_code=404, detail="Unknown MVC field")
@@ -1815,7 +1835,7 @@ async def mvc_field(incident_id: str, data: MvcField, user: dict = Depends(requi
 
 
 @router.post("/incidents/{incident_id}/mvc/vehicles")
-async def mvc_vehicle_add(incident_id: str, data: MvcVehicle, user: dict = Depends(require_role(OFFICERS))):
+async def mvc_vehicle_add(incident_id: str, data: MvcVehicle, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     active_only(inc)
     m = mvc_state(inc)
@@ -1829,7 +1849,7 @@ async def mvc_vehicle_add(incident_id: str, data: MvcVehicle, user: dict = Depen
 
 
 @router.patch("/incidents/{incident_id}/mvc/vehicles/{vid}")
-async def mvc_vehicle_patch(incident_id: str, vid: str, data: MvcVehicle, user: dict = Depends(require_role(OFFICERS))):
+async def mvc_vehicle_patch(incident_id: str, vid: str, data: MvcVehicle, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     v = mvc_item(mvc_state(inc)["vehicles"], vid, "Vehicle")
     upd = {k: _txt(val, 300) for k, val in data.model_dump().items() if val is not None}
@@ -1841,7 +1861,7 @@ async def mvc_vehicle_patch(incident_id: str, vid: str, data: MvcVehicle, user: 
 
 
 @router.delete("/incidents/{incident_id}/mvc/vehicles/{vid}")
-async def mvc_vehicle_delete(incident_id: str, vid: str, user: dict = Depends(require_role(OFFICERS))):
+async def mvc_vehicle_delete(incident_id: str, vid: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     m = mvc_state(inc)
     v = mvc_item(m["vehicles"], vid, "Vehicle")
@@ -1850,7 +1870,7 @@ async def mvc_vehicle_delete(incident_id: str, vid: str, user: dict = Depends(re
 
 
 @router.post("/incidents/{incident_id}/mvc/patients")
-async def mvc_patient_add(incident_id: str, data: MvcPatient, user: dict = Depends(require_role(OFFICERS))):
+async def mvc_patient_add(incident_id: str, data: MvcPatient, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     active_only(inc)
     m = mvc_state(inc)
@@ -1868,7 +1888,7 @@ async def mvc_patient_add(incident_id: str, data: MvcPatient, user: dict = Depen
 
 
 @router.patch("/incidents/{incident_id}/mvc/patients/{pid}")
-async def mvc_patient_patch(incident_id: str, pid: str, data: MvcPatient, user: dict = Depends(require_role(OFFICERS))):
+async def mvc_patient_patch(incident_id: str, pid: str, data: MvcPatient, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     p = mvc_item(mvc_state(inc)["patients"], pid, "Patient")
     upd = {k: v for k, v in data.model_dump().items() if v is not None and k != "entrapped"}
@@ -1880,7 +1900,7 @@ async def mvc_patient_patch(incident_id: str, pid: str, data: MvcPatient, user: 
 
 
 @router.post("/incidents/{incident_id}/mvc/patients/{pid}/entrapped")
-async def mvc_patient_entrapped(incident_id: str, pid: str, user: dict = Depends(require_role(OFFICERS))):
+async def mvc_patient_entrapped(incident_id: str, pid: str, user: dict = Depends(require_runner)):
     """Toggle entrapment — starts (or clears) the 20-minute extrication clock."""
     inc = await load_incident(incident_id, user)
     active_only(inc)
@@ -1893,7 +1913,7 @@ async def mvc_patient_entrapped(incident_id: str, pid: str, user: dict = Depends
 
 
 @router.post("/incidents/{incident_id}/mvc/patients/{pid}/extricated")
-async def mvc_patient_extricated(incident_id: str, pid: str, user: dict = Depends(require_role(OFFICERS))):
+async def mvc_patient_extricated(incident_id: str, pid: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     active_only(inc)
     p = mvc_item(mvc_state(inc)["patients"], pid, "Patient")
@@ -1907,7 +1927,7 @@ async def mvc_patient_extricated(incident_id: str, pid: str, user: dict = Depend
 
 
 @router.post("/incidents/{incident_id}/mvc/patients/{pid}/transported")
-async def mvc_patient_transported(incident_id: str, pid: str, data: Optional[MvcTransport] = None, user: dict = Depends(require_role(OFFICERS))):
+async def mvc_patient_transported(incident_id: str, pid: str, data: Optional[MvcTransport] = None, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     data = data or MvcTransport()
     p = mvc_item(mvc_state(inc)["patients"], pid, "Patient")
@@ -1919,7 +1939,7 @@ async def mvc_patient_transported(incident_id: str, pid: str, data: Optional[Mvc
 
 
 @router.delete("/incidents/{incident_id}/mvc/patients/{pid}")
-async def mvc_patient_delete(incident_id: str, pid: str, user: dict = Depends(require_role(OFFICERS))):
+async def mvc_patient_delete(incident_id: str, pid: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     m = mvc_state(inc)
     p = mvc_item(m["patients"], pid, "Patient")
@@ -1928,7 +1948,7 @@ async def mvc_patient_delete(incident_id: str, pid: str, user: dict = Depends(re
 
 
 @router.post("/incidents/{incident_id}/mvc/hazards/{key}/toggle")
-async def mvc_hazard(incident_id: str, key: str, user: dict = Depends(require_role(OFFICERS))):
+async def mvc_hazard(incident_id: str, key: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     active_only(inc)
     if key not in MVC_HAZARD_LABEL:
@@ -1944,7 +1964,7 @@ async def mvc_hazard(incident_id: str, key: str, user: dict = Depends(require_ro
 
 
 @router.post("/incidents/{incident_id}/mvc/hazards/override")
-async def mvc_override(incident_id: str, data: Optional[MvcOverride] = None, user: dict = Depends(require_role(OFFICERS))):
+async def mvc_override(incident_id: str, data: Optional[MvcOverride] = None, user: dict = Depends(require_runner)):
     """Emergency extrication: IC accepts the risk and cuts before every hazard is verified. Logged with reason; tap again to withdraw."""
     data = data or MvcOverride()
     inc = await load_incident(incident_id, user)
@@ -1988,7 +2008,7 @@ def _mins(a: Optional[str], b: Optional[str]) -> Optional[float]:
 
 
 @router.get("/reports/extrication")
-async def extrication_report(start: Optional[str] = None, end: Optional[str] = None, user: dict = Depends(require_role(OFFICERS))):
+async def extrication_report(start: Optional[str] = None, end: Optional[str] = None, user: dict = Depends(require_runner)):
     """Dispatch → each extrication benchmark per MVC incident, per-patient trapped time, averages / longest / % within 20 min."""
     q = add_tenant_to_query({"mvc": {"$ne": None}}, user)
     docs = await db.tactical_incidents.find(q, {"_id": 0, "id": 1, "number": 1, "address": 1, "incident_type": 1, "status": 1, "created_at": 1, "started_at": 1, "ended_at": 1, "benchmarks": 1, "mvc": 1}).sort("created_at", -1).to_list(500)
@@ -2059,7 +2079,7 @@ async def erg_guide(un: str, user: dict = Depends(get_current_user)):
 
 
 @router.delete("/incidents/{incident_id}/hazmat/entry/{entry_id}")
-async def hazmat_entry_delete(incident_id: str, entry_id: str, user: dict = Depends(require_role(OFFICERS))):
+async def hazmat_entry_delete(incident_id: str, entry_id: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     h = hazmat_state(inc)
     before = len(h["entries"])
@@ -2079,7 +2099,7 @@ def on_scene(inc: dict) -> List[dict]:
 
 
 @router.post("/incidents/{incident_id}/par/start")
-async def par_start(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
+async def par_start(incident_id: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
@@ -2180,7 +2200,7 @@ class MaydayBody(BaseModel):
 
 
 @router.post("/incidents/{incident_id}/mayday")
-async def declare_mayday(incident_id: str, data: MaydayBody, user: dict = Depends(require_role(OFFICERS))):
+async def declare_mayday(incident_id: str, data: MaydayBody, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
@@ -2211,7 +2231,7 @@ class MaydayClear(BaseModel):
 
 
 @router.post("/incidents/{incident_id}/mayday/clear")
-async def clear_mayday(incident_id: str, data: MaydayClear, user: dict = Depends(require_role(OFFICERS))):
+async def clear_mayday(incident_id: str, data: MaydayClear, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     m = inc.get("mayday")
     if not m or not m.get("active"):
@@ -2270,7 +2290,7 @@ def rit_mins(r: dict, until: str) -> int:
 
 
 @router.post("/incidents/{incident_id}/mayday/rit/deploy")
-async def rit_deploy(incident_id: str, data: RitTeamBody = Body(RitTeamBody()), user: dict = Depends(require_role(OFFICERS))):
+async def rit_deploy(incident_id: str, data: RitTeamBody = Body(RitTeamBody()), user: dict = Depends(require_runner)):
     """A RIT team makes entry on the Mayday — logs the entry time and starts that team's air clock (if enabled).
     No team number = the next team (RIT 1, then RIT 2, …); any number of teams can be inside at once."""
     inc = await load_incident(incident_id, user)
@@ -2292,7 +2312,7 @@ async def rit_deploy(incident_id: str, data: RitTeamBody = Body(RitTeamBody()), 
 
 
 @router.post("/incidents/{incident_id}/mayday/rit/out")
-async def rit_out(incident_id: str, data: RitTeamBody = Body(RitTeamBody()), user: dict = Depends(require_role(OFFICERS))):
+async def rit_out(incident_id: str, data: RitTeamBody = Body(RitTeamBody()), user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     m = inc.get("mayday")
     if not m or not m.get("active"):
@@ -2315,7 +2335,7 @@ class CommandBody(BaseModel):
 
 
 @router.post("/incidents/{incident_id}/command")
-async def set_command_unit(incident_id: str, data: CommandBody, user: dict = Depends(require_role(OFFICERS))):
+async def set_command_unit(incident_id: str, data: CommandBody, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
@@ -2360,7 +2380,7 @@ class PriorityBody(BaseModel):
 
 
 @router.post("/incidents/{incident_id}/priority")
-async def set_priority(incident_id: str, data: PriorityBody, user: dict = Depends(require_role(OFFICERS))):
+async def set_priority(incident_id: str, data: PriorityBody, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if inc.get("status") != "active":
         raise HTTPException(status_code=400, detail="Incident is closed")
@@ -2376,7 +2396,7 @@ IRPG_PATH = Path(__file__).resolve().parent.parent / "cache" / "irpg_pms461.pdf"
 
 
 @router.get("/irpg")
-async def irpg_pdf(user: dict = Depends(require_role(OFFICERS))):
+async def irpg_pdf(user: dict = Depends(require_runner)):
     import httpx
     if not IRPG_PATH.exists() or IRPG_PATH.stat().st_size < 100_000:
         IRPG_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -2424,7 +2444,7 @@ async def benchmark_keys(kind: str = "structure", user: dict = Depends(get_curre
 
 # ---------- voice (Chief™) completions: mark done, never un-check ----------
 @router.post("/incidents/{incident_id}/benchmarks/{key}/complete")
-async def complete_benchmark(incident_id: str, key: str, user: dict = Depends(require_role(OFFICERS))):
+async def complete_benchmark(incident_id: str, key: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if key not in bench_labels(inc):
         raise HTTPException(status_code=404, detail="Unknown benchmark")
@@ -2450,7 +2470,7 @@ class CheckComplete(BaseModel):
 
 
 @router.post("/incidents/{incident_id}/checks/complete")
-async def complete_check(incident_id: str, data: CheckComplete, user: dict = Depends(require_role(OFFICERS))):
+async def complete_check(incident_id: str, data: CheckComplete, user: dict = Depends(require_runner)):
     """Checklist item spoken to Chief ("CHEMTREC notified", "battery disconnected") — stamps it if it is still open."""
     if data.kind not in CHECK_KINDS:
         raise HTTPException(status_code=404, detail="Unknown checklist")
@@ -2468,7 +2488,7 @@ class DeconAlert(BaseModel):
 
 
 @router.post("/incidents/{incident_id}/hazmat/entry/{entry_id}/decon-alert")
-async def hazmat_decon_alert(incident_id: str, entry_id: str, data: DeconAlert, user: dict = Depends(require_role(OFFICERS))):
+async def hazmat_decon_alert(incident_id: str, entry_id: str, data: DeconAlert, user: dict = Depends(require_runner)):
     """Board clock tripped the decon timer — log it once per stage on the timeline."""
     if data.stage not in ("warn", "alert"):
         raise HTTPException(status_code=400, detail="stage must be warn or alert")

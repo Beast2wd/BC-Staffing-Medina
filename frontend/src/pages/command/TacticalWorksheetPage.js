@@ -170,7 +170,8 @@ const Board = ({ incident, act, busy, settings, onSettingsSaved, openPanel, onPa
 
 export default function TacticalWorksheetPage() {
   const { api, canEdit } = useAuth();
-  const viewOnly = !canEdit;  // every rank can watch a live board; only Lt and above can open or run one
+  const [settings, setSettings] = useState(null);
+  const viewOnly = settings ? !settings.can_run : !canEdit;  // every rank can watch; who may run is the admin's Command Board access setting
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const incidentId = params.get('id');
@@ -184,7 +185,7 @@ export default function TacticalWorksheetPage() {
     const path = String(args[1] || '');
     const parOk = parRunning && path.startsWith('/par/') && path !== '/par/start';
     const checkOk = path.startsWith('/hazmat/checks/');  // a Hazmat Group position holder (any rank) works their own checklist
-    if (viewOnly && !parOk && !checkOk) { toast.message('View only', { description: 'Lieutenants and above run the board — you are watching it live.' }); return false; }
+    if (viewOnly && !parOk && !checkOk) { toast.message('View only', { description: 'Your department limits running the board to officers — you are watching it live.' }); return false; }
     return boardAct(...args);
   }, [viewOnly, parRunning, boardAct]);
   const roleKey = params.get('role');
@@ -192,7 +193,6 @@ export default function TacticalWorksheetPage() {
   // Chief™ voice orders update the board out-of-band → refresh right away
   useEffect(() => { const h = () => reload(); window.addEventListener('tactical-updated', h); return () => window.removeEventListener('tactical-updated', h); }, [reload]);
   const clearPanel = useCallback(() => { const p = new URLSearchParams(params); p.delete('open'); setParams(p, { replace: true }); }, [params, setParams]);
-  const [settings, setSettings] = useState(null);
   const [active, setActive] = useState([]);
   const [recent, setRecent] = useState([]);
   const [starting, setStarting] = useState(false);
@@ -256,7 +256,7 @@ export default function TacticalWorksheetPage() {
             {viewOnly ? (
               <div className="rounded-xl border border-sky-500/40 bg-sky-500/5 p-5 space-y-2 self-start" data-testid="viewonly-card">
                 <p className="font-heading text-lg uppercase tracking-wide flex items-center gap-2 text-sky-200"><Eye className="h-5 w-5" /> Live view</p>
-                <p className="text-sm text-muted-foreground">Active command boards update here in real time as the IC works them. Opening and running a board is for Lieutenants and above.</p>
+                <p className="text-sm text-muted-foreground">Active command boards update here in real time as the IC works them.{viewOnly ? ' Your department limits opening and running a board to officers (Lt and above).' : ''}</p>
               </div>
             ) : <StartIncidentCard templates={settings?.templates} defaultTemplate={settings?.default_template} onStart={start} starting={starting} />}
             <div className="space-y-6">

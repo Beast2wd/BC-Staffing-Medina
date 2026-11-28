@@ -12,7 +12,8 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from pypdf import PdfReader, PdfWriter
 
-from auth import require_role
+from auth import require_role  # noqa: F401
+from routes.tactical_routes import require_runner
 from features import feature_gate
 from models import UserRole
 from database import db
@@ -80,12 +81,12 @@ async def form_path(code: str) -> Path:
 
 
 @router.get("/ics-forms")
-async def list_forms(user: dict = Depends(require_role(OFFICERS))):
+async def list_forms(user: dict = Depends(require_runner)):
     return [{"code": c, "title": t} for c, (t, _) in ICS_FORMS.items()]
 
 
 @router.get("/ics-forms/{code}/pdf")
-async def form_pdf(code: str, user: dict = Depends(require_role(OFFICERS))):
+async def form_pdf(code: str, user: dict = Depends(require_runner)):
     return FileResponse(str(await form_path(code)), media_type="application/pdf", headers={"Cache-Control": "private, max-age=86400"})
 
 
@@ -141,14 +142,14 @@ def with_board_staff(inc: dict, values: dict, fields: dict) -> dict:
 
 
 @router.get("/incidents/{incident_id}/ics-forms")
-async def incident_forms(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
+async def incident_forms(incident_id: str, user: dict = Depends(require_runner)):
     await load_incident(incident_id, user)
     docs = db.tactical_ics_forms.find(add_tenant_to_query({"incident_id": incident_id}, user), {"_id": 0, "code": 1, "updated_at": 1, "updated_by": 1, "filled": 1})
     return [d async for d in docs]
 
 
 @router.get("/incidents/{incident_id}/shared-ics-forms")
-async def incident_shared_forms(incident_id: str, user: dict = Depends(require_role(OFFICERS))):
+async def incident_shared_forms(incident_id: str, user: dict = Depends(require_runner)):
     """Shared ICS forms tagged to this board (for the board's ICS dialog and the AAR)."""
     await load_incident(incident_id, user)
     docs = db.shared_ics_forms.find(add_tenant_to_query({"incident_id": incident_id}, user), {"_id": 0, "values": 0}).sort("updated_at", -1)
@@ -156,7 +157,7 @@ async def incident_shared_forms(incident_id: str, user: dict = Depends(require_r
 
 
 @router.get("/incidents/{incident_id}/ics-forms/{code}")
-async def get_form_values(incident_id: str, code: str, user: dict = Depends(require_role(OFFICERS))):
+async def get_form_values(incident_id: str, code: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if inc.get("locked"):
         raise HTTPException(status_code=423, detail="Worksheet is locked — ICS forms can't be opened until it is unlocked")
@@ -168,7 +169,7 @@ async def get_form_values(incident_id: str, code: str, user: dict = Depends(requ
 
 
 @router.put("/incidents/{incident_id}/ics-forms/{code}")
-async def save_form_values(incident_id: str, code: str, data: FormValues, user: dict = Depends(require_role(OFFICERS))):
+async def save_form_values(incident_id: str, code: str, data: FormValues, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if inc.get("locked"):
         raise HTTPException(status_code=423, detail="Worksheet is locked")
@@ -182,7 +183,7 @@ async def save_form_values(incident_id: str, code: str, data: FormValues, user: 
 
 
 @router.delete("/incidents/{incident_id}/ics-forms/{code}")
-async def delete_form_values(incident_id: str, code: str, user: dict = Depends(require_role(OFFICERS))):
+async def delete_form_values(incident_id: str, code: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     if inc.get("locked"):
         raise HTTPException(status_code=423, detail="Worksheet is locked")
@@ -193,7 +194,7 @@ async def delete_form_values(incident_id: str, code: str, user: dict = Depends(r
 
 
 @router.get("/incidents/{incident_id}/ics-forms/{code}/filled.pdf")
-async def filled_pdf(incident_id: str, code: str, user: dict = Depends(require_role(OFFICERS))):
+async def filled_pdf(incident_id: str, code: str, user: dict = Depends(require_runner)):
     inc = await load_incident(incident_id, user)
     doc = await db.tactical_ics_forms.find_one(add_tenant_to_query({"incident_id": incident_id, "code": code}, user), {"_id": 0})
     reader = PdfReader(str(await form_path(code)))

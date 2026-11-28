@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 import { Settings, Bell, RotateCcw, Wifi, WifiOff, Volume2, VolumeX, AlertTriangle, Mic, Tv } from 'lucide-react';
 import { useFeatures, Feature } from '../context/FeaturesContext';
 import { TruckChecksSettings } from '../components/admin/TruckChecksSettings';
+import { CommandAccessSettings } from '../components/admin/CommandAccessSettings';
 import { playTones } from '../utils/audioContext';
 
 export const SettingsPage = () => {
@@ -284,6 +285,8 @@ export const SettingsPage = () => {
               </CardContent>
             </Card>
           )}
+
+          {isAdmin && <CommandAccessSettings />}
 
           {isAdmin && <Feature k="truck_checks"><TruckChecksSettings /></Feature>}
 
