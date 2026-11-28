@@ -77,7 +77,7 @@ export const ShiftTabs = ({ data, selectedDate, onPickDate }) => {
               day_selected: 'shift-pick-selected !text-white ring-2 ring-offset-2 ring-offset-background' }} className="shift-pick-cal" />
           <div className="flex flex-wrap items-center justify-center gap-3 border-t px-3 py-2 text-[11px] text-muted-foreground" data-testid="shift-date-legend">
             {shifts.map(s => <span key={s} className="flex items-center gap-1"><span className="h-3.5 w-3.5 rounded-full border" style={{ backgroundColor: `color-mix(in srgb, ${shiftColor(s)} 30%, transparent)`, borderColor: shiftColor(s) }} />{s} Shift</span>)}
-            {tourMode && <span className="flex items-center gap-1"><span className="h-3.5 w-3.5 rounded-full border border-dashed border-muted-foreground/50" />later tour day (checks on day 1)</span>}
+            {tourMode && <span className="flex items-center gap-1"><span className="h-3.5 w-3.5 rounded-full border border-dashed border-muted-foreground/50" />2nd day of the tour</span>}
           </div>
         </PopoverContent>
       </Popover>
