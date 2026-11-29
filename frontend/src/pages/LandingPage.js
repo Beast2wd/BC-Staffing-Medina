@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/ui/button';
-import { Shield, Users, Calendar, BarChart3, Clock, Bell, ArrowRight, ChevronRight, Building2, LogOut, Settings, ClipboardList } from 'lucide-react';
+import { Shield, Users, Calendar, BarChart3, Clock, Bell, ArrowRight, ChevronRight, Building2, LogOut, Settings, ClipboardList, Truck, Pill, ShieldCheck, ArrowRightLeft, BookOpen, MonitorPlay, Mic, UserCog } from 'lucide-react';
 import TenantSwitcher from '../components/dev/TenantSwitcher';
 import { clearManualSubdomain } from '../utils/tenantUtils';
 import VideoIntro from '../components/VideoIntro';
@@ -144,6 +144,46 @@ export const LandingPage = () => {
       icon: <Bell className="h-8 w-8" />,
       title: "Real-Time Notifications",
       description: "Instant SMS and email broadcasts for overtime requests and shift updates."
+    },
+    {
+      icon: <Truck className="h-8 w-8" />,
+      title: "Apparatus Checks",
+      description: "Tour or daily rig checks by compartment, SCBA and air-fill logs, out-of-service flags and repair follow-up — with every check signed and kept on file."
+    },
+    {
+      icon: <Pill className="h-8 w-8" />,
+      title: "Central EMS Supply & Expiration Board",
+      description: "Department-wide EMS inventory with par levels, lot and expiration tracking, station stock, restock alerts and a full access audit — Battalion Chief and above, or whoever admin appoints."
+    },
+    {
+      icon: <ShieldCheck className="h-8 w-8" />,
+      title: "Controlled Substance Compliance",
+      description: "DEA-ready narcotic custody: shift-change counts with dual signatures, rig-to-rig and safe transfers, waste and destruction (DEA 41), discrepancy reports (DEA 106), and an automatic monthly register PDF."
+    },
+    {
+      icon: <ArrowRightLeft className="h-8 w-8" />,
+      title: "Shift Trades & Leave Requests",
+      description: "Members propose trades and leave from their phone; partners accept, the right officer or Battalion Chief approves — in the app or with one tap from the email — and payback days are tracked."
+    },
+    {
+      icon: <BookOpen className="h-8 w-8" />,
+      title: "Officer Daily Log",
+      description: "Timestamped, categorized station log entries per shift with history, search and PDF export — the station journal, digitized."
+    },
+    {
+      icon: <MonitorPlay className="h-8 w-8" />,
+      title: "Station Display Boards",
+      description: "Live TV boards for every station showing who is on duty, apparatus status, EMS alerts and upcoming shifts — no login needed at the station."
+    },
+    {
+      icon: <Mic className="h-8 w-8" />,
+      title: "“Hey Chief” Voice Assistant",
+      description: "Hands-free staffing questions and commands on the Daily Worksheet and command boards, with voice-driven incident updates for the IC."
+    },
+    {
+      icon: <UserCog className="h-8 w-8" />,
+      title: "Part-Time & Volunteer Management",
+      description: "Availability submissions, Battalion Chief approval, station assignment and hours tracking for part-time and volunteer members alongside career staff."
     }
   ];
 
