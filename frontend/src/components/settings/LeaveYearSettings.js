@@ -234,7 +234,7 @@ export const LeaveYearSettings = () => {
         </div>
 
         {/* Actions */}
-        <div className="flex justify-between pt-4">
+        <div className="flex flex-wrap justify-between gap-2 pt-4">
           <Button variant="outline" onClick={handleReset}>
             <RotateCcw className="h-4 w-4 mr-2" />
             Reset to Calendar Year
