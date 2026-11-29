@@ -142,7 +142,7 @@ const Composer = ({ stationId, date, onAdded, api }) => {
       <CardContent className="space-y-2">
         <div className="divide-y divide-border/60 rounded-md border" data-testid="log-composer-lines">
           {lines.map((l, idx) => (
-            <div key={l.id} className="flex items-start gap-2 px-2 py-1.5" data-testid={`log-line-${idx}`}>
+            <div key={l.id} className="flex flex-wrap items-start gap-2 px-2 py-1.5 sm:flex-nowrap" data-testid={`log-line-${idx}`}>
               <Input type="time" value={l.time} onChange={(ev) => update(l.id, { time: ev.target.value })} className="h-8 w-28 shrink-0 px-1 font-mono text-xs" data-testid={`log-line-time-${idx}`} />
               <Select value={l.category} onValueChange={(v) => update(l.id, { category: v })}>
                 <SelectTrigger className={`h-8 w-32 shrink-0 text-xs ${catOf(l.category).cls}`} data-testid={`log-line-category-${idx}`}><SelectValue /></SelectTrigger>
@@ -155,10 +155,10 @@ const Composer = ({ stationId, date, onAdded, api }) => {
                 onChange={(ev) => { update(l.id, { text: ev.target.value }); autoGrow(ev.target); }}
                 onKeyDown={(ev) => onKey(ev, idx)}
                 placeholder={idx === 0 && lines.length === 1 ? 'Type an entry, press Enter for the next line…' : ''}
-                className="min-h-8 flex-1 resize-none overflow-hidden rounded-md border border-transparent bg-transparent px-2 py-1.5 text-sm leading-snug focus:border-border focus:outline-none"
+                className="order-last min-h-8 w-full min-w-0 flex-1 basis-full resize-none overflow-hidden rounded-md border border-transparent bg-transparent px-2 py-1.5 text-sm leading-snug focus:border-border focus:outline-none sm:order-none sm:basis-0"
                 data-testid={`log-line-text-${idx}`}
               />
-              <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0 text-muted-foreground" onClick={() => remove(idx)} title="Remove line" data-testid={`log-line-remove-${idx}`}><X className="h-4 w-4" /></Button>
+              <Button size="icon" variant="ghost" className="ml-auto h-8 w-8 shrink-0 text-muted-foreground sm:ml-0" onClick={() => remove(idx)} title="Remove line" data-testid={`log-line-remove-${idx}`}><X className="h-4 w-4" /></Button>
             </div>
           ))}
         </div>
