@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, memo } from 'react';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
+import { RecordCard, DesktopOnly, PhoneOnly } from '../../components/ui/record-card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
@@ -1616,7 +1617,22 @@ export const PersonnelManagementPage = () => {
                               ({shiftPersonnel.length} personnel)
                             </span>
                           </div>
-                          <Table>
+                          <PhoneOnly testId={`personnel-cards-${shift}`}>
+                            {shiftPersonnel.map(person => (
+                              <RecordCard key={person.id} testId={`personnel-card-${person.id}`}
+                                selected={selectedPersonnelIds.includes(person.id)} onSelect={() => togglePersonnelSelection(person.id)} selectTestId={`select-card-${person.id}`}
+                                title={person.name} subtitle={`${person.rank || ''} · Emp # ${person.payroll_number}`}
+                                badge={<span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${shiftBadgeClass(shift)}`}>{shift} Shift</span>}
+                                lines={[person.contact_phone, person.certifications?.length ? person.certifications.slice(0, 4).join(' · ') + (person.certifications.length > 4 ? ` +${person.certifications.length - 4}` : '') : null,
+                                  `V ${person.annual_vacation_days ?? 15}d · S ${person.annual_sick_days ?? 12}d · H ${person.annual_holiday_days ?? 11}d`]}
+                                actions={<>
+                                  <Button variant="ghost" size="sm" onClick={() => openEditDialog(person)} data-testid={`edit-card-${person.id}`}><Edit2 className="h-4 w-4 mr-1" /> Edit</Button>
+                                  <Button variant="ghost" size="sm" className="text-blue-500" onClick={() => openPasswordDialog(person)} data-testid={`password-card-${person.id}`}><Key className="h-4 w-4" /></Button>
+                                  <Button variant="ghost" size="sm" className="text-red-500" onClick={() => handleDeletePersonnel(person.id)} data-testid={`delete-card-${person.id}`}><Trash2 className="h-4 w-4" /></Button>
+                                </>} />
+                            ))}
+                          </PhoneOnly>
+                          <DesktopOnly><Table>
                             <TableHeader>
                               <TableRow>
                                 <TableHead className="w-10">
@@ -1732,7 +1748,7 @@ export const PersonnelManagementPage = () => {
                                 </TableRow>
                               ))}
                             </TableBody>
-                          </Table>
+                          </Table></DesktopOnly>
                         </div>
                       </div>
                     );

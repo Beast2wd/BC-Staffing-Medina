@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Navbar } from '../../components/layout/Navbar';
 import { Button } from '../../components/ui/button';
+import { RecordCard, DesktopOnly, PhoneOnly } from '../../components/ui/record-card';
 import { Input } from '../../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { toast } from 'sonner';
@@ -107,7 +108,22 @@ export default function EmsSupplyBoardPage() {
             {edit && <div className="mt-4 flex flex-wrap justify-center gap-2">{data.is_admin && <Button onClick={seed} disabled={busy} data-testid="ems-seed"><Sparkles className="mr-1 h-4 w-4" /> Load starter catalog</Button>}<Button variant="outline" onClick={() => setDlg({ type: 'import' })}><Upload className="mr-1 h-4 w-4" /> Import CSV</Button><Button variant="outline" onClick={() => setDlg({ type: 'item' })}><Plus className="mr-1 h-4 w-4" /> Add item</Button></div>}
           </div>
         ) : items.length === 0 ? <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground" data-testid="ems-no-match">{filter === 'attention' ? 'Nothing needs attention — no expired, expiring (≤60d) or below-par items.' : 'No items match these filters.'}</div> : (
-          <div className="overflow-x-auto rounded-xl border" data-testid="ems-table">
+          <><PhoneOnly testId="ems-cards">
+            {items.map(i => (
+              <RecordCard key={i.id} testId={`ems-card-${i.id}`} className={i.expiry_level === 'expired' || i.out ? 'border-red-500/40 bg-red-500/5' : ''}
+                title={<>{i.name}{i.controlled && <span className="ml-2 rounded bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-purple-700 dark:text-purple-300">Controlled</span>}</>} subtitle={i.category}
+                badge={<span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${levelClass(i.expiry_level)}`}>{expiryText(i)}</span>}
+                lines={[<><span className={`font-mono text-base font-bold ${i.out ? 'text-red-700' : i.low ? 'text-orange-500' : 'text-foreground'}`}>{i.on_hand}</span> / {i.par_level}{i.unit ? ` ${i.unit}` : ''} on hand{i.low && <span className="ml-2 rounded-full bg-orange-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-orange-600">{i.out ? 'OUT' : `short ${i.short_by}`}</span>}</>,
+                  [i.lot_number && `Lot ${i.lot_number}`, i.controlled && (i.control_number ? `Control # ${i.control_number}` : 'Control # —'), i.location].filter(Boolean).join(' · ') || null, i.notes]}
+                actions={(edit || data.is_admin) && <>
+                  {edit && <Button size="sm" variant="outline" className="h-7 px-2" onClick={() => setDlg({ type: 'adjust', item: i })} data-testid={`ems-adjust-card-${i.id}`}>Adjust</Button>}
+                  {edit && <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setDlg({ type: 'log', item: i })} title="History" data-testid={`ems-log-card-${i.id}`}><History className="h-4 w-4" /></Button>}
+                  {edit && <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setDlg({ type: 'item', item: i })} title="Edit" data-testid={`ems-edit-card-${i.id}`}><Pencil className="h-4 w-4" /></Button>}
+                  {data.is_admin && <Button size="icon" variant="ghost" className="h-7 w-7 text-red-500" onClick={() => del(i)} title="Remove" data-testid={`ems-delete-card-${i.id}`}><Trash2 className="h-4 w-4" /></Button>}
+                </>} />
+            ))}
+          </PhoneOnly>
+          <DesktopOnly className="overflow-x-auto rounded-xl border" testId="ems-table">
             <table className="w-full text-sm">
               <thead className="bg-muted/50 text-left text-[11px] uppercase tracking-wider text-muted-foreground"><tr><th className="px-3 py-2">Item</th><th className="px-3 py-2">Category</th><th className="px-3 py-2">On hand / par</th><th className="px-3 py-2">Expiration</th><th className="hidden px-3 py-2 md:table-cell">Lot # · Control # · location</th><th className="px-2 py-2"></th></tr></thead>
               <tbody className="divide-y">
@@ -128,7 +144,7 @@ export default function EmsSupplyBoardPage() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </DesktopOnly></>
         )}
         {view === 'board' && data && data.items.length > 0 && data.is_admin && <div className="text-right"><Button variant="ghost" size="sm" onClick={seed} disabled={busy} className="text-xs text-muted-foreground" data-testid="ems-seed-more"><Sparkles className="mr-1 h-3.5 w-3.5" /> Add missing starter items</Button></div>}
 

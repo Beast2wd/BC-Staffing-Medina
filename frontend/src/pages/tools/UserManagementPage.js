@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
+import { RecordCard, DesktopOnly, PhoneOnly } from '../../components/ui/record-card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
@@ -561,7 +562,23 @@ export const UserManagementPage = () => {
             </div>
           </CardHeader>
           <CardContent>
-            <Table>
+            <PhoneOnly testId="user-cards">
+              {filteredUsers.length === 0 && <p className="py-8 text-center text-muted-foreground">No users found</p>}
+              {filteredUsers.map(user => (
+                <RecordCard key={user.id} testId={`user-card-${user.id}`}
+                  selected={selectedIds.includes(user.id)} onSelect={user.id !== currentUser?.id ? () => toggleSelect(user.id) : undefined} selectTestId={`select-user-card-${user.id}`}
+                  title={user.name} subtitle={`${user.rank || ''} · Emp # ${user.payroll_number}`}
+                  badge={user.shift ? <span className={`rounded px-2 py-0.5 text-xs ${shiftSoftClass(user.shift)}`}>{user.shift} Shift</span> : null}
+                  lines={[getStationName(user.station_id), user.phone_number, user.email]}
+                  status={<div className="flex items-center gap-1.5">{getRoleBadge(user.role)}<Badge className={user.is_active ? 'bg-green-500' : 'bg-red-500'}>{user.is_active ? 'Active' : 'Inactive'}</Badge></div>}
+                  actions={<>
+                    <Button variant="ghost" size="sm" onClick={() => handleOpenEdit(user)} data-testid={`edit-card-${user.id}`}><Edit2 className="h-4 w-4" /></Button>
+                    <Button variant="ghost" size="sm" className="text-blue-500" onClick={() => handleOpenResetPassword(user)} data-testid={`reset-password-card-${user.id}`}><Key className="h-4 w-4" /></Button>
+                    {user.is_active && <Button variant="ghost" size="sm" className="text-yellow-600" onClick={() => handleDeactivateUser(user.id)} data-testid={`deactivate-card-${user.id}`}><UserX className="h-4 w-4" /></Button>}
+                  </>} />
+              ))}
+            </PhoneOnly>
+            <DesktopOnly><Table>
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-10">
@@ -676,7 +693,7 @@ export const UserManagementPage = () => {
                   ))
                 )}
               </TableBody>
-            </Table>
+            </Table></DesktopOnly>
           </CardContent>
         </Card>
 

@@ -15,6 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/ui/table';
+import { RecordCard, DesktopOnly, PhoneOnly } from '../../components/ui/record-card';
 import {
   Dialog,
   DialogContent,
@@ -219,7 +220,22 @@ export const DeploymentRosterPage = () => {
         <Card>
           <CardContent className="p-0">
             <div className="overflow-x-auto">
-              <Table>
+              <PhoneOnly testId="roster-cards">
+                {filteredRoster.length === 0 && <p className="py-8 text-center text-muted-foreground">{roster.length === 0 ? 'No roster entries. Click "Import Data" to load the initial roster.' : 'No matching entries found.'}</p>}
+                {filteredRoster.map((entry) => {
+                  const quals = [['TIFMAS', entry.eligible_tifmas], ['EMTF', entry.eligible_emtf], ['FF1', entry.ff1], ['Crew Boss', entry.crew_boss], ['Engine Boss', entry.engine_boss], ['MIST', entry.mist], ['WPU', entry.wpu], ['ASTL', entry.astl], ['MedL', entry.medl], ['Tech-Spec', entry.tech_spec]].filter(q => q[1]).map(q => q[0]);
+                  return (
+                    <RecordCard key={entry.id} testId={`roster-card-${entry.id}`} title={entry.name} subtitle={`${entry.rank || ''}${entry.ems_level ? ` · ${entry.ems_level}` : ''}`}
+                      badge={<Badge variant={entry.pack_test_level === 'Arduous' ? 'default' : 'secondary'}>{entry.pack_test_level || 'No pack test'}</Badge>}
+                      lines={[quals.length ? <span className="flex flex-wrap gap-1">{quals.map(q => <span key={q} className="rounded bg-green-500/15 px-1.5 py-0.5 text-[11px] text-green-600 dark:text-green-400">{q}</span>)}</span> : 'No deployment qualifications on file']}
+                      actions={canEdit && <>
+                        <Button variant="ghost" size="sm" onClick={() => openEditDialog(entry)} data-testid={`edit-roster-card-${entry.id}`}><Edit2 className="h-4 w-4 mr-1" /> Edit</Button>
+                        <Button variant="ghost" size="sm" onClick={() => handleDelete(entry.id)} data-testid={`delete-roster-card-${entry.id}`}><Trash2 className="h-4 w-4 text-red-500" /></Button>
+                      </>} />
+                  );
+                })}
+              </PhoneOnly>
+              <DesktopOnly><Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead className="sticky left-0 bg-background">Name</TableHead>
@@ -288,7 +304,7 @@ export const DeploymentRosterPage = () => {
                     </TableRow>
                   )}
                 </TableBody>
-              </Table>
+              </Table></DesktopOnly>
             </div>
           </CardContent>
         </Card>

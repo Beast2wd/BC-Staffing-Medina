@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Printer, Download, ShieldAlert, PenLine, Trash2, History } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Textarea } from '../ui/textarea';
+import { RecordCard, DesktopOnly, PhoneOnly } from '../ui/record-card';
 import { toast } from 'sonner';
 import { shiftList, shiftBadgeClass } from '../../utils/shiftSchedule';
 import { openPdf } from '../../pages/personnel/TruckCheckHistoryPage';
@@ -183,7 +184,23 @@ export const ControlledLogReport = () => {
       {entries.length === 0 ? (
         <div className="py-10 text-center text-sm text-muted-foreground" data-testid="cl-empty"><ShieldAlert className="mx-auto mb-2 h-8 w-8 opacity-40" />No controlled substance events match these filters.</div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border" data-testid="cl-table">
+        <><PhoneOnly testId="cl-cards">
+          {entries.map((e) => {
+            const red = e.discrepancy || ['destruction', 'waste', 'custody_waste'].includes(e.kind);
+            const qty = e.qty ?? e.change;
+            return (
+              <RecordCard key={e.id} testId={`cl-card-${e.id}`} className={red ? 'border-red-500/40' : ''}
+                title={<><span className={red ? 'text-red-600' : ''}>{KIND[e.kind] || e.kind}</span> · {e.item_name}</>} subtitle={<span className="font-mono">{e.date} {e.time || ''}</span>}
+                badge={e.shift && <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${shiftBadgeClass(e.shift)}`}>{e.shift} Shift</span>}
+                lines={[<>{where(e)} · qty <b className="font-mono text-foreground">{qty}{e.kind === 'custody_check' && e.expected != null ? ` / ${e.expected}` : ''}</b></>,
+                  [e.control_number && `Control # ${e.control_number}`, e.lot_number && `Lot ${e.lot_number}`].filter(Boolean).join(' · ') || null,
+                  (e.issued_by || e.custody_holder) ? <>Signed: {e.issued_by || e.custody_holder}{e.has_signature && <PenLine className="ml-1 inline h-3 w-3 text-emerald-600" />}{e.witness ? <> · Witness: {e.witness}{e.has_witness_signature && <PenLine className="ml-1 inline h-3 w-3 text-emerald-600" />}</> : null}</> : null,
+                  [e.incident_number ? `EMS #${e.incident_number}` : null, e.waste_amount ? `wasted ${e.waste_amount}` : null, e.note].filter(Boolean).join(' · ') || null]}
+                actions={data?.can_delete && <button type="button" onClick={() => { setDel(e); setReason(''); }} className="rounded p-1 text-muted-foreground hover:bg-red-500/10 hover:text-red-600" aria-label="Delete entry" data-testid={`cl-delete-card-${e.id}`}><Trash2 className="h-4 w-4" /></button>} />
+            );
+          })}
+        </PhoneOnly>
+        <DesktopOnly className="overflow-x-auto rounded-xl border" testId="cl-table">
           <table className="w-full text-xs">
             <thead className="bg-muted/60 text-left uppercase tracking-wider text-[10px]">
               <tr><th className="px-2 py-2">Date</th><th className="px-2 py-2">Shift</th><th className="px-2 py-2">Event</th><th className="px-2 py-2">Drug</th><th className="px-2 py-2">Where</th><th className="px-2 py-2 text-right">Qty</th><th className="px-2 py-2">Control # / Lot #</th><th className="px-2 py-2">Signed by</th><th className="px-2 py-2">Accepted / witness</th><th className="px-2 py-2">Note</th>{data?.can_delete && <th className="px-2 py-2" />}</tr>
@@ -210,7 +227,7 @@ export const ControlledLogReport = () => {
               })}
             </tbody>
           </table>
-        </div>
+        </DesktopOnly></>
       )}
 
       {showDeleted && (

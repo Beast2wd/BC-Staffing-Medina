@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
+import { RecordCard, DesktopOnly, PhoneOnly } from '../../components/ui/record-card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
@@ -989,7 +990,28 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
             </div>
           </CardHeader>
           <CardContent>
-            <Table>
+            <PhoneOnly testId="leave-cards">
+              {filteredRecords.length === 0 && <p className="py-8 text-center text-muted-foreground">No {leaveType} records for {getShiftForDate(formatDateString(viewDate))} Shift on {formatDisplayDate(formatDateString(viewDate))}{viewMode !== 'all' && ` (${viewMode})`}</p>}
+              {filteredRecords.map(record => {
+                const person = personnel.find(p => p.id === record.personnel_id);
+                const hours = record.hours || 24;
+                return (
+                  <RecordCard key={record.id} testId={`leave-card-${record.id}`}
+                    title={getPersonnelName(record.personnel_id)} subtitle={`${person?.station_id?.replace('sta-', 'Station ') || '-'}${person?.rank ? ` · ${person.rank}` : ''}`}
+                    badge={<span className={`rounded px-2 py-0.5 text-xs ${shiftSoftClass(person?.shift)}`}>{person?.shift || '-'} Shift</span>}
+                    lines={[<>{formatDisplayDate(record.start_date)}{hours > 24 && record.end_date !== record.start_date && <span> – {formatDisplayDate(record.end_date)}</span>} · <b className="text-foreground">{hours} hrs</b></>, record.notes ? `Note: ${record.notes}` : null]}
+                    status={<div className="flex flex-wrap items-center gap-1.5">{getStatusBadge(record.status)}
+                      {has('fmla') && <label className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${record.fmla ? 'border-violet-500/60 bg-violet-500/10' : 'border-border'}`} data-testid={`leave-fmla-card-${record.id}`}>
+                        <Checkbox checked={!!record.fmla} disabled={!canEdit} onCheckedChange={(v) => handleFmla(record, v)} className="h-3.5 w-3.5" data-testid={`leave-fmla-checkbox-card-${record.id}`} />{record.fmla ? 'FMLA' : 'FMLA?'}</label>}
+                    </div>}
+                    actions={canEdit && <>
+                      <Button variant="ghost" size="sm" onClick={() => handleOpenEdit(record)} data-testid={`edit-leave-card-${record.id}`}><Pencil className="h-4 w-4 mr-1" /> Edit</Button>
+                      <Button variant="ghost" size="sm" className="text-red-500" onClick={() => handleDeleteRecord(record.id)} data-testid={`delete-leave-card-${record.id}`}><Trash2 className="h-4 w-4" /></Button>
+                    </>} />
+                );
+              })}
+            </PhoneOnly>
+            <DesktopOnly><Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Personnel</TableHead>
@@ -1071,7 +1093,7 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
                   })
                 )}
               </TableBody>
-            </Table>
+            </Table></DesktopOnly>
           </CardContent>
         </Card>
       </main>

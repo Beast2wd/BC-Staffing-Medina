@@ -15,6 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/ui/table';
+import { RecordCard, DesktopOnly, PhoneOnly } from '../../components/ui/record-card';
 import {
   Dialog,
   DialogContent,
@@ -186,7 +187,19 @@ export const DeploymentLogPage = () => {
 
         <Card>
           <CardContent className="p-0">
-            <Table>
+            <PhoneOnly testId="deployment-log-cards">
+              {filteredLogs.length === 0 && <p className="py-8 text-center text-muted-foreground">{logs.length === 0 ? 'No deployment log entries. Click "Import Data" to load initial data.' : 'No matching entries found.'}</p>}
+              {filteredLogs.map((entry) => (
+                <RecordCard key={entry.id} testId={`deployment-log-card-${entry.id}`} title={entry.incident_name} subtitle={entry.date}
+                  badge={<Badge variant="outline" className={getTypeBadgeColor(entry.incident_type)}>{entry.incident_type}</Badge>}
+                  lines={[<><b className="text-foreground">{entry.personnel_name}</b> · {entry.position}</>, entry.notes ? `Note: ${entry.notes}` : null]}
+                  actions={canEdit && <>
+                    <Button variant="ghost" size="sm" onClick={() => openEditDialog(entry)} data-testid={`edit-deployment-log-card-${entry.id}`}><Edit2 className="h-4 w-4 mr-1" /> Edit</Button>
+                    <Button variant="ghost" size="sm" onClick={() => handleDelete(entry.id)} data-testid={`delete-deployment-log-card-${entry.id}`}><Trash2 className="h-4 w-4 text-red-500" /></Button>
+                  </>} />
+              ))}
+            </PhoneOnly>
+            <DesktopOnly><Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Date</TableHead>
@@ -235,7 +248,7 @@ export const DeploymentLogPage = () => {
                   </TableRow>
                 )}
               </TableBody>
-            </Table>
+            </Table></DesktopOnly>
           </CardContent>
         </Card>
       </main>

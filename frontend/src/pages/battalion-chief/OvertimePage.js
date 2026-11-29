@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
+import { RecordCard, DesktopOnly, PhoneOnly } from '../../components/ui/record-card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
@@ -988,7 +989,36 @@ export const OvertimePage = () => {
             <CardTitle className="font-heading uppercase">Overtime List</CardTitle>
           </CardHeader>
           <CardContent>
-            <Table>
+            <PhoneOnly testId="overtime-cards">
+              {overtimeRecords.length === 0 && <p className="py-8 text-center text-muted-foreground">No overtime records for this date</p>}
+              {overtimeRecords.map(record => {
+                const person = personnel.find(p => p.id === record.personnel_id);
+                return (
+                  <RecordCard key={record.id} testId={`overtime-card-${record.id}`}
+                    title={getPersonnelName(record.personnel_id)} subtitle={`${person?.station_id?.replace('sta-', 'Station ') || '-'}${person?.rank ? ` · ${person.rank}` : ''}`}
+                    badge={<span className={`rounded px-2 py-0.5 text-xs ${shiftSoftClass(person?.shift)}`}>{person?.shift || '-'} Shift</span>}
+                    lines={[record.phone_number || getPersonnelPhone(record.personnel_id),
+                      <><b className="text-foreground">{record.hours} hrs</b> available · <span className="text-yellow-500">{person?.overtime_hours_worked || 0} OT hrs total</span></>,
+                      record.backfill_deployment_id ? `Backfill ${record.backfill_deployment_type}: ${record.backfill_for_personnel_name}` : null,
+                      record.notes ? `Note: ${record.notes}` : null]}
+                    status={<div className="flex flex-wrap items-center gap-1.5">{getStatusBadge(record.status)}
+                      {canEdit && <Select value={record.station_id} onValueChange={(v) => handleUpdateStation(record.id, v)}>
+                        <SelectTrigger className="h-8 w-32 text-xs" data-testid={`ot-station-select-card-${record.id}`}><SelectValue /></SelectTrigger>
+                        <SelectContent>{stations.map(station => <SelectItem key={station.id} value={station.id}>Station {station.station_number}</SelectItem>)}</SelectContent>
+                      </Select>}
+                      {!canEdit && <span className="text-xs text-muted-foreground">OT at {getStationName(record.station_id)}</span>}
+                    </div>}
+                    actions={canEdit && <>
+                      <Select value={record.status} onValueChange={(v) => handleUpdateStatus(record.id, v)}>
+                        <SelectTrigger className="h-8 w-28 text-xs" data-testid={`ot-status-select-card-${record.id}`}><SelectValue /></SelectTrigger>
+                        <SelectContent><SelectItem value="available">Available</SelectItem><SelectItem value="assigned">Assigned</SelectItem><SelectItem value="declined">Declined</SelectItem></SelectContent>
+                      </Select>
+                      <Button variant="ghost" size="sm" className="h-8 w-8 p-0 text-red-500" onClick={() => handleDeleteRecord(record.id)} data-testid={`delete-overtime-card-${record.id}`}><Trash2 className="h-4 w-4" /></Button>
+                    </>} />
+                );
+              })}
+            </PhoneOnly>
+            <DesktopOnly><Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Personnel</TableHead>
@@ -1104,7 +1134,7 @@ export const OvertimePage = () => {
                   })
                 )}
               </TableBody>
-            </Table>
+            </Table></DesktopOnly>
           </CardContent>
         </Card>
 
