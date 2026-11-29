@@ -71,7 +71,7 @@ export default function EmsSupplyBoardPage() {
           </div>
         </div>
 
-        <div className="flex gap-1 rounded-lg border bg-muted/30 p-1 w-fit" data-testid="ems-views">
+        <div className="flex max-w-full flex-wrap gap-1 rounded-lg border bg-muted/30 p-1 w-fit" data-testid="ems-views">
           {[['board', 'Supply board', Pill], ['stations', 'Station stock', Warehouse], ['requests', `Requests${data?.open_requests ? ` (${data.open_requests})` : ''}`, Inbox], ['access', 'Access log', Eye]].filter(([k]) => !locked || k === 'stations').map(([k, l, I]) => (
             <button key={k} type="button" onClick={() => setView(k)} className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${view === k ? 'bg-background shadow' : 'text-muted-foreground hover:text-foreground'}`} data-testid={`ems-view-${k}`}><I className="h-4 w-4" /> {l}</button>
           ))}

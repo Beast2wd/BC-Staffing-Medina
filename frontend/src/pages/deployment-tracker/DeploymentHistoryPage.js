@@ -179,7 +179,7 @@ export const DeploymentHistoryPage = () => {
         </div>
 
         <Tabs defaultValue="history" className="w-full">
-          <TabsList className="mb-6" data-testid="deployment-history-tabs">
+          <TabsList className="mb-6 h-auto flex-wrap justify-start" data-testid="deployment-history-tabs">
             <TabsTrigger value="history" data-testid="tab-history">Deployment History</TabsTrigger>
             <TabsTrigger value="backfill" data-testid="tab-backfill">Overtime Backfill Roster</TabsTrigger>
             <TabsTrigger value="apparatus" data-testid="tab-apparatus">Deployment Apparatus</TabsTrigger>

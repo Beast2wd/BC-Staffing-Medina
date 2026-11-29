@@ -113,7 +113,7 @@ export default function TruckChecksPage() {
             <h1 className="font-heading text-3xl font-bold uppercase tracking-wider flex items-center gap-2"><ClipboardCheck className="h-7 w-7 text-red-500" /> Apparatus Checks</h1>
             <p className="mt-1 text-sm text-muted-foreground">{formatDisplayDateWithDay(selectedDate)}{data && <> · <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${shiftBadgeClass(data.shift)}`}>{data.shift} Shift</span> · shift checks {data.config.shift_cadence === 'tour' ? 'on Day 1 of each tour' : 'every shift day'}{data.config.shift_cadence === 'tour' && data.tour_length > 1 && <> · covers {tourDays(selectedDate, data.tour_length)}</>}</>}</p>
           </div>
-          <div className="flex items-center gap-3 text-sm">
+          <div className="flex flex-wrap items-center gap-2 text-sm sm:gap-3">
             <span className="sr-only" data-testid="truck-checks-due-count">{dueCount} due</span><span className="sr-only" data-testid="truck-checks-alert-count">{totalAlerts} open issues</span>
             <Button size="sm" variant="outline" className="border-sky-500/50 text-sky-700 dark:text-sky-300" onClick={() => setShowFill(true)} data-testid="truck-checks-air-fill"><ScbaBottle className="mr-1 h-4 w-4" /> Air fill</Button>
             {data?.is_admin && <Button asChild size="sm" variant="outline"><Link to="/personnel/truck-checks/air-fills" data-testid="truck-checks-air-fill-log-link"><ScbaBottle className="mr-1 h-4 w-4" /><FileText className="mr-1 h-4 w-4" /> Air Fill Log</Link></Button>}

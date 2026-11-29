@@ -448,7 +448,7 @@ export const EMTFDeploymentLog = () => {
       <Navbar />
       <main className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8" data-testid="emtf-deployment-log">
         {/* Header */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div className="flex items-center gap-3">
             <div className="p-3 bg-blue-500/10 rounded-lg">
               <Ambulance className="h-8 w-8 text-blue-500" />
@@ -499,7 +499,7 @@ export const EMTFDeploymentLog = () => {
         </div>
 
         {/* Stats */}
-        <div className="grid grid-cols-3 gap-4 mb-6">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
           <Card>
             <CardContent className="pt-6">
               <div className="flex items-center gap-4">
