@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Navbar } from '../../components/layout/Navbar';
 import { OpenSeatChip } from '../../components/dashboard/OpenSeatChip';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
@@ -14,7 +15,7 @@ import { useTimezone } from '../../context/TimezoneContext';
 import { shiftBadgeClass as badgeClass } from '../../utils/shiftSchedule';
 import { BattalionSelector } from '../../components/dashboard/BattalionSelector';
 import { toast } from 'sonner';
-import { Plus, Edit2, Trash2, Save, X, ChevronLeft, ChevronRight, ChevronDown, UserMinus, Search, AlertTriangle } from 'lucide-react';
+import { Plus, Edit2, Trash2, Save, X, ChevronLeft, ChevronRight, ChevronDown, UserMinus, Search, AlertTriangle, ArrowLeft } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../../components/ui/dialog';
 import { Label } from '../../components/ui/label';
 import { formatDisplayDate, formatDisplayDateWithDay } from '../../utils/dateUtils';
@@ -23,6 +24,8 @@ import { sortByRank } from '../../utils/rankSort';
 
 export const ApparatusPage = () => {
   const { api, canEdit, user, isAdmin, isBattalionChief } = useAuth();
+  const navigate = useNavigate();
+  const cameFrom = useLocation().state?.from || null;  // set only by Deputy Chief pages (Tour Projections, All Battalions)
   const { stations, personnel, fetchAllData, selectedDate, setSelectedDate, selectedBattalion, currentShift, currentShiftDay, currentTourLength, goToToday, isToday } = useStaffing();
   const { shiftSchedule } = useTimezone();
   const carryOver24 = !!shiftSchedule?.carry_over_24hr;
@@ -472,6 +475,11 @@ export const ApparatusPage = () => {
       <Navbar />
       
       <main className="container mx-auto px-4 py-6">
+        {cameFrom && (
+          <Button variant="outline" size="sm" className="mb-3" onClick={() => navigate(cameFrom.path)} data-testid="apparatus-back-btn">
+            <ArrowLeft className="h-4 w-4 mr-1" /> Back to {cameFrom.label}
+          </Button>
+        )}
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-6">
           <div>
             <h1 className="font-heading text-3xl uppercase tracking-wider font-bold flex items-center gap-3">

@@ -40,7 +40,7 @@ export const TourProjectionsPage = () => {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  const openDay = (date, battalionId) => { setSelectedDate(date); if (battalionId) setSelectedBattalion(battalionId); navigate('/officer/apparatus'); };
+  const openDay = (date, battalionId) => { setSelectedDate(date); if (battalionId) setSelectedBattalion(battalionId); navigate('/officer/apparatus', { state: { from: { path: '/deputy-chief/tour-projections', label: 'Tour Projections' } } }); };
 
   const exportCSV = () => {
     if (!data) return;
