@@ -289,14 +289,14 @@ export const DayOfStaffingPage = () => {
           </Card>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Calendar */}
-          <div className="lg:col-span-3">
+        <div className="flex flex-col lg:flex-row gap-6">
+          {/* Calendar — fixed-width column so it never spills under the station cards (iPad landscape) */}
+          <div className="flex-shrink-0 lg:w-auto" data-testid="day-of-staffing-calendar-col">
             <ShiftCalendar />
           </div>
 
           {/* Staffing Details */}
-          <div className="lg:col-span-9 space-y-4" ref={boardRef}>
+          <div className="flex-1 min-w-0 space-y-4" ref={boardRef}>
             {canEdit && <p className="text-xs text-muted-foreground -mb-1">Drag a person onto another station card to fill in (unassigned), or onto a specific apparatus row to seat them there. Drag a fill-in back to their home station to return them. Prefer the mouse? Right-click any person to pick the station and apparatus from a menu. On iPad / touch screens, tap a person for the same menu, or press and hold, then drag. Or tap <strong>Chief</strong> and say the order out loud.</p>}
             {ghost && dragging && (
               <div className="fixed z-50 pointer-events-none rounded border-l-2 border-teal-500 bg-background/95 px-3 py-1.5 text-xs shadow-lg -translate-x-1/2 -translate-y-full" style={{ left: ghost.x, top: ghost.y - 12 }} data-testid="dos-drag-ghost">
