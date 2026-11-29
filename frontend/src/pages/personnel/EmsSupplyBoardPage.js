@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
+import { PhoneStickySearch } from '../../components/ui/phone-sticky-search';
 import { Link } from 'react-router-dom';
 import { Navbar } from '../../components/layout/Navbar';
 import { Button } from '../../components/ui/button';
@@ -24,6 +25,7 @@ const Stat = ({ label, value, tone, active, onClick, testId }) => (
 
 // Department-wide Central EMS Supply & Expiration Board
 export default function EmsSupplyBoardPage() {
+  const searchAnchor = useRef(null);
   const { api } = useAuth();
   const [data, setData] = useState(null);
   const [q, setQ] = useState('');
@@ -54,6 +56,7 @@ export default function EmsSupplyBoardPage() {
     <div className="min-h-screen bg-background">
       <Navbar />
       <main className="mx-auto max-w-7xl space-y-5 px-4 py-6" data-testid="ems-supply-page">
+        <PhoneStickySearch value={q} onChange={setQ} placeholder="Search name, lot, location…" count={items.length} anchorRef={searchAnchor} testId="ems-sticky-search" />
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="flex items-center gap-2 font-heading text-3xl font-bold uppercase tracking-wider"><img src="/bc-shield-red.png" alt="BC EMS shield" className="h-9 w-9 shrink-0" data-testid="ems-board-logo" /> Central EMS Supply & Expiration Board</h1>
@@ -96,7 +99,7 @@ export default function EmsSupplyBoardPage() {
         )}
 
         {view === 'board' && <div className="flex flex-wrap items-center gap-2" data-testid="ems-filters">
-          <div className="relative"><Search className="pointer-events-none absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, lot, location…" className="h-9 w-60 pl-8" data-testid="ems-search" /></div>
+          <div className="relative" ref={searchAnchor}><Search className="pointer-events-none absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, lot, location…" className="h-9 w-60 pl-8" data-testid="ems-search" /></div>
           <Select value={cat} onValueChange={setCat}><SelectTrigger className="h-9 w-56" data-testid="ems-category"><SelectValue /></SelectTrigger><SelectContent><SelectItem value={ALL}>All categories</SelectItem>{data?.categories.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent></Select>
           <div className="flex flex-wrap gap-1">{FILTERS.map(([k, l]) => <button key={k} type="button" onClick={() => setFilter(k)} className={`rounded-full border px-2.5 py-1 text-xs font-medium ${filter === k ? 'border-sky-500 bg-sky-500/10 text-sky-700 dark:text-sky-300' : 'hover:bg-muted'}`} data-testid={`ems-filter-${k}`}>{l}</button>)}</div>
         </div>}

@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { PhoneStickySearch } from '../../components/ui/phone-sticky-search';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
@@ -58,6 +59,7 @@ const getLastName = (name) => {
 };
 
 const LeaveBalanceDashboard = () => {
+  const searchAnchor = useRef(null);
   const { api } = useAuth();
   const [activeTab, setActiveTab] = useState('vacation');
   const [loading, setLoading] = useState(true);
@@ -201,6 +203,7 @@ const LeaveBalanceDashboard = () => {
     <div className="min-h-screen bg-background">
       <Navbar />
       <main className="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
+        <PhoneStickySearch value={searchTerm} onChange={setSearchTerm} placeholder="Search by name or payroll number..." count={Object.values(sortedAndGroupedBalances).reduce((n, g) => n + g.length, 0)} anchorRef={searchAnchor} testId="balances-sticky-search" />
         <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-2xl font-bold font-heading uppercase tracking-wider">Leave Balance Dashboard</h1>
@@ -270,7 +273,7 @@ const LeaveBalanceDashboard = () => {
           )}
 
           {/* Search */}
-          <div className="relative mb-4">
+          <div className="relative mb-4" ref={searchAnchor}>
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
               placeholder="Search by name or payroll number..."

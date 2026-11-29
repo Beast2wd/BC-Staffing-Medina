@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
+import { PhoneStickySearch } from '../../components/ui/phone-sticky-search';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { RecordCard, DesktopOnly, PhoneOnly } from '../../components/ui/record-card';
@@ -18,6 +19,7 @@ import { Checkbox } from '../../components/ui/checkbox';
 import { shiftSoftClass } from '../../utils/shiftSchedule';
 
 export const UserManagementPage = () => {
+  const searchAnchor = useRef(null);
   const { api, user: currentUser } = useAuth();
   const { shifts } = useTimezone();
   const { stations, fetchAllData } = useStaffing();
@@ -321,6 +323,7 @@ export const UserManagementPage = () => {
       <Navbar />
       
       <main className="container mx-auto px-4 py-6">
+        <PhoneStickySearch value={searchTerm} onChange={setSearchTerm} placeholder="Search by name or employee #..." count={filteredUsers.length} anchorRef={searchAnchor} testId="users-sticky-search" />
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-6">
           <div>
             <h1 className="font-heading text-3xl uppercase tracking-wider font-bold">
@@ -516,7 +519,7 @@ export const UserManagementPage = () => {
         <Card className="mb-6">
           <CardContent className="pt-6">
             <div className="flex flex-wrap gap-4">
-              <div className="flex-1 min-w-[200px]">
+              <div className="flex-1 min-w-[200px]" ref={searchAnchor}>
                 <div className="relative">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input

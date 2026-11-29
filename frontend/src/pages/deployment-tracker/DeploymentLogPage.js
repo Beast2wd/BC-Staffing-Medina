@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
+import { PhoneStickySearch } from '../../components/ui/phone-sticky-search';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
@@ -33,6 +34,7 @@ import {
 import { Label } from '../../components/ui/label';
 
 export const DeploymentLogPage = () => {
+  const searchAnchor = useRef(null);
   const { api, user } = useAuth();
   const [logs, setLogs] = useState([]);
   const [roster, setRoster] = useState([]);
@@ -151,6 +153,7 @@ export const DeploymentLogPage = () => {
       <Navbar />
       
       <main className="container mx-auto px-4 py-6">
+        <PhoneStickySearch value={searchTerm} onChange={setSearchTerm} placeholder="Search..." count={filteredLogs.length} anchorRef={searchAnchor} testId="deployment-log-sticky-search" />
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-6">
           <div>
             <h1 className="font-heading text-3xl uppercase tracking-wider font-bold flex items-center gap-2">
@@ -163,7 +166,7 @@ export const DeploymentLogPage = () => {
           </div>
           
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-full sm:w-auto">
+            <div className="relative w-full sm:w-auto" ref={searchAnchor}>
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input 
                 placeholder="Search..." 

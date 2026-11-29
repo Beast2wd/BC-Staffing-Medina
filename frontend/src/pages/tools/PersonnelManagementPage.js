@@ -1,4 +1,5 @@
-import { useEffect, useState, useCallback, memo } from 'react';
+import { useEffect, useState, useCallback, memo, useRef } from 'react';
+import { PhoneStickySearch } from '../../components/ui/phone-sticky-search';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { RecordCard, DesktopOnly, PhoneOnly } from '../../components/ui/record-card';
@@ -663,6 +664,7 @@ const PersonnelFormDialog = memo(({
 PersonnelFormDialog.displayName = 'PersonnelFormDialog';
 
 export const PersonnelManagementPage = () => {
+  const searchAnchor = useRef(null);
   const { api } = useAuth();
   const { personnel, stations, fetchPersonnel, selectedBattalion, fetchAllData } = useStaffing();
   const { shifts } = useTimezone();
@@ -1128,6 +1130,7 @@ export const PersonnelManagementPage = () => {
       <Navbar />
       
       <main className="container mx-auto px-4 py-6">
+        <PhoneStickySearch value={searchTerm} onChange={setSearchTerm} placeholder="Search by name or employee #..." count={filteredPersonnel.length} anchorRef={searchAnchor} testId="personnel-sticky-search" />
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-6">
           <div>
             <h1 className="font-heading text-3xl uppercase tracking-wider font-bold">
@@ -1540,7 +1543,7 @@ export const PersonnelManagementPage = () => {
         <Card className="mb-6">
           <CardContent className="pt-6">
             <div className="flex flex-wrap gap-4">
-              <div className="flex-1 min-w-[200px]">
+              <div className="flex-1 min-w-[200px]" ref={searchAnchor}>
                 <div className="relative">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input

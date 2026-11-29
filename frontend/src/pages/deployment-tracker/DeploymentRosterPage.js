@@ -1,4 +1,5 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
+import { PhoneStickySearch } from '../../components/ui/phone-sticky-search';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
@@ -34,6 +35,7 @@ import { Label } from '../../components/ui/label';
 import { Checkbox } from '../../components/ui/checkbox';
 
 export const DeploymentRosterPage = () => {
+  const searchAnchor = useRef(null);
   const { api, user } = useAuth();
   const [roster, setRoster] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -183,6 +185,7 @@ export const DeploymentRosterPage = () => {
       <Navbar />
       
       <main className="container mx-auto px-4 py-6">
+        <PhoneStickySearch value={searchTerm} onChange={setSearchTerm} placeholder="Search..." count={filteredRoster.length} anchorRef={searchAnchor} testId="roster-sticky-search" />
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-6">
           <div>
             <h1 className="font-heading text-3xl uppercase tracking-wider font-bold flex items-center gap-2">
@@ -195,7 +198,7 @@ export const DeploymentRosterPage = () => {
           </div>
           
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-full sm:w-auto">
+            <div className="relative w-full sm:w-auto" ref={searchAnchor}>
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input 
                 placeholder="Search..." 
