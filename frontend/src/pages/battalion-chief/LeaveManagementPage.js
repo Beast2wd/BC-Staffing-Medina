@@ -401,7 +401,7 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
             </p>
           </div>
           
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-4">
             <BattalionSelector />
             <Button 
               variant="outline" 
@@ -915,7 +915,7 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
               <CardTitle className="font-heading uppercase">{config.title} Records</CardTitle>
               
               {/* Date Navigation Controls */}
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button variant="outline" size="icon" onClick={goToPreviousDay} data-testid="prev-day-btn">
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
@@ -925,7 +925,7 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
                     <Button 
                       type="button"
                       variant="outline" 
-                      className="min-w-[180px]" 
+                      className="min-w-[150px] sm:min-w-[180px]" 
                       data-testid="view-date-btn"
                       onClick={(e) => {
                         e.preventDefault();

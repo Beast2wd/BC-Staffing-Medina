@@ -423,7 +423,7 @@ export const LeaveCalendarPage = () => {
             </div>
 
             {/* Legend */}
-            <div className="flex items-center justify-center gap-6 mt-4 pt-4 border-t">
+            <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 mt-4 pt-4 border-t">
               <div className="flex items-center gap-2">
                 <div className="w-3 h-3 rounded border border-dashed border-amber-400" />
                 <span className="text-sm">Pending request</span>
@@ -441,7 +441,7 @@ export const LeaveCalendarPage = () => {
                 <div className="w-3 h-3 rounded-full bg-green-500" />
                 <span className="text-sm">Holiday</span>
               </div>
-              <div className="flex items-center gap-4 ml-4 pl-4 border-l">
+              <div className="flex items-center gap-4 sm:ml-4 sm:pl-4 sm:border-l">
                 <div className="flex items-center gap-1">
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-500/20 text-red-500">A</span>
                   <span className="text-sm">A Shift</span>

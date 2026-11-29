@@ -242,7 +242,7 @@ export const DayOfStaffingPage = () => {
             </p>
           </div>
           
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-4">
             {canEdit && <ChiefVoiceButton date={selectedDate} onExecuted={refreshAll} onEditOrder={chiefEdit} />}
             <BattalionSelector />
             <Badge className={`${getShiftBadgeClass(currentShift)} text-lg px-4 py-2`}>

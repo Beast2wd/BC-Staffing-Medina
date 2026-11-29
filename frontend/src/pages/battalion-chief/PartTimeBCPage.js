@@ -228,7 +228,7 @@ export const PartTimeBCPage = () => {
             </p>
           </div>
           
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-4">
             <BattalionSelector />
             <div className="flex items-center gap-2">
               <Button variant="outline" size="icon" onClick={() => navigateDate(-1)} data-testid="prev-date">
@@ -238,7 +238,7 @@ export const PartTimeBCPage = () => {
                 type="date"
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
-                className="w-40"
+                className="w-36 sm:w-40"
                 data-testid="date-input"
               />
               <Button variant="outline" size="icon" onClick={() => navigateDate(1)} data-testid="next-date">

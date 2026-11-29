@@ -376,7 +376,7 @@ export const CalendarViewPage = () => {
             <Button variant="outline" size="icon" onClick={() => navigateMonth(-1)} data-testid="prev-month">
               <ChevronLeft className="h-4 w-4" />
             </Button>
-            <h2 className="font-heading text-xl uppercase tracking-wider min-w-[200px] text-center">
+            <h2 className="font-heading text-xl uppercase tracking-wider min-w-[9rem] sm:min-w-[200px] text-center">
               {monthName}
             </h2>
             <Button variant="outline" size="icon" onClick={() => navigateMonth(1)} data-testid="next-month">
@@ -407,7 +407,7 @@ export const CalendarViewPage = () => {
             </div>
 
             {/* Legend */}
-            <div className="flex items-center gap-2 border-l pl-4">
+            <div className="flex flex-wrap items-center gap-2 sm:border-l sm:pl-4">
               <Badge variant="outline" className="bg-blue-500/20 text-blue-500 border-blue-500">
                 <Clock className="h-3 w-3 mr-1" /> OT ({totalOT})
               </Badge>
