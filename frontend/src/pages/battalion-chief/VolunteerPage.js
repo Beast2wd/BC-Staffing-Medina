@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
+import { RecordCard, DesktopOnly, PhoneOnly } from '../../components/ui/record-card';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
@@ -450,7 +451,32 @@ export const VolunteerPage = () => {
             <CardTitle className="font-heading uppercase">Volunteer List</CardTitle>
           </CardHeader>
           <CardContent>
-            <Table>
+            <PhoneOnly testId="volunteer-cards">
+              {volunteerRecords.length === 0 && <p className="py-8 text-center text-muted-foreground">No volunteer records for this date</p>}
+              {volunteerRecords.map(record => (
+                <RecordCard key={record.id} testId={`volunteer-card-${record.id}`} title={getPersonnelName(record.personnel_id)} subtitle={record.phone_number || getPersonnelPhone(record.personnel_id)}
+                  badge={getStatusBadge(record.status)}
+                  lines={[!canEdit ? `${getStationName(record.station_id)} · ${record.hours} hrs` : null, record.notes ? `Note: ${record.notes}` : null]}
+                  status={canEdit && <div className="flex flex-wrap items-center gap-1.5">
+                    <Select value={record.station_id} onValueChange={(v) => handleUpdateStation(record.id, v)}>
+                      <SelectTrigger className="h-8 w-32 text-xs" data-testid={`station-select-card-${record.id}`}><SelectValue /></SelectTrigger>
+                      <SelectContent>{stations.map(station => <SelectItem key={station.id} value={station.id}>Station {station.station_number}</SelectItem>)}</SelectContent>
+                    </Select>
+                    <Select value={String(record.hours)} onValueChange={(v) => handleUpdateHours(record.id, v)}>
+                      <SelectTrigger className="h-8 w-20 text-xs" data-testid={`hours-select-card-${record.id}`}><SelectValue /></SelectTrigger>
+                      <SelectContent>{[2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24].map(h => <SelectItem key={h} value={String(h)}>{h} hrs</SelectItem>)}</SelectContent>
+                    </Select>
+                  </div>}
+                  actions={canEdit && <>
+                    <Select value={record.status} onValueChange={(v) => handleUpdateStatus(record.id, v)}>
+                      <SelectTrigger className="h-8 w-28 text-xs" data-testid={`status-select-card-${record.id}`}><SelectValue /></SelectTrigger>
+                      <SelectContent><SelectItem value="available">Available</SelectItem><SelectItem value="assigned">Assigned</SelectItem><SelectItem value="declined">Declined</SelectItem></SelectContent>
+                    </Select>
+                    <Button variant="ghost" size="sm" className="h-8 w-8 p-0 text-red-500" onClick={() => handleDeleteRecord(record.id)} data-testid={`delete-volunteer-card-${record.id}`}><Trash2 className="h-4 w-4" /></Button>
+                  </>} />
+              ))}
+            </PhoneOnly>
+            <DesktopOnly><Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Volunteer</TableHead>
@@ -563,7 +589,7 @@ export const VolunteerPage = () => {
                   ))
                 )}
               </TableBody>
-            </Table>
+            </Table></DesktopOnly>
           </CardContent>
         </Card>
       </main>

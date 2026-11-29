@@ -234,7 +234,14 @@ export const ControlledLogReport = () => {
         <div className="rounded-xl border border-red-500/30" data-testid="cl-deletions">
           <div className="flex items-center gap-2 border-b bg-red-500/5 px-3 py-2 text-xs font-bold uppercase tracking-wider text-red-700 dark:text-red-300"><History className="h-4 w-4" /> Deleted entries · {deletions ? deletions.length : '…'}</div>
           {deletions && deletions.length === 0 ? <p className="px-3 py-4 text-xs text-muted-foreground" data-testid="cl-deletions-empty">Nothing has been deleted from the controlled log.</p> : (
-            <div className="overflow-x-auto"><table className="w-full text-xs">
+            <><PhoneOnly className="p-2" testId="cl-deletion-cards">
+              {(deletions || []).map((d) => (
+                <RecordCard key={d.id} testId={`cl-deletion-card-${d.id}`} title={<>{KIND[d.entry.kind] || d.entry.kind} · {d.entry.item_name}</>} subtitle={<span className="font-mono">{d.at.slice(0, 16).replace('T', ' ')}</span>}
+                  lines={[<>Deleted by <b className="text-foreground">{d.by}</b>{d.rank ? ` · ${d.rank}` : ''}</>, <>Reason: {d.reason}</>,
+                    `${d.entry.date} ${d.entry.time || ''} · ${where(d.entry)} · qty ${d.entry.qty ?? d.entry.change}${d.entry.control_number ? ` · #${d.entry.control_number}` : ''}${d.entry.issued_by ? ` · ${d.entry.issued_by}` : ''}${d.entry.witness ? ` / ${d.entry.witness}` : ''}`]} />
+              ))}
+            </PhoneOnly>
+            <DesktopOnly className="overflow-x-auto"><table className="w-full text-xs">
               <thead className="bg-muted/60 text-left uppercase tracking-wider text-[10px]"><tr><th className="px-2 py-2">Deleted</th><th className="px-2 py-2">By</th><th className="px-2 py-2">Reason</th><th className="px-2 py-2">Entry</th></tr></thead>
               <tbody>{(deletions || []).map((d) => (
                 <tr key={d.id} className="border-t align-top" data-testid={`cl-deletion-${d.id}`}>
@@ -244,7 +251,7 @@ export const ControlledLogReport = () => {
                   <td className="px-2 py-1.5 text-muted-foreground">{d.entry.date} {d.entry.time || ''} · {KIND[d.entry.kind] || d.entry.kind} · <b className="text-foreground">{d.entry.item_name}</b> · {where(d.entry)} · qty {d.entry.qty ?? d.entry.change}{d.entry.control_number ? ` · #${d.entry.control_number}` : ''}{d.entry.issued_by ? ` · ${d.entry.issued_by}` : ''}{d.entry.witness ? ` / ${d.entry.witness}` : ''}</td>
                 </tr>
               ))}</tbody>
-            </table></div>
+            </table></DesktopOnly></>
           )}
         </div>
       )}

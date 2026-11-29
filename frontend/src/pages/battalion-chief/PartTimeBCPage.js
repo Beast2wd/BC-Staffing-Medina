@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
+import { RecordCard, DesktopOnly, PhoneOnly } from '../../components/ui/record-card';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
@@ -293,7 +294,22 @@ export const PartTimeBCPage = () => {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <Table>
+            <PhoneOnly testId="pending-cards">
+              {pendingRecords.length === 0 && <p className="py-8 text-center text-muted-foreground">No pending approvals</p>}
+              {pendingRecords.map(record => (
+                <RecordCard key={record.id} testId={`pending-card-${record.id}`} title={record.employee_name} subtitle={<>Emp # <span className="font-mono text-primary">{record.employee_number}</span></>} badge={getShiftBadge(record.shift)}
+                  lines={[<>{formatDisplayDate(record.date)} · <b className="text-foreground">{record.hours} hrs</b></>, record.notes ? `Note: ${record.notes}` : null]}
+                  status={<Select value={selectedStations[record.id] || ''} onValueChange={(v) => handleStationSelect(record.id, v)}>
+                    <SelectTrigger className="h-8 w-36 text-xs" data-testid={`station-select-card-${record.id}`}><SelectValue placeholder="Select station" /></SelectTrigger>
+                    <SelectContent>{stations.map(station => <SelectItem key={station.id} value={station.id}>Station {station.station_number}</SelectItem>)}</SelectContent>
+                  </Select>}
+                  actions={<>
+                    <Button size="sm" className="h-8 bg-green-600 hover:bg-green-700" onClick={() => handleApprove(record.id)} disabled={!selectedStations[record.id]} data-testid={`approve-card-btn-${record.id}`}><Check className="h-4 w-4 mr-1" /> Approve</Button>
+                    <Button size="sm" variant="destructive" className="h-8" onClick={() => handleDecline(record.id)} data-testid={`decline-card-btn-${record.id}`}><X className="h-4 w-4" /></Button>
+                  </>} />
+              ))}
+            </PhoneOnly>
+            <DesktopOnly><Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Employee</TableHead>
@@ -367,7 +383,7 @@ export const PartTimeBCPage = () => {
                   ))
                 )}
               </TableBody>
-            </Table>
+            </Table></DesktopOnly>
           </CardContent>
         </Card>
 
@@ -380,7 +396,22 @@ export const PartTimeBCPage = () => {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <Table>
+            <PhoneOnly testId="assigned-cards">
+              {availabilityRecords.filter(r => r.status === 'assigned').length === 0 && <p className="py-8 text-center text-muted-foreground">No assigned part-time employees for {formatDisplayDate(selectedDate)}</p>}
+              {availabilityRecords.filter(r => r.status === 'assigned').map(record => {
+                const stationInfo = stations.find(s => s.id === record.assigned_station_id);
+                return (
+                  <RecordCard key={record.id} testId={`assigned-card-${record.id}`} title={record.employee_name} subtitle={<>Emp # <span className="font-mono text-primary">{record.employee_number}</span></>} badge={getShiftBadge(record.shift)}
+                    lines={[<>{formatDisplayDate(record.date)} · <b className="text-foreground">{record.hours} hrs</b></>, record.approved_by ? `Approved by ${record.approved_by}` : null]}
+                    status={stationInfo ? <Badge variant="outline">Station {stationInfo.station_number}</Badge> : <span className="text-xs text-muted-foreground">No station</span>}
+                    actions={<>
+                      <Button size="sm" variant="outline" onClick={() => openReassignDialog(record)} data-testid={`reassign-card-btn-${record.id}`}><RefreshCw className="h-4 w-4 mr-1" /> Reassign</Button>
+                      <Button size="sm" variant="destructive" onClick={() => handleUnassign(record.id)} data-testid={`unassign-card-btn-${record.id}`}><UserMinus className="h-4 w-4" /></Button>
+                    </>} />
+                );
+              })}
+            </PhoneOnly>
+            <DesktopOnly><Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Name</TableHead>
@@ -445,7 +476,7 @@ export const PartTimeBCPage = () => {
                     })
                 )}
               </TableBody>
-            </Table>
+            </Table></DesktopOnly>
           </CardContent>
         </Card>
 

@@ -6,6 +6,7 @@ import { Badge } from '../../components/ui/badge';
 import { Input } from '../../components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
+import { RecordCard, DesktopOnly, PhoneOnly } from '../../components/ui/record-card';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
 import { shiftSoftClass, shiftBadgeClass } from '../../utils/shiftSchedule';
@@ -321,7 +322,15 @@ const LeaveBalanceDashboard = () => {
                         </div>
                         
                         {/* Shift Table */}
-                        <Table>
+                        <PhoneOnly testId="balance-cards">
+                          {personnel.map((person) => (
+                            <RecordCard key={person.personnel_id} testId={`balance-card-${person.payroll_number}`} title={person.name} subtitle={`${person.rank || '—'} · ${person.payroll_number}`}
+                              badge={<Badge variant="secondary" className={`text-xs ${person.personnel_type === 'operations' ? 'bg-orange-100 text-orange-700' : 'bg-blue-100 text-blue-700'}`}>{person.personnel_type === 'operations' ? 'Ops' : 'Admin'}</Badge>}
+                              lines={[<><span className={`font-mono text-base font-bold ${person.current_balance < 0 ? 'text-red-600' : 'text-foreground'}`}>{person.current_balance.toFixed(1)} hrs</span>{person.cap ? ` · cap ${person.cap} hrs` : ''}</>]}
+                              status={getStatusBadge(person.status, person.allow_negative)} />
+                          ))}
+                        </PhoneOnly>
+                        <DesktopOnly><Table>
                           <TableHeader>
                             <TableRow className="bg-muted/30">
                               <TableHead>Name</TableHead>
@@ -361,7 +370,7 @@ const LeaveBalanceDashboard = () => {
                               </TableRow>
                             ))}
                           </TableBody>
-                        </Table>
+                        </Table></DesktopOnly>
                       </div>
                     ))
                   )}

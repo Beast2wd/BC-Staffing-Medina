@@ -34,6 +34,7 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/ui/table';
+import { RecordCard, DesktopOnly, PhoneOnly } from '../../components/ui/record-card';
 import { formatDisplayDate } from '../../utils/dateUtils';
 
 // Memoized Edit Dialog Component to prevent re-renders
@@ -672,7 +673,22 @@ export const EMTFRankPage = () => {
           </CardHeader>
           <CardContent className="p-0">
             <div className="overflow-x-auto">
-              <Table>
+              <PhoneOnly testId="emtf-rank-cards">
+                {roster.length === 0 && <p className="py-8 text-center text-muted-foreground">No EMTF-eligible personnel found. Import roster data from the Roster page.</p>}
+                {roster.map((entry, index) => {
+                  const quals = [['MIST', entry.mist], ['MedL', entry.medl], ['Tech-Spec', entry.tech_spec]].filter(x => x[1]).map(x => x[0]);
+                  return (
+                    <RecordCard key={entry.id} testId={`emtf-rank-card-${entry.id}`} selected={selectedPersonnel.includes(entry.id)}
+                      onSelect={canEdit ? () => handleSelectPersonnel(entry.id, !selectedPersonnel.includes(entry.id)) : undefined} selectTestId={`select-personnel-card-${entry.id}`}
+                      title={<><span className="mr-2 text-muted-foreground">#{index + 1}</span>{entry.name}</>} subtitle={`${entry.rank || ''}${entry.ems_level ? ` · ${entry.ems_level}` : ''}`}
+                      badge={<Badge variant={entry.pack_test_level === 'Arduous' ? 'default' : 'secondary'}>{entry.pack_test_level || 'No pack test'}</Badge>}
+                      lines={[<>Last EMTF deploy: <b className="text-foreground">{entry.last_emtf_deploy ? formatDisplayDate(entry.last_emtf_deploy) : 'never'}</b> · {entry.deployments_last_12mo || 0} in 12 mo</>,
+                        quals.length ? <span className="flex flex-wrap gap-1">{quals.map(x => <span key={x} className="rounded bg-green-500/15 px-1.5 py-0.5 text-[11px] text-green-600 dark:text-green-400">{x}</span>)}</span> : null]}
+                      actions={canEdit && <Button variant="ghost" size="sm" onClick={() => openEditDialog(entry)} data-testid={`edit-personnel-card-${entry.id}`}><Edit2 className="h-4 w-4 mr-1 text-blue-500" /> Edit</Button>} />
+                  );
+                })}
+              </PhoneOnly>
+              <DesktopOnly><Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-16 text-center">#</TableHead>
@@ -763,7 +779,7 @@ export const EMTFRankPage = () => {
                     </TableRow>
                   )}
                 </TableBody>
-              </Table>
+              </Table></DesktopOnly>
             </div>
           </CardContent>
         </Card>
