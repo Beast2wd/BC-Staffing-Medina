@@ -115,7 +115,7 @@ async def get_platform_settings(current_user: dict = Depends(require_super_admin
             ],
             "hero_title": "BC STAFFING",
             "hero_subtitle": "Fire & EMS Staffing Solutions",
-            "hero_description": "Integrated platform that facilitate staffing, overtime and deployment accountability and tracking, data collection for organizational analysis, sharing, and reporting — enhancing operational efficiency, personnel management, and emergency response."
+            "hero_description": "Integrated platform that facilitates staffing, overtime, deployment, state of the art digital command tactical worksheets, fire ground accountability, apparatus vehicle checks, EMS supply inventory, controlled substance compliance and tracking, data collection for organizational analysis, sharing, and reporting. Enhancing operational efficiency, personnel management, and emergency response."
         }
     
     return settings
@@ -162,7 +162,7 @@ async def get_public_platform_settings():
             ],
             "hero_title": "BC STAFFING",
             "hero_subtitle": "Fire & EMS Staffing Solutions",
-            "hero_description": "Integrated platform that facilitate staffing, overtime and deployment accountability and tracking, data collection for organizational analysis, sharing, and reporting — enhancing operational efficiency, personnel management, and emergency response.",
+            "hero_description": "Integrated platform that facilitates staffing, overtime, deployment, state of the art digital command tactical worksheets, fire ground accountability, apparatus vehicle checks, EMS supply inventory, controlled substance compliance and tracking, data collection for organizational analysis, sharing, and reporting. Enhancing operational efficiency, personnel management, and emergency response.",
             "intro_video_url": None,
             "intro_video_sound": False
         }
