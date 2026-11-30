@@ -118,7 +118,7 @@ export const LandingPage = () => {
     {
       icon: <ClipboardList className="h-8 w-8" />,
       title: "Command Tactical Worksheets",
-      description: "Digital, real-time, state-of-the-art command tactical worksheets for structure fire, hazmat, wildland and vehicle rescue — with PAR and ICS forms on every tablet."
+      description: "Digital, real-time, state-of-the-art command tactical worksheets for structure fire, hazmat, wildland and vehicle rescue, with PAR and ICS forms on every tablet."
     },
     {
       icon: <Clock className="h-8 w-8" />,
@@ -148,12 +148,12 @@ export const LandingPage = () => {
     {
       icon: <Truck className="h-8 w-8" />,
       title: "Apparatus Checks",
-      description: "Tour or daily rig checks by compartment, SCBA and air-fill logs, out-of-service flags and repair follow-up — with every check signed and kept on file."
+      description: "Tour or daily rig checks by compartment, SCBA and air-fill logs, out-of-service flags and repair follow-up. Every check is signed and kept on file."
     },
     {
       icon: <Pill className="h-8 w-8" />,
       title: "Central EMS Supply & Expiration Board",
-      description: "Department-wide EMS inventory with par levels, lot and expiration tracking, station stock, restock alerts and a full access audit — Battalion Chief and above, or whoever admin appoints."
+      description: "Department-wide EMS inventory with par levels, lot and expiration tracking, station stock, restock alerts and a full access audit. Open to Battalion Chief and above, or whoever admin appoints."
     },
     {
       icon: <ShieldCheck className="h-8 w-8" />,
@@ -163,17 +163,17 @@ export const LandingPage = () => {
     {
       icon: <ArrowRightLeft className="h-8 w-8" />,
       title: "Shift Trades & Leave Requests",
-      description: "Members propose trades and leave from their phone; partners accept, the right officer or Battalion Chief approves — in the app or with one tap from the email — and payback days are tracked."
+      description: "Members propose trades and leave from their phone; partners accept, the right officer or Battalion Chief approves in the app or with one tap from the email, and payback days are tracked."
     },
     {
       icon: <BookOpen className="h-8 w-8" />,
       title: "Officer Daily Log",
-      description: "Timestamped, categorized station log entries per shift with history, search and PDF export — the station journal, digitized."
+      description: "Timestamped, categorized station log entries per shift with history, search and PDF export. The station journal, digitized."
     },
     {
       icon: <MonitorPlay className="h-8 w-8" />,
       title: "Station Display Boards",
-      description: "Live TV boards for every station showing who is on duty, apparatus status, EMS alerts and upcoming shifts — no login needed at the station."
+      description: "Live TV boards for every station showing who is on duty, apparatus status, EMS alerts and upcoming shifts. No login needed at the station."
     },
     {
       icon: <Mic className="h-8 w-8" />,
