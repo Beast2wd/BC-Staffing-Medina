@@ -127,8 +127,8 @@ export const LandingPage = () => {
     },
     {
       icon: <Calendar className="h-8 w-8" />,
-      title: "Deployment Accountability",
-      description: "TIFMAS and EMTF deployment tracking with certification management and rotation schedules."
+      title: "Deployment and Special Teams Tracking",
+      description: "TEXAS: TIFMAS and EMTF deployment tracking with certification management and individual or team rotation schedules."
     },
     {
       icon: <BarChart3 className="h-8 w-8" />,
