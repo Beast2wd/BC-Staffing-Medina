@@ -24,6 +24,33 @@ from auth import get_shift_for_date
 router = APIRouter(tags=["Overtime & Leave"])
 
 
+def us_date(d: str) -> str:
+    try:
+        return datetime.strptime((d or "")[:10], "%Y-%m-%d").strftime("%m/%d/%Y")
+    except ValueError:
+        return d or ""
+
+
+async def notify_overtime(tenant_id, record: dict, approved: bool, by: str, hours=None):
+    """Tell the member their overtime was approved (with station + shift) or cancelled/removed."""
+    sq = {"id": record.get("station_id")}
+    if tenant_id:
+        sq["tenant_id"] = tenant_id
+    st = await db.stations.find_one(sq, {"_id": 0, "name": 1, "station_number": 1}) if record.get("station_id") else None
+    station = (st.get("name") or f"Station {st.get('station_number')}") if st else "an unassigned station"
+    date = record.get("date") or ""
+    shift = get_shift_for_date(date, tenant_id) if date else ""
+    where = f"{station}, {shift} Shift" if shift else station
+    hrs = f"{float(hours if hours is not None else record.get('hours') or 0):g}"
+    if approved:
+        title, msg = "Overtime Approved", f"You have been approved to work {hrs} hours of overtime on {us_date(date)} at {where}. Approved by {by}."
+    else:
+        title, msg = "Overtime Cancelled", f"Your overtime on {us_date(date)} at {where} has been cancelled or removed by {by}. You are no longer scheduled to work this overtime."
+    await create_notification_for_personnel(
+        record.get("personnel_id"), title, msg, "overtime", "/overtime", "View Overtime",
+        {"date": date, "hours": hrs, "station": station, "shift": shift, "by": by}, tenant_id)
+
+
 async def sync_worksheet_overtime(tenant_id: Optional[str], date: str, station_id: str, battalion_id: str = ""):
     """Recount assigned overtime for a date/station and write it to the worksheet's overtime cell."""
     if not date or not station_id:
@@ -148,6 +175,7 @@ async def create_overtime_record(
     tenant_id = get_tenant_id(current_user)
     if data.status == "assigned":
         await sync_worksheet_overtime(tenant_id, data.date, data.station_id, data.battalion_id)
+        background_tasks.add_task(notify_overtime, tenant_id, record_doc, True, current_user.get("name", ""))
     background_tasks.add_task(
         manager.broadcast_overtime_update,
         "created",
@@ -230,19 +258,9 @@ async def update_overtime_record(
                 personnel_query,
                 {"$inc": {"overtime_hours_worked": hours}}
             )
-            # Create notification for the personnel
             personnel = await db.personnel.find_one(personnel_query, {"_id": 0})
             if personnel:
-                background_tasks.add_task(
-                    create_notification_for_personnel,
-                    personnel_id,
-                    "Overtime Approved",
-                    f"You have been assigned {hours} hours of overtime on {existing.get('date')}",
-                    "overtime",
-                    "/overtime",
-                    "View Overtime",
-                    {"date": existing.get("date"), "hours": hours, "approved_by": current_user.get("name")}
-                )
+                background_tasks.add_task(notify_overtime, tenant_id, {**existing, **data.model_dump()}, True, current_user.get("name", ""), hours)
                 # Send Make.com webhook notification
                 if tenant_id:
                     station = await db.stations.find_one(
@@ -267,12 +285,14 @@ async def update_overtime_record(
                 personnel_query,
                 {"$inc": {"overtime_hours_worked": -hours}}
             )
+            background_tasks.add_task(notify_overtime, tenant_id, existing, False, current_user.get("name", ""))
         elif new_status == "available" and prev_status == "assigned":
             # Deduct hours when going back to available from assigned
             await db.personnel.update_one(
                 personnel_query,
                 {"$inc": {"overtime_hours_worked": -hours}}
             )
+            background_tasks.add_task(notify_overtime, tenant_id, existing, False, current_user.get("name", ""))
     
     result = await db.overtime_records.find_one_and_update(
         query,
@@ -353,6 +373,8 @@ async def delete_overtime_record(
         raise HTTPException(status_code=404, detail="Overtime record not found")
     
     await sync_worksheet_overtime(tenant_id, record.get("date"), record.get("station_id"), record.get("battalion_id", ""))
+    if record.get("status") == "assigned":
+        background_tasks.add_task(notify_overtime, tenant_id, record, False, current_user.get("name", ""))
     
     # Broadcast WebSocket update (tenant-scoped)
     background_tasks.add_task(

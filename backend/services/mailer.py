@@ -116,6 +116,22 @@ def wrap_html(recipient_name: str, inner_html: str, heading: str = BRAND) -> str
             f'<tr><td style="padding:12px 24px;font-size:12px;color:#777">Automated message from {escape(BRAND)}. We never ask for passwords or payment details by email.</td></tr></table>')
 
 
+_ISO = re.compile(r"(?<![\d/=-])(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?(?![\d-])")
+_MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)}
+_NAMED = re.compile(r"\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.? (\d{1,2}),? (\d{4})\b")
+
+
+def us_dates(text: str) -> str:
+    """Every date in outgoing email reads MM/DD/YYYY."""
+    text = _ISO.sub(lambda m: f"{m.group(2)}/{m.group(3)}/{m.group(1)}", text)
+    return _NAMED.sub(lambda m: f"{_MONTHS[m.group(1)[:3].lower()]:02d}/{int(m.group(2)):02d}/{m.group(3)}", text)
+
+
+def _us_dates_html(html: str) -> str:
+    # Text between tags only, so link URLs and attributes stay untouched
+    return re.sub(r">([^<]+)<", lambda m: ">" + us_dates(m.group(1)) + "<", html)
+
+
 async def send_email(*, to: str, recipient_name: str, subject: str, html: str, attachments: Optional[List[dict]] = None) -> dict:
     """attachments: [{"filename": str, "content": bytes}] → Resend base64 attachments. Returns {success, email, name, error, id}."""
     to = (to or "").strip().lower()
@@ -127,6 +143,7 @@ async def send_email(*, to: str, recipient_name: str, subject: str, html: str, a
     if not to:
         result["error"] = "No email address"
         return result
+    subject, html = us_dates(subject), _us_dates_html(html)
     try:
         assert_safe_email(subject, html)
     except ValueError as e:
