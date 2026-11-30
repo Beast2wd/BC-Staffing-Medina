@@ -10,9 +10,9 @@ from database import db
 # (key, label, group, description)
 FEATURE_CATALOG = [
     # Leave & trades
-    ("leave_vacation", "Vacation time", "leave", "Vacation bank: requests, balances, worksheet VACATION (-) row."),
-    ("leave_holiday", "Holiday time", "leave", "Holiday bank: requests, balances, accrual, worksheet HOLIDAY (-) row."),
-    ("leave_sick", "Sick time", "leave", "Sick bank: requests, balances, worksheet SICK (-) row. Sick never goes negative."),
+    ("leave_vacation", "Vacation time", "leave", "Vacation bank: requests, balances, worksheet Vacation (-) row."),
+    ("leave_holiday", "Holiday time", "leave", "Holiday bank: requests, balances, accrual, worksheet Holiday (-) row."),
+    ("leave_sick", "Sick time", "leave", "Sick bank: requests, balances, worksheet Sick (-) row. Sick never goes negative."),
     ("fmla", "FMLA tracking", "leave", "FMLA-offered checkbox, FMLA designation on records, FMLA (-) worksheet bucket and the HR FMLA report."),
     ("military", "Military leave", "leave", "Military-member flag, 15 paid workdays per fiscal year, over-cap pay source."),
     ("bereavement", "Bereavement leave", "leave", "District-paid bereavement with relationship and supporting note."),

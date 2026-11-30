@@ -6,25 +6,25 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
 import { toast } from 'sonner';
-import { Edit2, Save, X, ArrowRightLeft, Flag } from 'lucide-react';
+import { Edit2, Save, X, ArrowRightLeft, Flag, Clock } from 'lucide-react';
 import { formatDisplayDate } from '../../utils/dateUtils';
 import { useDayTrades } from '../../hooks/useDayTrades';
-import { shiftSoftClass } from '../../utils/shiftSchedule';
+import { shiftSoftClass, shiftForDate } from '../../utils/shiftSchedule';
 
 const SPECIAL_LEAVE = ['bereavement', 'military', 'maternity', 'training'];
 
 const REMARK_TABS = [
   { id: 'remarks', label: 'Remarks/Notes' },
   { id: 'overtime', label: 'Overtime' },
-  { id: 'holiday', label: 'HOLIDAY' },
-  { id: 'vacation', label: 'VACATION' },
-  { id: 'sick', label: 'SICK' },
+  { id: 'holiday', label: 'Holiday' },
+  { id: 'vacation', label: 'Vacation' },
+  { id: 'sick', label: 'Sick' },
   { id: 'battalion_fill_in', label: 'Battalion Fill-In' },
 ];
 
 export const RemarksPanel = () => {
   const { api, canEdit } = useAuth();
-  const { selectedDate, selectedBattalion, leaveRecords, personnel, staffingRecords, stations } = useStaffing();
+  const { selectedDate, selectedBattalion, leaveRecords, personnel, staffingRecords, stations, overtimeRecords } = useStaffing();
   const dayTrades = useDayTrades(api, selectedDate);
   const [activeTab, setActiveTab] = useState('remarks');
   const [remarks, setRemarks] = useState({});
@@ -98,6 +98,16 @@ export const RemarksPanel = () => {
     .map(l => ({ leave: l, person: personnel.find(p => p.id === l.personnel_id) }))
     .filter(x => x.person)
     .map(({ leave, person }) => describeLeave(leave, person)), [leaveRecords, personnel, selectedDate, stations]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Members assigned overtime on this date, auto-listed under the Overtime tab
+  const otAssigned = useMemo(() => (overtimeRecords || [])
+    .filter(o => o.status === 'assigned' && o.date === selectedDate)
+    .map(o => {
+      const person = personnel.find(p => p.id === o.personnel_id);
+      return { id: o.id, name: person ? `${person.rank || ''} ${person.name}`.trim() : 'Member', hours: o.hours, notes: o.notes,
+        backfill: o.backfill_for_personnel_name, station: stations.find(s => s.id === o.station_id)?.station_number };
+    }), [overtimeRecords, personnel, stations, selectedDate]);
+  const dayShift = shiftForDate(selectedDate);
 
   useEffect(() => {
     if (!editMode) fetchRemarks();
@@ -274,6 +284,21 @@ export const RemarksPanel = () => {
                       ))}
                     </div>
                   )}
+                  {tab.id === 'overtime' && otAssigned.length > 0 && (
+                    <div className="mb-4 space-y-2" data-testid="remarks-overtime-assigned">
+                      <div className="font-semibold text-muted-foreground uppercase text-xs tracking-wide border-b pb-1 mb-2">Overtime Assignments</div>
+                      {otAssigned.map(o => (
+                        <div key={o.id} className="flex flex-wrap items-center gap-2 p-2 bg-background/50 rounded border-l-2 border-amber-500" data-testid={`remarks-ot-${o.id}`}>
+                          <Clock className="h-3.5 w-3.5 text-amber-400" />
+                          <span className="font-medium">{o.name}</span>
+                          <span className="text-muted-foreground">assigned {o.hours} hrs overtime{o.backfill ? ` (backfill for ${o.backfill})` : ''}</span>
+                          {dayShift && <span className={`px-1.5 py-0.5 rounded text-[10px] ${shiftSoftClass(dayShift)}`}>{dayShift} Shift</span>}
+                          {o.station && <span className="text-xs text-muted-foreground">• Station {o.station}</span>}
+                          {o.notes && <span className="text-xs text-muted-foreground">• {o.notes}</span>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {/* Show leave notes from leave records for vacation/sick/holiday tabs */}
                   {['vacation', 'sick', 'holiday'].includes(tab.id) && leaveNotes[tab.id]?.length > 0 && (
                     <div className="mb-4 space-y-3">
@@ -325,7 +350,7 @@ export const RemarksPanel = () => {
                     </div>
                     )
                   ) : (
-                    !(['vacation', 'sick', 'holiday'].includes(tab.id) && leaveNotes[tab.id]?.length > 0) && (
+                    !(['vacation', 'sick', 'holiday'].includes(tab.id) && leaveNotes[tab.id]?.length > 0) && !(tab.id === 'overtime' && otAssigned.length > 0) && (
                       <span className="text-muted-foreground italic">
                         {tab.id === 'battalion_fill_in' ? 'No fill-ins / details logged for this date. Moves made on Day of Staffing appear here automatically.' : `No ${tab.label.toLowerCase()} notes for this date.`}
                       </span>
