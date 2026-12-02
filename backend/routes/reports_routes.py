@@ -703,6 +703,8 @@ async def export_staffing_report_excel(
     from openpyxl.cell.cell import MergedCell
     
     tenant_id = get_tenant_id(current_user)
+    from routes.tenant_routes import riding_label_fn
+    seat_name = await riding_label_fn(tenant_id)
     
     # Get data
     stations_query = {"battalion_id": battalion_id}
@@ -851,7 +853,7 @@ async def export_staffing_report_excel(
                         person = personnel_dict.get(pid, {})
                         ws2.cell(row=app_row, column=1, value=f"Station {station['station_number']}" if i == 0 else "").border = thin_border
                         ws2.cell(row=app_row, column=2, value=apparatus_name if i == 0 else "").border = thin_border
-                        ws2.cell(row=app_row, column=3, value=position).border = thin_border
+                        ws2.cell(row=app_row, column=3, value=seat_name(position)).border = thin_border
                         ws2.cell(row=app_row, column=4, value=person.get("name", "")).border = thin_border
                         ws2.cell(row=app_row, column=5, value=person.get("rank", "")).border = thin_border
                         app_row += 1
@@ -969,6 +971,8 @@ async def export_staffing_report_pdf(
     from reportlab.lib.units import inch
     
     tenant_id = get_tenant_id(current_user)
+    from routes.tenant_routes import riding_label_fn
+    seat_name = await riding_label_fn(tenant_id)
     
     # Get data
     stations_query = {"battalion_id": battalion_id}
@@ -1100,7 +1104,7 @@ async def export_staffing_report_pdf(
                         app_table_data.append([
                             f"Station {station['station_number']}" if i == 0 else "",
                             apparatus_name if i == 0 else "",
-                            position,
+                            seat_name(position),
                             person.get("name", ""),
                             person.get("rank", "")
                         ])

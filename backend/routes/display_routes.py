@@ -198,4 +198,4 @@ async def board(token: str, date: Optional[str] = None):
         weather = None
 
     return {"department": tenant.get("name"), "station": {"id": station.get("id"), "number": station.get("station_number"), "name": station.get("name")}, "date": today, "shift": sh["shift"], "tour_day": sh["day"],
-            "apparatus": apparatus, "unseated": unseated, "off_today": off_today, "announcements": anns, "incidents": incidents, "weather": weather, "generated_at": now_iso()}
+            "apparatus": apparatus, "unseated": unseated, "off_today": off_today, "announcements": anns, "incidents": incidents, "weather": weather, "riding_positions": (tenant.get("settings") or {}).get("riding_positions"), "generated_at": now_iso()}

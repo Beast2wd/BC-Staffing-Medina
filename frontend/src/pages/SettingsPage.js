@@ -15,6 +15,7 @@ import { Settings, Bell, RotateCcw, Wifi, WifiOff, Volume2, VolumeX, AlertTriang
 import { useFeatures, Feature } from '../context/FeaturesContext';
 import { TruckChecksSettings } from '../components/admin/TruckChecksSettings';
 import { CommandAccessSettings } from '../components/admin/CommandAccessSettings';
+import { RidingPositionSettings } from '../components/admin/RidingPositionSettings';
 import { playTones } from '../utils/audioContext';
 
 export const SettingsPage = () => {
@@ -287,6 +288,8 @@ export const SettingsPage = () => {
           )}
 
           {isAdmin && <CommandAccessSettings />}
+
+          {isAdmin && <RidingPositionSettings />}
 
           {isAdmin && <Feature k="truck_checks"><TruckChecksSettings /></Feature>}
 

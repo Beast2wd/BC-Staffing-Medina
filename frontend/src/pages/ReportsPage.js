@@ -29,6 +29,7 @@ import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import { useFeatures } from '../context/FeaturesContext';
 import { shiftSoftClass } from '../utils/shiftSchedule';
+import { posLabel } from '../utils/ridingPositions';
 
 const LOGO_URL = '/medina-logo.png';
 
@@ -982,7 +983,7 @@ export const ReportsPage = () => {
         csvContent += '\nRIDING ASSIGNMENTS\n';
         csvContent += 'Date,Apparatus,Station,Shift,Position\n';
         reportData.riding_assignments.forEach(ra => {
-          csvContent += `${ra.date},"${ra.apparatus_name}","${ra.station}",${ra.shift},"${ra.riding_position}"\n`;
+          csvContent += `${ra.date},"${ra.apparatus_name}","${ra.station}",${ra.shift},"${posLabel(ra.riding_position)}"\n`;
         });
       }
       
@@ -1586,7 +1587,7 @@ export const ReportsPage = () => {
                                     <div className="flex flex-wrap gap-1 mt-1 ml-2">
                                       {app.personnel.map((p, pIdx) => (
                                         <span key={pIdx} className="px-2 py-1 bg-background rounded flex items-center gap-1">
-                                          <span className="font-bold text-primary">{p.position}</span>
+                                          <span className="font-bold text-primary">{posLabel(p.position)}</span>
                                           <span>{p.rank} {p.name}</span>
                                         </span>
                                       ))}
@@ -2307,7 +2308,7 @@ export const ReportsPage = () => {
                                   <td className="p-3 text-center">
                                     <span className={`px-2 py-0.5 rounded text-xs ${shiftSoftClass(ra.shift)}`}>{ra.shift}</span>
                                   </td>
-                                  <td className="p-3 text-center font-bold text-primary">{ra.riding_position}</td>
+                                  <td className="p-3 text-center font-bold text-primary">{posLabel(ra.riding_position)}</td>
                                 </tr>
                               ))}
                             </tbody>

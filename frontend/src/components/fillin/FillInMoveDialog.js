@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import { ArrowRight, AlertTriangle, Home, Repeat } from 'lucide-react';
 import { formatDisplayDate } from '../../utils/dateUtils';
 import { StationPicker } from './StationPicker';
+import { posLabel, seatText } from '../../utils/ridingPositions';
 
 const REASONS = ['Minimum staffing', 'Cover vacancy', 'Deployment backfill', 'Training', 'Apparatus out of service', 'Other'];
 const SEATS = ['A', 'B', 'C', 'D'];
@@ -48,7 +49,7 @@ export const FillInMoveDialog = ({ open, onOpenChange, move, onSaved }) => {
         ? { date, notes: form.notes, apparatus_name: form.apparatus || null, position: form.apparatus && form.position ? form.position : null }
         : { date, to_station_id: form.to_station_id, reason: form.reason, notes: form.notes };
       const { data } = await api.post(url, body);
-      toast.success(mode === 'return' ? `${fillIn.personnel_name} returned to ${stationLabel(home)}${form.apparatus ? ` · ${form.apparatus}${form.position ? ' Seat ' + form.position : ''}` : ''}` : `${fillIn.personnel_name} re-routed to ${stationLabel(target)}`);
+      toast.success(mode === 'return' ? `${fillIn.personnel_name} returned to ${stationLabel(home)}${form.apparatus ? ` · ${form.apparatus}${form.position ? ' ' + seatText(form.position) : ''}` : ''}` : `${fillIn.personnel_name} re-routed to ${stationLabel(target)}`);
       if (data.warning) toast.warning(data.warning, { duration: 8000, icon: <AlertTriangle className="h-4 w-4" /> });
       onOpenChange(false);
       onSaved?.(data);
@@ -130,13 +131,13 @@ export const FillInMoveDialog = ({ open, onOpenChange, move, onSaved }) => {
                       return (
                         <button key={seat} type="button" onClick={() => setForm({ ...form, position: form.position === seat ? '' : seat })}
                           className={`flex-1 rounded-md border py-2 text-sm font-semibold transition-colors ${form.position === seat ? 'border-teal-500 bg-teal-500/15' : taken ? 'border-amber-500/50 text-amber-500' : 'hover:bg-muted/40'}`}
-                          title={taken ? `Currently ${taken}` : `Seat ${seat}`} data-testid={`fillin-return-seat-${seat}`}>
-                          {seat}{taken && <span className="block text-[10px] font-normal truncate">{taken}</span>}
+                          title={taken ? `Currently ${taken}` : seatText(seat)} data-testid={`fillin-return-seat-${seat}`}>
+                          {posLabel(seat)}{taken && <span className="block text-[10px] font-normal truncate">{taken}</span>}
                         </button>
                       );
                     })}
                   </div>
-                  <p className="text-[11px] text-muted-foreground mt-1">{form.position ? `Seat ${form.position}` : 'No seat selected — rides unassigned on this apparatus'}</p>
+                  <p className="text-[11px] text-muted-foreground mt-1">{form.position ? seatText(form.position) : 'No seat selected — rides unassigned on this apparatus'}</p>
                 </>
               )}
             </div>

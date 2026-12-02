@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import { ArrowRight, AlertTriangle, Clock } from 'lucide-react';
 import { tourRangeFrom } from '../../utils/tourUtils';
 import { formatDisplayDate } from '../../utils/dateUtils';
+import { posLabel, seatText } from '../../utils/ridingPositions';
 
 const REASONS = ['Minimum staffing', 'Cover vacancy', 'Deployment backfill', 'Training', 'Apparatus out of service', 'Other'];
 const SEATS = ['A', 'B', 'C', 'D'];
@@ -34,7 +35,7 @@ export const FillInDropDialog = ({ open, onOpenChange, drop, onSaved }) => {
         personnel_id: drop.personnelId, to_station_id: drop.toStationId, start_date: drop.date, end_date: endDate,
         reason: form.reason, notes: form.notes, apparatus_name: drop.apparatus || null, position: drop.apparatus && form.position ? form.position : null,
       });
-      toast.success(`${drop.name} filling in at ${drop.toLabel}${drop.apparatus ? ` · ${drop.apparatus}${form.position ? ' Seat ' + form.position : ''}` : ''}`);
+      toast.success(`${drop.name} filling in at ${drop.toLabel}${drop.apparatus ? ` · ${drop.apparatus}${form.position ? ' ' + seatText(form.position) : ''}` : ''}`);
       if (data.warning) toast.warning(data.warning, { duration: 8000, icon: <AlertTriangle className="h-4 w-4" /> });
       onOpenChange(false);
       onSaved?.(data);
@@ -76,12 +77,12 @@ export const FillInDropDialog = ({ open, onOpenChange, drop, onSaved }) => {
                     <button key={seat} type="button" onClick={() => setForm({ ...form, position: form.position === seat ? '' : seat })}
                       className={`flex-1 rounded-md border py-2 text-sm font-semibold transition-colors ${form.position === seat ? 'border-teal-500 bg-teal-500/15' : taken ? 'border-amber-500/50 text-amber-500' : 'hover:bg-muted/40'}`}
                       title={taken ? `Currently ${taken} — selecting replaces them in this seat` : ''} data-testid={`fillin-drop-seat-${seat}`}>
-                      {seat}{taken && <span className="block text-[10px] font-normal truncate px-1">{taken}</span>}
+                      {posLabel(seat)}{taken && <span className="block text-[10px] font-normal truncate px-1">{taken}</span>}
                     </button>
                   );
                 })}
               </div>
-              <p className="text-[11px] text-muted-foreground mt-1">{form.position ? `Seat ${form.position}` : 'No seat selected — rides unassigned on this apparatus'}</p>
+              <p className="text-[11px] text-muted-foreground mt-1">{form.position ? seatText(form.position) : 'No seat selected — rides unassigned on this apparatus'}</p>
             </div>
           )}
 

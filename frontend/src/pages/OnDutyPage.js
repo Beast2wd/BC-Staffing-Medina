@@ -10,6 +10,7 @@ import { formatDisplayDate } from '../utils/dateUtils';
 import { useDayTrades, tradeTag, offLabel, markTradedOff } from '../hooks/useDayTrades';
 import { sortByRank } from '../utils/rankSort';
 import { Badge } from '../components/ui/badge';
+import { posLabel } from '../utils/ridingPositions';
 
 export const OnDutyPage = () => {
   const { api } = useAuth();
@@ -317,7 +318,7 @@ export const OnDutyPage = () => {
                                         ? 'bg-green-500 text-white' 
                                         : 'bg-primary text-primary-foreground'
                                     }`}>
-                                      {person.position}
+                                      {posLabel(person.position)}
                                     </span>
                                   )}
                                   <div>

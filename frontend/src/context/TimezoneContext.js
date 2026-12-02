@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from './AuthContext';
 import { getBrowserTimezone, getDateInTimezone } from '../utils/timezoneUtils';
+import { setRidingPositions } from '../utils/ridingPositions';
 import { getActiveSchedule, setActiveSchedule, shiftForDate, tourInfo, isPayday, shiftList, shiftColor } from '../utils/shiftSchedule';
 
 const TimezoneContext = createContext(null);
@@ -33,6 +34,7 @@ export const TimezoneProvider = ({ children }) => {
       setUseBrowserTimezone(data.use_browser_timezone || false);
       setShiftReferenceDate(data.shift_reference_date || '2026-03-24');
       setShiftReferenceShift(data.shift_reference_shift || 'C');
+      setRidingPositions(data.riding_positions);
       if (data.shift_schedule?.patterns?.length) { setActiveSchedule(data.shift_schedule); setShiftSchedule(data.shift_schedule); }
     } catch (error) {
       console.error('Failed to fetch timezone settings:', error);

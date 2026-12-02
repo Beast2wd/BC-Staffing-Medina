@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { Mic, Square, Loader2, ArrowRight, Check, Pencil, RotateCcw, AlertTriangle, Volume2, VolumeX, Ear, MessageCircleQuestion, CalendarOff, Clock, Radio, Thermometer, Flame, Share2 } from 'lucide-react';
 import { useChiefAudio } from './useChiefAudio';
 import { executeOrder, matchVoiceAnswer, weatherWidgetLocation, classifyFollowUp, proposalFromClarification } from './chiefUtils';
+import { seatText } from '../../utils/ridingPositions';
 
 const EXAMPLES = [
   '“Hey Chief, move Castillo from Station 15 to Ladder 10, seat B, for minimum staffing.”',
@@ -43,7 +44,7 @@ const OrderCard = ({ o, result }) => {
         <div className="flex items-center gap-3">
           <div className="flex-1"><p className="font-medium">{o.rank} {o.personnel_name}</p><p className="text-xs text-muted-foreground">from {o.from_label}</p></div>
           <ArrowRight className="h-5 w-5 text-muted-foreground" />
-          <div className="flex-1 text-right"><p className="font-medium">{o.to_label}</p><p className="text-xs text-muted-foreground">{o.apparatus_name ? `${o.apparatus_name}${o.position ? ' · Seat ' + o.position : ''}` : o.type === 'return' ? 'Home station' : 'Unassigned (seat later)'}</p></div>
+          <div className="flex-1 text-right"><p className="font-medium">{o.to_label}</p><p className="text-xs text-muted-foreground">{o.apparatus_name ? `${o.apparatus_name}${o.position ? ' · ' + seatText(o.position) : ''}` : o.type === 'return' ? 'Home station' : 'Unassigned (seat later)'}</p></div>
         </div>
       )}
       {!summaryOnly && o.type !== 'return' && (

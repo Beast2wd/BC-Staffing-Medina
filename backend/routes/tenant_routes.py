@@ -1130,6 +1130,52 @@ async def get_available_timezones(current_user: dict = Depends(get_current_user)
     }
 
 
+RIDING_MODES = ("letters", "officer_engineer", "officer_ff", "custom")
+
+
+def _riding_cfg(settings: dict) -> dict:
+    cfg = settings.get("riding_positions") or {}
+    return {"mode": cfg.get("mode") if cfg.get("mode") in RIDING_MODES else "letters", "custom": cfg.get("custom") or {}}
+
+
+RIDING_NAMES = {"officer_engineer": {"A": "Officer", "B": "Engineer", "C": "Firefighter 1", "D": "Firefighter 2"},
+                "officer_ff": {"A": "Officer", "B": "Firefighter 1", "C": "Firefighter 2", "D": "Engineer"}}
+
+
+async def riding_label_fn(tenant_id):
+    """Seat code -> department display name (letters when names are off)."""
+    tenant = await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "settings.riding_positions": 1}) if tenant_id else None
+    cfg = _riding_cfg((tenant or {}).get("settings") or {})
+    names = cfg["custom"] if cfg["mode"] == "custom" else RIDING_NAMES.get(cfg["mode"], {})
+    return lambda code: names.get(code) or code
+
+
+class RidingPositionsBody(BaseModel):
+    mode: str
+    custom: Dict[str, str] = {}
+
+
+@router.get("/settings/riding-positions")
+async def get_riding_positions(current_user: dict = Depends(get_current_user)):
+    tenant = await db.tenants.find_one({"id": current_user.get("tenant_id")}, {"_id": 0, "settings.riding_positions": 1})
+    return _riding_cfg((tenant or {}).get("settings") or {})
+
+
+@router.put("/settings/riding-positions")
+async def set_riding_positions(body: RidingPositionsBody, current_user: dict = Depends(get_current_user)):
+    """Admin: show seats A-D as letters, an Officer/Engineer preset, or custom names (stored codes never change)."""
+    if current_user.get("role") != UserRole.ADMIN and not current_user.get("_is_super_admin"):
+        raise HTTPException(status_code=403, detail="Only a department Admin can change riding position names")
+    if body.mode not in RIDING_MODES:
+        raise HTTPException(status_code=400, detail="Unknown riding position style")
+    custom = {k: v.strip()[:24] for k, v in body.custom.items() if k in ("A", "B", "C", "D")}
+    if body.mode == "custom" and not all(custom.get(k) for k in ("A", "B", "C", "D")):
+        raise HTTPException(status_code=400, detail="Give every seat (A, B, C, D) a name")
+    cfg = {"mode": body.mode, "custom": custom}
+    await db.tenants.update_one({"id": current_user.get("tenant_id")}, {"$set": {"settings.riding_positions": cfg}})
+    return cfg
+
+
 @router.get("/settings/timezone")
 async def get_tenant_timezone_settings(
     current_user: dict = Depends(get_current_user)
@@ -1151,6 +1197,7 @@ async def get_tenant_timezone_settings(
         "shift_reference_date": settings.get("shift_reference_date", "2026-03-24"),
         "shift_reference_shift": settings.get("shift_reference_shift", "C"),
         "shift_schedule": shift_schedule.schedule_of(settings),
+        "riding_positions": _riding_cfg(settings),
         "available_timezones": US_TIMEZONES
     }
 

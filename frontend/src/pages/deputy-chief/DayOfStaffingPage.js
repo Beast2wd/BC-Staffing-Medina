@@ -17,6 +17,7 @@ import { PersonContextMenu } from '../../components/fillin/PersonContextMenu';
 import { ChiefVoiceButton } from '../../components/fillin/ChiefVoiceButton';
 import { GripVertical, ArrowRightLeft } from 'lucide-react';
 import { shiftBadgeClass } from '../../utils/shiftSchedule';
+import { posLabel } from '../../utils/ridingPositions';
 
 export const DayOfStaffingPage = () => {
   const { api, canEdit } = useAuth();
@@ -373,7 +374,7 @@ export const DayOfStaffingPage = () => {
                                             person.isVolunteer ? 'text-green-500' : 
                                             isOfficer ? 'text-yellow-600' : 'text-primary'
                                           }`}>
-                                            {person.position}
+                                            {posLabel(person.position)}
                                           </span>
                                         )}
                                         {person.isVolunteer ? `Vol. ${person.name}` : `${person.rank} ${person.name}`}

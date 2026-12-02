@@ -1,4 +1,5 @@
 import { Truck, MapPin, Building2, Award, CalendarClock, Clock, ArrowRightLeft } from 'lucide-react';
+import { seatText } from '../../utils/ridingPositions';
 
 const Row = ({ label, value, testid }) => (
   <div className="flex items-baseline justify-between gap-3 border-b border-border/60 py-1.5 text-sm last:border-0">
@@ -13,7 +14,7 @@ export const AssignmentCard = ({ assignment }) => {
       {today ? (
         <div className="mb-3 flex items-center gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3" data-testid="profile-today">
           <Truck className="h-6 w-6 text-emerald-400" />
-          <div><p className="font-heading text-lg uppercase tracking-wide">{today.apparatus}{today.position ? ` · seat ${today.position}` : ''}</p><p className="text-xs text-muted-foreground">Riding today · Station {today.station_number} · {today.shift} Shift</p></div>
+          <div><p className="font-heading text-lg uppercase tracking-wide">{today.apparatus}{today.position ? ` · ${seatText(today.position)}` : ''}</p><p className="text-xs text-muted-foreground">Riding today · Station {today.station_number} · {today.shift} Shift</p></div>
         </div>
       ) : <p className="mb-3 rounded-xl border border-border bg-background/60 p-3 text-sm text-muted-foreground" data-testid="profile-today-none">Not on an apparatus today.</p>}
       <Row label="Station" value={station ? `Station ${station.station_number}${station.name && station.name !== `Station ${station.station_number}` ? ` — ${station.name}` : ''}` : null} testid="profile-station" />

@@ -21,6 +21,7 @@ import { Label } from '../../components/ui/label';
 import { formatDisplayDate, formatDisplayDateWithDay } from '../../utils/dateUtils';
 import { useDayTrades, offLabel, markTradedOff } from '../../hooks/useDayTrades';
 import { sortByRank } from '../../utils/rankSort';
+import { posLabel } from '../../utils/ridingPositions';
 
 export const ApparatusPage = () => {
   const { api, canEdit, user, isAdmin, isBattalionChief } = useAuth();
@@ -624,12 +625,12 @@ export const ApparatusPage = () => {
                                 value={positionAssignments[person.id] || ''} 
                                 onValueChange={(val) => handlePositionChange(person.id, val)}
                               >
-                                <SelectTrigger className="w-20 h-7 text-xs">
+                                <SelectTrigger className="w-32 h-7 text-xs">
                                   <SelectValue placeholder="Pos" />
                                 </SelectTrigger>
                                 <SelectContent>
                                   {RIDING_POSITIONS.map(pos => (
-                                    <SelectItem key={pos} value={pos}>Position {pos}</SelectItem>
+                                    <SelectItem key={pos} value={pos}>{posLabel(pos)}</SelectItem>
                                   ))}
                                 </SelectContent>
                               </Select>
@@ -749,7 +750,7 @@ export const ApparatusPage = () => {
                                     }`}
                                     data-testid={`riding-position-${assignment.id}-${p.id}`}
                                   >
-                                    <span className="font-semibold text-primary">{p.position}</span>
+                                    <span className="font-semibold text-primary">{posLabel(p.position)}</span>
                                     <span>{p.name}</span>
                                     {trail.length > 0 && <MovementHistory movements={trail} stations={stations} homeStationId={personnel.find(x => x.id === p.id)?.station_id} personnelId={`pos-${p.id}`} compact date={selectedDate} chainId={fillIns.find(f => f.personnel_id === p.id)?.chain_id} />}
                                   </span>
@@ -854,12 +855,12 @@ export const ApparatusPage = () => {
                           value={positionAssignments[person.id] || ''} 
                           onValueChange={(val) => handlePositionChange(person.id, val)}
                         >
-                          <SelectTrigger className="w-20 h-7 text-xs" data-testid={`position-select-${person.id}`}>
+                          <SelectTrigger className="w-32 h-7 text-xs" data-testid={`position-select-${person.id}`}>
                             <SelectValue placeholder="Pos" />
                           </SelectTrigger>
                           <SelectContent>
                             {RIDING_POSITIONS.map(pos => (
-                              <SelectItem key={pos} value={pos}>Position {pos}</SelectItem>
+                              <SelectItem key={pos} value={pos}>{posLabel(pos)}</SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
@@ -924,7 +925,7 @@ export const ApparatusPage = () => {
                               className="accent-red-500"
                             />
                             <span className={`font-semibold text-primary min-w-[24px]`}>
-                              {p.position}
+                              {posLabel(p.position)}
                             </span>
                             <span className={`flex-1 ${isVol ? 'text-green-600 dark:text-green-400' : ''}`}>
                               {p.name}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import axios from 'axios';
 import { Flame, Wind, Thermometer, Megaphone, UserMinus, Truck, Tv, RefreshCw } from 'lucide-react';
+import { posLabel, setRidingPositions } from '../utils/ridingPositions';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const POLL_MS = 20000;
@@ -20,7 +21,7 @@ export default function StationDisplayPage() {
     if (!token) return;
     try {
       const r = await axios.get(`${API}/display/board`, { params: { token } });
-      setBoard(r.data); setError('');
+      setRidingPositions(r.data.riding_positions); setBoard(r.data); setError('');
     } catch (e) {
       if (e.response?.status === 401) { localStorage.removeItem(tokenKey(station)); setToken(''); setBoard(null); }
       setError(e.response?.data?.detail || 'No connection — showing the last update');
@@ -88,10 +89,10 @@ const ApparatusCard = ({ a }) => (
     <div className="mt-4 grid grid-cols-2 gap-x-8 gap-y-2">
       {a.riders.length === 0 && a.open_seats.length === 0 && <p className="text-2xl text-slate-500 col-span-2">No riding assignment yet</p>}
       {a.riders.map(r => (
-        <p key={r.id} className="text-3xl flex items-baseline gap-3"><span className="font-heading text-red-400 w-8">{r.position || '·'}</span><span>{r.rank} <span className="font-semibold">{r.name}</span></span></p>
+        <p key={r.id} className="text-3xl flex items-baseline gap-3"><span className="font-heading text-red-400 min-w-[2rem]">{posLabel(r.position) || '·'}</span><span>{r.rank} <span className="font-semibold">{r.name}</span></span></p>
       ))}
       {a.open_seats.map(s => (
-        <p key={s.personnel_id} className="text-3xl flex items-baseline gap-3 text-amber-300"><span className="font-heading w-8">{s.position || '·'}</span><span className="line-through decoration-2 opacity-70">{s.name}</span><span className="text-xl">{s.reason}</span></p>
+        <p key={s.personnel_id} className="text-3xl flex items-baseline gap-3 text-amber-300"><span className="font-heading min-w-[2rem]">{posLabel(s.position) || '·'}</span><span className="line-through decoration-2 opacity-70">{s.name}</span><span className="text-xl">{s.reason}</span></p>
       ))}
     </div>
   </div>

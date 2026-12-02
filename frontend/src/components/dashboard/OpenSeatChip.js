@@ -1,12 +1,13 @@
 import { Button } from '../ui/button';
 import { UserPlus, Check } from 'lucide-react';
+import { posLabel } from '../../utils/ridingPositions';
 
 export const OpenSeatChip = ({ assignment, seat, canEdit, onSeatCovering, onClear }) => (
   <span
     className="text-xs px-2 py-1 rounded flex items-center gap-1.5 bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-dashed border-amber-500/60"
     data-testid={`open-seat-${assignment.id}-${seat.personnel_id}`}
   >
-    <span className="font-semibold">{seat.position || '-'}</span>
+    <span className="font-semibold">{posLabel(seat.position) || '-'}</span>
     <span className="line-through opacity-70">{seat.rank} {seat.name}</span>
     <span className="font-medium">· {seat.reason}</span>
     <span className="rounded-sm bg-amber-500 text-white px-1 py-px text-[10px] uppercase tracking-wide" data-testid={`open-seat-flag-${assignment.id}-${seat.personnel_id}`}>Needs fill</span>
