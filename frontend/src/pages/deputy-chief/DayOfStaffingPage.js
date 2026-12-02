@@ -18,6 +18,8 @@ import { ChiefVoiceButton } from '../../components/fillin/ChiefVoiceButton';
 import { GripVertical, ArrowRightLeft } from 'lucide-react';
 import { shiftBadgeClass } from '../../utils/shiftSchedule';
 import { posLabel } from '../../utils/ridingPositions';
+import { fireApparatusBlock } from '../../utils/seatRules';
+import { toast } from 'sonner';
 
 export const DayOfStaffingPage = () => {
   const { api, canEdit } = useAuth();
@@ -76,20 +78,23 @@ export const DayOfStaffingPage = () => {
     if (target.stationId === drag.fromStationId) return; // dropped back on own station
     const from = allStations.find(x => x.id === drag.fromStationId) || stations.find(x => x.id === drag.fromStationId);
     const to = allStations.find(x => x.id === target.stationId) || stations.find(x => x.id === target.stationId);
-    setDropDialog({ open: true, drop: {
+    const person = personnel.find(x => x.id === drag.personnelId);
+    const blocked = fireApparatusBlock(person, target.apparatus);
+    if (blocked) { toast.error('Not qualified for fire apparatus', { description: blocked }); return; }
+    setDropDialog({ open: true, drop: { person,
       personnelId: drag.personnelId, name: drag.label, fromStationId: drag.fromStationId, fromLabel: stationLabel(drag.fromStationId),
       toStationId: target.stationId, toLabel: stationLabel(target.stationId), apparatus: target.apparatus, date: selectedDate,
       inBattalion: !from || !to || from.battalion_id === to.battalion_id, takenSeats: target.apparatus ? takenSeatsFor(target.stationId, target.apparatus) : {},
     } });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedDate, stations, allStations, takenSeatsFor]);
+  }, [selectedDate, stations, allStations, takenSeatsFor, personnel]);
 
   const { dragging, ghost, tileProps, targetProps, isOver, over } = usePersonDrag(boardRef, canEdit, handleDrop);
 
   // "Chief" voice orders — ChiefDialog executes; "Edit details" reuses the drag dialogs prefilled
   const chiefEdit = (p) => {
     if (p.type === 'fill_in') {
-      setDropDialog({ open: true, drop: {
+      setDropDialog({ open: true, drop: { person: personnel.find(x => x.id === p.personnel_id),
         personnelId: p.personnel_id, name: `${p.rank} ${p.personnel_name}`.trim(), fromStationId: p.from_station_id, fromLabel: p.from_label,
         toStationId: p.to_station_id, toLabel: p.to_label, apparatus: p.apparatus_name, date: p.date || selectedDate, inBattalion: p.in_battalion,
         takenSeats: p.apparatus_name ? takenSeatsFor(p.to_station_id, p.apparatus_name) : {},

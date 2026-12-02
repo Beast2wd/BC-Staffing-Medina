@@ -76,6 +76,8 @@ const PersonnelFormDialog = memo(({
   const [personnelType, setPersonnelType] = useState('operations');  // operations or administrative
   const [isMilitary, setIsMilitary] = useState(false);
   const [canRideOfficer, setCanRideOfficer] = useState(false);
+  const [canRideEngineer, setCanRideEngineer] = useState(false);
+  const [canRideBc, setCanRideBc] = useState(false);
   const [hireDate, setHireDate] = useState('');
   const [vacationCurrentBalance, setVacationCurrentBalance] = useState(0);
   const [sickCurrentBalance, setSickCurrentBalance] = useState(0);
@@ -103,6 +105,8 @@ const PersonnelFormDialog = memo(({
       setPersonnelType(initialData.personnel_type || initialData.holiday_personnel_type || 'operations');
       setIsMilitary(!!initialData.is_military);
       setCanRideOfficer(!!initialData.can_ride_officer);
+      setCanRideEngineer(!!initialData.can_ride_engineer);
+      setCanRideBc(!!initialData.can_ride_bc);
       setHireDate(initialData.hire_date || initialData.holiday_hire_date || '');
       setVacationCurrentBalance(initialData.vacation_current_balance ?? 0);
       setSickCurrentBalance(initialData.sick_current_balance ?? 0);
@@ -129,6 +133,8 @@ const PersonnelFormDialog = memo(({
       setPersonnelType('operations');
       setIsMilitary(false);
       setCanRideOfficer(false);
+      setCanRideEngineer(false);
+      setCanRideBc(false);
       setHireDate('');
       setVacationCurrentBalance(0);
       setSickCurrentBalance(0);
@@ -192,6 +198,8 @@ const PersonnelFormDialog = memo(({
       personnel_type: personnelType,
       is_military: isMilitary,
       can_ride_officer: canRideOfficer,
+      can_ride_engineer: canRideEngineer,
+      can_ride_bc: canRideBc,
       hire_date: hireDate || null,
       vacation_current_balance: parseFloat(vacationCurrentBalance) || 0,
       sick_current_balance: parseFloat(sickCurrentBalance) || 0,
@@ -568,6 +576,22 @@ const PersonnelFormDialog = memo(({
               <Switch checked={canRideOfficer} onCheckedChange={setCanRideOfficer} data-testid="ride-officer-switch" />
             </div>
 
+            <div className="flex items-start justify-between gap-3 rounded-md border border-border bg-muted/30 p-3" data-testid="ride-engineer-row">
+              <div>
+                <Label className="text-xs font-medium">Approved to ride engineer</Label>
+                <p className="text-[10px] text-muted-foreground">Firefighters cleared to drive and pump. Without this, a Firefighter in the Engineer seat is flagged on Apparatus Assignments.</p>
+              </div>
+              <Switch checked={canRideEngineer} onCheckedChange={setCanRideEngineer} data-testid="ride-engineer-switch" />
+            </div>
+
+            <div className="flex items-start justify-between gap-3 rounded-md border border-border bg-muted/30 p-3" data-testid="ride-bc-row">
+              <div>
+                <Label className="text-xs font-medium">Approved to ride Battalion Chief</Label>
+                <p className="text-[10px] text-muted-foreground">Officers cleared to act as Battalion Chief. Without this, an officer riding the Battalion unit is flagged.</p>
+              </div>
+              <Switch checked={canRideBc} onCheckedChange={setCanRideBc} data-testid="ride-bc-switch" />
+            </div>
+
             {/* Hire Date - Critical for years of service calculation */}
             <div className="space-y-2">
               <Label className="text-xs font-medium">Hire Date *</Label>
@@ -791,6 +815,8 @@ export const PersonnelManagementPage = () => {
         personnel_type: formData.personnel_type,
         is_military: formData.is_military,
         can_ride_officer: formData.can_ride_officer,
+        can_ride_engineer: formData.can_ride_engineer,
+        can_ride_bc: formData.can_ride_bc,
         hire_date: formData.hire_date,
         vacation_current_balance: formData.vacation_current_balance,
         sick_current_balance: formData.sick_current_balance,

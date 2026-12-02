@@ -22,6 +22,8 @@ import { formatDisplayDate, formatDisplayDateWithDay } from '../../utils/dateUti
 import { useDayTrades, offLabel, markTradedOff } from '../../hooks/useDayTrades';
 import { sortByRank } from '../../utils/rankSort';
 import { posLabel } from '../../utils/ridingPositions';
+import { fireApparatusBlock, seatIssue } from '../../utils/seatRules';
+import { SeatFlag } from '../../components/apparatus/SeatFlag';
 
 export const ApparatusPage = () => {
   const { api, canEdit, user, isAdmin, isBattalionChief } = useAuth();
@@ -147,6 +149,8 @@ export const ApparatusPage = () => {
       toast.error('Please select station and apparatus');
       return;
     }
+    const blockedMsg = assignedPersonnel.map(pid => fireApparatusBlock(findPerson(pid), selectedApparatus)).find(Boolean);
+    if (blockedMsg) { toast.error('Not qualified for fire apparatus', { description: blockedMsg }); return; }
     
     setLoading(true);
     try {
@@ -200,6 +204,8 @@ export const ApparatusPage = () => {
       toast.error('Please select station and apparatus');
       return;
     }
+    const blockedMsg = assignedPersonnel.map(pid => fireApparatusBlock(findPerson(pid), selectedApparatus)).find(Boolean);
+    if (blockedMsg) { toast.error('Not qualified for fire apparatus', { description: blockedMsg }); return; }
     
     setLoading(true);
     try {
@@ -440,8 +446,12 @@ export const ApparatusPage = () => {
     return sortByRank([...regularPersonnelHere, ...fillInPersonnel, ...tradePersonnel, ...overtimePersonnel, ...volunteers, ...partTimeEmployees]);
   };
 
+  const findPerson = (pid) => personnel.find(p => p.id === pid) || (selectedStation ? getStationPersonnel(selectedStation).find(p => p.id === pid) : null);
+
   const handlePersonnelToggle = (personId, isChecked) => {
     if (isChecked) {
+      const blocked = fireApparatusBlock(findPerson(personId), selectedApparatus);
+      if (blocked) { toast.error('Not qualified for fire apparatus', { description: blocked }); return; }
       setAssignedPersonnel([...assignedPersonnel, personId]);
       // Auto-assign next available position
       const usedPositions = Object.values(positionAssignments);
@@ -457,6 +467,8 @@ export const ApparatusPage = () => {
 
   const handlePositionChange = (personId, position) => {
     setPositionAssignments({...positionAssignments, [personId]: position});
+    const issue = seatIssue(findPerson(personId), position, selectedApparatus);
+    if (issue) toast.warning(`${findPerson(personId)?.name}: ${issue}`);
   };
 
   const getPersonnelWithPosition = (assignment) => {
@@ -620,6 +632,7 @@ export const ApparatusPage = () => {
                                person.isPartTime ? `PT ${person.name}` : 
                                person.isOvertime ? `OT ${person.rank} ${person.name}` : person.isTrade ? `Trade ${person.rank} ${person.name} (for ${person.tradeFor})` : person.isTradedOff ? `${person.rank} ${person.name} — off, trade (${person.coveredBy} covering)` : `${person.rank} ${person.name}`}
                             </span>
+                            {assignedPersonnel.includes(person.id) && <SeatFlag person={person} code={positionAssignments[person.id]} apparatusName={selectedApparatus} testId={`seat-flag-dialog-${person.id}`} />}
                             {assignedPersonnel.includes(person.id) && (
                               <Select 
                                 value={positionAssignments[person.id] || ''} 
@@ -752,6 +765,7 @@ export const ApparatusPage = () => {
                                   >
                                     <span className="font-semibold text-primary">{posLabel(p.position)}</span>
                                     <span>{p.name}</span>
+                                    <SeatFlag person={personnel.find(x => x.id === p.id)} code={p.position} apparatusName={assignment.apparatus_name} testId={`seat-flag-${assignment.id}-${p.id}`} />
                                     {trail.length > 0 && <MovementHistory movements={trail} stations={stations} homeStationId={personnel.find(x => x.id === p.id)?.station_id} personnelId={`pos-${p.id}`} compact date={selectedDate} chainId={fillIns.find(f => f.personnel_id === p.id)?.chain_id} />}
                                   </span>
                                 );
@@ -850,6 +864,7 @@ export const ApparatusPage = () => {
                          person.isPartTime ? `PT ${person.name}` : 
                          person.isOvertime ? `OT ${person.rank} ${person.name}` : person.isTrade ? `Trade ${person.rank} ${person.name} (for ${person.tradeFor})` : person.isTradedOff ? `${person.rank} ${person.name} — off, trade (${person.coveredBy} covering)` : `${person.rank} ${person.name}`}
                       </span>
+                      {assignedPersonnel.includes(person.id) && <SeatFlag person={person} code={positionAssignments[person.id]} apparatusName={selectedApparatus} testId={`seat-flag-dialog-${person.id}`} />}
                       {assignedPersonnel.includes(person.id) && (
                         <Select 
                           value={positionAssignments[person.id] || ''} 

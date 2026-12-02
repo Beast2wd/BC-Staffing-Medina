@@ -20,6 +20,7 @@ from websocket_manager import manager
 from routes.user_notifications_routes import create_notification_for_personnel
 from tenant_utils import get_tenant_id, add_tenant_to_query, add_tenant_to_doc
 from services.seat_reconcile import reconcile_open_seats
+from services.seat_rules import assert_crew_ok
 
 OFFICERS = [UserRole.ADMIN, UserRole.BATTALION_CHIEF, UserRole.CAPTAIN, UserRole.LIEUTENANT]
 
@@ -329,6 +330,7 @@ async def create_apparatus_assignment(
 ):
     await require_feature(current_user, "apparatus_assignments")
     await assert_station_access(current_user, data.station_id)
+    await assert_crew_ok(get_tenant_id(current_user), data.personnel_ids, data.apparatus_name)
     assignment_id = str(uuid.uuid4())
     assignment_doc = {"id": assignment_id, **data.model_dump()}
     assignment_doc = add_tenant_to_doc(assignment_doc, current_user)
@@ -372,6 +374,7 @@ async def update_apparatus_assignment(
     if not existing:
         raise HTTPException(status_code=404, detail="Assignment not found")
     await assert_station_access(current_user, existing["station_id"])
+    await assert_crew_ok(get_tenant_id(current_user), update_data.get("personnel_ids", existing.get("personnel_ids")), update_data.get("apparatus_name", existing.get("apparatus_name")))
     if existing.get("carried_from"):
         update_data["carried_from"] = None  # Day 2 edited directly: detach from Day 1
     if "personnel_ids" in update_data and existing.get("open_seats"):

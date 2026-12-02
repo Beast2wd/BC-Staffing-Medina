@@ -12,6 +12,7 @@ from tenant_utils import get_tenant_id, add_tenant_to_query, add_tenant_to_doc
 from services.webhook_service import webhook_service
 from services.min_staffing_service import check_min_staffing
 from routes.user_notifications_routes import create_notification_for_personnel
+from services.seat_rules import assert_fire_apparatus_ok, assert_crew_ok
 
 router = APIRouter(tags=["Fill-Ins"], dependencies=[Depends(feature_gate("fill_ins", writes_only=True))])
 
@@ -302,6 +303,7 @@ async def create_fill_in(
         raise HTTPException(status_code=400, detail=f"{person.get('name')} has no home station assigned")
     if person["station_id"] == data.to_station_id:
         raise HTTPException(status_code=400, detail="Receiving station is already this person's home station")
+    assert_fire_apparatus_ok([person], data.apparatus_name)
     to_station = await db.stations.find_one(add_tenant_to_query({"id": data.to_station_id}, current_user), {"_id": 0})
     if not to_station:
         raise HTTPException(status_code=404, detail="Receiving station not found")
@@ -428,6 +430,7 @@ async def return_fill_in(
         home = await db.stations.find_one(add_tenant_to_query({"id": existing["from_station_id"]}, current_user), {"_id": 0, "apparatus": 1})
         if not home or data.apparatus_name not in (home.get("apparatus") or []):
             raise HTTPException(status_code=400, detail=f"{data.apparatus_name} is not an apparatus at the home station")
+        await assert_crew_ok(tenant_id, [existing["personnel_id"]], data.apparatus_name)
         await seat_on_apparatus(tenant_id, {"personnel_id": existing["personnel_id"], "to_station_id": existing["from_station_id"], "start_date": data.date, "end_date": existing["end_date"]}, data.apparatus_name, data.position, by)
     names = await station_names(tenant_id, existing["from_station_id"], existing["to_station_id"])
     await log_remarks(tenant_id, dates, [existing["from_station_id"], existing["to_station_id"]],

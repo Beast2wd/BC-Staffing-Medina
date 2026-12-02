@@ -11,6 +11,7 @@ import { ArrowRight, AlertTriangle, Clock } from 'lucide-react';
 import { tourRangeFrom } from '../../utils/tourUtils';
 import { formatDisplayDate } from '../../utils/dateUtils';
 import { posLabel, seatText } from '../../utils/ridingPositions';
+import { SeatFlag } from '../apparatus/SeatFlag';
 
 const REASONS = ['Minimum staffing', 'Cover vacancy', 'Deployment backfill', 'Training', 'Apparatus out of service', 'Other'];
 const SEATS = ['A', 'B', 'C', 'D'];
@@ -83,6 +84,7 @@ export const FillInDropDialog = ({ open, onOpenChange, drop, onSaved }) => {
                 })}
               </div>
               <p className="text-[11px] text-muted-foreground mt-1">{form.position ? seatText(form.position) : 'No seat selected — rides unassigned on this apparatus'}</p>
+              {form.position && <div className="mt-1"><SeatFlag person={drop.person} code={form.position} apparatusName={drop.apparatus} testId="fillin-drop-seat-flag" /></div>}
             </div>
           )}
 

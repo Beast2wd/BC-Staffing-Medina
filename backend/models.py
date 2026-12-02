@@ -118,6 +118,8 @@ class PersonnelBase(BaseModel):
     personnel_type: str = "operations"  # operations or administrative (determines accrual rates)
     is_military: bool = False  # military member: 15 paid military leave days per fiscal year (Oct 1 – Sep 30)
     can_ride_officer: bool = False  # approved to ride as acting officer: unlocks the OFFICER tab / station log
+    can_ride_engineer: bool = False  # approved to ride the engineer (driver) seat
+    can_ride_bc: bool = False  # approved to ride as acting Battalion Chief
     hire_date: Optional[str] = None  # YYYY-MM-DD, for years of service calculation
     vacation_current_balance: float = 0.0  # Current vacation balance (can be negative)
     sick_current_balance: float = 0.0  # Current sick balance (CANNOT be negative per policy)
@@ -162,6 +164,8 @@ class PersonnelCreate(BaseModel):
     personnel_type: str = "operations"
     is_military: bool = False
     can_ride_officer: bool = False
+    can_ride_engineer: bool = False
+    can_ride_bc: bool = False
     hire_date: Optional[str] = None
     vacation_current_balance: float = 0.0
     sick_current_balance: float = 0.0
@@ -190,6 +194,8 @@ class PersonnelUpdate(BaseModel):
     personnel_type: Optional[str] = None
     is_military: Optional[bool] = None
     can_ride_officer: Optional[bool] = None
+    can_ride_engineer: Optional[bool] = None
+    can_ride_bc: Optional[bool] = None
     hire_date: Optional[str] = None
     vacation_current_balance: Optional[float] = None
     sick_current_balance: Optional[float] = None
