@@ -13,6 +13,11 @@ export const IdleSignoutGuard = () => {
   const [policy, setPolicy] = useState(null);
   const lastWrite = useRef(0);
 
+  // A refresh/reload counts as activity: user stays signed in on the same page (an already-locked screen stays locked)
+  useEffect(() => {
+    if (localStorage.getItem('bc360-locked') !== '1') localStorage.setItem(ACTIVITY_KEY, String(Date.now()));
+  }, []);
+
   useEffect(() => {
     if (!user || locked || !token) return;
     api.get('/auth/session-policy').then(r => setPolicy(r.data)).catch(() => {});
@@ -32,8 +37,10 @@ export const IdleSignoutGuard = () => {
       if (Date.now() - last >= policy.minutes * 60000) lockSession();
     };
     const timer = setInterval(check, 15000);
-    document.addEventListener('visibilitychange', check);
-    return () => { EVENTS.forEach(e => window.removeEventListener(e, mark)); clearInterval(timer); document.removeEventListener('visibilitychange', check); };
+    // Only when the tab comes back into view; going hidden also fires on refresh and must not lock
+    const onVisible = () => { if (document.visibilityState === 'visible') check(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { EVENTS.forEach(e => window.removeEventListener(e, mark)); clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
   }, [user, locked, policy, lockSession]);
 
   return locked && user ? <LockScreen minutes={policy?.minutes} /> : null;
