@@ -1938,3 +1938,7 @@ NOTE: auth changes require integration_expert playbook first.
 - 2026-11: Daily Worksheet Remarks › Overtime tab auto-lists assigned OT (name, hrs, shift, station). Holiday/Vacation/Sick title-cased in remarks tabs + staffing grid rows.
 - 2026-12: Admin Settings › Riding position names: letters A-D (default), Officer/Engineer/FF1/FF2, Officer/FF1/FF2/Engineer, or custom. Stored codes stay A-D; labels via utils/ridingPositions.posLabel (Apparatus, fill-in dialogs, On Duty, Day of Staffing, Reports + Excel/PDF, station TV board, profile, Chief). API GET/PUT /api/tenants/settings/riding-positions.
 - 2026-12: Seat rank matching. utils/seatRules.js + components/apparatus/SeatFlag.js flag Officer seat (A in letters mode) without Lt/Capt+ or can_ride_officer, Engineer seat (D in letters mode) without Engineer+ or can_ride_engineer, Battalion/Chief units without BC rank or can_ride_bc. Paramedic/EMT-only ranks blocked from non-medic apparatus (toast in Apparatus dialog + Day of Staffing drag; backend services/seat_rules.py 400 on assignment create/update + fill-ins). New Personnel switches: Approved to ride engineer / Battalion Chief.
+
+## REMINDERS (user asked to be reminded)
+- Email code check (email 2FA) for admins / controlled-log deleters: deferred by user 2026-12, remind at next session.
+- Security hardening roadmap (assessment only, nothing built yet): WAF/bot protection, MFA + short sessions + login lockout, dependency scanning, secure-code review, monitoring/alerts, immutable backups + tested restore, external pen test before launch.
