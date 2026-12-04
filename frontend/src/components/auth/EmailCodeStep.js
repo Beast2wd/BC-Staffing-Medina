@@ -29,7 +29,7 @@ export const EmailCodeStep = ({ challenge, onVerified, onCancel }) => {
     try {
       const r = await axios.post(`${API}/auth/resend-code`, { code_id: info.code_id });
       setInfo({ ...info, ...r.data });
-      toast.success(`New code sent to ${r.data.email_hint}`);
+      toast.success(r.data.reused ? `A code was just sent to ${r.data.email_hint}; check your email` : `New code sent to ${r.data.email_hint}`);
     } catch (err) { toast.error(err.response?.data?.detail || 'Could not resend'); }
   };
 

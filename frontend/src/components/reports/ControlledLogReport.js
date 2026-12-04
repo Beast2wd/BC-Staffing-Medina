@@ -82,7 +82,7 @@ export const ControlledLogReport = () => {
     setDelCode(null); setCodeVal('');
     try {
       const r = await api.post(`/controlled/register/${encodeURIComponent(entry.id)}/delete-code`);
-      if (r.data.code_required) { setDelCode(r.data); toast.success(`Security code sent to ${r.data.email_hint}`); }
+      if (r.data.code_required) { setDelCode(r.data); toast.success(r.data.reused ? `A code was just sent to ${r.data.email_hint}; check your email (you can resend in 30 seconds)` : `Security code sent to ${r.data.email_hint}`); }
     } catch (e) { setDelCode({ error: e.response?.data?.detail || 'Could not send the security code' }); }
   }, [api]);
   useEffect(() => { if (del) requestCode(del); }, [del, requestCode]);

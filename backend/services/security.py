@@ -96,9 +96,10 @@ async def send_code(user: dict, purpose: str, ref: str = "", ip: str = "") -> di
     if not email:
         await log_event(user.get("tenant_id"), "code_no_email", user=user, ip=ip, detail=purpose)
         raise HTTPException(status_code=403, detail="Your account has no email address on file, so a security code can't be sent. Ask an admin to add your email in User Management.")
-    recent = await db.email_codes.find_one({"user_id": user["id"], "purpose": purpose, "ref": ref, "sent_at": {"$gte": (_now() - timedelta(seconds=30)).isoformat()}}, {"_id": 0, "id": 1})
+    recent = await db.email_codes.find_one({"user_id": user["id"], "purpose": purpose, "ref": ref, "used": False, "tries": {"$lt": CODE_MAX_TRIES},
+                                            "sent_at": {"$gte": (_now() - timedelta(seconds=30)).isoformat()}}, {"_id": 0, "id": 1})
     if recent:
-        return {"code_id": recent["id"], "email_hint": mask(email)}
+        return {"code_id": recent["id"], "email_hint": mask(email), "reused": True}
     code = f"{secrets.randbelow(1000000):06d}"
     cid = str(uuid.uuid4())
     await db.email_codes.insert_one({"id": cid, "user_id": user["id"], "tenant_id": user.get("tenant_id"), "purpose": purpose, "ref": ref, "code_hash": _hash(code),
@@ -109,7 +110,7 @@ async def send_code(user: dict, purpose: str, ref: str = "", ip: str = "") -> di
     if not res.get("success"):
         raise HTTPException(status_code=502, detail=f"Could not send the security code email ({res.get('error') or 'email failed'})")
     await log_event(user.get("tenant_id"), "code_sent", user=user, ip=ip, detail=purpose)
-    return {"code_id": cid, "email_hint": mask(email)}
+    return {"code_id": cid, "email_hint": mask(email), "reused": False}
 
 
 async def verify_code(user_id: str, code_id: str, code: str, purpose: str, ref: str = "", ip: str = "") -> dict:

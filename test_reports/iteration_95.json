@@ -1,0 +1,59 @@
+{
+  "summary": "Tested the Security features (settings, sign-in email code, controlled-log deletion code, Super Admin switch, Security Activity events, lockout, idle lock/unlock) on the backend and frontend, plus checklist drafts (truck check, remarks, leave dialog, OT dialog). Backend: 9 of 11 pytest tests pass. Both failures come from one bug: send_code's 30-second dedupe hands back codes that are already used or invalidated. Frontend: every requested flow works (Security card, Tools > Security Activity, two-step login with 123456, CL delete code block, drafts restored with the toast). Found 4 more bugs: (a) the Security Activity page has no Navbar; (b) OT availability never clears its draft after submit; (c) OT submit fails with 422 for members whose contact phone/email is null; (d) the OT 422 error object is passed straight to toast and crashes React.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/auth/resend-code (services/security.py send_code)", "issue": "Resend within 30s of the first send is broken. resend first marks every unused signin code as used. send_code's 30s dedupe query has no used:false filter, so it returns the code that was just invalidated. Result: no email is sent, the UI shows 'New code sent', and the original code now says 'no longer valid'. The user is stuck until 30s pass. Reproduced in test_resend_within_30s_returns_fresh_code.", "priority": "HIGH"},
+      {"endpoint": "POST /api/auth/login (code_signin on)", "issue": "Same root cause. If an admin signs in, signs out and signs in again within 30s, or a second device or tab signs in within 30s of a used code, login returns the already-USED code_id. Every code entered then gets 'That code is no longer valid'. Reproduced in test_relogin_within_30s_gets_usable_code. Fix: add 'used': False and 'tries': {'$lt': CODE_MAX_TRIES} to the recent-code query in send_code.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/controlled/register/{id}/delete-code (Resend button)", "issue": "Inside 30s this returns the same code_id and sends no email, but the UI toasts 'Security code sent'. The toast is misleading."},
+      {"endpoint": "DELETE /api/controlled/register/{id}", "issue": "verify_code marks the code used before the entry lookup. If the entry is then 404 or the update fails, the code is burned and a new email is needed. Minor."},
+      {"endpoint": "POST /api/overtime", "issue": "Returns 422 when personnel contact_phone/contact_email are null. The frontend sends myPersonnel.contact_phone (null), and the model requires str. Seen with QAFF. Probably existed before this work."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "SecurityActivityPage", "issue": "The page renders without <Navbar />, unlike other Tools pages such as UserManagementPage. The user has no top navigation on /tools/security.", "selector": "[data-testid='security-activity-page']", "priority": "MEDIUM"},
+      {"component": "OvertimeAvailabilityPage error toast", "issue": "toast.error(error.response?.data?.detail) receives a 422 array of objects. This throws 'Objects are not valid as a React child' and the app shows the runtime error overlay.", "selector": "[data-testid='submit-availability-btn']", "priority": "HIGH"}
+    ],
+    "integration_issues": [
+      {"flow": "OT availability draft", "issue": "useDraft('ot-availability') never uses its returned clear(). On a successful submit, setShowAddDialog(false) makes the key null in the same render, so the debounced save that would remove the draft never runs. The submitted notes, phone and date are restored the next time the dialog opens. Fix: const clearDraft = useDraft(...); call clearDraft() after a successful post. Found by code review; I could not confirm it end-to-end because submit returned 422.", "affected_selectors": ["[data-testid='add-availability-btn']", "[data-testid='notes-input']"]}
+    ],
+    "design_issues": [
+      {"screen": "Reports > Controlled Substance Log filters, OT availability date", "issues": ["These use the browser's native <input type=date> pickers instead of the shadcn calendar. This was already the case before this work."]}
+    ]
+  },
+  "passed_tests": [
+    "GET/PUT /api/security/settings persists; non-admin GET returns only page_enabled and code_deletion; non-admin PUT and events return 403",
+    "code_signin: TMPADM login returns code_required/code_id/email_hint and no token; a wrong code returns 'Wrong code. 4 tries left.'; the correct code returns a token; reusing it returns 400",
+    "Firefighter (QAFF) and super admin 100001 log in without a code",
+    "TMPADM with a blank email gets 403 'no email address on file' (email restored)",
+    "Super Admin PUT /security/tenants/{id} email_code_allowed:false turns both code switches off, admin PUT code_signin:true then returns 403, an unknown tenant returns 404, and it was set back to true",
+    "code_deletion: delete without a code returns 400; delete-code returns code_id; a wrong code returns 400; the correct code returns 200 and writes a cs_log_deletions record",
+    "5 bad logins (subdomain medina) give 401x4 then 429, and the lockout event appears in /security/events with label and counts; the kind filter works",
+    "Idle lock, then a 401 on /auth/me, then a wrong unlock returns 401 and the correct unlock returns a new token",
+    "UI: Settings Security card and its 4 switches toggle; Tools > Security Activity shows stat cards, the table, and days/kind filters",
+    "UI: TMPADM two-step login: code step, input strips non-digits, Verify stays disabled until 6 digits, wrong code toast, Back works, 123456 signs in to /dashboard",
+    "UI: Reports > Controlled Substance Log delete dialog shows cl-delete-code-block; Delete stays disabled until reason and 6 digits are entered; the deletion succeeds",
+    "UI drafts: truck check pass/fail marks, Remarks edit mode with text, Leave dialog notes and OT dialog notes all survive a reload with the 'Unsaved entries restored' toast; Remarks cancel removes the draft"
+  ],
+  "test_report_links": ["/app/backend/tests/test_security_email_code.py", "/app/test_reports/pytest/security_results.xml"],
+  "action_items": [
+    "services/security.py send_code: only reuse a recent code when used is False and tries < CODE_MAX_TRIES. This fixes both resend and re-login within 30s.",
+    "Add <Navbar /> to SecurityActivityPage.",
+    "OvertimeAvailabilityPage: capture the clear function from useDraft and call it after a successful submit.",
+    "OvertimeAvailabilityPage: send phone_number/email as '' rather than null (or make them Optional in OvertimeRecordCreate), and stringify array details before toast.error."
+  ],
+  "critical_code_review_comments": [
+    "The send_code dedupe ignores the used and tries state (see the critical issues above).",
+    "The delete-code Resend toast claims an email was sent when the request was deduped.",
+    "The TMPADM rank shows as 'Captain' in the security log (data only)."
+  ],
+  "updated_files": ["/app/backend/tests/test_security_email_code.py"],
+  "success_rate": {"backend": "82% (9/11)", "frontend": "90% (all requested flows pass; OT submit has pre-existing 422 plus a crash)"},
+  "seed_data_creation": "Temporary controlled entries tmp-cs-<hex> and tmp-cs-ui1 and their cs_log_deletions rows were removed. TEST_LOCK* lockout events stay in security_events. No OT record was created because submit returned 422. Cleanup done: code_signin, code_deletion and alerts_enabled are false, page_enabled is true, email_code_allowed is true, login_failures was cleared, the TMPADM email was restored, and idle_signout is still off.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest /app/backend/tests/test_security_email_code.py without parallelism; the tests share tenant security state. Each run sends about 4 real emails. The browser automation env has no pymongo, so to pass UI codes run a background bash watcher (setsid python script) that sets code_hash=sha256('123456') on unused email_codes. The super admin login lands on the portal; go to /dashboard directly. QAFF/qapass123 has linked personnel and works for the profile leave dialog.",
+  "rca of the issue": "send_code reuses any email_codes record with the same user, purpose and ref sent in the last 30s, whatever its used flag or try count. /resend-code invalidates the codes first and then calls send_code, so it always gets back the invalidated code. A successful sign-in followed by another sign-in within 30s likewise gets the consumed code. Repro: turn code_signin on, log in as TMPADM, then POST /auth/resend-code at once; the returned code_id equals the original and is used=True. Fix: filter used False and tries < max in the dedupe query."
+}

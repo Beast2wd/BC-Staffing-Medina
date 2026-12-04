@@ -4,6 +4,7 @@ import { Card, CardContent } from '../../components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { RecordCard, DesktopOnly, PhoneOnly } from '../../components/ui/record-card';
 import { ShieldAlert, Lock, KeyRound, UserX, Timer } from 'lucide-react';
+import { Navbar } from '../../components/layout/Navbar';
 
 const TONE = { failed_login: 'text-amber-500', lockout: 'text-red-500', code_failed: 'text-red-500', code_wrong: 'text-amber-500', code_no_email: 'text-amber-500', idle_lock: 'text-sky-400', code_sent: 'text-muted-foreground', cs_delete_code: 'text-emerald-500' };
 const STATS = [
@@ -25,6 +26,8 @@ export default function SecurityActivityPage() {
   }, [api, days, kind]);
 
   return (
+    <div className="min-h-screen bg-background">
+    <Navbar />
     <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-8" data-testid="security-activity-page">
       <div>
         <h1 className="flex items-center gap-3 font-heading text-3xl font-bold uppercase tracking-wider"><ShieldAlert className="h-8 w-8 text-red-500" /> Security Activity</h1>
@@ -83,6 +86,7 @@ export default function SecurityActivityPage() {
           ))}
         </div>
       </PhoneOnly>
+    </div>
     </div>
   );
 }

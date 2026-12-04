@@ -655,6 +655,11 @@ async def delete_register_entry(entry_id: str, body: DeleteBody, user: dict = De
         raise HTTPException(status_code=400, detail="Give a reason for the deletion")
     from services.security import security_cfg, verify_code, log_event
     if (await security_cfg(get_tenant_id(user)))["code_deletion"]:
+        sc = add_tenant_to_query({}, user)
+        exists = (await db.narcotic_checks.find_one({**sc, "id": entry_id.split(":", 1)[0]}, {"_id": 1}) if ":" in entry_id
+                  else await db.ems_supply_log.find_one({**sc, "id": entry_id, "controlled": True, "deleted_at": None}, {"_id": 1}))
+        if not exists:
+            raise HTTPException(status_code=404, detail="Entry not found")
         if not body.code_id or not body.code:
             raise HTTPException(status_code=400, detail="Enter the security code emailed to you to delete this entry")
         await verify_code(user["id"], body.code_id, body.code, "cs_delete", ref=entry_id)

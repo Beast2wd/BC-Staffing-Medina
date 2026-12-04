@@ -35,7 +35,7 @@ export const OvertimeAvailabilityPage = () => {
     shift_type: '24'
   });
 
-  useDraft(showAddDialog ? 'ot-availability' : null, formData, setFormData);
+  const clearDraft = useDraft(showAddDialog ? 'ot-availability' : null, formData, setFormData);
 
   // Find the current user's personnel record
   const myPersonnel = personnel.find(p => p.payroll_number === user?.payroll_number);
@@ -119,16 +119,18 @@ export const OvertimeAvailabilityPage = () => {
         battalion_id: selectedBattalion,
         status: 'available',
         notes: formData.notes,
-        phone_number: formData.phone_number || myPersonnel.contact_phone,
-        email: formData.email || myPersonnel.contact_email,
+        phone_number: formData.phone_number || myPersonnel.contact_phone || '',
+        email: formData.email || myPersonnel.contact_email || '',
         shift_type: formData.shift_type
       });
       toast.success('Availability submitted');
+      clearDraft();
       setShowAddDialog(false);
       fetchOvertimeRecords();
       setFormData({ date: selectedDate, hours: 24, status: 'available', notes: '', phone_number: '', email: '', shift_type: '24' });
     } catch (error) {
-      toast.error(error.response?.data?.detail || 'Failed to submit availability');
+      const d = error.response?.data?.detail;
+      toast.error(typeof d === 'string' ? d : Array.isArray(d) ? d.map(x => x?.msg || '').join(' ') : 'Failed to submit availability');
     } finally {
       setLoading(false);
     }
