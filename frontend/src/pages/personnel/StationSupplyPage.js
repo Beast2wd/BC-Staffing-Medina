@@ -12,6 +12,7 @@ import { ArrowLeft, ArrowRightLeft, Loader2, Lock, Truck } from 'lucide-react';
 import { NarcoticPanel } from './NarcoticPanel';
 import { SignaturePad } from '../../components/SignaturePad';
 import { WitnessPicker } from './emsSupplyStations';
+import { useDraft } from '../../hooks/useDraft';
 
 export const STATION_UNIT = 'EMS Station Supply';
 
@@ -19,6 +20,7 @@ export const STATION_UNIT = 'EMS Station Supply';
 const SafeMoveDialog = ({ api, stationId, stationNumber, item, rigs, onClose, onDone }) => {
   const { user } = useAuth();
   const [f, setF] = useState({ rig: '', qty: 1, control: item?.unit_control_number || '', lot: item?.unit_lot || '', asset: '', name: user?.name || '', sig: null, witness: '', wsig: null, note: '' });
+  const clearDraft = useDraft(item ? `safe-move:${stationId}:${item.id}` : null, f, setF);
   const [busy, setBusy] = useState(false);
   if (!item) return null;
   const blocker = !f.rig ? 'Pick the apparatus' : !(Number(f.qty) >= 1) ? 'Quantity must be at least 1' : Number(f.qty) > item.expected ? `Only ${item.expected} in the safe` : !f.name.trim() ? 'issuer printed name' : !f.sig ? 'issuer signature' : !f.witness.trim() ? 'witness printed name' : !f.wsig ? 'witness signature' : null;
@@ -26,7 +28,7 @@ const SafeMoveDialog = ({ api, stationId, stationNumber, item, rigs, onClose, on
     setBusy(true);
     try {
       const r = await api.post(`/ems-supply/stations/${stationId}/safe-to-apparatus`, { item_id: item.id, qty: Number(f.qty), apparatus_name: f.rig, control_number: f.control || null, lot_number: f.lot || null, asset_number: f.asset || null, issued_by_name: f.name.trim(), signature: f.sig, witness: f.witness.trim(), witness_signature: f.wsig, note: f.note || null });
-      toast.success(`${f.qty} ${item.name} moved to ${r.data.apparatus_name} — now ${r.data.lines[0].unit_assigned} on that unit`); onDone(); onClose();
+      toast.success(`${f.qty} ${item.name} moved to ${r.data.apparatus_name} — now ${r.data.lines[0].unit_assigned} on that unit`); clearDraft(); onDone(); onClose();
     } catch (e) { toast.error(e.response?.data?.detail || 'Could not move'); } finally { setBusy(false); }
   };
   return (

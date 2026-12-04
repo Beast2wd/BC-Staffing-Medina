@@ -19,6 +19,7 @@ import { AirFillDialog, fillLabel } from './AirFillDialog';
 import { RigScbaPanel } from './RigScbaPanel';
 import { NarcoticPanel } from './NarcoticPanel';
 import { useTimezone } from '../../context/TimezoneContext';
+import { useDraft } from '../../hooks/useDraft';
 
 const fmtTime = (iso, tz) => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: tz || undefined }) : '';
 
@@ -143,6 +144,7 @@ export default function TruckCheckRigPage() {
   const [rig, setRig] = useState(null);
   const [cadence, setCadence] = useState('shift');
   const [results, setResults] = useState({});
+  useDraft(`truck-check:${stationId}:${apparatusName}:${selectedDate}:${cadence}`, results, setResults);
   const [editing, setEditing] = useState(false);
   const [newComp, setNewComp] = useState('');
   const [itemEditor, setItemEditor] = useState(null); // { cid, item? }

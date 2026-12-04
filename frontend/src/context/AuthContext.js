@@ -54,6 +54,20 @@ export const AuthProvider = ({ children }) => {
     detectTenant();
   }, []);
 
+  // Store a finished sign-in (password, or password + email code)
+  const completeLogin = (data) => {
+    const { access_token, user: userData, must_change_password } = data;
+    localStorage.setItem('token', access_token);
+    localStorage.removeItem(LOCK_KEY);
+    localStorage.setItem('bc360-last-activity', String(Date.now()));
+    tokenRef.current = access_token;
+    setLocked(false);
+    setToken(access_token);
+    setUser(userData);
+    setMustChangePassword(must_change_password || false);
+    return { success: true, mustChangePassword: must_change_password, user: userData };
+  };
+
   const login = async (payrollNumber, password) => {
     try {
       // Include subdomain if in subdomain context
@@ -65,16 +79,8 @@ export const AuthProvider = ({ children }) => {
         subdomain: subdomain // Will be null if not in subdomain context
       });
       
-      const { access_token, user: userData, must_change_password } = response.data;
-      localStorage.setItem('token', access_token);
-      localStorage.removeItem(LOCK_KEY);
-      localStorage.setItem('bc360-last-activity', String(Date.now()));
-      tokenRef.current = access_token;
-      setLocked(false);
-      setToken(access_token);
-      setUser(userData);
-      setMustChangePassword(must_change_password || false);
-      return { success: true, mustChangePassword: must_change_password, user: userData };
+      if (response.data.code_required) return { success: false, codeRequired: true, challenge: response.data };
+      return completeLogin(response.data);
     } catch (error) {
       return { 
         success: false, 
@@ -205,6 +211,7 @@ export const AuthProvider = ({ children }) => {
       token,
       loading,
       login,
+      completeLogin,
       logout,
       locked,
       lockedOnLoad,

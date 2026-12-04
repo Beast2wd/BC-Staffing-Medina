@@ -42,7 +42,7 @@ import { Pill,
   Shield,
   Palette,
   TrendingUp,
-  Mic, ArrowRightLeft, Building2, CalendarRange, UserCircle, Tv } from 'lucide-react';
+  Mic, ArrowRightLeft, Building2, CalendarRange, UserCircle, Tv, ShieldAlert } from 'lucide-react';
 import { OvertimeIcon } from '../icons/OvertimeIcon';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { NotificationBell } from './NotificationBell';
@@ -75,6 +75,11 @@ export const Navbar = () => {
   const on = (path) => has(featureForPath(path));
   const [userStation, setUserStation] = useState(null);
   const [officerAccess, setOfficerAccess] = useState(false);
+  const [securityPage, setSecurityPage] = useState(false);
+  useEffect(() => {
+    if (!isAdmin || !user) return;
+    api.get('/security/settings').then(r => setSecurityPage(!!r.data.page_enabled)).catch(() => {});
+  }, [isAdmin, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!user) { setOfficerAccess(false); return; }
@@ -473,6 +478,13 @@ export const Navbar = () => {
                 </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
+                {securityPage && (
+                <DropdownMenuItem asChild>
+                  <Link to="/tools/security" className="flex items-center gap-2" data-testid="nav-security-activity">
+                    <ShieldAlert className="h-4 w-4" /> Security Activity
+                  </Link>
+                </DropdownMenuItem>
+                )}
                 <DropdownMenuItem asChild>
                   <Link to="/tools/branding" className="flex items-center gap-2" data-testid="nav-branding">
                     <Palette className="h-4 w-4" /> Branding Settings
@@ -809,6 +821,11 @@ export const Navbar = () => {
                 {on('/tools/volunteers') && (
                 <Link to="/tools/volunteers" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>
                   <Hand className="h-4 w-4 inline mr-2" /> Volunteer Management
+                </Link>
+                )}
+                {securityPage && (
+                <Link to="/tools/security" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)} data-testid="mobile-nav-security-activity">
+                  <ShieldAlert className="h-4 w-4 inline mr-2" /> Security Activity
                 </Link>
                 )}
                 <Link to="/tools/branding" className="px-4 py-2 hover:bg-muted rounded-md pl-6" onClick={() => setMobileMenuOpen(false)}>

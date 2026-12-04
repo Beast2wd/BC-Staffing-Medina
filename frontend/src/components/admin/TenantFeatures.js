@@ -96,14 +96,15 @@ export const TenantFeaturesDialog = ({ tenant, open, onClose }) => {
   const [value, setValue] = useState({});
   const [leaveTypes, setLeaveTypes] = useState([]);
   const [idle, setIdle] = useState({ enabled: false, minutes: 15 });
+  const [codeAllowed, setCodeAllowed] = useState(true);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open || !tenant) return;
     setLoading(true);
-    Promise.all([api.get('/tenants/features/catalog'), api.get(`/tenants/${tenant.id}/features`), api.get(`/auth/tenants/${tenant.id}/session-policy`)])
-      .then(([c, f, sp]) => { setCatalog(c.data.catalog); setPresets(c.data.presets); setValue(f.data.features); setLeaveTypes(f.data.custom_leave_types || []); setIdle(sp.data); })
+    Promise.all([api.get('/tenants/features/catalog'), api.get(`/tenants/${tenant.id}/features`), api.get(`/auth/tenants/${tenant.id}/session-policy`), api.get(`/security/tenants/${tenant.id}`)])
+      .then(([c, f, sp, sec]) => { setCodeAllowed(sec.data.email_code_allowed); setCatalog(c.data.catalog); setPresets(c.data.presets); setValue(f.data.features); setLeaveTypes(f.data.custom_leave_types || []); setIdle(sp.data); })
       .catch(() => toast.error('Could not load feature switches'))
       .finally(() => setLoading(false));
   }, [open, tenant, api]);
@@ -114,6 +115,7 @@ export const TenantFeaturesDialog = ({ tenant, open, onClose }) => {
       await api.put(`/tenants/${tenant.id}/features`, { features: value });
       await api.put(`/tenants/${tenant.id}/leave-types`, { types: leaveTypes.filter(t => t.label.trim()) });
       await api.put(`/auth/tenants/${tenant.id}/session-policy`, idle);
+      await api.put(`/security/tenants/${tenant.id}`, { email_code_allowed: codeAllowed });
       toast.success(`${tenant.name}: feature switches saved`);
       onClose();
     } catch (e) {
@@ -135,6 +137,13 @@ export const TenantFeaturesDialog = ({ tenant, open, onClose }) => {
             <FeatureSwitches catalog={catalog} presets={presets} value={value} onChange={setValue} idPrefix="tenant-feat" />
             <div className="mt-6 border-t pt-4"><LeaveTypesEditor types={leaveTypes} onChange={setLeaveTypes} idPrefix="tenant-leave-type" /></div>
             <IdleSignoutSetting value={idle} onChange={setIdle} />
+            <label className="mt-4 flex items-start gap-3 cursor-pointer" data-testid="email-code-allowed-setting">
+              <Switch checked={codeAllowed} onCheckedChange={setCodeAllowed} data-testid="email-code-allowed-switch" />
+              <span>
+                <span className="block text-sm font-medium">Allow email code check</span>
+                <span className="block text-xs text-muted-foreground leading-snug">When on, the department admin can require an emailed code at sign-in and for each controlled-log deletion (Settings › Security). Turning this off switches both off.</span>
+              </span>
+            </label>
           </>}
         <div className="flex justify-end gap-2 pt-2">
           <Button variant="outline" onClick={onClose} data-testid="tenant-features-cancel">Cancel</Button>

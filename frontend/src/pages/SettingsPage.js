@@ -16,6 +16,7 @@ import { useFeatures, Feature } from '../context/FeaturesContext';
 import { TruckChecksSettings } from '../components/admin/TruckChecksSettings';
 import { CommandAccessSettings } from '../components/admin/CommandAccessSettings';
 import { RidingPositionSettings } from '../components/admin/RidingPositionSettings';
+import { SecuritySettings } from '../components/admin/SecuritySettings';
 import { playTones } from '../utils/audioContext';
 
 export const SettingsPage = () => {
@@ -290,6 +291,8 @@ export const SettingsPage = () => {
           {isAdmin && <CommandAccessSettings />}
 
           {isAdmin && <RidingPositionSettings />}
+
+          {isAdmin && <SecuritySettings />}
 
           {isAdmin && <Feature k="truck_checks"><TruckChecksSettings /></Feature>}
 

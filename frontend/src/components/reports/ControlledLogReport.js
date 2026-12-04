@@ -75,10 +75,22 @@ export const ControlledLogReport = () => {
     api.get('/controlled/register/deletions').then((r) => setDeletions(r.data.deletions)).catch(() => setDeletions([]));
   }, [api, showDeleted, tick]);
 
+  // Department may require a one-time emailed code for every deletion
+  const [delCode, setDelCode] = useState(null);
+  const [codeVal, setCodeVal] = useState('');
+  const requestCode = useCallback(async (entry) => {
+    setDelCode(null); setCodeVal('');
+    try {
+      const r = await api.post(`/controlled/register/${encodeURIComponent(entry.id)}/delete-code`);
+      if (r.data.code_required) { setDelCode(r.data); toast.success(`Security code sent to ${r.data.email_hint}`); }
+    } catch (e) { setDelCode({ error: e.response?.data?.detail || 'Could not send the security code' }); }
+  }, [api]);
+  useEffect(() => { if (del) requestCode(del); }, [del, requestCode]);
+
   const confirmDelete = async () => {
     if (reason.trim().length < 3) { toast.error('Give a reason for the deletion'); return; }
     try {
-      await api.delete(`/controlled/register/${encodeURIComponent(del.id)}`, { data: { reason: reason.trim() } });
+      await api.delete(`/controlled/register/${encodeURIComponent(del.id)}`, { data: { reason: reason.trim(), ...(delCode?.code_id ? { code_id: delCode.code_id, code: codeVal } : {}) } });
       toast.success('Entry deleted — recorded under Deletions');
       setDel(null); setReason(''); setTick((t) => t + 1);
     } catch (e) { toast.error(e.response?.data?.detail || 'Could not delete'); }
@@ -263,9 +275,19 @@ export const ControlledLogReport = () => {
             <DialogDescription>{del && <>{del.date} · {KIND[del.kind] || del.kind} · <b>{del.item_name}</b> · {where(del)}</>}<br />The entry is removed from the log and reports. Your name, the time and your reason are recorded permanently under Deletions.</DialogDescription>
           </DialogHeader>
           <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason for deleting (required)" rows={3} data-testid="cl-delete-reason" />
+          {delCode?.error && <p className="rounded bg-red-500/10 p-2 text-xs text-red-600" data-testid="cl-delete-code-error">{delCode.error}</p>}
+          {delCode?.code_id && (
+            <div className="space-y-1" data-testid="cl-delete-code-block">
+              <Label className="text-xs">Security code emailed to {delCode.email_hint}</Label>
+              <div className="flex gap-2">
+                <Input inputMode="numeric" maxLength={6} placeholder="6-digit code" value={codeVal} onChange={(e) => setCodeVal(e.target.value.replace(/\D/g, ''))} className="tracking-widest" data-testid="cl-delete-code" />
+                <Button type="button" variant="outline" size="sm" onClick={() => requestCode(del)} data-testid="cl-delete-code-resend">Resend</Button>
+              </div>
+            </div>
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setDel(null)} data-testid="cl-delete-cancel">Cancel</Button>
-            <Button variant="destructive" onClick={confirmDelete} disabled={reason.trim().length < 3} data-testid="cl-delete-confirm"><Trash2 className="mr-1 h-4 w-4" /> Delete entry</Button>
+            <Button variant="destructive" onClick={confirmDelete} disabled={reason.trim().length < 3 || !!delCode?.error || (!!delCode?.code_id && codeVal.length !== 6)} data-testid="cl-delete-confirm"><Trash2 className="mr-1 h-4 w-4" /> Delete entry</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

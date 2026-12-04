@@ -16,6 +16,7 @@ import { Textarea } from '../components/ui/textarea';
 import { Badge } from '../components/ui/badge';
 import { Alert, AlertDescription } from '../components/ui/alert';
 import { formatDisplayDateWithDay } from '../utils/dateUtils';
+import { useDraft } from '../hooks/useDraft';
 
 export const OvertimeAvailabilityPage = () => {
   const { api, user } = useAuth();
@@ -33,6 +34,8 @@ export const OvertimeAvailabilityPage = () => {
     email: '',
     shift_type: '24'
   });
+
+  useDraft(showAddDialog ? 'ot-availability' : null, formData, setFormData);
 
   // Find the current user's personnel record
   const myPersonnel = personnel.find(p => p.payroll_number === user?.payroll_number);

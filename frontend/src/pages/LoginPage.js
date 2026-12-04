@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import { Shield, Eye, EyeOff, Building2, Loader2, Home } from 'lucide-react';
 import { getSubdomain } from '../utils/tenantUtils';
 import axios from 'axios';
+import { EmailCodeStep } from '../components/auth/EmailCodeStep';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
 
@@ -22,8 +23,9 @@ export const LoginPage = () => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [challenge, setChallenge] = useState(null);
   const [platformSettings, setPlatformSettings] = useState(null);
-  const { login, tenant, tenantLoading } = useAuth();
+  const { login, completeLogin, tenant, tenantLoading } = useAuth();
   const { logoUrl: brandingLogo, loginBackgroundUrl, tenantName, primaryColor } = useBranding();
   const navigate = useNavigate();
   const location = useLocation();
@@ -66,7 +68,12 @@ export const LoginPage = () => {
     setIsLoading(true);
 
     const result = await login(payrollNumber, password);
-    
+    if (result.codeRequired) { setChallenge(result.challenge); setIsLoading(false); return; }
+    afterLogin(result);
+    setIsLoading(false);
+  };
+
+  const afterLogin = (result) => {
     if (result.success) {
       toast.success('Login successful');
       const from = location.state?.from;  // deep link (e.g. a scanned Division QR) → land where they were headed
@@ -83,8 +90,6 @@ export const LoginPage = () => {
     } else {
       toast.error(result.error);
     }
-    
-    setIsLoading(false);
   };
 
   return (
@@ -150,6 +155,7 @@ export const LoginPage = () => {
         </CardHeader>
         
         <CardContent>
+          {challenge ? <EmailCodeStep challenge={challenge} onCancel={() => setChallenge(null)} onVerified={(data) => afterLogin(completeLogin(data))} /> : (
           <form onSubmit={handleSubmit} className="space-y-6">
             <div className="space-y-2">
               <Label htmlFor="payroll" className="text-zinc-200">
@@ -209,6 +215,7 @@ export const LoginPage = () => {
               {isLoading ? 'Signing in...' : 'Sign In'}
             </Button>
           </form>
+          )}
 
           <div className="mt-6 pt-6 border-t border-zinc-700">
             <p className="text-xs text-zinc-400 text-center">

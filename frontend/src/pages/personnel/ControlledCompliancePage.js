@@ -12,6 +12,7 @@ import { useAuth } from '../../context/AuthContext';
 import { AlertTriangle, ArrowLeft, CheckCircle2, ClipboardList, Download, FileText, Flame, Loader2, PackagePlus, Printer, Search, ShieldCheck } from 'lucide-react';
 import { CustodyBlock, DestructionDialog, ReceiptDialog, custodyBlocker } from './csComplianceDialogs';
 import { openPdf } from './TruckCheckHistoryPage';
+import { useDraft } from '../../hooks/useDraft';
 
 const KIND = { receipt: 'Receipt', restock: 'Restock', issue: 'Issued', signout: 'Signed out', safe_to_rig: 'Safe → apparatus', transfer: 'Transfer', custody_use: 'Administered', custody_waste: 'Partial waste', waste: 'Waste', destruction: 'Destruction', custody_check: 'Custody count', count: 'Count', expired: 'Expired', station_use: 'Used at station', station_adjust: 'Station count', adjust: 'Adjusted', use: 'Used' };
 const qtyOf = (e) => (e.kind === 'destruction' || e.kind === 'custody_use' ? -Math.abs(e.qty ?? e.change ?? 0) : (e.qty ?? e.change));
@@ -48,6 +49,8 @@ const Reconciliation = ({ api, status, onDone, biennial }) => {
   const [hist, setHist] = useState([]);
   const [counts, setCounts] = useState({});
   const [f, setF] = useState({ name: user?.name || '', sig: null, witness: '', wsig: null, note: '' });
+  const clearCounts = useDraft('cs-recon-counts', counts, setCounts);
+  const clearF = useDraft('cs-recon-signers', f, setF, { silent: true });
   const [run, setRun] = useState(false);
   const [busy, setBusy] = useState(false);
   const load = () => { api.get('/controlled/reconciliation/prepare').then(r => setPrep(r.data)); api.get('/controlled/reconciliations').then(r => setHist(r.data.reconciliations)); };
@@ -58,7 +61,7 @@ const Reconciliation = ({ api, status, onDone, biennial }) => {
   const diffs = lines.filter(l => counts[`${l.key}|${l.item_id}`] !== undefined && counts[`${l.key}|${l.item_id}`] !== '' && Number(counts[`${l.key}|${l.item_id}`]) !== l.expected).length;
   const save = async () => {
     setBusy(true);
-    try { const r = await api.post('/controlled/reconciliations', { counts: lines.map(l => ({ key: l.key, item_id: l.item_id, counted: Number(counts[`${l.key}|${l.item_id}`]) })), counted_by_name: f.name.trim(), signature: f.sig, witness: f.witness.trim(), witness_signature: f.wsig, note: f.note || null }); toast[r.data.discrepancies ? 'warning' : 'success'](r.data.discrepancies ? `Reconciliation saved — ${r.data.discrepancies} discrepancy case(s) opened` : 'Reconciliation saved — everything matched'); setRun(false); setCounts({}); load(); onDone(); }
+    try { const r = await api.post('/controlled/reconciliations', { counts: lines.map(l => ({ key: l.key, item_id: l.item_id, counted: Number(counts[`${l.key}|${l.item_id}`]) })), counted_by_name: f.name.trim(), signature: f.sig, witness: f.witness.trim(), witness_signature: f.wsig, note: f.note || null }); toast[r.data.discrepancies ? 'warning' : 'success'](r.data.discrepancies ? `Reconciliation saved — ${r.data.discrepancies} discrepancy case(s) opened` : 'Reconciliation saved — everything matched'); clearCounts(); clearF(); setRun(false); setCounts({}); load(); onDone(); }
     catch (e) { toast.error(e.response?.data?.detail || 'Could not save'); } finally { setBusy(false); }
   };
   return (

@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { toast } from 'sonner';
 import { Eye, EyeOff, Building2, Loader2, ArrowLeft, Search } from 'lucide-react';
 import axios from 'axios';
+import { EmailCodeStep } from '../components/auth/EmailCodeStep';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
 
@@ -28,6 +29,7 @@ export const ClientLoginPage = () => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [challenge, setChallenge] = useState(null);
   
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -119,7 +121,18 @@ export const ClientLoginPage = () => {
         tenant_subdomain: selectedTenant.subdomain
       });
 
-      const { access_token, user: userData } = response.data;
+      if (response.data.code_required) { setChallenge(response.data); return; }
+      finishLogin(response.data);
+    } catch (error) {
+      const errorMsg = error.response?.data?.detail || 'Login failed';
+      toast.error(errorMsg);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const finishLogin = (data) => {
+      const { access_token, user: userData } = data;
 
       // Store token and user data
       localStorage.setItem('token', access_token);
@@ -136,12 +149,6 @@ export const ClientLoginPage = () => {
       localStorage.removeItem('bc360-locked');
       localStorage.setItem('bc360-last-activity', String(Date.now()));
       window.location.href = back && back.startsWith('/') && !back.startsWith('/login') ? back : '/dashboard';
-    } catch (error) {
-      const errorMsg = error.response?.data?.detail || 'Login failed';
-      toast.error(errorMsg);
-    } finally {
-      setIsLoading(false);
-    }
   };
 
   return (
@@ -271,6 +278,7 @@ export const ClientLoginPage = () => {
             </CardHeader>
             
             <CardContent>
+              {challenge ? <EmailCodeStep challenge={challenge} onCancel={() => setChallenge(null)} onVerified={finishLogin} /> : (
               <form onSubmit={handleLogin} className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="payroll" className="text-zinc-200">
@@ -328,6 +336,7 @@ export const ClientLoginPage = () => {
                   )}
                 </Button>
               </form>
+              )}
 
               {/* Instructions */}
               <div className="mt-6 pt-6 border-t border-zinc-700">

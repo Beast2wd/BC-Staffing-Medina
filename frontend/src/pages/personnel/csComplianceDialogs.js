@@ -9,6 +9,7 @@ import { Loader2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { SignaturePad } from '../../components/SignaturePad';
 import { WitnessPicker } from './emsSupplyStations';
+import { useDraft } from '../../hooks/useDraft';
 
 export const STATION_UNIT = 'EMS Station Supply';
 
@@ -48,10 +49,11 @@ export const ReceiptDialog = ({ api, open, onClose, onDone }) => {
   const [f, setF] = useState({ item: '', qty: '', supplier: '', dea222: '', invoice: '', lot: '', control: '', exp: '', note: '', name: user?.name || '', sig: null, witness: '', wsig: null });
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (open) setF({ item: '', qty: '', supplier: '', dea222: '', invoice: '', lot: '', control: '', exp: '', note: '', name: user?.name || '', sig: null, witness: '', wsig: null }); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const clearDraft = useDraft(open ? 'cs-receipt' : null, f, setF);
   const blocker = !f.item ? 'Pick the controlled substance' : !(Number(f.qty) >= 1) ? 'Quantity received' : !f.supplier.trim() ? 'Supplier / distributor' : custodyBlocker(f);
   const save = async () => {
     setBusy(true);
-    try { const r = await api.post('/controlled/receipts', { item_id: f.item, qty: Number(f.qty), supplier: f.supplier.trim(), dea222_number: f.dea222 || null, invoice_number: f.invoice || null, lot_number: f.lot || null, control_number: f.control || null, expiration: f.exp || null, note: f.note || null, received_by_name: f.name.trim(), signature: f.sig, witness: f.witness.trim(), witness_signature: f.wsig }); toast.success(`Received ${r.data.qty} ${r.data.item_name} — ${r.data.on_hand_after} now on the board`); onDone(); onClose(); }
+    try { const r = await api.post('/controlled/receipts', { item_id: f.item, qty: Number(f.qty), supplier: f.supplier.trim(), dea222_number: f.dea222 || null, invoice_number: f.invoice || null, lot_number: f.lot || null, control_number: f.control || null, expiration: f.exp || null, note: f.note || null, received_by_name: f.name.trim(), signature: f.sig, witness: f.witness.trim(), witness_signature: f.wsig }); toast.success(`Received ${r.data.qty} ${r.data.item_name} — ${r.data.on_hand_after} now on the board`); clearDraft(); onDone(); onClose(); }
     catch (e) { toast.error(e.response?.data?.detail || 'Could not record'); } finally { setBusy(false); }
   };
   return (
@@ -84,12 +86,13 @@ export const DestructionDialog = ({ api, open, onClose, onDone, locations }) => 
   const [f, setF] = useState({ loc: '', item: '', qty: '', method: 'reverse_distributor', reason: 'expired', dea41: '', rd: '', note: '', name: user?.name || '', sig: null, witness: '', wsig: null });
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (open) setF({ loc: 'board', item: '', qty: '', method: 'reverse_distributor', reason: 'expired', dea41: '', rd: '', note: '', name: user?.name || '', sig: null, witness: '', wsig: null }); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const clearDraft = useDraft(open ? 'cs-destruction' : null, f, setF);
   const loc = (locations || []).find(l => l.key === f.loc);
   const row = loc?.items.find(i => i.item_id === f.item);
   const blocker = !loc ? 'Pick where it is' : !row ? 'Pick the controlled substance' : !(Number(f.qty) >= 1) ? 'Quantity' : Number(f.qty) > row.expected ? `Only ${row.expected} at ${loc.label}` : f.method === 'reverse_distributor' && !f.rd.trim() ? 'Reverse distributor name' : custodyBlocker(f);
   const save = async () => {
     setBusy(true);
-    try { await api.post('/controlled/destructions', { item_id: f.item, qty: Number(f.qty), location: { type: loc.type, station_id: loc.station_id, apparatus_name: loc.type === 'rig' ? loc.apparatus_name : null }, method: f.method, reason: f.reason, dea41_number: f.dea41 || null, reverse_distributor: f.rd || null, note: f.note || null, destroyed_by_name: f.name.trim(), signature: f.sig, witness: f.witness.trim(), witness_signature: f.wsig }); toast.success(`Destruction recorded — ${f.qty} ${row.name} from ${loc.label}`); onDone(); onClose(); }
+    try { await api.post('/controlled/destructions', { item_id: f.item, qty: Number(f.qty), location: { type: loc.type, station_id: loc.station_id, apparatus_name: loc.type === 'rig' ? loc.apparatus_name : null }, method: f.method, reason: f.reason, dea41_number: f.dea41 || null, reverse_distributor: f.rd || null, note: f.note || null, destroyed_by_name: f.name.trim(), signature: f.sig, witness: f.witness.trim(), witness_signature: f.wsig }); toast.success(`Destruction recorded — ${f.qty} ${row.name} from ${loc.label}`); clearDraft(); onDone(); onClose(); }
     catch (e) { toast.error(e.response?.data?.detail || 'Could not record'); } finally { setBusy(false); }
   };
   return (
@@ -118,13 +121,14 @@ export const TransferDialog = ({ api, rig, d, carried, onClose, onDone }) => {
   const { user } = useAuth();
   const [rigs, setRigs] = useState([]);
   const [f, setF] = useState({ to: '', item: carried[0]?.id || '', qty: 1, note: '', name: user?.name || '', sig: null, witness: '', wsig: null });
+  const clearDraft = useDraft(`cs-transfer:${rig.station_id}:${rig.apparatus_name}`, f, setF);
   const [busy, setBusy] = useState(false);
   useEffect(() => { api.get(`/ems-supply/stations/${rig.station_id}/stock`).then(r => setRigs((r.data.station.apparatus || []).filter(a => a !== rig.apparatus_name))).catch(() => {}); }, [api, rig]);
   const item = carried.find(i => i.id === f.item);
   const blocker = !f.to ? 'Pick the destination' : !item ? 'Pick the drug' : !(Number(f.qty) >= 1) ? 'Quantity' : Number(f.qty) > (item.expected || 0) ? `Only ${item.expected || 0} on this unit` : custodyBlocker(f);
   const save = async () => {
     setBusy(true);
-    try { const r = await api.post('/controlled/transfers', { station_id: rig.station_id, from_apparatus: rig.apparatus_name, to_apparatus: f.to, item_id: f.item, qty: Number(f.qty), note: f.note || null, issued_by_name: f.name.trim(), signature: f.sig, witness: f.witness.trim(), witness_signature: f.wsig }); toast.success(`${f.qty} ${item.name} moved to ${r.data.to_label}`); onDone(); onClose(); }
+    try { const r = await api.post('/controlled/transfers', { station_id: rig.station_id, from_apparatus: rig.apparatus_name, to_apparatus: f.to, item_id: f.item, qty: Number(f.qty), note: f.note || null, issued_by_name: f.name.trim(), signature: f.sig, witness: f.witness.trim(), witness_signature: f.wsig }); toast.success(`${f.qty} ${item.name} moved to ${r.data.to_label}`); clearDraft(); onDone(); onClose(); }
     catch (e) { toast.error(e.response?.data?.detail || 'Could not transfer'); } finally { setBusy(false); }
   };
   return (

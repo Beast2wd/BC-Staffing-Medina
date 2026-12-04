@@ -13,6 +13,16 @@ export const IdleSignoutGuard = () => {
   const [policy, setPolicy] = useState(null);
   const lastWrite = useRef(0);
 
+  // Leaving the app (call comes in, phone locks): blur the field being typed in so save-on-blur forms
+  // (command board worksheets, MVC/hazmat fields) save before the browser can suspend or reload the tab
+  useEffect(() => {
+    const blur = () => document.activeElement?.blur?.();
+    const onHide = () => { if (document.visibilityState === 'hidden') blur(); };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', blur);
+    return () => { document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', blur); };
+  }, []);
+
   // A refresh/reload counts as activity: user stays signed in on the same page (an already-locked screen stays locked)
   useEffect(() => {
     if (localStorage.getItem('bc360-locked') !== '1') localStorage.setItem(ACTIVITY_KEY, String(Date.now()));

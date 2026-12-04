@@ -628,6 +628,20 @@ async def _can_delete_log(user) -> bool:
 
 class DeleteBody(BaseModel):
     reason: str
+    code_id: Optional[str] = None
+    code: Optional[str] = None
+
+
+@router.post("/register/{entry_id}/delete-code")
+async def send_delete_code(entry_id: str, user: dict = Depends(get_current_user)):
+    """Email a one-time code the deleter must enter for this one deletion (when the department turns it on)."""
+    from services.security import security_cfg, send_code
+    await _checks_on(user)
+    if not await _can_delete_log(user):
+        raise HTTPException(status_code=403, detail="Only admins and people an admin has appointed can delete controlled log entries")
+    if not (await security_cfg(get_tenant_id(user)))["code_deletion"]:
+        return {"code_required": False}
+    return {"code_required": True, **await send_code(user, "cs_delete", ref=entry_id)}
 
 
 @router.delete("/register/{entry_id}")
@@ -639,6 +653,12 @@ async def delete_register_entry(entry_id: str, body: DeleteBody, user: dict = De
     reason = (body.reason or "").strip()
     if len(reason) < 3:
         raise HTTPException(status_code=400, detail="Give a reason for the deletion")
+    from services.security import security_cfg, verify_code, log_event
+    if (await security_cfg(get_tenant_id(user)))["code_deletion"]:
+        if not body.code_id or not body.code:
+            raise HTTPException(status_code=400, detail="Enter the security code emailed to you to delete this entry")
+        await verify_code(user["id"], body.code_id, body.code, "cs_delete", ref=entry_id)
+        await log_event(get_tenant_id(user), "cs_delete_code", user=user, detail=f"controlled log entry {entry_id}")
     scope, tid, ts = add_tenant_to_query({}, user), get_tenant_id(user), now_iso()
     stamp = {"deleted_at": ts, "deleted_by": user.get("name"), "deleted_by_id": user["id"], "delete_reason": reason[:300]}
     if ":" in entry_id:

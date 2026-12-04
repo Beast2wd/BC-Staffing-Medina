@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
@@ -10,6 +10,7 @@ import { Edit2, Save, X, ArrowRightLeft, Flag, Clock } from 'lucide-react';
 import { formatDisplayDate } from '../../utils/dateUtils';
 import { useDayTrades } from '../../hooks/useDayTrades';
 import { shiftSoftClass, shiftForDate } from '../../utils/shiftSchedule';
+import { useDraft } from '../../hooks/useDraft';
 
 const SPECIAL_LEAVE = ['bereavement', 'military', 'maternity', 'training'];
 
@@ -31,6 +32,9 @@ export const RemarksPanel = () => {
   const [editMode, setEditMode] = useState(false);
   const [editContent, setEditContent] = useState('');
   const [loading, setLoading] = useState(false);
+  const remarkDraft = useMemo(() => (editMode ? { tab: activeTab, content: editContent } : null), [editMode, activeTab, editContent]);
+  const setRemarkDraft = useCallback((fn) => { const v = typeof fn === 'function' ? fn(remarkDraft) : fn; if (!v) return; setActiveTab(v.tab); setEditContent(v.content); setEditMode(true); }, [remarkDraft]);
+  useDraft(selectedBattalion && selectedDate ? `remarks:${selectedBattalion}:${selectedDate}` : null, remarkDraft, setRemarkDraft);
 
   // Calculate leave notes for vacation, sick, and holiday tabs
   const leaveNotes = useMemo(() => {

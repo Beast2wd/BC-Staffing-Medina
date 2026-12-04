@@ -14,6 +14,7 @@ import { useFeatures } from '../../context/FeaturesContext';
 
 export const LEAVE_TYPE_FEATURE = { bereavement: 'bereavement', military: 'military', maternity: 'maternity', training: 'training_leave', vacation: 'leave_vacation', holiday: 'leave_holiday', sick: 'leave_sick' };
 import { MilitaryCounter } from './BenefitTime';
+import { useDraft } from '../../hooks/useDraft';
 
 export const LEAVE_TYPE_OPTIONS = [
   { value: 'vacation', label: 'Vacation' }, { value: 'holiday', label: 'Holiday' }, { value: 'sick', label: 'Sick' },
@@ -57,6 +58,7 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShi
       setTakenDays(Object.fromEntries(Object.entries(r.data.taken || {}).filter(([d]) => !own.has(d))));
     }).catch(() => { setExtraDays([]); setTakenDays({}); });
   }, [open, api, initialType, initial]); // eslint-disable-line react-hooks/exhaustive-deps
+  const clearDraft = useDraft(open ? `leave-req:${initial?.id || 'new'}:${initialType}` : null, f, setF);
   const total = Number(f.hours) * f.days.length;
   const overCap = f.leave_type === 'military' && balances?.military ? Math.max(0, f.days.length - balances.military.remaining) : 0;
   const setTraining = (patch) => { const n = { ...f, ...patch }; const h = trainingHours(n.training_start, n.training_end); setF(h ? { ...n, hours: h } : n); };
@@ -72,7 +74,7 @@ export const LeaveRequestDialog = ({ open, onClose, api, onDone, balances, myShi
         }
         toast.success(`Request for ${f.days.length} day${f.days.length > 1 ? 's' : ''} sent to your Battalion Chief`);
       }
-      onDone(); onClose();
+      clearDraft(); onDone(); onClose();
     } catch (err) { toast.error(err.response?.data?.detail || 'Could not send request'); } finally { setBusy(false); }
   };
   return (
@@ -176,6 +178,7 @@ export const TradeRequestDialog = ({ open, onClose, api, onDone, myShift, initia
     setTbd(!!initial && !initial.partner_date);
     api.get('/requests/coworkers').then(r => setCw(r.data)).catch(() => setCw([]));
   }, [open, api, initial]); // eslint-disable-line react-hooks/exhaustive-deps
+  const clearDraft = useDraft(open ? `trade-req:${initial?.id || 'new'}` : null, f, setF);
   const partner = cw.find(c => c.id === f.partner_personnel_id);
   // Only days that member's shift works can be picked; the hint confirms the shift letter
   const dayHint = (d, shift, who) => d && shift ? <p className="text-xs text-emerald-500" data-testid={`trade-day-hint-${who}`}>{getShiftForDate(d)} Shift day</p> : null;
@@ -189,7 +192,7 @@ export const TradeRequestDialog = ({ open, onClose, api, onDone, myShift, initia
     try {
       if (editing) { await api.put(`/requests/${initial.id}`, body); toast.success('Trade request updated — sent back to your coworker'); }
       else { await api.post('/requests/trade', body); toast.success('Trade request sent to your coworker'); }
-      onDone(); onClose();
+      clearDraft(); onDone(); onClose();
     } catch (err) { toast.error(err.response?.data?.detail || 'Could not send request'); } finally { setBusy(false); }
   };
   const ready = f.partner_personnel_id && f.my_date && (tbd || (f.partner_date && f.partner_date !== f.my_date)) && !badDay(f.my_date, myShift) && !badDay(f.partner_date, partner?.shift);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { Loader2, Plus, Trash2, Truck, Inbox, Check, X, PackageMinus, Lock } from 'lucide-react';
 import { SignaturePad } from '../../components/SignaturePad';
 import { useAuth } from '../../context/AuthContext';
+import { useDraft } from '../../hooks/useDraft';
 
 const NONE = '__none__';
 const CUSTOM = '__custom__';
@@ -72,6 +73,9 @@ export const IssueDialog = ({ api, open, onClose, items, stations, prefill, onDo
   const [rig, setRig] = useState(NONE);
   const rigs = stations.find(s => s.station_id === station)?.apparatus || [];
   useEffect(() => { if (open) { setStation(prefill?.station_id || NONE); setLines((prefill?.lines || []).map(l => ({ ...l, avail: items.find(i => i.id === l.item_id)?.on_hand ?? 0 }))); setNote(prefill?.note || ''); setCustody({ name: user?.name || '', witness: '', signature: null, witness_signature: null }); setRig(NONE); } }, [open, prefill]); // eslint-disable-line react-hooks/exhaustive-deps
+  const issueDraft = useMemo(() => ({ station, lines, note, custody, rig }), [station, lines, note, custody, rig]);
+  const setIssueDraft = useCallback((fn) => { const v = fn(issueDraft); setStation(v.station); setLines(v.lines); setNote(v.note); setCustody(v.custody); setRig(v.rig); }, [issueDraft]);
+  const clearDraft = useDraft(open ? `ems-issue:${prefill?.id || 'new'}` : null, issueDraft, setIssueDraft);
   const over = lines.some(l => l.qty > l.avail || l.qty < 1);
   const hasControlled = lines.some(l => items.find(i => i.id === l.item_id)?.controlled);
   const custodyMissing = hasControlled && (!custody.name.trim() || !custody.witness.trim() || !custody.signature || !custody.witness_signature);
@@ -79,7 +83,7 @@ export const IssueDialog = ({ api, open, onClose, items, stations, prefill, onDo
     : [!custody.name.trim() && 'issuer printed name', !custody.signature && 'issuer signature', !custody.witness.trim() && 'witness printed name', !custody.witness_signature && 'witness signature'].filter(Boolean).join(', ');
   const save = async () => {
     setBusy(true);
-    try { const r = await api.post('/ems-supply/issues', { station_id: station, lines: lines.map(l => ({ item_id: l.item_id, qty: l.qty, control_number: l.control_number || null, asset_number: l.asset_number || null, lot_number: l.lot_number || null })), note, request_id: prefill?.request_id || null, apparatus_name: rig === NONE ? null : rig, issued_by_name: hasControlled ? custody.name.trim() : null, witness: hasControlled ? custody.witness.trim() : null, signature: hasControlled ? custody.signature : null, witness_signature: hasControlled ? custody.witness_signature : null }); toast.success(`Issued ${r.data.lines.length} item${r.data.lines.length === 1 ? '' : 's'} to Station ${r.data.station_number}${r.data.apparatus_name ? ` · ${r.data.apparatus_name}` : ''}`); onDone(); onClose(); }
+    try { const r = await api.post('/ems-supply/issues', { station_id: station, lines: lines.map(l => ({ item_id: l.item_id, qty: l.qty, control_number: l.control_number || null, asset_number: l.asset_number || null, lot_number: l.lot_number || null })), note, request_id: prefill?.request_id || null, apparatus_name: rig === NONE ? null : rig, issued_by_name: hasControlled ? custody.name.trim() : null, witness: hasControlled ? custody.witness.trim() : null, signature: hasControlled ? custody.signature : null, witness_signature: hasControlled ? custody.witness_signature : null }); toast.success(`Issued ${r.data.lines.length} item${r.data.lines.length === 1 ? '' : 's'} to Station ${r.data.station_number}${r.data.apparatus_name ? ` · ${r.data.apparatus_name}` : ''}`); clearDraft(); onDone(); onClose(); }
     catch (e) { toast.error(e.response?.data?.detail || 'Could not issue'); } finally { setBusy(false); }
   };
   return (
@@ -123,9 +127,12 @@ export const RequestDialog = ({ api, open, onClose, items, stations, defaultStat
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (open) { setStation(defaultStation || NONE); setLines([]); setNote(''); } }, [open, defaultStation]);
+  const reqDraft = useMemo(() => ({ station, lines, note }), [station, lines, note]);
+  const setReqDraft = useCallback((fn) => { const v = fn(reqDraft); setStation(v.station); setLines(v.lines); setNote(v.note); }, [reqDraft]);
+  const clearDraft = useDraft(open ? 'ems-request' : null, reqDraft, setReqDraft);
   const save = async () => {
     setBusy(true);
-    try { await api.post('/ems-supply/requests', { station_id: station, lines: lines.map(l => ({ item_id: l.item_id, qty: l.qty })), note }); toast.success('Request sent to the supply board'); onDone(); onClose(); }
+    try { await api.post('/ems-supply/requests', { station_id: station, lines: lines.map(l => ({ item_id: l.item_id, qty: l.qty })), note }); toast.success('Request sent to the supply board'); clearDraft(); onDone(); onClose(); }
     catch (e) { toast.error(e.response?.data?.detail || 'Could not send the request'); } finally { setBusy(false); }
   };
   return (

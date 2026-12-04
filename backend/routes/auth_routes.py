@@ -1,11 +1,12 @@
 """
 Authentication routes
 """
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel
 from datetime import datetime, timezone, timedelta
 import uuid
+from typing import Optional
 
 from database import db
 from models import (
@@ -35,7 +36,15 @@ async def _check_lockout(key: str):
         raise HTTPException(status_code=429, detail=f"Too many failed sign-in attempts. This account is locked for {mins} more minute{'s' if mins != 1 else ''}.")
 
 
-async def _record_failure(key: str):
+def client_ip(request: Optional[Request]) -> str:
+    if not request:
+        return ""
+    fwd = request.headers.get("x-forwarded-for", "")
+    return (fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else ""))[:64]
+
+
+async def _record_failure(key: str, tenant_id=None, user=None, login_id="", ip=""):
+    from services.security import log_event
     now = datetime.now(timezone.utc)
     rec = await db.login_failures.find_one({"key": key}, {"_id": 0}) or {}
     window_start = rec.get("first_at")
@@ -45,7 +54,9 @@ async def _record_failure(key: str):
     if count >= MAX_FAILED_LOGINS:
         upd["locked_until"] = (now + timedelta(minutes=LOCKOUT_MINUTES)).isoformat()
     await db.login_failures.update_one({"key": key}, {"$set": upd}, upsert=True)
+    await log_event(tenant_id, "failed_login", user=user, login_id=login_id, ip=ip, detail=f"attempt {count} of {MAX_FAILED_LOGINS}")
     if upd["locked_until"]:
+        await log_event(tenant_id, "lockout", user=user, login_id=login_id, ip=ip, detail=f"locked {LOCKOUT_MINUTES} minutes after {count} failed sign-ins")
         raise HTTPException(status_code=429, detail=f"Too many failed sign-in attempts. This account is locked for {LOCKOUT_MINUTES} minutes.")
     left = MAX_FAILED_LOGINS - count
     raise HTTPException(status_code=401, detail=f"Invalid credentials. {left} attempt{'s' if left != 1 else ''} left before a {LOCKOUT_MINUTES}-minute lock.")
@@ -82,8 +93,8 @@ async def get_tenant_by_subdomain(subdomain: str):
     }
 
 
-@router.post("/login", response_model=TokenResponse)
-async def login(credentials: UserLogin):
+@router.post("/login")
+async def login(credentials: UserLogin, request: Request):
     """
     Login with optional subdomain-based tenant routing.
     
@@ -120,10 +131,12 @@ async def login(credentials: UserLogin):
         user_query = {"email": credentials.payroll_number, "role": UserRole.VOLUNTEER, **tenant_filter}
         user = await db.users.find_one(user_query, {"_id": 0})
     
-    key = _lock_key((user or {}).get("tenant_id") or tenant_filter.get("tenant_id"), credentials.payroll_number)
+    login_tid = (user or {}).get("tenant_id") or tenant_filter.get("tenant_id")
+    key = _lock_key(login_tid, credentials.payroll_number)
+    ip = client_ip(request)
     await _check_lockout(key)
     if not user or not verify_password(credentials.password, user.get("password_hash", "")):
-        await _record_failure(key)
+        await _record_failure(key, login_tid, user, credentials.payroll_number, ip)
     await db.login_failures.delete_one({"key": key})
     
     if not user.get("is_active", True):
@@ -139,7 +152,59 @@ async def login(credentials: UserLogin):
         if tenant and (not tenant.get("is_active", True) or tenant.get("status") == "suspended"):
             raise HTTPException(status_code=401, detail="Tenant account suspended")
     
-    # Create token with tenant_id for multi-tenant support
+    # Email code step for admins / controlled-log deleters when the department turns it on
+    if await needs_signin_code(user):
+        from services.security import send_code
+        sent = await send_code(user, "signin", ip=ip)
+        return {"code_required": True, "code_id": sent["code_id"], "email_hint": sent["email_hint"]}
+    return _token_response(user)
+
+
+async def needs_signin_code(user: dict) -> bool:
+    from services.security import security_cfg
+    tid = user.get("tenant_id")
+    if not tid or user.get("is_super_admin") or not (await security_cfg(tid))["code_signin"]:
+        return False
+    if user.get("role") == UserRole.ADMIN:
+        return True
+    from routes.truck_check_routes import config_of
+    return user["id"] in ((await config_of(tid)).get("cs_log_deleters") or [])
+
+
+class VerifyCodeBody(BaseModel):
+    code_id: str
+    code: str
+
+
+@router.post("/verify-code", response_model=TokenResponse)
+async def verify_signin_code(body: VerifyCodeBody, request: Request):
+    from services.security import verify_code
+    rec = await db.email_codes.find_one({"id": body.code_id, "purpose": "signin"}, {"_id": 0, "user_id": 1})
+    if not rec:
+        raise HTTPException(status_code=400, detail="That code is no longer valid. Sign in again.")
+    await verify_code(rec["user_id"], body.code_id, body.code, "signin", ip=client_ip(request))
+    user = await db.users.find_one({"id": rec["user_id"]}, {"_id": 0})
+    if not user or not user.get("is_active", True):
+        raise HTTPException(status_code=401, detail="Account disabled")
+    return _token_response(user)
+
+
+class ResendBody(BaseModel):
+    code_id: str
+
+
+@router.post("/resend-code")
+async def resend_signin_code(body: ResendBody, request: Request):
+    from services.security import send_code
+    rec = await db.email_codes.find_one({"id": body.code_id, "purpose": "signin"}, {"_id": 0, "user_id": 1})
+    user = rec and await db.users.find_one({"id": rec["user_id"]}, {"_id": 0})
+    if not user:
+        raise HTTPException(status_code=400, detail="Sign in again to get a new code.")
+    await db.email_codes.update_many({"user_id": user["id"], "purpose": "signin", "used": False}, {"$set": {"used": True}})
+    return await send_code(user, "signin", ip=client_ip(request))
+
+
+def _token_response(user: dict) -> TokenResponse:
     tenant_id = user.get("tenant_id")
     is_super_admin = user.get("is_super_admin", False)
     token = create_token(user["id"], user["role"], tenant_id, is_super_admin)
@@ -211,18 +276,21 @@ class UnlockBody(BaseModel):
 
 
 @router.post("/lock")
-async def lock_session(credentials: HTTPAuthorizationCredentials = Depends(security)):
+async def lock_session(request: Request, credentials: HTTPAuthorizationCredentials = Depends(security)):
     """Idle sign-out: this session's token stops working until the same user re-enters their password."""
     payload = decode_token(credentials.credentials)
     if payload.get("jti"):
         await db.revoked_tokens.update_one({"jti": payload["jti"]}, {"$set": {
             "jti": payload["jti"], "user_id": payload.get("user_id"), "reason": "idle",
             "expires_at": datetime.fromtimestamp(payload["exp"], timezone.utc)}}, upsert=True)
+        from services.security import log_event
+        u = await db.users.find_one({"id": payload.get("user_id")}, {"_id": 0, "id": 1, "name": 1, "rank": 1, "payroll_number": 1})
+        await log_event(payload.get("tenant_id"), "idle_lock", user=u, ip=client_ip(request), detail="screen locked after idle time")
     return {"locked": True}
 
 
 @router.post("/unlock", response_model=TokenResponse)
-async def unlock_session(body: UnlockBody, credentials: HTTPAuthorizationCredentials = Depends(security)):
+async def unlock_session(body: UnlockBody, request: Request, credentials: HTTPAuthorizationCredentials = Depends(security)):
     """Same user signs back in from the lock screen; their page and unsaved work stay put."""
     payload = decode_token(credentials.credentials)
     user = await db.users.find_one({"id": payload.get("user_id")}, {"_id": 0})
@@ -231,7 +299,7 @@ async def unlock_session(body: UnlockBody, credentials: HTTPAuthorizationCredent
     key = _lock_key(user.get("tenant_id"), user.get("payroll_number"))
     await _check_lockout(key)
     if not verify_password(body.password, user.get("password_hash", "")):
-        await _record_failure(key)
+        await _record_failure(key, user.get("tenant_id"), user, user.get("payroll_number"), client_ip(request))
     await db.login_failures.delete_one({"key": key})
     is_super = payload.get("is_super_admin", False)
     token = create_token(user["id"], user["role"], payload.get("tenant_id"), is_super)

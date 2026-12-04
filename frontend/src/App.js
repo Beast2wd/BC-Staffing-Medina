@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider, useAuth, RETURN_KEY } from "./context/AuthContext";
 import { IdleSignoutGuard } from "./components/auth/IdleSignout";
+import SecurityActivityPage from "./pages/tools/SecurityActivityPage";
 import { StaffingProvider } from "./context/StaffingContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { BrandingProvider } from "./context/BrandingContext";
@@ -330,6 +331,9 @@ const AppContent = () => {
           } />
           <Route path="/tools/volunteers" element={
             <ProtectedRoute adminOnly><VolunteerManagementPage /></ProtectedRoute>
+          } />
+          <Route path="/tools/security" element={
+            <ProtectedRoute adminOnly><SecurityActivityPage /></ProtectedRoute>
           } />
           <Route path="/tools/branding" element={
             <ProtectedRoute adminOnly><BrandingSettingsPage /></ProtectedRoute>

@@ -11,6 +11,7 @@ import { TransferDialog } from './csComplianceDialogs';
 import { SignaturePad } from '../../components/SignaturePad';
 import { SwipeToggle } from '../../components/SwipeToggle';
 import { useAuth } from '../../context/AuthContext';
+import { useDraft } from '../../hooks/useDraft';
 
 const fmtAt = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
 
@@ -42,6 +43,7 @@ const ItemsEditor = ({ api, rig, d, onDone, onCancel }) => {
 const UseForm = ({ api, rig, d, carried, onDone, onCancel }) => {
   const { user } = useAuth();
   const [f, setF] = useState({ item: carried[0]?.id || '', qty: 1, incident: '', note: '', waste: false, amount: '', witness: '', wsig: null });
+  const clearDraft = useDraft(`narc-use:${rig.station_id}:${rig.apparatus_name}`, f, setF);
   const [busy, setBusy] = useState(false);
   const item = carried.find(i => i.id === f.item);
   const holder = d.custody_holder;
@@ -50,7 +52,7 @@ const UseForm = ({ api, rig, d, carried, onDone, onCancel }) => {
     : f.waste && !f.amount.trim() ? 'Enter the amount wasted' : f.waste && !f.witness.trim() ? 'Name the waste witness' : f.waste && !f.wsig ? 'Waste witness must sign' : null;
   const submit = async () => {
     setBusy(true);
-    try { const r = await api.post('/truck-checks/narcotics/use', { station_id: rig.station_id, apparatus_name: rig.apparatus_name, item_id: f.item, qty: Number(f.qty), incident_number: f.incident.trim(), note: f.note || null, waste_amount: f.waste ? f.amount.trim() : null, waste_witness: f.waste ? f.witness.trim() : null, waste_witness_signature: f.waste ? f.wsig : null }); toast.success(`${f.qty} ${r.data.name} used on EMS #${r.data.incident_number}${r.data.waste_amount ? ` · ${r.data.waste_amount} wasted, witnessed` : ''} — ${r.data.expected} left on ${r.data.unit}`); onDone(); }
+    try { const r = await api.post('/truck-checks/narcotics/use', { station_id: rig.station_id, apparatus_name: rig.apparatus_name, item_id: f.item, qty: Number(f.qty), incident_number: f.incident.trim(), note: f.note || null, waste_amount: f.waste ? f.amount.trim() : null, waste_witness: f.waste ? f.witness.trim() : null, waste_witness_signature: f.waste ? f.wsig : null }); toast.success(`${f.qty} ${r.data.name} used on EMS #${r.data.incident_number}${r.data.waste_amount ? ` · ${r.data.waste_amount} wasted, witnessed` : ''} — ${r.data.expected} left on ${r.data.unit}`); clearDraft(); onDone(); }
     catch (e) { toast.error(e.response?.data?.detail || 'Could not log'); } finally { setBusy(false); }
   };
   return (
@@ -88,6 +90,7 @@ export const NarcoticPanel = ({ api, rig, onLogged }) => {
   const [xfer, setXfer] = useState(false);
   const [busy, setBusy] = useState(false);
   const [f, setF] = useState(null);
+  const clearCheckDraft = useDraft(f ? `narc-check:${rig.station_id}:${rig.apparatus_name}:${rig.date}` : null, f, setF);
   const load = () => api.get('/truck-checks/narcotics/rig', { params: { station_id: rig.station_id, apparatus_name: rig.apparatus_name, date: rig.date } }).then(r => setD(r.data)).catch(() => toast.error('Could not load controlled substances'));
   useEffect(() => { load(); }, [rig.station_id, rig.apparatus_name, rig.date]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (d && !f) setF({ reason: 'shift', counts: Object.fromEntries(d.items.filter(i => i.carried).map(i => [i.id, { count: '', accounted: null, note: '' }])), seal: '', note: '', on_name: user?.name || '', on_sig: null, off_name: d.handoff_both && d.custody_holder ? d.custody_holder : '', off_sig: null }); }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -103,7 +106,7 @@ export const NarcoticPanel = ({ api, rig, onLogged }) => {
       await api.post('/truck-checks/narcotics/checks', { station_id: rig.station_id, apparatus_name: rig.apparatus_name, date: rig.date, reason: f.reason, seal_number: f.seal || null, note: f.note || null,
         items: carried.map(i => ({ item_id: i.id, count: Number(f.counts[i.id].count), accounted: f.counts[i.id].accounted, note: f.counts[i.id].note || null })),
         oncoming_name: f.on_name.trim(), oncoming_signature: f.on_sig, offgoing_name: both ? f.off_name.trim() : null, offgoing_signature: both ? f.off_sig : null });
-      toast.success('Controlled substance count logged'); setF(null); setOpen(false); await load(); onLogged?.();
+      toast.success('Controlled substance count logged'); clearCheckDraft(); setF(null); setOpen(false); await load(); onLogged?.();
     } catch (e) { toast.error(e.response?.data?.detail || 'Could not log the count'); } finally { setBusy(false); }
   };
   return (

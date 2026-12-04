@@ -74,3 +74,12 @@ The following roles have view-only access to Daily Worksheet (can see staffing g
 Use to test the main EMS Supply Board lock (BC & above) and the admin rank switches (ems_board_ranks).
 - QAFFC / qapass123 — QA Firefighter C (rank Firefighter, C shift, sta-10, bat-8110) — trade partner for shift-trade tests
 - QAFF now has a personnel record (Firefighter, sta-10, A shift, bat-8110); QACAPT personnel is sta-10 A, bat-8110.
+
+## Temp admin for email-code (2FA) testing (NOT super admin)
+- Payroll: TMPADM / Password: Temp123!  (role admin, tenant-medina-county, email info@bcstaffing360.com)
+- Super admins (100001) skip the sign-in email code by design.
+- To pass an emailed code in tests: after POST /api/auth/login returns {code_required, code_id}, set
+  db.email_codes.update_one({"id": code_id}, {"$set": {"code_hash": sha256("123456").hexdigest()}}) then enter 123456.
+- Endpoints: POST /api/auth/verify-code {code_id, code}, POST /api/auth/resend-code {code_id},
+  POST /api/controlled/register/{entry_id}/delete-code, DELETE /api/controlled/register/{entry_id} {reason, code_id, code},
+  GET/PUT /api/security/settings, GET /api/security/events, GET/PUT /api/security/tenants/{tenant_id} (super admin)
