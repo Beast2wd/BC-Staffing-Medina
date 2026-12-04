@@ -70,20 +70,40 @@ export const LeaveTypesEditor = ({ types, onChange, idPrefix = 'leave-type' }) =
 };
 
 // Super admin: flip an existing department's switches.
+// Super Admin: lock idle sessions for this department; users sign back in to the same page with work intact
+const IdleSignoutSetting = ({ value, onChange }) => (
+  <div className="mt-6 space-y-3 border-t pt-4" data-testid="idle-signout-setting">
+    <label className="flex items-start gap-3 cursor-pointer">
+      <Switch checked={value.enabled} onCheckedChange={(v) => onChange({ ...value, enabled: v })} data-testid="idle-signout-switch" />
+      <span>
+        <span className="block text-sm font-medium">Automatic sign-out when idle</span>
+        <span className="block text-xs text-muted-foreground leading-snug">Locks the screen after no activity. Members sign back in with their password and return to the same page with entries and checklists kept, even after a long call.</span>
+      </span>
+    </label>
+    <div className="flex flex-wrap items-center gap-2 pl-12">
+      <span className="text-xs text-muted-foreground">Idle time</span>
+      {[15, 20, 30].map(m => (
+        <Button key={m} type="button" size="sm" variant={value.minutes === m ? 'default' : 'outline'} disabled={!value.enabled} onClick={() => onChange({ ...value, minutes: m })} data-testid={`idle-signout-${m}`}>{m} min</Button>
+      ))}
+    </div>
+  </div>
+);
+
 export const TenantFeaturesDialog = ({ tenant, open, onClose }) => {
   const { api } = useAuth();
   const [catalog, setCatalog] = useState([]);
   const [presets, setPresets] = useState({});
   const [value, setValue] = useState({});
   const [leaveTypes, setLeaveTypes] = useState([]);
+  const [idle, setIdle] = useState({ enabled: false, minutes: 15 });
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open || !tenant) return;
     setLoading(true);
-    Promise.all([api.get('/tenants/features/catalog'), api.get(`/tenants/${tenant.id}/features`)])
-      .then(([c, f]) => { setCatalog(c.data.catalog); setPresets(c.data.presets); setValue(f.data.features); setLeaveTypes(f.data.custom_leave_types || []); })
+    Promise.all([api.get('/tenants/features/catalog'), api.get(`/tenants/${tenant.id}/features`), api.get(`/auth/tenants/${tenant.id}/session-policy`)])
+      .then(([c, f, sp]) => { setCatalog(c.data.catalog); setPresets(c.data.presets); setValue(f.data.features); setLeaveTypes(f.data.custom_leave_types || []); setIdle(sp.data); })
       .catch(() => toast.error('Could not load feature switches'))
       .finally(() => setLoading(false));
   }, [open, tenant, api]);
@@ -93,6 +113,7 @@ export const TenantFeaturesDialog = ({ tenant, open, onClose }) => {
     try {
       await api.put(`/tenants/${tenant.id}/features`, { features: value });
       await api.put(`/tenants/${tenant.id}/leave-types`, { types: leaveTypes.filter(t => t.label.trim()) });
+      await api.put(`/auth/tenants/${tenant.id}/session-policy`, idle);
       toast.success(`${tenant.name}: feature switches saved`);
       onClose();
     } catch (e) {
@@ -113,6 +134,7 @@ export const TenantFeaturesDialog = ({ tenant, open, onClose }) => {
           : <>
             <FeatureSwitches catalog={catalog} presets={presets} value={value} onChange={setValue} idPrefix="tenant-feat" />
             <div className="mt-6 border-t pt-4"><LeaveTypesEditor types={leaveTypes} onChange={setLeaveTypes} idPrefix="tenant-leave-type" /></div>
+            <IdleSignoutSetting value={idle} onChange={setIdle} />
           </>}
         <div className="flex justify-end gap-2 pt-2">
           <Button variant="outline" onClick={onClose} data-testid="tenant-features-cancel">Cancel</Button>

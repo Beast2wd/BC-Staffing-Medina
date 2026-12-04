@@ -2,7 +2,9 @@
 Authentication routes
 """
 from fastapi import APIRouter, HTTPException, Depends
-from datetime import datetime, timezone
+from fastapi.security import HTTPAuthorizationCredentials
+from pydantic import BaseModel
+from datetime import datetime, timezone, timedelta
 import uuid
 
 from database import db
@@ -11,10 +13,48 @@ from models import (
     PasswordChange, SetTemporaryPassword
 )
 from auth import (
-    get_current_user, require_role, hash_password, verify_password, create_token
+    get_current_user, require_role, require_super_admin, hash_password, verify_password, create_token, decode_token, security
 )
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+MAX_FAILED_LOGINS = 5
+LOCKOUT_MINUTES = 15
+IDLE_CHOICES = (15, 20, 30)
+
+
+def _lock_key(tenant_id, login_id: str) -> str:
+    return f"{tenant_id or '-'}:{(login_id or '').strip().lower()}"
+
+
+async def _check_lockout(key: str):
+    rec = await db.login_failures.find_one({"key": key}, {"_id": 0})
+    until = rec and rec.get("locked_until")
+    if until and datetime.fromisoformat(until) > datetime.now(timezone.utc):
+        mins = max(1, int((datetime.fromisoformat(until) - datetime.now(timezone.utc)).total_seconds() // 60) + 1)
+        raise HTTPException(status_code=429, detail=f"Too many failed sign-in attempts. This account is locked for {mins} more minute{'s' if mins != 1 else ''}.")
+
+
+async def _record_failure(key: str):
+    now = datetime.now(timezone.utc)
+    rec = await db.login_failures.find_one({"key": key}, {"_id": 0}) or {}
+    window_start = rec.get("first_at")
+    fresh = not window_start or datetime.fromisoformat(window_start) < now - timedelta(minutes=LOCKOUT_MINUTES) or rec.get("locked_until")
+    count = 1 if fresh else rec.get("count", 0) + 1
+    upd = {"key": key, "count": count, "first_at": now.isoformat() if fresh else window_start, "last_at": now.isoformat(), "locked_until": None}
+    if count >= MAX_FAILED_LOGINS:
+        upd["locked_until"] = (now + timedelta(minutes=LOCKOUT_MINUTES)).isoformat()
+    await db.login_failures.update_one({"key": key}, {"$set": upd}, upsert=True)
+    if upd["locked_until"]:
+        raise HTTPException(status_code=429, detail=f"Too many failed sign-in attempts. This account is locked for {LOCKOUT_MINUTES} minutes.")
+    left = MAX_FAILED_LOGINS - count
+    raise HTTPException(status_code=401, detail=f"Invalid credentials. {left} attempt{'s' if left != 1 else ''} left before a {LOCKOUT_MINUTES}-minute lock.")
+
+
+def _idle_policy(settings: dict) -> dict:
+    cfg = (settings or {}).get("idle_signout") or {}
+    mins = cfg.get("minutes") if cfg.get("minutes") in IDLE_CHOICES else 15
+    return {"enabled": bool(cfg.get("enabled")), "minutes": mins}
 
 
 @router.get("/tenant-by-subdomain/{subdomain}")
@@ -80,11 +120,11 @@ async def login(credentials: UserLogin):
         user_query = {"email": credentials.payroll_number, "role": UserRole.VOLUNTEER, **tenant_filter}
         user = await db.users.find_one(user_query, {"_id": 0})
     
-    if not user:
-        raise HTTPException(status_code=401, detail="Invalid credentials")
-    
-    if not verify_password(credentials.password, user.get("password_hash", "")):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
+    key = _lock_key((user or {}).get("tenant_id") or tenant_filter.get("tenant_id"), credentials.payroll_number)
+    await _check_lockout(key)
+    if not user or not verify_password(credentials.password, user.get("password_hash", "")):
+        await _record_failure(key)
+    await db.login_failures.delete_one({"key": key})
     
     if not user.get("is_active", True):
         raise HTTPException(status_code=401, detail="Account disabled")
@@ -164,6 +204,72 @@ async def register(user_data: UserCreate, current_user: dict = Depends(require_r
         phone_number=user_data.phone_number,
         must_change_password=user_data.must_change_password
     )
+
+
+class UnlockBody(BaseModel):
+    password: str
+
+
+@router.post("/lock")
+async def lock_session(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """Idle sign-out: this session's token stops working until the same user re-enters their password."""
+    payload = decode_token(credentials.credentials)
+    if payload.get("jti"):
+        await db.revoked_tokens.update_one({"jti": payload["jti"]}, {"$set": {
+            "jti": payload["jti"], "user_id": payload.get("user_id"), "reason": "idle",
+            "expires_at": datetime.fromtimestamp(payload["exp"], timezone.utc)}}, upsert=True)
+    return {"locked": True}
+
+
+@router.post("/unlock", response_model=TokenResponse)
+async def unlock_session(body: UnlockBody, credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """Same user signs back in from the lock screen; their page and unsaved work stay put."""
+    payload = decode_token(credentials.credentials)
+    user = await db.users.find_one({"id": payload.get("user_id")}, {"_id": 0})
+    if not user or not user.get("is_active", True):
+        raise HTTPException(status_code=401, detail="Account disabled")
+    key = _lock_key(user.get("tenant_id"), user.get("payroll_number"))
+    await _check_lockout(key)
+    if not verify_password(body.password, user.get("password_hash", "")):
+        await _record_failure(key)
+    await db.login_failures.delete_one({"key": key})
+    is_super = payload.get("is_super_admin", False)
+    token = create_token(user["id"], user["role"], payload.get("tenant_id"), is_super)
+    must_change = user.get("must_change_password", False)
+    return TokenResponse(access_token=token, must_change_password=must_change, user=UserResponse(
+        id=user["id"], payroll_number=user["payroll_number"], name=user["name"], rank=user["rank"], role=user["role"],
+        station_id=user.get("station_id"), shift=user.get("shift"), is_active=True, must_change_password=must_change,
+        is_super_admin=is_super, tenant_id=payload.get("tenant_id")))
+
+
+@router.get("/session-policy")
+async def session_policy(current_user: dict = Depends(get_current_user)):
+    tid = current_user.get("_tenant_id") or current_user.get("tenant_id")
+    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0, "settings.idle_signout": 1}) if tid else None
+    return _idle_policy((tenant or {}).get("settings"))
+
+
+class IdlePolicyBody(BaseModel):
+    enabled: bool
+    minutes: int = 15
+
+
+@router.get("/tenants/{tenant_id}/session-policy")
+async def get_tenant_session_policy(tenant_id: str, current_user: dict = Depends(require_super_admin())):
+    tenant = await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "settings.idle_signout": 1})
+    if not tenant:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    return _idle_policy(tenant.get("settings"))
+
+
+@router.put("/tenants/{tenant_id}/session-policy")
+async def set_tenant_session_policy(tenant_id: str, body: IdlePolicyBody, current_user: dict = Depends(require_super_admin())):
+    if body.minutes not in IDLE_CHOICES:
+        raise HTTPException(status_code=400, detail="Idle time must be 15, 20 or 30 minutes")
+    res = await db.tenants.update_one({"id": tenant_id}, {"$set": {"settings.idle_signout": {"enabled": body.enabled, "minutes": body.minutes}}})
+    if not res.matched_count:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    return {"enabled": body.enabled, "minutes": body.minutes}
 
 
 @router.get("/me", response_model=UserResponse)

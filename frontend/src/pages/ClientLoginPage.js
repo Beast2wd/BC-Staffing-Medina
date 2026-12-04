@@ -131,7 +131,11 @@ export const ClientLoginPage = () => {
       toast.success(`Welcome back, ${userData.first_name}!`);
       
       // Reload to apply auth context
-      window.location.href = '/dashboard';
+      const back = localStorage.getItem('bc360-return-path');
+      localStorage.removeItem('bc360-return-path');
+      localStorage.removeItem('bc360-locked');
+      localStorage.setItem('bc360-last-activity', String(Date.now()));
+      window.location.href = back && back.startsWith('/') && !back.startsWith('/login') ? back : '/dashboard';
     } catch (error) {
       const errorMsg = error.response?.data?.detail || 'Login failed';
       toast.error(errorMsg);

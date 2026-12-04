@@ -1,7 +1,8 @@
 import "@/App.css";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
-import { AuthProvider, useAuth } from "./context/AuthContext";
+import { AuthProvider, useAuth, RETURN_KEY } from "./context/AuthContext";
+import { IdleSignoutGuard } from "./components/auth/IdleSignout";
 import { StaffingProvider } from "./context/StaffingContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { BrandingProvider } from "./context/BrandingContext";
@@ -89,13 +90,15 @@ import { VoiceFeedbackDashboard } from "./pages/VoiceFeedbackDashboard";
 
 // Already signed in on /login: honour a deep link (e.g. a scanned Division QR) saved by ProtectedRoute, else the dashboard
 const AfterLoginRedirect = () => {
-  const from = useLocation().state?.from;
+  const saved = localStorage.getItem(RETURN_KEY);
+  if (saved) localStorage.removeItem(RETURN_KEY);
+  const from = useLocation().state?.from || saved;
   return <Navigate to={from && from.startsWith('/') && !from.startsWith('/login') ? from : '/dashboard'} replace />;
 };
 
 // Protected Route Component
 const ProtectedRoute = ({ children, adminOnly = false }) => {
-  const { user, loading } = useAuth();
+  const { user, loading, lockedOnLoad } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -109,6 +112,9 @@ const ProtectedRoute = ({ children, adminOnly = false }) => {
   if (!user) {
     return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   }
+
+  // Reopened while idle-locked: wait behind the lock screen, then load this same page
+  if (lockedOnLoad) return <div className="min-h-screen bg-background" />;
 
   if (adminOnly && user.role !== 'admin') {
     return <Navigate to="/dashboard" replace />;
@@ -149,6 +155,7 @@ const AppContent = () => {
         {user && !mustChangePassword && <Feature k="chief_voice"><ChiefLauncher /></Feature>}
         {/* Impersonation Banner - shows when super admin is viewing/impersonating a tenant */}
         <ImpersonationBanner />
+        <IdleSignoutGuard />
         {user && <FeatureGuard />}
         
         {/* Force password change modal - blocks all navigation until password is changed */}

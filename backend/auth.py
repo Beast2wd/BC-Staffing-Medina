@@ -1,6 +1,7 @@
 """
 Authentication helpers and utilities
 """
+import uuid
 from fastapi import HTTPException, Depends, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from datetime import datetime, timezone, timedelta
@@ -58,6 +59,7 @@ def create_token(user_id: str, role: str, tenant_id: Optional[str] = None, is_su
         "role": role,
         "tenant_id": tenant_id,
         "is_super_admin": is_super_admin,
+        "jti": uuid.uuid4().hex,
         "exp": datetime.now(timezone.utc) + timedelta(hours=JWT_EXPIRATION_HOURS)
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
@@ -76,6 +78,8 @@ def decode_token(token: str) -> dict:
 async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
     """Get current user from JWT token"""
     payload = decode_token(credentials.credentials)
+    if payload.get("jti") and await db.revoked_tokens.find_one({"jti": payload["jti"]}, {"_id": 1}):
+        raise HTTPException(status_code=401, detail="Session locked")
     user_id = payload.get("user_id")
     user = await db.users.find_one({"id": user_id}, {"_id": 0})
     if not user:

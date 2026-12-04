@@ -113,6 +113,10 @@ logger = logging.getLogger(__name__)
 async def load_shift_schedules():
     from shift_schedule import load_cache
     await load_cache()
+    from database import db
+    await db.revoked_tokens.create_index("jti", unique=True)
+    await db.revoked_tokens.create_index("expires_at", expireAfterSeconds=0)
+    await db.login_failures.create_index("key", unique=True)
 
 
 @app.on_event("shutdown")
