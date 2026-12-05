@@ -111,7 +111,7 @@ def assert_safe_email(subject: str, html: str) -> None:
 def wrap_html(recipient_name: str, inner_html: str, heading: str = BRAND) -> str:
     """Standard department template around already-escaped inner HTML."""
     return (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-family:Arial,sans-serif;color:#222;line-height:1.5">'
-            f'<tr><td style="background:#b91c1c;color:#fff;padding:18px 24px;font-size:18px;font-weight:bold">{escape(heading)}</td></tr>'
+            f'<tr><td style="background:#b91c1c;color:#fff;padding:18px 24px;font-size:18px;font-weight:bold"><!--TENANT_LOGO-->{escape(heading)}</td></tr>'
             f'<tr><td style="padding:20px 24px;background:#fafafa"><p style="margin-top:0">Hello {escape(recipient_name or "")},</p>{inner_html}</td></tr>'
             f'<tr><td style="padding:12px 24px;font-size:12px;color:#777">Automated message from {escape(BRAND)}. We never ask for usernames, passwords, or personal identification information by email.</td></tr></table>')
 
@@ -132,7 +132,19 @@ def _us_dates_html(html: str) -> str:
     return re.sub(r">([^<]+)<", lambda m: ">" + us_dates(m.group(1)) + "<", html)
 
 
-async def send_email(*, to: str, recipient_name: str, subject: str, html: str, attachments: Optional[List[dict]] = None) -> dict:
+async def _tenant_logo_tag(to: str, tenant_id: Optional[str]) -> str:
+    """Department logo for the header: tenant given, else the recipient's account's department."""
+    from database import db
+    from routes.public_assets_routes import logo_url
+    if not tenant_id:
+        rx = {"$regex": f"^{re.escape(to)}$", "$options": "i"}
+        doc = await db.users.find_one({"email": rx}, {"_id": 0, "tenant_id": 1}) or await db.personnel.find_one({"contact_email": rx}, {"_id": 0, "tenant_id": 1})
+        tenant_id = (doc or {}).get("tenant_id")
+    url = await logo_url(tenant_id)
+    return (f'<img src="{escape(url)}" alt="" height="44" style="height:44px;width:auto;vertical-align:middle;margin-right:12px;border:0">' if url else "")
+
+
+async def send_email(*, to: str, recipient_name: str, subject: str, html: str, attachments: Optional[List[dict]] = None, tenant_id: Optional[str] = None) -> dict:
     """attachments: [{"filename": str, "content": bytes}] → Resend base64 attachments. Returns {success, email, name, error, id}."""
     to = (to or "").strip().lower()
     result = {"success": False, "email": to, "name": recipient_name, "error": None, "id": None}
@@ -144,6 +156,12 @@ async def send_email(*, to: str, recipient_name: str, subject: str, html: str, a
         result["error"] = "No email address"
         return result
     subject, html = us_dates(subject), _us_dates_html(html)
+    if "<!--TENANT_LOGO-->" in html:
+        try:
+            html = html.replace("<!--TENANT_LOGO-->", await _tenant_logo_tag(to, tenant_id))
+        except Exception as e:
+            logger.warning("Email logo skipped: %s", e)
+            html = html.replace("<!--TENANT_LOGO-->", "")
     try:
         assert_safe_email(subject, html)
     except ValueError as e:

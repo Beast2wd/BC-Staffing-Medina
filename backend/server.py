@@ -49,6 +49,7 @@ from routes.cs_compliance_routes import router as cs_compliance_router
 from routes.ems_supply_routes import router as ems_supply_router
 from routes.security_routes import router as security_router
 from routes.calendar_feed_routes import router as calendar_feed_router
+from routes.public_assets_routes import router as public_assets_router, remember_base
 
 # Initialize FastAPI app
 app = FastAPI(
@@ -95,6 +96,17 @@ app.include_router(cs_compliance_router, prefix="/api")
 app.include_router(ems_supply_router, prefix="/api")
 app.include_router(security_router, prefix="/api")
 app.include_router(calendar_feed_router, prefix="/api")
+app.include_router(public_assets_router, prefix="/api")
+
+
+@app.middleware("http")
+async def _capture_public_base(request, call_next):
+    if request.url.path.startswith("/api/auth"):
+        try:
+            await remember_base(request)
+        except Exception:
+            pass
+    return await call_next(request)
 
 # CORS middleware
 app.add_middleware(
