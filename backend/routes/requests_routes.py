@@ -1145,7 +1145,11 @@ async def _approve(r: dict, note: str, current_user: dict, only_days: Optional[L
         msg = f"Your {r['leave_type']} request was approved by {current_user['name']} for " + (", ".join(chosen) if len(chosen) <= 5 else f"{len(chosen)} days")
         if denied:
             msg += f". Not approved: {', '.join(denied)}"
-        await create_notification_for_personnel(r["requester_personnel_id"], f"{r['leave_type'].title()} {'partly ' if denied else ''}approved", msg + "." + (f" Note: {note}" if note else ""), "request", "/personnel/leave-request", "Open Leave Request", None, tid)
+        from services.calendar_invite import all_day_event, calendar, attach
+        lt = r["leave_type"].replace("_", " ").title()
+        ics = calendar([all_day_event(uid=f"leave-{r['id']}-{d}", date=d, summary=f"{lt} leave (approved)", description=f"Approved by {current_user['name']} in BC Staffing 360.") for d in chosen]) if chosen else None
+        await create_notification_for_personnel(r["requester_personnel_id"], f"{r['leave_type'].title()} {'partly ' if denied else ''}approved", msg + "." + (f" Note: {note}" if note else ""), "request", "/personnel/leave-request", "Open Leave Request", None, tid,
+                                                attachments=attach("approved-leave.ics", ics) if ics else None)
     else:
         trade = add_tenant_to_doc({"id": str(uuid.uuid4()), "request_id": r["id"], "status": "approved", "requester_personnel_id": r["requester_personnel_id"], "requester_name": r["requester_name"], "partner_personnel_id": r["partner_personnel_id"], "partner_name": r["partner_name"],
                                    "my_date": r["my_date"], "partner_date": r["partner_date"], "notes": r.get("notes", ""), "approved_by": current_user["name"], "approved_at": now_iso(), "created_at": now_iso()}, current_user)
@@ -1153,8 +1157,19 @@ async def _approve(r: dict, note: str, current_user: dict, only_days: Optional[L
         upd["trade_id"] = trade["id"]
         await attach_ranks([r], current_user)
         rq, pt = label(r, "requester"), label(r, "partner")
+        from services.calendar_invite import shift_event, calendar, attach, station_label
+        people = {p["id"]: p for p in await db.personnel.find({"id": {"$in": [r["requester_personnel_id"], r["partner_personnel_id"]]}}, {"_id": 0, "id": 1, "station_id": 1}).to_list(2)}
+        # Each member's file holds the shift they now work: partner covers my_date at the requester's station; requester pays back on partner_date
+        work = {r["partner_personnel_id"]: (r["my_date"], r["requester_personnel_id"], rq), r["requester_personnel_id"]: (r.get("partner_date"), r["partner_personnel_id"], pt)}
         for pid in (r["requester_personnel_id"], r["partner_personnel_id"]):
-            await create_notification_for_personnel(pid, "Shift trade approved", f"{rq} ⇄ {pt}: {pt} works {r['my_date']}, {rq} works {fmt_payback(r['partner_date'])}. Approved by {current_user['name']}.", "request", "/personnel/shift-trade", "Open Shift Trade", None, tid)
+            day, covered, covered_name = work[pid]
+            ics = None
+            if day and len(day) >= 10 and day[:4].isdigit():
+                where = await station_label(tid, (people.get(covered) or {}).get("station_id"), day)
+                ics = calendar([await shift_event(tid, uid=f"trade-{trade['id']}-{pid}", date=day, hours=24, summary=f"Shift trade: working for {covered_name}", location=where,
+                                                  description=f"Approved shift trade ({rq} / {pt}). Approved by {current_user['name']} in BC Staffing 360.")])
+            await create_notification_for_personnel(pid, "Shift trade approved", f"{rq} ⇄ {pt}: {pt} works {r['my_date']}, {rq} works {fmt_payback(r['partner_date'])}. Approved by {current_user['name']}.", "request", "/personnel/shift-trade", "Open Shift Trade", None, tid,
+                                                    attachments=attach("shift-trade.ics", ics) if ics else None)
     await db.member_requests.update_one({"id": request_id}, {"$set": upd})
     return public(await db.member_requests.find_one({"id": request_id}))
 

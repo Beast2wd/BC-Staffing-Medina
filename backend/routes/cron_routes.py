@@ -273,10 +273,24 @@ async def ems_supply_alerts(request: Request, background: BackgroundTasks, autho
 
 async def _safe_supply_alerts():
     from routes.ems_supply_routes import run_supply_alerts
+    from services.ot_summary import send_quarter_summaries
     try:
         await run_supply_alerts()
     except Exception as e:
         logging.getLogger("cron").exception("ems-supply-alerts failed: %s", e)
+    # Same daily run also sends the quarterly overtime recap on Jan/Apr/Jul/Oct 1 (5-cron platform limit)
+    try:
+        await send_quarter_summaries()
+    except Exception as e:
+        logging.getLogger("cron").exception("ot-quarter-summary failed: %s", e)
+
+
+@router.post("/ot-quarter-summary/run-now")
+async def ot_quarter_summary_now(authorization: Optional[str] = Header(None), tenant_id: Optional[str] = None, today: Optional[str] = None, personnel_id: Optional[str] = None):
+    """Verification/tests: send the recap now (today=YYYY-MM-DD picks the quarter before it)."""
+    from services.ot_summary import send_quarter_summaries
+    _check_auth(authorization)
+    return await asyncio.wait_for(send_quarter_summaries(tenant_id, today, personnel_id), timeout=120)
 
 
 @router.post("/ems-supply-alerts/run-now")

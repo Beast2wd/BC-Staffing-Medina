@@ -1155,6 +1155,28 @@ class RidingPositionsBody(BaseModel):
     custom: Dict[str, str] = {}
 
 
+class ShiftStartBody(BaseModel):
+    shift_start_time: str
+
+
+@router.get("/settings/shift-start")
+async def get_shift_start(current_user: dict = Depends(get_current_user)):
+    tenant = await db.tenants.find_one({"id": current_user.get("tenant_id")}, {"_id": 0, "settings.shift_start_time": 1})
+    return {"shift_start_time": ((tenant or {}).get("settings") or {}).get("shift_start_time") or "07:00"}
+
+
+@router.put("/settings/shift-start")
+async def set_shift_start(body: ShiftStartBody, current_user: dict = Depends(get_current_user)):
+    """Admin: department shift change time; calendar invites for overtime and trades start here."""
+    if current_user.get("role") != UserRole.ADMIN and not current_user.get("_is_super_admin"):
+        raise HTTPException(status_code=403, detail="Only a department Admin can change the shift start time")
+    import re as _re
+    if not _re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", body.shift_start_time or ""):
+        raise HTTPException(status_code=400, detail="Use a time like 07:00 or 08:30")
+    await db.tenants.update_one({"id": current_user.get("tenant_id")}, {"$set": {"settings.shift_start_time": body.shift_start_time}})
+    return {"shift_start_time": body.shift_start_time}
+
+
 @router.get("/settings/riding-positions")
 async def get_riding_positions(current_user: dict = Depends(get_current_user)):
     tenant = await db.tenants.find_one({"id": current_user.get("tenant_id")}, {"_id": 0, "settings.riding_positions": 1})

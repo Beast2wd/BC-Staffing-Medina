@@ -16,6 +16,7 @@ import { useFeatures, Feature } from '../context/FeaturesContext';
 import { TruckChecksSettings } from '../components/admin/TruckChecksSettings';
 import { CommandAccessSettings } from '../components/admin/CommandAccessSettings';
 import { RidingPositionSettings } from '../components/admin/RidingPositionSettings';
+import { ShiftStartSettings } from '../components/admin/ShiftStartSettings';
 import { SecuritySettings } from '../components/admin/SecuritySettings';
 import { playTones } from '../utils/audioContext';
 
@@ -289,6 +290,8 @@ export const SettingsPage = () => {
           )}
 
           {isAdmin && <CommandAccessSettings />}
+
+          {isAdmin && <ShiftStartSettings />}
 
           {isAdmin && <RidingPositionSettings />}
 

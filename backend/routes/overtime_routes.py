@@ -33,51 +33,25 @@ def us_date(d: str) -> str:
 
 async def notify_overtime(tenant_id, record: dict, approved: bool, by: str, hours=None):
     """Tell the member their overtime was approved (with station + shift) or cancelled/removed."""
-    sq = {"id": record.get("station_id")}
-    if tenant_id:
-        sq["tenant_id"] = tenant_id
-    st = await db.stations.find_one(sq, {"_id": 0, "name": 1, "station_number": 1}) if record.get("station_id") else None
-    station = (f"Fire Station {st['station_number']}" if st.get("station_number") else st.get("name")) if st else "an unassigned station"
+    from services.calendar_invite import shift_event, calendar, attach, station_label
     date = record.get("date") or ""
-    shift = get_shift_for_date(date, tenant_id) if date else ""
-    where = f"{station}-{shift} Shift" if shift else station
+    where = await station_label(tenant_id, record.get("station_id"), date)
+    station, _, shift = where.partition("-")
+    shift = shift.replace(" Shift", "")
     hrs = f"{float(hours if hours is not None else record.get('hours') or 0):g}"
     if approved:
         title, msg = "Overtime Approved", f"You have been approved to work {hrs} hours of overtime on {us_date(date)} at {where}. Approved by {by}."
     else:
         title, msg = "Overtime Cancelled", f"Your overtime on {us_date(date)} at {where} has been cancelled or removed by {by}. You are no longer scheduled to work this overtime."
-    ics = await overtime_ics(tenant_id, record, where, float(hrs), cancel=not approved) if date else None
+    ics = None
+    if date:
+        ev = await shift_event(tenant_id, uid=f"ot-{record.get('id')}", date=date, hours=float(hrs), summary=f"Overtime: {where}", location=where,
+                               description=f"{'Cancelled' if not approved else 'Approved'} overtime ({hrs} hours) from BC Staffing 360.", cancel=not approved)
+        ics = calendar([ev], cancel=not approved)
     await create_notification_for_personnel(
         record.get("personnel_id"), title, msg, "overtime", "/overtime", "View Overtime",
         {"date": date, "hours": hrs, "station": station, "shift": shift, "by": by}, tenant_id,
-        attachments=[{"filename": "overtime-shift.ics", "content": ics}] if ics else None)
-
-
-OT_START_HOUR = 7  # fire shift change; calendar event starts 07:00 department time
-
-
-async def overtime_ics(tenant_id, record: dict, where: str, hours: float, cancel: bool = False) -> bytes:
-    """Calendar invite for an approved (or cancelled) overtime shift; same UID so cancel removes it."""
-    from zoneinfo import ZoneInfo
-    t = await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "timezone": 1, "settings.timezone": 1}) if tenant_id else None
-    tz = (t or {}).get("timezone") or ((t or {}).get("settings") or {}).get("timezone") or "America/Chicago"
-    try:
-        zone = ZoneInfo(tz)
-    except Exception:
-        zone = ZoneInfo("America/Chicago")
-    start = datetime.strptime(record["date"][:10], "%Y-%m-%d").replace(hour=OT_START_HOUR, tzinfo=zone).astimezone(timezone.utc)
-    end = start + timedelta(hours=hours or 24)
-    f = "%Y%m%dT%H%M%SZ"
-    summary = f"Overtime: {where}"
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//BC Staffing 360//Overtime//EN", f"METHOD:{'CANCEL' if cancel else 'PUBLISH'}",
-             "BEGIN:VEVENT", f"UID:ot-{record.get('id')}@bcstaffing360.com", f"DTSTAMP:{datetime.now(timezone.utc).strftime(f)}",
-             f"DTSTART:{start.strftime(f)}", f"DTEND:{end.strftime(f)}", f"SUMMARY:{'CANCELLED ' if cancel else ''}{summary}",
-             f"LOCATION:{where}", f"DESCRIPTION:{'Cancelled' if cancel else 'Approved'} overtime ({hours:g} hours) from BC Staffing 360.",
-             f"STATUS:{'CANCELLED' if cancel else 'CONFIRMED'}", "SEQUENCE:1" if cancel else "SEQUENCE:0"]
-    if not cancel:
-        lines += ["BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Overtime shift starts in 12 hours", "TRIGGER:-PT12H", "END:VALARM"]
-    lines += ["END:VEVENT", "END:VCALENDAR"]
-    return ("\r\n".join(lines) + "\r\n").encode()
+        attachments=attach("overtime-shift.ics", ics) if ics else None)
 
 
 async def sync_worksheet_overtime(tenant_id: Optional[str], date: str, station_id: str, battalion_id: str = ""):
