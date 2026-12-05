@@ -79,7 +79,7 @@ async def get_users(current_user: dict = Depends(require_role([UserRole.ADMIN]))
     query = {}
     query = add_tenant_to_query(query, current_user)
     
-    users = await db.users.find(query, {"_id": 0, "password_hash": 0}).to_list(1000)
+    users = await db.users.find(query, {"_id": 0, "password_hash": 0, "calendar_token": 0}).to_list(1000)
     return [UserResponse(**u) for u in users]
 
 

@@ -11,7 +11,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useTimezone } from '../../context/TimezoneContext';
 import { useStaffing } from '../../context/StaffingContext';
 import { toast } from 'sonner';
-import { Plus, Save, Edit2, Trash2, Search, Key, Phone, Mail, Eye, EyeOff, UserX, AlertTriangle } from 'lucide-react';
+import { Plus, Save, Edit2, Trash2, Search, Key, Phone, Mail, Eye, EyeOff, UserX, AlertTriangle, CalendarPlus } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../../components/ui/dialog';
 import { Label } from '../../components/ui/label';
 import { Badge } from '../../components/ui/badge';
@@ -240,6 +240,11 @@ export const UserManagementPage = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  const sendCalendarLink = async (u) => {
+    try { const r = await api.post(`/calendar/send-link/${u.id}`); toast.success(`Calendar link emailed to ${u.name} (${r.data.sent_to})`); }
+    catch (e) { toast.error(e.response?.data?.detail || 'Could not send the calendar link'); }
   };
 
   const handleOpenResetPassword = (user) => {
@@ -577,6 +582,7 @@ export const UserManagementPage = () => {
                   actions={<>
                     <Button variant="ghost" size="sm" onClick={() => handleOpenEdit(user)} data-testid={`edit-card-${user.id}`}><Edit2 className="h-4 w-4" /></Button>
                     <Button variant="ghost" size="sm" className="text-blue-500" onClick={() => handleOpenResetPassword(user)} data-testid={`reset-password-card-${user.id}`}><Key className="h-4 w-4" /></Button>
+                    <Button variant="ghost" size="sm" className="text-emerald-500" onClick={() => sendCalendarLink(user)} data-testid={`send-calendar-link-card-${user.id}`}><CalendarPlus className="h-4 w-4" /></Button>
                     {user.is_active && <Button variant="ghost" size="sm" className="text-yellow-600" onClick={() => handleDeactivateUser(user.id)} data-testid={`deactivate-card-${user.id}`}><UserX className="h-4 w-4" /></Button>}
                   </>} />
               ))}
@@ -677,6 +683,9 @@ export const UserManagementPage = () => {
                             data-testid={`reset-password-${user.id}`}
                           >
                             <Key className="h-4 w-4" />
+                          </Button>
+                          <Button variant="ghost" size="sm" className="text-emerald-500" onClick={() => sendCalendarLink(user)} title="Email calendar link" data-testid={`send-calendar-link-${user.id}`}>
+                            <CalendarPlus className="h-4 w-4" />
                           </Button>
                           {user.is_active ? (
                             <Button 

@@ -11,6 +11,7 @@ import { BenefitTime } from '../components/profile/BenefitTime';
 import { AssignmentCard, ServiceCard, UpcomingCard, OvertimeCard } from '../components/profile/ProfileCards';
 import { LeaveRequestDialog, TradeRequestDialog } from '../components/profile/RequestDialogs';
 import { MyRequests } from '../components/profile/MyRequests';
+import { CalendarLinkCard } from '../components/profile/CalendarLinkCard';
 import { useFeatures } from '../context/FeaturesContext';
 
 const Section = ({ icon: Icon, title, children, testid, action }) => (
@@ -63,6 +64,7 @@ export const ProfilePage = () => {
               <Section icon={Award} title="Service" testid="profile-section-service"><ServiceCard service={profile.service} /></Section>
               <Section icon={CalendarClock} title="Upcoming" testid="profile-section-upcoming" action={linked && has('shift_trades') && <Button size="sm" variant="outline" onClick={() => { setEditTrade(null); setDialog('trade'); }} data-testid="upcoming-request-trade"><ArrowRightLeft className="mr-1 h-4 w-4" /> Trade a shift</Button>}><UpcomingCard upcoming={profile.upcoming} onReopenTrade={openEdit} /></Section>
               <Section icon={Clock} title="Overtime" testid="profile-section-overtime"><OvertimeCard overtime={profile.overtime} /></Section>
+              <Section icon={CalendarPlus} title="My calendar link" testid="profile-section-calendar"><CalendarLinkCard /></Section>
               {profile.payback && <Section icon={Scale} title="Trade payback" testid="profile-section-payback"><PaybackCard payback={profile.payback} /></Section>}
             </div>
             <LeaveRequestDialog open={dialog === 'leave'} initial={editLeave} onClose={() => { setDialog(null); setEditLeave(null); }} api={api} onDone={load} balances={profile.balances} myShift={profile.assignment?.shift} />

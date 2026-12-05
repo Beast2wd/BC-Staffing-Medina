@@ -22,7 +22,7 @@ async def get_user_from_token(token: str) -> Optional[dict]:
         tenant_id = payload.get("tenant_id")  # Extract tenant_id from JWT
         
         if user_id:
-            user = await db.users.find_one({"id": user_id}, {"_id": 0, "password_hash": 0})
+            user = await db.users.find_one({"id": user_id}, {"_id": 0, "password_hash": 0, "calendar_token": 0})
             if user:
                 # Ensure tenant_id is set (prefer JWT payload, fallback to user record)
                 user["tenant_id"] = tenant_id or user.get("tenant_id")

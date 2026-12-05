@@ -48,6 +48,7 @@ from routes.narcotic_routes import router as narcotic_router
 from routes.cs_compliance_routes import router as cs_compliance_router
 from routes.ems_supply_routes import router as ems_supply_router
 from routes.security_routes import router as security_router
+from routes.calendar_feed_routes import router as calendar_feed_router
 
 # Initialize FastAPI app
 app = FastAPI(
@@ -93,6 +94,7 @@ app.include_router(narcotic_router, prefix="/api")
 app.include_router(cs_compliance_router, prefix="/api")
 app.include_router(ems_supply_router, prefix="/api")
 app.include_router(security_router, prefix="/api")
+app.include_router(calendar_feed_router, prefix="/api")
 
 # CORS middleware
 app.add_middleware(
@@ -121,6 +123,7 @@ async def load_shift_schedules():
     await db.login_failures.create_index("key", unique=True)
     await db.email_codes.create_index("expires_at", expireAfterSeconds=3600)
     await db.security_events.create_index([("tenant_id", 1), ("at", -1)])
+    await db.users.create_index("calendar_token", sparse=True)
 
 
 @app.on_event("shutdown")

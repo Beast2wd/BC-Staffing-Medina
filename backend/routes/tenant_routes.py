@@ -1072,7 +1072,7 @@ async def get_tenant_data_preview(tenant_id: str, current_user: dict = Depends(r
         "tenant": tenant,
         "users": await db.users.find(
             {"tenant_id": tenant_id}, 
-            {"_id": 0, "password_hash": 0}
+            {"_id": 0, "password_hash": 0, "calendar_token": 0}
         ).limit(10).to_list(10),
         "personnel": await db.personnel.find(
             {"tenant_id": tenant_id}, 
