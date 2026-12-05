@@ -315,12 +315,13 @@ const PersonnelFormDialog = memo(({
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>Station *</Label>
-              <Select value={stationId || "none"} onValueChange={(v) => setStationId(v === "none" ? "" : v)}>
+              <Select value={stationId || "none"} onValueChange={(v) => { setStationId(v === "none" ? "" : v); if (v === "admin") setShift(""); else if (!shift) setShift(shifts[0]); }}>
                 <SelectTrigger data-testid="station-select">
                   <SelectValue placeholder="Select Station" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">None</SelectItem>
+                  <SelectItem value="admin" data-testid="station-option-admin">Admin</SelectItem>
                   {stations.map(station => (
                     <SelectItem key={station.id} value={station.id}>
                       Station {station.station_number}
@@ -331,10 +332,10 @@ const PersonnelFormDialog = memo(({
             </div>
 
             <div className="space-y-2">
-              <Label>Shift *</Label>
-              <Select value={shift} onValueChange={setShift}>
+              <Label>Shift {stationId === "admin" ? <span className="text-xs text-muted-foreground">(not required)</span> : "*"}</Label>
+              <Select value={stationId === "admin" ? "" : shift} onValueChange={setShift} disabled={stationId === "admin"}>
                 <SelectTrigger data-testid="shift-select">
-                  <SelectValue />
+                  <SelectValue placeholder="No shift" />
                 </SelectTrigger>
                 <SelectContent>
                   {shifts.map(s => <SelectItem key={s} value={s}>{s} Shift</SelectItem>)}
@@ -1112,7 +1113,7 @@ export const PersonnelManagementPage = () => {
   // Group personnel by station and shift
   const groupedPersonnel = filteredPersonnel.reduce((acc, person) => {
     const stationId = person.station_id || 'unassigned';
-    const shift = person.shift || 'Unknown';
+    const shift = stationId === 'admin' ? 'Admin' : (person.shift || 'Unknown');
     
     if (!acc[stationId]) {
       acc[stationId] = { A: [], B: [], C: [] };
@@ -1128,6 +1129,8 @@ export const PersonnelManagementPage = () => {
   const sortedStations = Object.keys(groupedPersonnel).sort((a, b) => {
     if (a === 'unassigned') return 1;
     if (b === 'unassigned') return -1;
+    if (a === 'admin') return -1;
+    if (b === 'admin') return 1;
     const stationA = stations.find(s => s.id === a);
     const stationB = stations.find(s => s.id === b);
     return (stationA?.station_number || 999) - (stationB?.station_number || 999);
@@ -1135,12 +1138,13 @@ export const PersonnelManagementPage = () => {
 
   const getStationName = (stationId) => {
     if (stationId === 'unassigned') return 'Unassigned';
+    if (stationId === 'admin') return 'Admin';
     const station = stations.find(s => s.id === stationId);
     return station ? `Station ${station.station_number}` : stationId;
   };
 
   const getShiftBadge = (shift) => {
-    return <Badge className={shiftBadgeClass(shift)}>{shift} Shift</Badge>;
+    return <Badge className={shiftBadgeClass(shift)}>{shift === 'Admin' ? 'Admin Staff' : `${shift} Shift`}</Badge>;
   };
 
   const getShiftBorderColor = (shift) => {
@@ -1627,7 +1631,7 @@ export const PersonnelManagementPage = () => {
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  {shifts.map(shift => {
+                  {(stationId === 'admin' ? ['Admin'] : shifts).map(shift => {
                     const shiftPersonnel = groupedPersonnel[stationId][shift] || [];
                     if (shiftPersonnel.length === 0 && filterShift !== 'all') return null;
                     if (shiftPersonnel.length === 0) return null;
@@ -1651,7 +1655,7 @@ export const PersonnelManagementPage = () => {
                               <RecordCard key={person.id} testId={`personnel-card-${person.id}`}
                                 selected={selectedPersonnelIds.includes(person.id)} onSelect={() => togglePersonnelSelection(person.id)} selectTestId={`select-card-${person.id}`}
                                 title={person.name} subtitle={`${person.rank || ''} · Emp # ${person.payroll_number}`}
-                                badge={<span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${shiftBadgeClass(shift)}`}>{shift} Shift</span>}
+                                badge={<span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${shiftBadgeClass(shift)}`}>{shift === 'Admin' ? 'Admin Staff' : `${shift} Shift`}</span>}
                                 lines={[person.contact_phone, person.certifications?.length ? person.certifications.slice(0, 4).join(' · ') + (person.certifications.length > 4 ? ` +${person.certifications.length - 4}` : '') : null,
                                   `V ${person.annual_vacation_days ?? 15}d · S ${person.annual_sick_days ?? 12}d · H ${person.annual_holiday_days ?? 11}d`]}
                                 actions={<>

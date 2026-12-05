@@ -120,6 +120,8 @@ async def create_personnel(
     current_user: dict = Depends(require_role([UserRole.ADMIN]))
 ):
     tenant_id = current_user.get("_tenant_id") or current_user.get("tenant_id")
+    if data.station_id == "admin":
+        data.shift = ""
     
     # Validate sick balance cannot be negative per Policy P-021
     if hasattr(data, 'sick_current_balance') and data.sick_current_balance is not None:
@@ -204,6 +206,8 @@ async def update_personnel(
         raise HTTPException(status_code=400, detail="Sick time balance cannot be negative per policy P-021")
     
     update_data = {k: v for k, v in data.model_dump().items() if v is not None}
+    if update_data.get("station_id") == "admin":
+        update_data["shift"] = ""
     if not update_data:
         raise HTTPException(status_code=400, detail="No update data provided")
     
@@ -259,7 +263,7 @@ async def update_personnel(
         if tenant_id:
             station_query["tenant_id"] = tenant_id
         station = await db.stations.find_one(station_query, {"_id": 0})
-        station_name = f"Station {station.get('station_number')}" if station else "New Station"
+        station_name = "Admin" if update_data["station_id"] == "admin" else (f"Station {station.get('station_number')}" if station else "New Station")
         changes.append(f"Station: {station_name}")
     if "shift" in update_data and update_data["shift"] != current_personnel.get("shift"):
         changes.append(f"Shift: {update_data['shift']}")
