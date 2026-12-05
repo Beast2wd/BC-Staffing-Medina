@@ -150,7 +150,8 @@ async def create_notification(
     metadata: dict = None,
     tenant_id: str = None,
     email: bool = True,
-    email_actions: list = None
+    email_actions: list = None,
+    attachments: list = None
 ):
     """Helper function to create a notification for a user (email=False when the caller emails on its own).
     email_actions: [{"label", "url", "color"}] one-tap buttons rendered in the email copy only."""
@@ -183,14 +184,14 @@ async def create_notification(
     # Mirror to email when the user has an address on file (and hasn't turned email off)
     try:
         if email:
-            await _email_copy(user_id, title, message, notification_type, link, link_label, email_actions)
+            await _email_copy(user_id, title, message, notification_type, link, link_label, email_actions, attachments)
     except Exception as e:
         logger.warning("notification email skipped for %s: %s", user_id, e)
     
     return notification_id
 
 
-async def _email_copy(user_id, title, message, notification_type, link, link_label, actions=None):
+async def _email_copy(user_id, title, message, notification_type, link, link_label, actions=None, attachments=None):
     from html import escape
     from services import mailer
     if not mailer.configured():
@@ -203,12 +204,14 @@ async def _email_copy(user_id, title, message, notification_type, link, link_lab
     if actions:
         body += "<p>" + "".join(f"<a href='{escape(a['url'])}' style='{btn};background:{a.get('color', '#b91c1c')}'>{escape(a['label'])}</a>" for a in actions if a.get("url", "").startswith("https://")) + "</p>"
         body += "<p style='color:#666;font-size:12px'>One tap records your decision — no sign-in needed. Links expire in 14 days or once the request is decided.</p>"
+    if any(a["filename"].endswith(".ics") for a in attachments or []):
+        body += "<p style='font-size:13px'><b>Add to your calendar:</b> open the attached calendar file (.ics) on your phone or laptop and tap <i>Add</i>. It works with iPhone, Android, Outlook and Google Calendar.</p>"
     base = (os.environ.get("APP_PUBLIC_URL") or "").rstrip("/")
     if link and base.startswith("https://"):
         body += f"<p><a href='{escape(base + link)}' style='{btn};background:#374151'>{escape(link_label or 'Open in BC Staffing 360')}</a></p>"
     elif link_label:
         body += f"<p style='color:#666;font-size:12px'>Open BC Staffing 360 → {escape(link_label)}</p>"
-    r = await mailer.send_email(to=user["email"], recipient_name=user.get("name") or "", subject=f"{title} · BC Staffing 360", html=mailer.wrap_html(user.get("name") or "", body))
+    r = await mailer.send_email(to=user["email"], recipient_name=user.get("name") or "", subject=f"{title} · BC Staffing 360", html=mailer.wrap_html(user.get("name") or "", body), attachments=attachments)
     if not r["success"]:
         logger.warning("notification email to user %s failed: %s", user_id, r.get("error"))
 
@@ -221,7 +224,8 @@ async def create_notification_for_personnel(
     link: str = None,
     link_label: str = None,
     metadata: dict = None,
-    tenant_id: str = None
+    tenant_id: str = None,
+    attachments: list = None
 ):
     """Create notification for a personnel member by finding their user account"""
     # Find user by personnel_id or by payroll_number
@@ -247,5 +251,6 @@ async def create_notification_for_personnel(
         link=link,
         link_label=link_label,
         metadata=metadata,
-        tenant_id=tenant_id
+        tenant_id=tenant_id,
+        attachments=attachments
     )

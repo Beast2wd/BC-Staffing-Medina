@@ -113,7 +113,7 @@ def wrap_html(recipient_name: str, inner_html: str, heading: str = BRAND) -> str
     return (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-family:Arial,sans-serif;color:#222;line-height:1.5">'
             f'<tr><td style="background:#b91c1c;color:#fff;padding:18px 24px;font-size:18px;font-weight:bold">{escape(heading)}</td></tr>'
             f'<tr><td style="padding:20px 24px;background:#fafafa"><p style="margin-top:0">Hello {escape(recipient_name or "")},</p>{inner_html}</td></tr>'
-            f'<tr><td style="padding:12px 24px;font-size:12px;color:#777">Automated message from {escape(BRAND)}. We never ask for passwords or payment details by email.</td></tr></table>')
+            f'<tr><td style="padding:12px 24px;font-size:12px;color:#777">Automated message from {escape(BRAND)}. We never ask for usernames, passwords, or personal identification information by email.</td></tr></table>')
 
 
 _ISO = re.compile(r"(?<![\d/=-])(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?(?![\d-])")
