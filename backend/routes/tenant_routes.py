@@ -1157,12 +1157,14 @@ class RidingPositionsBody(BaseModel):
 
 class ShiftStartBody(BaseModel):
     shift_start_time: str
+    time_format: Optional[str] = None  # "12h" regular or "24h" military
 
 
 @router.get("/settings/shift-start")
 async def get_shift_start(current_user: dict = Depends(get_current_user)):
-    tenant = await db.tenants.find_one({"id": current_user.get("tenant_id")}, {"_id": 0, "settings.shift_start_time": 1})
-    return {"shift_start_time": ((tenant or {}).get("settings") or {}).get("shift_start_time") or "07:00"}
+    tenant = await db.tenants.find_one({"id": current_user.get("tenant_id")}, {"_id": 0, "settings.shift_start_time": 1, "settings.time_format": 1})
+    st = (tenant or {}).get("settings") or {}
+    return {"shift_start_time": st.get("shift_start_time") or "07:00", "time_format": st.get("time_format") or "12h"}
 
 
 @router.put("/settings/shift-start")
@@ -1173,8 +1175,11 @@ async def set_shift_start(body: ShiftStartBody, current_user: dict = Depends(get
     import re as _re
     if not _re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", body.shift_start_time or ""):
         raise HTTPException(status_code=400, detail="Use a time like 07:00 or 08:30")
-    await db.tenants.update_one({"id": current_user.get("tenant_id")}, {"$set": {"settings.shift_start_time": body.shift_start_time}})
-    return {"shift_start_time": body.shift_start_time}
+    upd = {"settings.shift_start_time": body.shift_start_time}
+    if body.time_format in ("12h", "24h"):
+        upd["settings.time_format"] = body.time_format
+    await db.tenants.update_one({"id": current_user.get("tenant_id")}, {"$set": upd})
+    return await get_shift_start(current_user)
 
 
 @router.get("/settings/riding-positions")
