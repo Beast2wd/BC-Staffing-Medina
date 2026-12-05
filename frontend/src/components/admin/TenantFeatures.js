@@ -97,14 +97,15 @@ export const TenantFeaturesDialog = ({ tenant, open, onClose }) => {
   const [leaveTypes, setLeaveTypes] = useState([]);
   const [idle, setIdle] = useState({ enabled: false, minutes: 15 });
   const [codeAllowed, setCodeAllowed] = useState(true);
+  const [brand, setBrand] = useState({ display_name: '', show_logo: true });
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open || !tenant) return;
     setLoading(true);
-    Promise.all([api.get('/tenants/features/catalog'), api.get(`/tenants/${tenant.id}/features`), api.get(`/auth/tenants/${tenant.id}/session-policy`), api.get(`/security/tenants/${tenant.id}`)])
-      .then(([c, f, sp, sec]) => { setCodeAllowed(sec.data.email_code_allowed); setCatalog(c.data.catalog); setPresets(c.data.presets); setValue(f.data.features); setLeaveTypes(f.data.custom_leave_types || []); setIdle(sp.data); })
+    Promise.all([api.get('/tenants/features/catalog'), api.get(`/tenants/${tenant.id}/features`), api.get(`/auth/tenants/${tenant.id}/session-policy`), api.get(`/security/tenants/${tenant.id}`), api.get(`/tenants/${tenant.id}/email-branding`)])
+      .then(([c, f, sp, sec, eb]) => { setCodeAllowed(sec.data.email_code_allowed); setBrand(eb.data); setCatalog(c.data.catalog); setPresets(c.data.presets); setValue(f.data.features); setLeaveTypes(f.data.custom_leave_types || []); setIdle(sp.data); })
       .catch(() => toast.error('Could not load feature switches'))
       .finally(() => setLoading(false));
   }, [open, tenant, api]);
@@ -116,6 +117,7 @@ export const TenantFeaturesDialog = ({ tenant, open, onClose }) => {
       await api.put(`/tenants/${tenant.id}/leave-types`, { types: leaveTypes.filter(t => t.label.trim()) });
       await api.put(`/auth/tenants/${tenant.id}/session-policy`, idle);
       await api.put(`/security/tenants/${tenant.id}`, { email_code_allowed: codeAllowed });
+      await api.put(`/tenants/${tenant.id}/email-branding`, { display_name: brand.display_name, show_logo: brand.show_logo });
       toast.success(`${tenant.name}: feature switches saved`);
       onClose();
     } catch (e) {
@@ -137,6 +139,17 @@ export const TenantFeaturesDialog = ({ tenant, open, onClose }) => {
             <FeatureSwitches catalog={catalog} presets={presets} value={value} onChange={setValue} idPrefix="tenant-feat" />
             <div className="mt-6 border-t pt-4"><LeaveTypesEditor types={leaveTypes} onChange={setLeaveTypes} idPrefix="tenant-leave-type" /></div>
             <IdleSignoutSetting value={idle} onChange={setIdle} />
+            <div className="mt-6 space-y-3 border-t pt-4" data-testid="email-branding-setting">
+              <div>
+                <span className="block text-sm font-medium">Email branding</span>
+                <span className="block text-xs text-muted-foreground leading-snug">Name shown in the email header and as the sender name (emails still come from info@bcstaffing360.com). Leave blank to use BC Staffing 360.</span>
+              </div>
+              <Input value={brand.display_name} maxLength={60} placeholder={brand.tenant_name || 'Medina County Fire/EMS'} onChange={(e) => setBrand({ ...brand, display_name: e.target.value })} data-testid="email-branding-name" />
+              <label className="flex items-center gap-3 cursor-pointer">
+                <Switch checked={brand.show_logo} onCheckedChange={(v) => setBrand({ ...brand, show_logo: v })} data-testid="email-branding-logo-switch" />
+                <span className="text-sm">Show the department logo in emails <span className="text-xs text-muted-foreground">(uses the logo from Tools › Branding)</span></span>
+              </label>
+            </div>
             <label className="mt-4 flex items-start gap-3 cursor-pointer" data-testid="email-code-allowed-setting">
               <Switch checked={codeAllowed} onCheckedChange={setCodeAllowed} data-testid="email-code-allowed-switch" />
               <span>

@@ -1155,6 +1155,30 @@ class RidingPositionsBody(BaseModel):
     custom: Dict[str, str] = {}
 
 
+class EmailBrandingBody(BaseModel):
+    display_name: str = ""
+    show_logo: bool = True
+
+
+@router.get("/{tenant_id}/email-branding")
+async def get_email_branding(tenant_id: str, current_user: dict = Depends(require_super_admin())):
+    t = await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "name": 1, "settings.email_branding": 1})
+    if not t:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    b = (t.get("settings") or {}).get("email_branding") or {}
+    return {"display_name": b.get("display_name") or "", "show_logo": b.get("show_logo", True), "tenant_name": t.get("name")}
+
+
+@router.put("/{tenant_id}/email-branding")
+async def set_email_branding(tenant_id: str, body: EmailBrandingBody, current_user: dict = Depends(require_super_admin())):
+    """Super Admin: name in the email header + From name, and whether the department logo shows (address stays the platform sender)."""
+    name = " ".join(body.display_name.split())[:60]
+    res = await db.tenants.update_one({"id": tenant_id}, {"$set": {"settings.email_branding": {"display_name": name, "show_logo": body.show_logo}}})
+    if not res.matched_count:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    return await get_email_branding(tenant_id, current_user)
+
+
 class ShiftStartBody(BaseModel):
     shift_start_time: str
     time_format: Optional[str] = None  # "12h" regular or "24h" military
