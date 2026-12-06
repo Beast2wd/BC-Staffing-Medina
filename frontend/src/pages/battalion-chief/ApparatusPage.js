@@ -33,7 +33,7 @@ export const ApparatusPage = () => {
   const { stations, personnel, fetchAllData, selectedDate, setSelectedDate, selectedBattalion, currentShift, currentShiftDay, currentTourLength, goToToday, isToday } = useStaffing();
   const { shiftSchedule } = useTimezone();
   const [askNotify, notifyDialog] = useNotifyPrompt();
-  const crewNames = (ids) => ids.map(pid => findPerson(pid)?.name).filter(Boolean);
+  const crewNames = (ids, before = []) => [...ids.map(pid => findPerson(pid)?.name), ...before.filter(pid => !ids.includes(pid)).map(pid => findPerson(pid)?.name && `${findPerson(pid).name} (removed)`)].filter(Boolean);
   const carryOver24 = !!shiftSchedule?.carry_over_24hr;
   // Lt / Capt may only change seats at their own station; BC and Admin anywhere
   const myStationIds = useMemo(() => new Set([user?.station_id, personnel.find(p => p.payroll_number === user?.payroll_number)?.station_id].filter(Boolean)), [user, personnel]);
@@ -214,7 +214,7 @@ export const ApparatusPage = () => {
     try {
       if (editingAssignment?.id) {
         // Update existing assignment
-        const notify = await askNotify(crewNames(assignedPersonnel));
+        const notify = await askNotify(crewNames(assignedPersonnel, editingAssignment.personnel_ids || []));
         if (notify === null) return;
         await api.put(`/apparatus-assignments/${editingAssignment.id}?notify=${notify}`, {
           personnel_ids: assignedPersonnel,
@@ -284,7 +284,7 @@ export const ApparatusPage = () => {
         toast.success('Assignment removed');
       } else {
         // Update the assignment with remaining personnel
-        const notify = await askNotify(crewNames(newPersonnelIds));
+        const notify = await askNotify(crewNames(newPersonnelIds, removeAssignment.personnel_ids || []));
         if (notify === null) return;
         await api.put(`/apparatus-assignments/${removeAssignment.id}?notify=${notify}`, {
           personnel_ids: newPersonnelIds,

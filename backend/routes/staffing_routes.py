@@ -419,25 +419,33 @@ async def update_apparatus_assignment(
         station_name = f"Station {station.get('station_number')}" if station else "Station"
         
         from routes.user_notifications_routes import email_toggles
+        from services.mailer import us_dates as us_date
         send_email = notify and (await email_toggles(tenant_id))["riding_assignment"]
-        # Notify all personnel in the updated list (email only when the department allows it and the editor chose Send)
+        removed = [pid for pid in (existing.get("personnel_ids") or []) if pid not in update_data["personnel_ids"] and not pid.startswith("pt-")]
+        removed_names = []
+        if removed:
+            removed_names = [p["name"] for p in await db.personnel.find({"id": {"$in": removed}}, {"_id": 0, "name": 1}).to_list(50)]
+        when = us_date(assignment_date)
+        meta = {"apparatus": apparatus_name, "station": station_name, "date": assignment_date, "modified_by": current_user.get("name")}
+        by = current_user.get("name") or "an officer"
+        # Removed members (incl. volunteers) are told they are off the crew
+        for personnel_id in removed:
+            background_tasks.add_task(
+                create_notification_for_personnel, personnel_id, "Removed from Riding Assignment",
+                f"You have been removed from {apparatus_name} at {station_name} on {when} by {by}.",
+                "assignment", "/on-duty", "View On Duty", meta, tenant_id, email=send_email)
+        # Remaining crew (email only when the department allows it and the editor chose Send)
+        crew_msg = f"You have been assigned to {apparatus_name} at {station_name} on {when}"
+        if removed_names:
+            crew_msg += f". Crew change: {', '.join(removed_names)} {'was' if len(removed_names) == 1 else 'were'} removed by {by}."
         for personnel_id in update_data["personnel_ids"]:
             # Skip part-time prefixed IDs
             if personnel_id.startswith("pt-"):
                 continue
-            
             background_tasks.add_task(
-                create_notification_for_personnel,
-                personnel_id,
-                "Riding Assignment Updated",
-                f"You have been assigned to {apparatus_name} at {station_name} on {assignment_date}",
-                "assignment",
-                "/on-duty",
-                "View On Duty",
-                {"apparatus": apparatus_name, "station": station_name, "date": assignment_date, "modified_by": current_user.get("name")},
-                tenant_id,
-                email=send_email
-            )
+                create_notification_for_personnel, personnel_id,
+                "Crew Change" if removed_names else "Riding Assignment Updated", crew_msg,
+                "assignment", "/on-duty", "View On Duty", meta, tenant_id, email=send_email)
     
     return ApparatusAssignment(**result)
 

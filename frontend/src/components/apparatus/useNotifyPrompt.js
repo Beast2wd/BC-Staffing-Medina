@@ -23,7 +23,7 @@ export const useNotifyPrompt = () => {
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2"><Mail className="h-5 w-5" /> Notify these members by email?</AlertDialogTitle>
           <AlertDialogDescription>
-            {open?.length ? `${open.join(', ')} will get a "Riding Assignment Updated" email.` : 'The crew on this apparatus will get a "Riding Assignment Updated" email.'} They see it in the notification bell either way.
+            {open?.length ? `${open.join(', ')} will get an email about this crew change.` : 'The crew on this apparatus will get an email about this change.'} They see it in the notification bell either way.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
