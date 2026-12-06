@@ -16,6 +16,7 @@ import { FillInMoveDialog } from '../../components/fillin/FillInMoveDialog';
 import { PersonContextMenu } from '../../components/fillin/PersonContextMenu';
 import { ChiefVoiceButton } from '../../components/fillin/ChiefVoiceButton';
 import { SeatAssignDialog } from '../../components/fillin/SeatAssignDialog';
+import { useNotifyPrompt } from '../../components/apparatus/useNotifyPrompt';
 import { Button } from '../../components/ui/button';
 import { GripVertical, ArrowRightLeft, MousePointerClick, X } from 'lucide-react';
 import { shiftBadgeClass } from '../../utils/shiftSchedule';
@@ -45,6 +46,8 @@ export const DayOfStaffingPage = () => {
   const [picking, setPicking] = useState(null); // click-to-assign: { drag, stationId }
   const [seat, setSeat] = useState(null);
   const pointerRef = useRef('mouse');
+  const [askNotify, notifyDialog] = useNotifyPrompt();
+  const UNASSIGN = '__unassign__';
 
   const fetchFillIns = useCallback(async () => {
     try { const r = await api.get('/fill-ins', { params: { date: selectedDate } }); setFillIns(r.data); } catch (e) { console.error(e); }
@@ -81,6 +84,27 @@ export const DayOfStaffingPage = () => {
     const names = Object.fromEntries(personnel.map(p => [p.id, p.name]));
     setSeat({ person, name: drag.label, station, apparatus, date: selectedDate, shift: currentShift, names, assignments: apparatusAssignments.filter(a => a.station_id === stationId) });
   };
+  // Dragged back to "All Shift Personnel": take them off their apparatus (they stay on duty at the station)
+  const unassign = async (drag, stationId) => {
+    const a = apparatusAssignments.find(x => x.station_id === stationId && x.personnel_ids?.includes(drag.personnelId));
+    if (!a) return;
+    const rest = a.personnel_ids.filter(x => x !== drag.personnelId);
+    const nameOf = (id) => personnel.find(p => p.id === id)?.name;
+    const notify = await askNotify([...rest.map(nameOf), `${nameOf(drag.personnelId) || drag.label} (removed)`].filter(Boolean));
+    if (notify === null) return;
+    try {
+      if (rest.length) {
+        const positions = { ...(a.position_assignments || {}) }; delete positions[drag.personnelId];
+        await api.put(`/apparatus-assignments/${a.id}?notify=${notify}`, { personnel_ids: rest, position_assignments: positions });
+      } else {
+        await api.delete(`/apparatus-assignments/${a.id}`);
+      }
+      toast.success(`${drag.label} taken off ${a.apparatus_name}`);
+      refreshAll();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Could not remove from apparatus');
+    }
+  };
   const pickTile = (e, drag, stationId) => {
     if (!canEdit || pointerRef.current !== 'mouse' || e.button !== 0) return;
     setPicking(prev => (prev?.drag.personnelId === drag.personnelId && prev.stationId === stationId ? null : { drag, stationId }));
@@ -99,6 +123,11 @@ export const DayOfStaffingPage = () => {
       return;
     }
     const atStation = drag.fillIn ? drag.fillIn.to_station_id : drag.fromStationId;
+    if (target.apparatus === UNASSIGN) {
+      if (target.stationId === atStation) unassign(drag, atStation);
+      else handleDrop(drag, { stationId: target.stationId, apparatus: null });
+      return;
+    }
     if (target.apparatus && target.stationId === atStation) { openSeat(drag, target.stationId, target.apparatus); return; }
     if (drag.fillIn && target.stationId !== drag.fillIn.to_station_id) {
       setMoveDialog({ open: true, move: { mode: 'reroute', fillIn: drag.fillIn, toStationId: target.stationId, date: selectedDate } });
@@ -267,6 +296,7 @@ export const DayOfStaffingPage = () => {
   return (
     <div className="min-h-screen bg-background" data-testid="day-of-staffing-page">
       <Navbar />
+      {notifyDialog}
       
       <main className="container mx-auto px-4 py-6">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-6">
@@ -334,11 +364,11 @@ export const DayOfStaffingPage = () => {
 
           {/* Staffing Details */}
           <div className="flex-1 min-w-0 space-y-4" ref={boardRef}>
-            {canEdit && <p className="text-xs text-muted-foreground -mb-1">Click a person to highlight the apparatus at their station, then click an apparatus to assign them (pick the riding position next). Drag a person onto an apparatus row to seat them, or onto another station card to fill in. Drag a fill-in back to their home station to return them. Prefer the mouse? Right-click any person to pick the station and apparatus from a menu. On iPad / touch screens, tap a person for the same menu, or press and hold, then drag. Or tap <strong>Chief</strong> and say the order out loud.</p>}
+            {canEdit && <p className="text-xs text-muted-foreground -mb-1">Click a person to highlight the apparatus at their station, then click an apparatus to assign them (pick the riding position next). Drag a person onto an apparatus row to seat them, back down to All Shift Personnel to take them off the apparatus, or onto another station card to fill in. Drag a fill-in back to their home station to return them. Prefer the mouse? Right-click any person to pick the station and apparatus from a menu. On iPad / touch screens, tap a person for the same menu, or press and hold, then drag. Or tap <strong>Chief</strong> and say the order out loud.</p>}
             {ghost && dragging && (
               <div className="fixed z-50 pointer-events-none rounded border-l-2 border-teal-500 bg-background/95 px-3 py-1.5 text-xs shadow-lg -translate-x-1/2 -translate-y-full" style={{ left: ghost.x, top: ghost.y - 12 }} data-testid="dos-drag-ghost">
                 {dragging.label}
-                <span className="block text-[10px] text-muted-foreground">{over ? (over.apparatus ? `Seat on ${over.apparatus}` : `Station ${stationNumber(over.stationId)}`) : 'Drag onto a station or apparatus'}</span>
+                <span className="block text-[10px] text-muted-foreground">{over ? (over.apparatus === UNASSIGN ? 'Take off apparatus' : over.apparatus ? `Seat on ${over.apparatus}` : `Station ${stationNumber(over.stationId)}`) : 'Drag onto a station or apparatus'}</span>
               </div>
             )}
             <SeatAssignDialog seat={seat} onClose={() => setSeat(null)} onSaved={refreshAll} />
@@ -468,8 +498,8 @@ export const DayOfStaffingPage = () => {
                   )}
 
                   {/* All Personnel at Station */}
-                  <div className="mt-4 pt-4 border-t">
-                    <p className="text-sm font-semibold mb-2">All {currentShift} Shift Personnel:</p>
+                  <div {...targetProps(station.id, UNASSIGN)} className={`mt-4 pt-4 border-t rounded-md transition-colors ${isOver(station.id, UNASSIGN) ? 'bg-sky-500/10 outline outline-2 outline-sky-500 px-2 pb-2' : ''}`} data-testid={`dos-all-personnel-${station.id}`}>
+                    <p className="text-sm font-semibold mb-2">All {currentShift} Shift Personnel:{isOver(station.id, UNASSIGN) && <span className="ml-2 text-[10px] uppercase text-sky-500">{dragging?.fromStationId === station.id || dragging?.fillIn?.to_station_id === station.id ? 'Drop to take off apparatus' : 'Fill in here (unassigned)'}</span>}</p>
                     <div className="flex flex-wrap gap-2">
                       {stationPersonnel.length > 0 ? (
                         stationPersonnel.map(person => {

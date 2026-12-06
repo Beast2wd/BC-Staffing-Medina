@@ -1961,3 +1961,4 @@ NOTE: auth changes require integration_expert playbook first.
 - 2026-12: Crew removals notify: removed member (incl. volunteers) gets 'Removed from Riding Assignment'; remaining crew get 'Crew Change' naming who was removed. Follows riding_assignment toggle + Send/Don't send prompt (prompt lists removed names).
 - 2026-12: Day of Staffing click-to-assign (click person → that station's apparatus highlight → click apparatus → SeatAssignDialog w/ Riding Position Names, notify prompt). Fixed same-station drag onto apparatus (was ignored). Context menu 'Assign to apparatus at Station X'. Tested iteration_97.
 - 2026-12: Day of Staffing: member's current apparatus is excluded from click-to-assign targets (shown 'Current apparatus'), context submenu and same-apparatus drops.
+- 2026-12: Day of Staffing: drag apparatus member down to 'All Shift Personnel' → removed from apparatus (notify prompt; empty record deleted).
