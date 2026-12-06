@@ -1,0 +1,33 @@
+{
+  "summary": "Tested email notification toggles, the riding-assignment 'Notify these members by email?' prompt, and Overtime Changed notifications. Backend: 14/14 pytest passed. Covered GET/PUT /api/tenants/settings/email-notifications (shape, persistence, partial body defaults to true, firefighter and captain PUT -> 403, unauthenticated -> 401/403); PUT /api/apparatus-assignments/{id}?notify=false|true still saves and creates in-app 'Riding Assignment Updated' notifications for the crew; an invalid notify value -> 422; create_notification_for_personnel(email=False) skips _email_copy (helper checked with a patched function, no real email sent); overtime approve -> 'Overtime Approved' only; changing date and hours while assigned -> exactly one 'Overtime Changed' with old -> new date and 'Hours: 12 → 24'; a notes-only edit sends no Changed; declining -> 'Overtime Cancelled'. Frontend (Playwright on the preview URL, admin 100001): the Settings card email-notification-settings shows all 3 switches, toggling shows a toast and the state survives a reload, and clicking the label also toggles. On /officer/apparatus (where /battalion-chief/apparatus redirects), with riding_assignment OFF, saving shows no prompt and the PUT uses notify=false. With it ON, editing shows notify-prompt listing 'Jake Johnson, QA Firefighter'. Send -> notify=true, saved, edit dialog closed. Removing one person from a 2-person crew prompts and lists only the remaining crew; Don't send -> notify=false, saved. Escape on the prompt -> notify=false and the save still happens. All 3 toggles were restored to ON. Only Jake Johnson and QA Firefighter (no email) were used, on a test assignment for 2027-01-03 at Ladder 10, Sta 10. All test records were deleted.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/overtime/{id}", "issue": "Changing hours on an assigned overtime record does not adjust personnel.overtime_hours_worked, while a later decline or delete subtracts the NEW hours. Reproduced: approve 12h (+12), change to 24h (no change), decline (-24) left Jake Johnson at -12.0. The test fixture reset his counter to 0. The new Overtime Changed feature makes hour edits a supported flow, so this drift will now happen in normal use."},
+      {"endpoint": "PUT /api/apparatus-assignments/{id}", "issue": "notify defaults to true. VolunteerPage.js:149 and VolunteerAvailabilityPage.js:255 call this PUT without the prompt or ?notify, so those saves always email the crew when the toggle is ON. Decide whether these flows should prompt or pass notify=false."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Apparatus edit -> notify prompt", "issues": ["Pressing Escape or clicking outside the prompt counts as 'Don't send' and still saves. That may surprise a user who expects Escape to cancel the save. Consider documenting this or making Escape cancel.", "A member removed from the crew gets no notification. Only the remaining crew is listed and notified (existing backend behaviour)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_email_toggles_notify_prompt.py", "/app/test_reports/pytest/iter96.xml"],
+  "action_items": [
+    "In update_overtime_record: when prev_status == new_status == 'assigned' and hours changed, $inc personnel.overtime_hours_worked by (new_hours - old_hours).",
+    "Decide whether the VolunteerPage and VolunteerAvailabilityPage apparatus PUTs should use the notify prompt or pass notify=false (they currently always email)."
+  ],
+  "critical_code_review_comments": [
+    "overtime_routes.update_overtime_record: the hours counter is not updated on an hours-only edit of an assigned record (see minor issue).",
+    "useNotifyPrompt loads the toggle once on mount. If an admin changes the setting in another tab, the page uses the old value until reload. Acceptable.",
+    "The staffing_routes notify param is handled correctly: send_email = notify AND the tenant toggle. In-app notifications are always created."
+  ],
+  "updated_files": ["/app/backend/tests/test_email_toggles_notify_prompt.py"],
+  "success_rate": {"backend": "100% (14/14)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "None kept. Temporary records created and then deleted: TEST_Engine96 and Ladder 10 assignments on 2027-01-03 at sta-10, overtime record TEST_ot96 for Jake Johnson on 2027-01-04/05, and the resulting user_notifications for Jake Johnson and QA Firefighter. Jake's overtime_hours_worked was restored to 0.0. Email toggles are left all ON.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Regression file: /app/backend/tests/test_email_toggles_notify_prompt.py. It uses Jake Johnson and QA Firefighter (no email), A-shift date 2027-01-03 and B-shift dates 2027-01-04/05. The Apparatus page is at /officer/apparatus. Edit button testid: 'edit-assignment-sta-10-Ladder 10'. Prompt testids: notify-prompt, notify-prompt-send, notify-prompt-skip."
+}

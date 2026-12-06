@@ -215,6 +215,7 @@ export const ApparatusPage = () => {
       if (editingAssignment?.id) {
         // Update existing assignment
         const notify = await askNotify(crewNames(assignedPersonnel));
+        if (notify === null) return;
         await api.put(`/apparatus-assignments/${editingAssignment.id}?notify=${notify}`, {
           personnel_ids: assignedPersonnel,
           position_assignments: positionAssignments
@@ -284,6 +285,7 @@ export const ApparatusPage = () => {
       } else {
         // Update the assignment with remaining personnel
         const notify = await askNotify(crewNames(newPersonnelIds));
+        if (notify === null) return;
         await api.put(`/apparatus-assignments/${removeAssignment.id}?notify=${notify}`, {
           personnel_ids: newPersonnelIds,
           position_assignments: newPositionAssignments
@@ -308,6 +310,7 @@ export const ApparatusPage = () => {
       if (seat.position) positions[seat.covering_personnel_id] = seat.position;
       const ids = [...(assignment.personnel_ids || []), seat.covering_personnel_id];
       const notify = await askNotify(crewNames(ids));
+      if (notify === null) return;
       await api.put(`/apparatus-assignments/${assignment.id}?notify=${notify}`, {
         personnel_ids: [...(assignment.personnel_ids || []), seat.covering_personnel_id],
         position_assignments: positions

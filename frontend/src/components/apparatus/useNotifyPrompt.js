@@ -3,7 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ui/alert-dialog';
 import { Mail } from 'lucide-react';
 
-// Asks "Notify these members by email?" before a riding-assignment save; resolves true/false (no prompt when the department turned these emails off)
+// Asks "Notify these members by email?" before a riding-assignment save; resolves true/false, or null if dismissed (cancel the save) (no prompt when the department turned these emails off)
 export const useNotifyPrompt = () => {
   const { api } = useAuth();
   const [enabled, setEnabled] = useState(true);
@@ -18,7 +18,7 @@ export const useNotifyPrompt = () => {
   const answer = (v) => { setOpen(null); resolver.current?.(v); resolver.current = null; };
 
   const dialog = (
-    <AlertDialog open={open !== null} onOpenChange={(o) => { if (!o && resolver.current) answer(false); }}>
+    <AlertDialog open={open !== null} onOpenChange={(o) => { if (!o && resolver.current) answer(null); }}>
       <AlertDialogContent data-testid="notify-prompt">
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2"><Mail className="h-5 w-5" /> Notify these members by email?</AlertDialogTitle>

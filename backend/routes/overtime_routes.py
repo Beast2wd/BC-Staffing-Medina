@@ -202,6 +202,7 @@ async def create_overtime_record(
     # Broadcast WebSocket update (tenant-scoped)
     tenant_id = get_tenant_id(current_user)
     if data.status == "assigned":
+        await db.personnel.update_one(add_tenant_to_query({"id": data.personnel_id}, current_user), {"$inc": {"overtime_hours_worked": float(data.hours or 0)}})
         await sync_worksheet_overtime(tenant_id, data.date, data.station_id, data.battalion_id)
         background_tasks.add_task(notify_overtime, tenant_id, record_doc, True, current_user.get("name", ""))
     background_tasks.add_task(
@@ -278,7 +279,9 @@ async def update_overtime_record(
     if tenant_id:
         personnel_query["tenant_id"] = tenant_id
     
-    # Update personnel overtime hours based on status change
+    # Update personnel overtime hours based on status change (or an hours edit while assigned)
+    if prev_status == new_status == "assigned" and float(hours) != float(existing.get("hours") or 0):
+        await db.personnel.update_one(personnel_query, {"$inc": {"overtime_hours_worked": float(hours) - float(existing.get("hours") or 0)}})
     if prev_status != new_status:
         if new_status == "assigned" and prev_status != "assigned":
             # Add hours when assigned
