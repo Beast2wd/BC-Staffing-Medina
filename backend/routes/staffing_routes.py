@@ -358,6 +358,7 @@ async def update_apparatus_assignment(
     assignment_id: str,
     data: ApparatusAssignmentUpdate,
     background_tasks: BackgroundTasks,
+    notify: bool = True,
     current_user: dict = Depends(require_role(OFFICERS))
 ):
     query = {"id": assignment_id}
@@ -417,7 +418,9 @@ async def update_apparatus_assignment(
         station = await db.stations.find_one(station_query, {"_id": 0})
         station_name = f"Station {station.get('station_number')}" if station else "Station"
         
-        # Notify all personnel in the updated list
+        from routes.user_notifications_routes import email_toggles
+        send_email = notify and (await email_toggles(tenant_id))["riding_assignment"]
+        # Notify all personnel in the updated list (email only when the department allows it and the editor chose Send)
         for personnel_id in update_data["personnel_ids"]:
             # Skip part-time prefixed IDs
             if personnel_id.startswith("pt-"):
@@ -431,7 +434,9 @@ async def update_apparatus_assignment(
                 "assignment",
                 "/on-duty",
                 "View On Duty",
-                {"apparatus": apparatus_name, "station": station_name, "date": assignment_date, "modified_by": current_user.get("name")}
+                {"apparatus": apparatus_name, "station": station_name, "date": assignment_date, "modified_by": current_user.get("name")},
+                tenant_id,
+                email=send_email
             )
     
     return ApparatusAssignment(**result)

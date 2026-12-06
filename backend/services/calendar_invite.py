@@ -26,14 +26,14 @@ def _esc(v: str) -> str:
 
 
 async def shift_event(tenant_id, *, uid: str, date: str, hours: float, summary: str, location: str = "", description: str = "",
-                      cancel: bool = False, reminder_hours: int = 12) -> List[str]:
+                      cancel: bool = False, reminder_hours: int = 12, sequence: Optional[int] = None) -> List[str]:
     zone, hh, mm = await dept_shift_start(tenant_id)
     start = datetime.strptime(date[:10], "%Y-%m-%d").replace(hour=hh, minute=mm, tzinfo=zone).astimezone(timezone.utc)
     end = start + timedelta(hours=hours or 24)
     ev = ["BEGIN:VEVENT", f"UID:{uid}@bcstaffing360.com", f"DTSTAMP:{datetime.now(timezone.utc).strftime(_F)}",
           f"DTSTART:{start.strftime(_F)}", f"DTEND:{end.strftime(_F)}", f"SUMMARY:{'CANCELLED ' if cancel else ''}{_esc(summary)}",
           f"LOCATION:{_esc(location)}", f"DESCRIPTION:{_esc(description)}", f"STATUS:{'CANCELLED' if cancel else 'CONFIRMED'}",
-          f"SEQUENCE:{1 if cancel else 0}"]
+          f"SEQUENCE:{sequence if sequence is not None else (1 if cancel else 0)}"]
     if not cancel and reminder_hours:
         ev += ["BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{_esc(summary)} starts in {reminder_hours} hours", f"TRIGGER:-PT{reminder_hours}H", "END:VALARM"]
     return ev + ["END:VEVENT"]

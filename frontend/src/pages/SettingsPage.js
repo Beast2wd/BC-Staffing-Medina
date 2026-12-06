@@ -17,6 +17,7 @@ import { TruckChecksSettings } from '../components/admin/TruckChecksSettings';
 import { CommandAccessSettings } from '../components/admin/CommandAccessSettings';
 import { RidingPositionSettings } from '../components/admin/RidingPositionSettings';
 import { ShiftStartSettings } from '../components/admin/ShiftStartSettings';
+import { EmailNotificationSettings } from '../components/admin/EmailNotificationSettings';
 import { SecuritySettings } from '../components/admin/SecuritySettings';
 import { playTones } from '../utils/audioContext';
 
@@ -292,6 +293,8 @@ export const SettingsPage = () => {
           {isAdmin && <CommandAccessSettings />}
 
           {isAdmin && <ShiftStartSettings />}
+
+          {isAdmin && <EmailNotificationSettings />}
 
           {isAdmin && <RidingPositionSettings />}
 

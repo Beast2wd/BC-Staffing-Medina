@@ -54,6 +54,31 @@ async def notify_overtime(tenant_id, record: dict, approved: bool, by: str, hour
         attachments=attach("overtime-shift.ics", ics) if ics else None)
 
 
+async def notify_overtime_changed(tenant_id, old: dict, new: dict, by: str):
+    """Approved overtime edited (date, station or hours): send the new details + a calendar entry that replaces the old one."""
+    from routes.user_notifications_routes import email_toggles
+    from services.calendar_invite import shift_event, calendar, attach, station_label
+    import time
+    was = await station_label(tenant_id, old.get("station_id"), old.get("date") or "")
+    now = await station_label(tenant_id, new.get("station_id"), new.get("date") or "")
+    o_h, n_h = f"{float(old.get('hours') or 0):g}", f"{float(new.get('hours') or 0):g}"
+    changes = []
+    if old.get("date") != new.get("date"):
+        changes.append(f"Date: {us_date(old.get('date'))} → {us_date(new.get('date'))}")
+    if was != now:
+        changes.append(f"Location: {was} → {now}")
+    if o_h != n_h:
+        changes.append(f"Hours: {o_h} → {n_h}")
+    msg = (f"Your approved overtime has been changed by {by}. You are now scheduled to work {n_h} hours of overtime on {us_date(new.get('date'))} at {now}.\n\n"
+           + "\n".join(changes) + "\n\nThe attached calendar entry replaces the old one.")
+    ev = await shift_event(tenant_id, uid=f"ot-{old.get('id')}", date=new["date"], hours=float(n_h), summary=f"Overtime: {now}", location=now,
+                           description=f"Approved overtime ({n_h} hours) from BC Staffing 360. Updated by {by}.", sequence=int(time.time()))
+    await create_notification_for_personnel(
+        old.get("personnel_id"), "Overtime Changed", msg, "overtime", "/overtime", "View Overtime",
+        {"date": new.get("date"), "hours": n_h, "location": now, "by": by}, tenant_id,
+        attachments=attach("overtime-shift.ics", calendar([ev])), email=(await email_toggles(tenant_id))["overtime_changed"])
+
+
 async def sync_worksheet_overtime(tenant_id: Optional[str], date: str, station_id: str, battalion_id: str = ""):
     """Recount assigned overtime for a date/station and write it to the worksheet's overtime cell."""
     if not date or not station_id:
@@ -306,6 +331,11 @@ async def update_overtime_record(
         raise HTTPException(status_code=404, detail="Overtime record not found")
     del result["_id"]
     
+    if prev_status == new_status == "assigned" and (
+            result.get("date") != existing.get("date") or result.get("station_id") != existing.get("station_id")
+            or float(result.get("hours") or 0) != float(existing.get("hours") or 0)):
+        background_tasks.add_task(notify_overtime_changed, tenant_id, existing, result, current_user.get("name", ""))
+
     # Keep the daily worksheet overtime cell in sync (old and new date/station)
     await sync_worksheet_overtime(tenant_id, existing.get("date"), existing.get("station_id"), existing.get("battalion_id", ""))
     if (data.date, data.station_id) != (existing.get("date"), existing.get("station_id")):

@@ -179,8 +179,10 @@ async def send_leave_projections(force_date: Optional[str] = None, force: bool =
             on_shift = (p or {}).get("shift") == shift
             if rank == "Deputy Chief" or (rank == "Battalion Chief" and on_shift) or (u.get("role") == "battalion_chief" and (not p or on_shift)) or (rank in extra_ranks and on_shift):
                 targets.append(u["id"])
+        from routes.user_notifications_routes import email_toggles
+        send_email = (await email_toggles(t["id"]))["leave_outlook"] if t["id"] else True
         for uid in set(targets):
-            await create_notification(uid, title, message, "request", f"/battalion-chief/leave-calendar?month={tours[0][0][:7]}&shift={shift}", "Open Request Calendar", {"shift": shift, "tours": tours}, t["id"])
+            await create_notification(uid, title, message, "request", f"/battalion-chief/leave-calendar?month={tours[0][0][:7]}&shift={shift}", "Open Request Calendar", {"shift": shift, "tours": tours}, t["id"], email=send_email)
             sent += 1
         await db.leave_projection_sent.update_one({"key": key}, {"$set": {"key": key, "shift": shift, "sent_at": datetime.now(timezone.utc).isoformat(), "recipients": len(set(targets))}}, upsert=True)
     return {"sent": sent}

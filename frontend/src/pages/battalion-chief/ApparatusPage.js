@@ -24,6 +24,7 @@ import { sortByRank } from '../../utils/rankSort';
 import { posLabel } from '../../utils/ridingPositions';
 import { fireApparatusBlock, seatIssue } from '../../utils/seatRules';
 import { SeatFlag } from '../../components/apparatus/SeatFlag';
+import { useNotifyPrompt } from '../../components/apparatus/useNotifyPrompt';
 
 export const ApparatusPage = () => {
   const { api, canEdit, user, isAdmin, isBattalionChief } = useAuth();
@@ -31,6 +32,8 @@ export const ApparatusPage = () => {
   const cameFrom = useLocation().state?.from || null;  // set only by Deputy Chief pages (Tour Projections, All Battalions)
   const { stations, personnel, fetchAllData, selectedDate, setSelectedDate, selectedBattalion, currentShift, currentShiftDay, currentTourLength, goToToday, isToday } = useStaffing();
   const { shiftSchedule } = useTimezone();
+  const [askNotify, notifyDialog] = useNotifyPrompt();
+  const crewNames = (ids) => ids.map(pid => findPerson(pid)?.name).filter(Boolean);
   const carryOver24 = !!shiftSchedule?.carry_over_24hr;
   // Lt / Capt may only change seats at their own station; BC and Admin anywhere
   const myStationIds = useMemo(() => new Set([user?.station_id, personnel.find(p => p.payroll_number === user?.payroll_number)?.station_id].filter(Boolean)), [user, personnel]);
@@ -211,7 +214,8 @@ export const ApparatusPage = () => {
     try {
       if (editingAssignment?.id) {
         // Update existing assignment
-        await api.put(`/apparatus-assignments/${editingAssignment.id}`, {
+        const notify = await askNotify(crewNames(assignedPersonnel));
+        await api.put(`/apparatus-assignments/${editingAssignment.id}?notify=${notify}`, {
           personnel_ids: assignedPersonnel,
           position_assignments: positionAssignments
         });
@@ -279,7 +283,8 @@ export const ApparatusPage = () => {
         toast.success('Assignment removed');
       } else {
         // Update the assignment with remaining personnel
-        await api.put(`/apparatus-assignments/${removeAssignment.id}`, {
+        const notify = await askNotify(crewNames(newPersonnelIds));
+        await api.put(`/apparatus-assignments/${removeAssignment.id}?notify=${notify}`, {
           personnel_ids: newPersonnelIds,
           position_assignments: newPositionAssignments
         });
@@ -301,7 +306,9 @@ export const ApparatusPage = () => {
     try {
       const positions = { ...(assignment.position_assignments || {}) };
       if (seat.position) positions[seat.covering_personnel_id] = seat.position;
-      await api.put(`/apparatus-assignments/${assignment.id}`, {
+      const ids = [...(assignment.personnel_ids || []), seat.covering_personnel_id];
+      const notify = await askNotify(crewNames(ids));
+      await api.put(`/apparatus-assignments/${assignment.id}?notify=${notify}`, {
         personnel_ids: [...(assignment.personnel_ids || []), seat.covering_personnel_id],
         position_assignments: positions
       });
@@ -485,6 +492,7 @@ export const ApparatusPage = () => {
 
   return (
     <div className="min-h-screen bg-background" data-testid="apparatus-page">
+      {notifyDialog}
       <Navbar />
       
       <main className="container mx-auto px-4 py-6">

@@ -1184,6 +1184,26 @@ class ShiftStartBody(BaseModel):
     time_format: Optional[str] = None  # "12h" regular or "24h" military
 
 
+class EmailTogglesBody(BaseModel):
+    riding_assignment: bool = True
+    leave_outlook: bool = True
+    overtime_changed: bool = True
+
+
+@router.get("/settings/email-notifications")
+async def get_email_toggles(current_user: dict = Depends(get_current_user)):
+    from routes.user_notifications_routes import email_toggles
+    return await email_toggles(current_user.get("tenant_id"))
+
+
+@router.put("/settings/email-notifications")
+async def set_email_toggles(body: EmailTogglesBody, current_user: dict = Depends(get_current_user)):
+    if current_user.get("role") != UserRole.ADMIN and not current_user.get("_is_super_admin"):
+        raise HTTPException(status_code=403, detail="Only a department Admin can change email notifications")
+    await db.tenants.update_one({"id": current_user.get("tenant_id")}, {"$set": {"settings.email_toggles": body.model_dump()}})
+    return await get_email_toggles(current_user)
+
+
 @router.get("/settings/shift-start")
 async def get_shift_start(current_user: dict = Depends(get_current_user)):
     tenant = await db.tenants.find_one({"id": current_user.get("tenant_id")}, {"_id": 0, "settings.shift_start_time": 1, "settings.time_format": 1})

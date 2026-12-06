@@ -225,7 +225,8 @@ async def create_notification_for_personnel(
     link_label: str = None,
     metadata: dict = None,
     tenant_id: str = None,
-    attachments: list = None
+    attachments: list = None,
+    email: bool = True
 ):
     """Create notification for a personnel member by finding their user account"""
     # Find user by personnel_id or by payroll_number
@@ -252,5 +253,16 @@ async def create_notification_for_personnel(
         link_label=link_label,
         metadata=metadata,
         tenant_id=tenant_id,
-        attachments=attachments
+        attachments=attachments,
+        email=email
     )
+
+
+EMAIL_TOGGLES = ("riding_assignment", "leave_outlook", "overtime_changed")
+
+
+async def email_toggles(tenant_id: Optional[str]) -> dict:
+    """Department on/off switches for optional automatic emails (all on by default)."""
+    t = await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "settings.email_toggles": 1}) if tenant_id else None
+    saved = ((t or {}).get("settings") or {}).get("email_toggles") or {}
+    return {k: saved.get(k, True) for k in EMAIL_TOGGLES}
