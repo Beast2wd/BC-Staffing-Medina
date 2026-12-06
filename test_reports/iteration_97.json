@@ -1,0 +1,31 @@
+{
+  "summary": "Frontend-only test of the Day of Staffing click-to-assign, same-station drag fix, the 'Assign to apparatus at Station X' context submenu, Riding Position Names labels, and the paramedic block. Tested with Playwright on the preview URL as admin 100001, on 12/07/2026 C shift, battalion 8110, Station 10. All 6 requested features pass. (1) Clicking a tile shows dos-pick-banner ('Firefighter John Doe — click a highlighted apparatus at Station 10 to assign.') and highlights only Station 10's rows (dos-pick-target-sta-10-0 and -1). Clicking the same tile again, dos-pick-cancel, or Escape clears it. Clicking a tile at another station moves the pick there. (2) Clicking a highlighted row opens seat-assign-dialog and clears the banner. With the officer_engineer preset, seat buttons read Officer/Engineer/Firefighter 1/Firefighter 2. Apparatus tiles also show 'Engineer'/'Officer'. A taken seat shows the holder's name. The setting was put back to 'letters' afterwards and checked through the API. (3) Assign shows notify-prompt listing only the member; Don't send was used every time. The first seat on an empty apparatus sends POST /api/apparatus-assignments. Later saves send PUT ?notify=false. Moving John Doe from Ladder 10 to Medic 10 removed him from Ladder 10. Picking a taken seat bumps its holder to unassigned, and the hint 'X will move to unassigned on this apparatus' appears. (4) An HTML5 drag (page.drag_and_drop) of a tile onto an apparatus row at the same station now opens seat-assign-dialog, which fixes the reported bug. Dragging onto station-card-sta-11 or apparatus-row-sta-11-0 still opens fillin-drop-dialog, with Engine 11 prefilled for the row drop. (5) The right-click menu has dos-ctx-seat-here ('Assign to apparatus at Station 10') with items dos-ctx-seat-here-Ladder-10 and -Medic-10, and choosing one opens the seat dialog. (6) A paramedic-only member put on Ladder 10, by click or by drag, gets the 'Not qualified for fire apparatus' toast and no dialog opens. Medic 10 still opens the dialog. To test this, the rank was changed to 'Paramedic' in the intercepted /api/personnel response in the browser only; no database data was changed.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "SeatAssignDialog move between apparatus", "issue": "When a member leaves the only seat on another apparatus, that apparatus gets a PUT with personnel_ids=[] and its assignment record stays as an empty doc. This is harmless, but empty records build up.", "affected_selectors": ["seat-assign-save"]},
+      {"flow": "SeatAssignDialog notify prompt", "issue": "askNotify([seat.name]) lists only the moved member. If the user picks Send, the PUT on the apparatus they left (notify=true) and on the bumped seat holder's apparatus also email that crew, but the prompt does not name them.", "affected_selectors": ["notify-prompt"]}
+    ],
+    "design_issues": [
+      {"screen": "seat-assign-dialog", "issues": ["The taken-seat holder name includes the rank, e.g. 'Firefighter John Doe', and gets cut off to 'Firefighter Joh…' in the 4-column grid. Consider showing only the name, or a title tooltip."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Optional: delete the apparatus-assignment record, or skip the PUT, when the last member leaves an apparatus in SeatAssignDialog",
+    "Optional: list every affected crew member in the notify prompt when a move also changes another apparatus",
+    "Optional: show the taken-seat holder without the rank so the name isn't cut off"
+  ],
+  "critical_code_review_comments": [
+    "The same-station fix is correct: the usePersonDrag finish() check (target.stationId !== drag.fromStationId || target.apparatus) and handleDrop's atStation branch both route to openSeat.",
+    "The tile onClick in apparatus rows calls stopPropagation, so clicking a tile while picking switches the pick instead of seating it on that row. This is reasonable.",
+    "DayOfStaffingPage.js is 509 lines with large inline JSX for the station card, which is close to the size limit. Consider pulling out a StationCard component."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "100%"},
+  "seed_data_creation": "None kept. Created 2 apparatus assignments for 2026-12-07 at sta-10 (Ladder 10 e492e0cc-06a7-4ef9-93b9-88e9e4d76032 and Medic 10 78293c14-fb56-40bc-a2c0-2c730b8cde9f) and deleted both through the API. The riding positions setting was restored to letters. No fill-ins were recorded and no emails were sent.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "To set the date, put sessionStorage staffing_selected_date='2026-12-07' and staffing_selected_battalion='bat-8110' after login, then go to /deputy-chief/day-of-staffing. Station 10 C shift: John Doe 33390e71-e5ab-4fec-9860-9ad3ba583b3d, QA Firefighter C 7bbb52d2-f2b6-4167-a82c-90ac388a0941, Lauren Simpson 5d808a5d (real person, never Send). Playwright page.drag_and_drop works for the HTML5 drag. Settings riding testids: riding-mode-letters / riding-mode-officer_engineer. The original setting is letters. No paramedic exists in the DB, so intercept /api/personnel to fake one."
+}

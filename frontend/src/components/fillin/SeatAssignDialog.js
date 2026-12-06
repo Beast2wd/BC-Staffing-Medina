@@ -16,7 +16,7 @@ export const SeatAssignDialog = ({ seat, onClose, onSaved }) => {
   const [saving, setSaving] = useState(false);
   const pid = seat?.person?.id;
   const target = seat?.assignments.find(a => a.apparatus_name === seat.apparatus);
-  const nameOf = (id) => target?.personnel_names?.[id] || seat?.names?.[id] || 'taken';
+  const nameOf = (id) => seat?.names?.[id] || target?.personnel_names?.[id] || 'taken';
   const taken = Object.fromEntries(Object.entries(target?.position_assignments || {}).filter(([id]) => id !== pid).map(([id, code]) => [code, nameOf(id)]));
 
   useEffect(() => { if (seat) setPosition(target?.position_assignments?.[pid] || ''); }, [seat]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -24,12 +24,16 @@ export const SeatAssignDialog = ({ seat, onClose, onSaved }) => {
   const save = async () => {
     setSaving(true);
     try {
-      const notify = await askNotify([seat.name]);
+      const leaving = seat.assignments.filter(x => x.apparatus_name !== seat.apparatus && x.personnel_ids?.includes(pid));
+      const affected = [...new Set([pid, ...(target?.personnel_ids || []), ...leaving.flatMap(a => a.personnel_ids)])];
+      const notify = await askNotify(affected.map(id => (id === pid ? seat.name : nameOf(id))).filter(n => n !== 'taken'));
       if (notify === null) return;
-      // Leave any other apparatus at this station first
-      for (const a of seat.assignments.filter(x => x.apparatus_name !== seat.apparatus && x.personnel_ids?.includes(pid))) {
+      // Leave any other apparatus at this station first (drop the record if nobody is left on it)
+      for (const a of leaving) {
+        const rest = a.personnel_ids.filter(x => x !== pid);
         const positions = { ...(a.position_assignments || {}) }; delete positions[pid];
-        await api.put(`/apparatus-assignments/${a.id}?notify=${notify}`, { personnel_ids: a.personnel_ids.filter(x => x !== pid), position_assignments: positions });
+        if (rest.length) await api.put(`/apparatus-assignments/${a.id}?notify=${notify}`, { personnel_ids: rest, position_assignments: positions });
+        else await api.delete(`/apparatus-assignments/${a.id}`);
       }
       const positions = { ...(target?.position_assignments || {}) };
       if (position) Object.keys(positions).forEach(id => { if (positions[id] === position && id !== pid) delete positions[id]; }); // whoever held the seat rides unassigned
@@ -63,7 +67,7 @@ export const SeatAssignDialog = ({ seat, onClose, onSaved }) => {
             {RIDING_CODES.map(code => (
               <button key={code} type="button" onClick={() => setPosition(position === code ? '' : code)}
                 className={`rounded-md border py-2 text-sm font-semibold transition-colors ${position === code ? 'border-teal-500 bg-teal-500/15' : taken[code] ? 'border-amber-500/50 text-amber-500' : 'hover:bg-muted/40'}`}
-                data-testid={`seat-assign-pos-${code}`}>
+                title={taken[code] ? `${posLabel(code)}: ${taken[code]}` : posLabel(code)} data-testid={`seat-assign-pos-${code}`}>
                 {posLabel(code)}{taken[code] && <span className="block text-[10px] font-normal truncate px-1">{taken[code]}</span>}
               </button>
             ))}
