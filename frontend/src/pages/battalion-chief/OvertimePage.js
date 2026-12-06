@@ -360,7 +360,8 @@ export const OvertimePage = () => {
         recipients = [];
     }
     
-    return recipients;
+    const removed = broadcastData.removedIds || [];
+    return recipients.filter(r => !removed.includes(r.id));
   };
 
   // Filtered personnel list for individual selection (with search)
@@ -463,6 +464,7 @@ export const OvertimePage = () => {
       message: defaultMessage
     }));
     setPersonnelSearchTerm('');
+    setBroadcastData(prev => ({ ...prev, removedIds: [] }));
     setShowBroadcastDialog(true);
   };
 
@@ -849,13 +851,24 @@ export const OvertimePage = () => {
                           Source: User Management only
                         </p>
                       )}
-                      <div className="max-h-32 overflow-y-auto text-sm">
+                      {(broadcastData.removedIds || []).length > 0 && (
+                        <button type="button" className="text-xs text-blue-400 underline" onClick={() => setBroadcastData(prev => ({ ...prev, removedIds: [] }))} data-testid="broadcast-restore-removed">
+                          Restore {broadcastData.removedIds.length} removed
+                        </button>
+                      )}
+                      <div className="max-h-48 overflow-y-auto text-sm">
                         {getRecipients().length === 0 ? (
                           <p className="text-muted-foreground">No recipients selected or no contact info available</p>
                         ) : (
                           <div className="flex flex-wrap gap-2">
-                            {getRecipients().slice(0, 15).map(r => (
-                              <Badge key={r.id} variant="outline" className="text-xs flex items-center gap-1">
+                            {getRecipients().map(r => (
+                              <Badge key={r.id} variant="outline" className="text-xs flex items-center gap-1" data-testid={`broadcast-recipient-${r.id}`}>
+                                <button type="button" aria-label={`Remove ${r.name}`} title={`Remove ${r.name}`}
+                                  className="-ml-1 mr-0.5 rounded-full p-0.5 text-red-400 hover:bg-red-500/20 hover:text-red-300"
+                                  onClick={() => setBroadcastData(prev => ({ ...prev, removedIds: [...(prev.removedIds || []), r.id] }))}
+                                  data-testid={`broadcast-remove-${r.id}`}>
+                                  <X className="h-3 w-3" />
+                                </button>
                                 {r.source === 'part-time' && <span className="text-purple-400">[PT]</span>}
                                 {r.source === 'volunteer' && <span className="text-green-400">[VOL]</span>}
                                 {r.name}
@@ -863,11 +876,6 @@ export const OvertimePage = () => {
                                 {r.email && <Mail className="h-3 w-3 ml-1" />}
                               </Badge>
                             ))}
-                            {getRecipients().length > 15 && (
-                              <Badge variant="outline" className="text-xs">
-                                +{getRecipients().length - 15} more
-                              </Badge>
-                            )}
                           </div>
                         )}
                       </div>
