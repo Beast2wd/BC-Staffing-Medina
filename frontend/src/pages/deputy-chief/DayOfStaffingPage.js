@@ -15,7 +15,9 @@ import { FillInDropDialog } from '../../components/fillin/FillInDropDialog';
 import { FillInMoveDialog } from '../../components/fillin/FillInMoveDialog';
 import { PersonContextMenu } from '../../components/fillin/PersonContextMenu';
 import { ChiefVoiceButton } from '../../components/fillin/ChiefVoiceButton';
-import { GripVertical, ArrowRightLeft } from 'lucide-react';
+import { SeatAssignDialog } from '../../components/fillin/SeatAssignDialog';
+import { Button } from '../../components/ui/button';
+import { GripVertical, ArrowRightLeft, MousePointerClick, X } from 'lucide-react';
 import { shiftBadgeClass } from '../../utils/shiftSchedule';
 import { posLabel } from '../../utils/ridingPositions';
 import { fireApparatusBlock } from '../../utils/seatRules';
@@ -40,6 +42,9 @@ export const DayOfStaffingPage = () => {
   const [dropDialog, setDropDialog] = useState({ open: false, drop: null });
   const [moveDialog, setMoveDialog] = useState({ open: false, move: null });
   const boardRef = useRef(null);
+  const [picking, setPicking] = useState(null); // click-to-assign: { drag, stationId }
+  const [seat, setSeat] = useState(null);
+  const pointerRef = useRef('mouse');
 
   const fetchFillIns = useCallback(async () => {
     try { const r = await api.get('/fill-ins', { params: { date: selectedDate } }); setFillIns(r.data); } catch (e) { console.error(e); }
@@ -64,17 +69,40 @@ export const DayOfStaffingPage = () => {
     return taken;
   }, [apparatusAssignments, personnel]);
 
+  // Seat someone on an apparatus at the station they are already at (Riding Position Names from Settings)
+  const openSeat = (drag, stationId, apparatus) => {
+    setPicking(null);
+    const person = personnel.find(x => x.id === drag.personnelId) || { id: drag.personnelId, name: drag.label };
+    const blocked = fireApparatusBlock(person, apparatus);
+    if (blocked) { toast.error('Not qualified for fire apparatus', { description: blocked }); return; }
+    const station = stations.find(x => x.id === stationId) || allStations.find(x => x.id === stationId);
+    const names = Object.fromEntries(personnel.map(p => [p.id, p.name]));
+    setSeat({ person, name: drag.label, station, apparatus, date: selectedDate, shift: currentShift, names, assignments: apparatusAssignments.filter(a => a.station_id === stationId) });
+  };
+  const pickTile = (e, drag, stationId) => {
+    if (!canEdit || pointerRef.current !== 'mouse' || e.button !== 0) return;
+    setPicking(prev => (prev?.drag.personnelId === drag.personnelId && prev.stationId === stationId ? null : { drag, stationId }));
+  };
+  useEffect(() => {
+    if (!picking) return;
+    const onKey = (e) => { if (e.key === 'Escape') setPicking(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [picking]);
+
   // Drop handler: fill-in dragged home → Return dialog; anything else → Fill-In popup (station or specific apparatus)
   const handleDrop = useCallback((drag, target) => {
     if (drag.fillIn && target.stationId === drag.fillIn.from_station_id) {
       setMoveDialog({ open: true, move: { mode: 'return', fillIn: drag.fillIn, date: selectedDate, apparatus: target.apparatus || '', getTakenSeats: (a) => takenSeatsFor(drag.fillIn.from_station_id, a) } });
       return;
     }
+    const atStation = drag.fillIn ? drag.fillIn.to_station_id : drag.fromStationId;
+    if (target.apparatus && target.stationId === atStation) { openSeat(drag, target.stationId, target.apparatus); return; }
     if (drag.fillIn && target.stationId !== drag.fillIn.to_station_id) {
       setMoveDialog({ open: true, move: { mode: 'reroute', fillIn: drag.fillIn, toStationId: target.stationId, date: selectedDate } });
       return;
     }
-    if (drag.fillIn) return; // same station, just an apparatus change — use Apparatus Assignments for seat edits
+    if (drag.fillIn) return; // dropped back on the station they are filling in at
     if (target.stationId === drag.fromStationId) return; // dropped back on own station
     const from = allStations.find(x => x.id === drag.fromStationId) || stations.find(x => x.id === drag.fromStationId);
     const to = allStations.find(x => x.id === target.stationId) || stations.find(x => x.id === target.stationId);
@@ -87,7 +115,7 @@ export const DayOfStaffingPage = () => {
       inBattalion: !from || !to || from.battalion_id === to.battalion_id, takenSeats: target.apparatus ? takenSeatsFor(target.stationId, target.apparatus) : {},
     } });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedDate, stations, allStations, takenSeatsFor, personnel]);
+  }, [selectedDate, stations, allStations, takenSeatsFor, personnel, apparatusAssignments, currentShift]);
 
   const { dragging, ghost, tileProps, targetProps, isOver, over } = usePersonDrag(boardRef, canEdit, handleDrop);
 
@@ -303,11 +331,19 @@ export const DayOfStaffingPage = () => {
 
           {/* Staffing Details */}
           <div className="flex-1 min-w-0 space-y-4" ref={boardRef}>
-            {canEdit && <p className="text-xs text-muted-foreground -mb-1">Drag a person onto another station card to fill in (unassigned), or onto a specific apparatus row to seat them there. Drag a fill-in back to their home station to return them. Prefer the mouse? Right-click any person to pick the station and apparatus from a menu. On iPad / touch screens, tap a person for the same menu, or press and hold, then drag. Or tap <strong>Chief</strong> and say the order out loud.</p>}
+            {canEdit && <p className="text-xs text-muted-foreground -mb-1">Click a person to highlight the apparatus at their station, then click an apparatus to assign them (pick the riding position next). Drag a person onto an apparatus row to seat them, or onto another station card to fill in. Drag a fill-in back to their home station to return them. Prefer the mouse? Right-click any person to pick the station and apparatus from a menu. On iPad / touch screens, tap a person for the same menu, or press and hold, then drag. Or tap <strong>Chief</strong> and say the order out loud.</p>}
             {ghost && dragging && (
               <div className="fixed z-50 pointer-events-none rounded border-l-2 border-teal-500 bg-background/95 px-3 py-1.5 text-xs shadow-lg -translate-x-1/2 -translate-y-full" style={{ left: ghost.x, top: ghost.y - 12 }} data-testid="dos-drag-ghost">
                 {dragging.label}
                 <span className="block text-[10px] text-muted-foreground">{over ? (over.apparatus ? `Seat on ${over.apparatus}` : `Station ${stationNumber(over.stationId)}`) : 'Drag onto a station or apparatus'}</span>
+              </div>
+            )}
+            <SeatAssignDialog seat={seat} onClose={() => setSeat(null)} onSaved={refreshAll} />
+            {picking && (
+              <div className="sticky top-16 z-30 flex items-center gap-3 rounded-md border border-amber-500 bg-amber-500/15 px-3 py-2 text-sm" data-testid="dos-pick-banner">
+                <MousePointerClick className="h-4 w-4 text-amber-500 flex-shrink-0" />
+                <span className="flex-1"><strong>{picking.drag.label}</strong> — click a highlighted apparatus at Station {stationNumber(picking.stationId)} to assign.</span>
+                <Button size="sm" variant="ghost" className="h-7" onClick={() => setPicking(null)} data-testid="dos-pick-cancel"><X className="h-4 w-4 mr-1" />Cancel</Button>
               </div>
             )}
             <FillInDropDialog open={dropDialog.open} onOpenChange={(open) => setDropDialog(prev => ({ ...prev, open }))} drop={dropDialog.drop} onSaved={refreshAll} />
@@ -351,8 +387,10 @@ export const DayOfStaffingPage = () => {
                     <TableBody>
                       {apparatus.length > 0 ? (
                         apparatus.map((app, idx) => (
-                          <TableRow key={idx} {...targetProps(station.id, app.name)} className={isOver(station.id, app.name) ? 'bg-teal-500/15 outline outline-2 outline-teal-500' : ''} data-testid={`apparatus-row-${station.id}-${idx}`}>
-                            <TableCell className="font-semibold">{app.name}{isOver(station.id, app.name) && <span className="block text-[10px] uppercase text-teal-500">Seat here</span>}</TableCell>
+                          <TableRow key={idx} {...targetProps(station.id, app.name)}
+                            onClick={picking?.stationId === station.id ? () => openSeat(picking.drag, station.id, app.name) : undefined}
+                            className={isOver(station.id, app.name) ? 'bg-teal-500/15 outline outline-2 outline-teal-500' : picking?.stationId === station.id ? 'cursor-pointer bg-amber-500/10 outline outline-2 outline-amber-500 hover:bg-amber-500/25' : ''} data-testid={`apparatus-row-${station.id}-${idx}`}>
+                            <TableCell className="font-semibold">{app.name}{isOver(station.id, app.name) && <span className="block text-[10px] uppercase text-teal-500">Seat here</span>}{picking?.stationId === station.id && !isOver(station.id, app.name) && <span className="block text-[10px] uppercase text-amber-500" data-testid={`dos-pick-target-${station.id}-${idx}`}>Click to assign</span>}</TableCell>
                             <TableCell>
                               {app.assigned.length > 0 ? (
                                 <div className="flex flex-wrap gap-1">
@@ -363,7 +401,9 @@ export const DayOfStaffingPage = () => {
                                       <PersonContextMenu key={person.id} enabled={canEdit && !person.isVolunteer} drag={drag} stationId={station.id} stations={stations} stationNumber={stationNumber} onMove={(target) => handleDrop(drag, target)}>
                                       <span 
                                         {...(!person.isVolunteer ? tileProps(drag) : {})}
-                                        className={`text-xs px-2 py-1 rounded flex items-center gap-1 border ${canEdit && !person.isVolunteer ? 'cursor-grab active:cursor-grabbing' : ''} ${dragging?.personnelId === person.id ? 'opacity-40' : ''} ${
+                                        onPointerDown={(e) => { pointerRef.current = e.pointerType || 'mouse'; }}
+                                        onClick={(e) => { if (!person.isVolunteer) { e.stopPropagation(); pickTile(e, drag, station.id); } }}
+                                        className={`text-xs px-2 py-1 rounded flex items-center gap-1 border ${canEdit && !person.isVolunteer ? 'cursor-grab active:cursor-grabbing' : ''} ${dragging?.personnelId === person.id ? 'opacity-40' : ''} ${picking?.drag.personnelId === person.id ? 'ring-2 ring-amber-500' : ''} ${
                                           person.isVolunteer 
                                             ? 'bg-green-500/20 text-green-600 dark:text-green-400 border-green-500/30' 
                                             : person.isFillIn ? 'bg-teal-500/15 border-teal-500/50 text-teal-700 dark:text-teal-300'
@@ -435,7 +475,9 @@ export const DayOfStaffingPage = () => {
                           <PersonContextMenu key={person.id} enabled={canEdit && !person.isTradedOff} drag={drag} stationId={station.id} stations={stations} stationNumber={stationNumber} onMove={(target) => handleDrop(drag, target)}>
                           <span 
                             {...(!person.isTradedOff ? tileProps(drag) : {})}
-                            className={`text-xs px-2 py-1 rounded border inline-flex items-center gap-1 ${canEdit && !person.isTradedOff ? 'cursor-grab active:cursor-grabbing' : ''} ${person.isTradedOff ? 'opacity-60' : ''} ${dragging?.personnelId === person.id ? 'opacity-40' : ''} ${
+                            onPointerDown={(e) => { pointerRef.current = e.pointerType || 'mouse'; }}
+                            onClick={(e) => { if (!person.isTradedOff) pickTile(e, drag, station.id); }}
+                            className={`text-xs px-2 py-1 rounded border inline-flex items-center gap-1 ${canEdit && !person.isTradedOff ? 'cursor-grab active:cursor-grabbing' : ''} ${person.isTradedOff ? 'opacity-60' : ''} ${dragging?.personnelId === person.id ? 'opacity-40' : ''} ${picking?.drag.personnelId === person.id ? 'ring-2 ring-amber-500' : ''} ${
                               person.isFillIn ? 'bg-teal-500/15 border-teal-500/50 text-teal-700 dark:text-teal-300' :
                               person.rank === 'Captain' ? 'bg-yellow-500/10 border-yellow-500/50 text-yellow-500' :
                               person.rank === 'Lieutenant' ? 'bg-yellow-500/10 border-yellow-500/50 text-yellow-500' :

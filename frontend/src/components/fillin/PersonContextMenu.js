@@ -53,6 +53,24 @@ export const PersonContextMenu = ({ children, enabled, drag, stationId, stations
             </ContextMenuSub>
           );
         })()}
+        {(() => {
+          const here = stations.find(s => s.id === stationId)?.apparatus || [];
+          if (!here.length) return null;
+          return (
+            <ContextMenuSub>
+              <ContextMenuSubTrigger data-testid="dos-ctx-seat-here">
+                <Truck className="h-4 w-4 mr-2 text-amber-500" /> Assign to apparatus at Station {stationNumber(stationId)}
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent className="w-52">
+                {here.map(a => (
+                  <ContextMenuItem key={a} onSelect={() => onMove({ stationId, apparatus: a })} data-testid={`dos-ctx-seat-here-${a.replace(/\s+/g, '-')}`}>
+                    <Truck className="h-4 w-4 mr-2 text-amber-500" /> {a}
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+          );
+        })()}
         <ContextMenuSub>
           <ContextMenuSubTrigger data-testid="dos-ctx-move">
             <ArrowRightLeft className="h-4 w-4 mr-2 text-teal-500" /> {fillIn ? 'Re-route to…' : 'Fill in / detail to…'}
