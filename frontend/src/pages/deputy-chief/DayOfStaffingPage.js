@@ -70,8 +70,10 @@ export const DayOfStaffingPage = () => {
   }, [apparatusAssignments, personnel]);
 
   // Seat someone on an apparatus at the station they are already at (Riding Position Names from Settings)
+  const currentApparatus = (pid, stationId) => apparatusAssignments.find(a => a.station_id === stationId && a.personnel_ids?.includes(pid))?.apparatus_name || null;
   const openSeat = (drag, stationId, apparatus) => {
     setPicking(null);
+    if (currentApparatus(drag.personnelId, stationId) === apparatus) return; // already on it: no double assignment / email
     const person = personnel.find(x => x.id === drag.personnelId) || { id: drag.personnelId, name: drag.label };
     const blocked = fireApparatusBlock(person, apparatus);
     if (blocked) { toast.error('Not qualified for fire apparatus', { description: blocked }); return; }
@@ -118,6 +120,7 @@ export const DayOfStaffingPage = () => {
   }, [selectedDate, stations, allStations, takenSeatsFor, personnel, apparatusAssignments, currentShift]);
 
   const { dragging, ghost, tileProps, targetProps, isOver, over } = usePersonDrag(boardRef, canEdit, handleDrop);
+  const pickable = (stationId, appName) => picking?.stationId === stationId && currentApparatus(picking.drag.personnelId, stationId) !== appName;
 
   // "Chief" voice orders — ChiefDialog executes; "Edit details" reuses the drag dialogs prefilled
   const chiefEdit = (p) => {
@@ -342,7 +345,7 @@ export const DayOfStaffingPage = () => {
             {picking && (
               <div className="sticky top-16 z-30 flex items-center gap-3 rounded-md border border-amber-500 bg-amber-500/15 px-3 py-2 text-sm" data-testid="dos-pick-banner">
                 <MousePointerClick className="h-4 w-4 text-amber-500 flex-shrink-0" />
-                <span className="flex-1"><strong>{picking.drag.label}</strong> — click a highlighted apparatus at Station {stationNumber(picking.stationId)} to assign.</span>
+                <span className="flex-1"><strong>{picking.drag.label}</strong> — click a highlighted apparatus at Station {stationNumber(picking.stationId)} to assign{currentApparatus(picking.drag.personnelId, picking.stationId) ? ` (now on ${currentApparatus(picking.drag.personnelId, picking.stationId)})` : ''}.</span>
                 <Button size="sm" variant="ghost" className="h-7" onClick={() => setPicking(null)} data-testid="dos-pick-cancel"><X className="h-4 w-4 mr-1" />Cancel</Button>
               </div>
             )}
@@ -388,9 +391,9 @@ export const DayOfStaffingPage = () => {
                       {apparatus.length > 0 ? (
                         apparatus.map((app, idx) => (
                           <TableRow key={idx} {...targetProps(station.id, app.name)}
-                            onClick={picking?.stationId === station.id ? () => openSeat(picking.drag, station.id, app.name) : undefined}
-                            className={isOver(station.id, app.name) ? 'bg-teal-500/15 outline outline-2 outline-teal-500' : picking?.stationId === station.id ? 'cursor-pointer bg-amber-500/10 outline outline-2 outline-amber-500 hover:bg-amber-500/25' : ''} data-testid={`apparatus-row-${station.id}-${idx}`}>
-                            <TableCell className="font-semibold">{app.name}{isOver(station.id, app.name) && <span className="block text-[10px] uppercase text-teal-500">Seat here</span>}{picking?.stationId === station.id && !isOver(station.id, app.name) && <span className="block text-[10px] uppercase text-amber-500" data-testid={`dos-pick-target-${station.id}-${idx}`}>Click to assign</span>}</TableCell>
+                            onClick={pickable(station.id, app.name) ? () => openSeat(picking.drag, station.id, app.name) : undefined}
+                            className={isOver(station.id, app.name) ? 'bg-teal-500/15 outline outline-2 outline-teal-500' : pickable(station.id, app.name) ? 'cursor-pointer bg-amber-500/10 outline outline-2 outline-amber-500 hover:bg-amber-500/25' : ''} data-testid={`apparatus-row-${station.id}-${idx}`}>
+                            <TableCell className="font-semibold">{app.name}{isOver(station.id, app.name) && <span className="block text-[10px] uppercase text-teal-500">Seat here</span>}{picking?.stationId === station.id && !pickable(station.id, app.name) && <span className="block text-[10px] uppercase text-muted-foreground" data-testid={`dos-pick-current-${station.id}-${idx}`}>Current apparatus</span>}{pickable(station.id, app.name) && !isOver(station.id, app.name) && <span className="block text-[10px] uppercase text-amber-500" data-testid={`dos-pick-target-${station.id}-${idx}`}>Click to assign</span>}</TableCell>
                             <TableCell>
                               {app.assigned.length > 0 ? (
                                 <div className="flex flex-wrap gap-1">
@@ -398,7 +401,7 @@ export const DayOfStaffingPage = () => {
                                     const isOfficer = ['Captain', 'Lieutenant', 'Battalion Chief'].includes(person.rank);
                                     const drag = { personnelId: person.id, fromStationId: station.id, label: `${person.rank} ${person.name}`.trim(), fillIn: person.fillIn || null };
                                     return (
-                                      <PersonContextMenu key={person.id} enabled={canEdit && !person.isVolunteer} drag={drag} stationId={station.id} stations={stations} stationNumber={stationNumber} onMove={(target) => handleDrop(drag, target)}>
+                                      <PersonContextMenu key={person.id} enabled={canEdit && !person.isVolunteer} drag={drag} currentApparatus={app.name} stationId={station.id} stations={stations} stationNumber={stationNumber} onMove={(target) => handleDrop(drag, target)}>
                                       <span 
                                         {...(!person.isVolunteer ? tileProps(drag) : {})}
                                         onPointerDown={(e) => { pointerRef.current = e.pointerType || 'mouse'; }}
@@ -472,7 +475,7 @@ export const DayOfStaffingPage = () => {
                         stationPersonnel.map(person => {
                           const drag = { personnelId: person.id, fromStationId: station.id, label: `${person.rank} ${person.name}`.trim(), fillIn: person.fillIn || null };
                           return (
-                          <PersonContextMenu key={person.id} enabled={canEdit && !person.isTradedOff} drag={drag} stationId={station.id} stations={stations} stationNumber={stationNumber} onMove={(target) => handleDrop(drag, target)}>
+                          <PersonContextMenu key={person.id} enabled={canEdit && !person.isTradedOff} drag={drag} currentApparatus={currentApparatus(person.id, station.id)} stationId={station.id} stations={stations} stationNumber={stationNumber} onMove={(target) => handleDrop(drag, target)}>
                           <span 
                             {...(!person.isTradedOff ? tileProps(drag) : {})}
                             onPointerDown={(e) => { pointerRef.current = e.pointerType || 'mouse'; }}

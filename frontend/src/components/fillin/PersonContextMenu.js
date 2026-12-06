@@ -7,7 +7,7 @@ import { StationPicker } from './StationPicker';
 
 // Mouse: right-click. Touch/pen (iPad): a quick tap opens the same menu; press-and-hold still drags.
 // Radix's own touch long-press is disabled so it never fights the drag.
-export const PersonContextMenu = ({ children, enabled, drag, stationId, stations, stationNumber, onMove }) => {
+export const PersonContextMenu = ({ children, enabled, drag, stationId, stations, stationNumber, onMove, currentApparatus = null }) => {
   const pointerType = useRef('mouse');
   const [otherOpen, setOtherOpen] = useState(false);
   const [otherStation, setOtherStation] = useState('');
@@ -54,7 +54,7 @@ export const PersonContextMenu = ({ children, enabled, drag, stationId, stations
           );
         })()}
         {(() => {
-          const here = stations.find(s => s.id === stationId)?.apparatus || [];
+          const here = (stations.find(s => s.id === stationId)?.apparatus || []).filter(a => a !== currentApparatus);
           if (!here.length) return null;
           return (
             <ContextMenuSub>
