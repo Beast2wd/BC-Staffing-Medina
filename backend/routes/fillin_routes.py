@@ -13,6 +13,7 @@ from services.webhook_service import webhook_service
 from services.min_staffing_service import check_min_staffing
 from routes.user_notifications_routes import create_notification_for_personnel
 from services.seat_rules import assert_fire_apparatus_ok, assert_crew_ok
+from services.duty_times import station_move
 
 router = APIRouter(tags=["Fill-Ins"], dependencies=[Depends(feature_gate("fill_ins", writes_only=True))])
 
@@ -341,6 +342,7 @@ async def create_fill_in(
     await log_remarks(tenant_id, date_range(doc["start_date"], doc["end_date"]), [doc["from_station_id"], doc["to_station_id"]],
                       remark_line("FILL-IN", f"{person.get('rank', '')} {person.get('name', '')}".strip(), names.get(doc["from_station_id"], "?"), names.get(doc["to_station_id"], "?"), doc["reason"], by, data.apparatus_name, data.position, doc["notes"], await dept_now(tenant_id)))
     await log_movement(tenant_id, doc, "fill_in", doc["start_date"], doc["from_station_id"], doc["to_station_id"], by, doc["reason"], doc["notes"])
+    await station_move(tenant_id, doc["start_date"], doc["personnel_id"], doc["from_station_id"], doc["to_station_id"], f"fill-in {names.get(doc['from_station_id'], '?')} → {names.get(doc['to_station_id'], '?')}", by)
     background_tasks.add_task(notify_movement, doc, tenant_id, "fill_in", doc["from_station_id"], doc["to_station_id"], doc["start_date"], by, doc["reason"], doc["notes"])
     return {**doc, "warning": warning}
 
@@ -402,6 +404,7 @@ async def reroute_fill_in(
     await log_remarks(tenant_id, dates, [existing["to_station_id"], data.to_station_id, doc["from_station_id"]],
                       remark_line("RE-ROUTED", doc.get("personnel_name", ""), names.get(existing["to_station_id"], "?"), names.get(data.to_station_id, "?"), data.reason, by, notes=data.notes, stamp=await dept_now(tenant_id)))
     await log_movement(tenant_id, doc, "reroute", data.date, existing["to_station_id"], data.to_station_id, by, data.reason, data.notes)
+    await station_move(tenant_id, data.date, doc["personnel_id"], existing["to_station_id"], data.to_station_id, f"re-routed {names.get(existing['to_station_id'], '?')} → {names.get(data.to_station_id, '?')}", by)
     background_tasks.add_task(notify_movement, doc, tenant_id, "reroute", existing["to_station_id"], data.to_station_id, data.date, by, data.reason, data.notes)
     warning = await min_staffing_warning(tenant_id, existing["to_station_id"], data.date)
     return {**doc, "warning": warning}
@@ -436,6 +439,7 @@ async def return_fill_in(
     await log_remarks(tenant_id, dates, [existing["from_station_id"], existing["to_station_id"]],
                       remark_line("RETURNED HOME", existing.get("personnel_name", ""), names.get(existing["to_station_id"], "?"), names.get(existing["from_station_id"], "?"), "Returned to home station", by, data.apparatus_name, data.position, notes=data.notes, stamp=await dept_now(tenant_id)))
     await log_movement(tenant_id, existing, "return", data.date, existing["to_station_id"], existing["from_station_id"], by, "Returned to home station", data.notes)
+    await station_move(tenant_id, data.date, existing["personnel_id"], existing["to_station_id"], existing["from_station_id"], f"returned home {names.get(existing['to_station_id'], '?')} → {names.get(existing['from_station_id'], '?')}", by)
     background_tasks.add_task(notify_movement, existing, tenant_id, "return", existing["to_station_id"], existing["from_station_id"], data.date, by, "", data.notes)
     warning = await min_staffing_warning(tenant_id, existing["to_station_id"], data.date)
     return {**closed, "removed": data.date <= existing["start_date"], "warning": warning}

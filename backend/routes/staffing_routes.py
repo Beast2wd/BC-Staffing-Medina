@@ -337,6 +337,8 @@ async def create_apparatus_assignment(
     
     await db.apparatus_assignments.insert_one(assignment_doc)
     background_tasks.add_task(carry_over_to_day2, assignment_doc, current_user)
+    from services.duty_times import apparatus_change
+    background_tasks.add_task(apparatus_change, get_tenant_id(current_user), data.date, data.station_id, data.personnel_ids, [], data.apparatus_name, current_user.get("name", ""))
     
     # Broadcast WebSocket update (tenant-scoped)
     tenant_id = get_tenant_id(current_user)
@@ -422,6 +424,9 @@ async def update_apparatus_assignment(
         from services.mailer import us_dates as us_date
         send_email = notify and (await email_toggles(tenant_id))["riding_assignment"]
         removed = [pid for pid in (existing.get("personnel_ids") or []) if pid not in update_data["personnel_ids"] and not pid.startswith("pt-")]
+        from services.duty_times import apparatus_change
+        added = [pid for pid in update_data["personnel_ids"] if pid not in (existing.get("personnel_ids") or [])]
+        background_tasks.add_task(apparatus_change, tenant_id, existing.get("date"), existing.get("station_id"), added, removed, existing.get("apparatus_name", ""), current_user.get("name", ""))
         removed_names = []
         if removed:
             removed_names = [p["name"] for p in await db.personnel.find({"id": {"$in": removed}}, {"_id": 0, "name": 1}).to_list(50)]
@@ -468,6 +473,8 @@ async def delete_apparatus_assignment(
     result = await db.apparatus_assignments.delete_one(query)
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Assignment not found")
+    from services.duty_times import apparatus_change
+    await apparatus_change(existing.get("tenant_id"), existing.get("date"), existing.get("station_id"), [], existing.get("personnel_ids") or [], existing.get("apparatus_name", ""), current_user.get("name", ""))
     
     # Remove the untouched Day-2 mirror as well
     mirror_query = add_tenant_to_query({"carried_from": assignment_id}, current_user)

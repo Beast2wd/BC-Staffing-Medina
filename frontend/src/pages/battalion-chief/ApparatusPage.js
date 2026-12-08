@@ -25,6 +25,7 @@ import { posLabel } from '../../utils/ridingPositions';
 import { fireApparatusBlock, seatIssue } from '../../utils/seatRules';
 import { SeatFlag } from '../../components/apparatus/SeatFlag';
 import { useNotifyPrompt } from '../../components/apparatus/useNotifyPrompt';
+import { useDutyTimes, DutyTimeLine, DutyTimeDialog } from '../../components/apparatus/DutyTime';
 
 export const ApparatusPage = () => {
   const { api, canEdit, user, isAdmin, isBattalionChief } = useAuth();
@@ -47,6 +48,10 @@ export const ApparatusPage = () => {
   const [overtimeAssignments, setOvertimeAssignments] = useState([]);
   const [fillIns, setFillIns] = useState([]);
   const [movements, setMovements] = useState([]);
+  const duty = useDutyTimes(api, selectedDate);
+  const [dutyTarget, setDutyTarget] = useState(null);
+  const reloadDuty = duty.reload;
+  useEffect(() => { reloadDuty(); }, [assignments, fillIns, reloadDuty]);
 
   const fetchFillIns = async () => {
     try {
@@ -496,6 +501,7 @@ export const ApparatusPage = () => {
   return (
     <div className="min-h-screen bg-background" data-testid="apparatus-page">
       {notifyDialog}
+      <DutyTimeDialog api={api} duty={duty} target={dutyTarget} onClose={() => setDutyTarget(null)} />
       <Navbar />
       
       <main className="container mx-auto px-4 py-6">
@@ -774,10 +780,16 @@ export const ApparatusPage = () => {
                                     }`}
                                     data-testid={`riding-position-${assignment.id}-${p.id}`}
                                   >
+                                    <span className="flex flex-col gap-1">
+                                    <span className="flex items-center gap-1">
                                     <span className="font-semibold text-primary">{posLabel(p.position)}</span>
                                     <span>{p.name}</span>
                                     <SeatFlag person={personnel.find(x => x.id === p.id)} code={p.position} apparatusName={assignment.apparatus_name} testId={`seat-flag-${assignment.id}-${p.id}`} />
                                     {trail.length > 0 && <MovementHistory movements={trail} stations={stations} homeStationId={personnel.find(x => x.id === p.id)?.station_id} personnelId={`pos-${p.id}`} compact date={selectedDate} chainId={fillIns.find(f => f.personnel_id === p.id)?.chain_id} />}
+                                    </span>
+                                    <DutyTimeLine duty={duty} pid={p.id} stationId={station.id} canEdit={canEditStation(station.id)}
+                                      onOpen={() => setDutyTarget({ pid: p.id, stationId: station.id, name: p.name })} testId={`duty-${assignment.id}-${p.id}`} />
+                                    </span>
                                   </span>
                                 );
                               })}
