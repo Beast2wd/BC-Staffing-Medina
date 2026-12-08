@@ -946,7 +946,7 @@ async def enter_leave_on_behalf(data: OnBehalfIn, current_user: dict = Depends(g
     if not data.approve:
         await create_notification_for_personnel(me["id"], f"{data.leave_type.capitalize()} leave entered for you", f"{current_user['name']} entered {len(days)} day(s) of {data.leave_type} leave starting {days[0]} — awaiting approval.", "request", "/personnel/leave-request", "Open Leave Request", None, get_tenant_id(current_user))
         return public(doc)
-    return await _approve(doc, f"Entered by {current_user['name']} on the member's behalf", current_user)
+    return await _approve(doc, f"Entered by {current_user['name']}", current_user)
 
 
 async def work_days_between(me: dict, start: str, end: str, user: dict) -> List[str]:
@@ -1135,7 +1135,7 @@ async def _approve(r: dict, note: str, current_user: dict, only_days: Optional[L
         ids = []
         for d in chosen:
             src = (r.get("day_pay_sources") or {}).get(d, r.get("pay_source"))
-            tail = f" (entered by {current_user['name']} on the member's behalf)" if r.get("on_behalf") else f" (requested by member, approved by {current_user['name']})"
+            tail = f" (entered by {current_user['name']})" if r.get("on_behalf") else f" (requested by member, approved by {current_user['name']})"
             if r["leave_type"] == "training":
                 tail = f" · training {r.get('training_desc')} {r.get('training_start')}–{r.get('training_end')}" + tail
             rec = await create_leave_record(LeaveRecordCreate(personnel_id=r["requester_personnel_id"], leave_type=r["leave_type"], start_date=d, end_date=d, hours=per_day, status="approved", pay_source=src, fmla=bool(r.get("fmla_used")), notes=(r.get("notes") or "") + tail), current_user)
