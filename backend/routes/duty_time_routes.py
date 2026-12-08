@@ -29,7 +29,8 @@ async def list_duty_times(date: str, current_user: dict = Depends(get_current_us
     c = await dept_clock(tid)
     tour = tour_days(c["settings"], date)
     rows = await db.duty_times.find({"tenant_id": tid, "date": {"$in": tour["days"]}}, {"_id": 0, "history.by": 0, "updated_by": 0}).to_list(5000)
-    return {"shift_start": c["shift_start"], "timezone": str(c["now"].tzinfo), "tour": tour, "records": rows}
+    from routes.requests_routes import can_approve_leave
+    return {"shift_start": c["shift_start"], "timezone": str(c["now"].tzinfo), "tour": tour, "records": rows, "can_enter_leave": can_approve_leave(current_user)}
 
 
 class DayTime(BaseModel):
@@ -37,6 +38,34 @@ class DayTime(BaseModel):
     on_time: Optional[str] = None
     off_time: Optional[str] = None
     not_working: bool = False
+    leave_type: Optional[str] = None   # holiday / vacation / sick: posts approved benefit time for the hours off
+    leave_hours: Optional[float] = None
+
+
+LEAVE_TYPES = ("holiday", "vacation", "sick")
+
+
+async def sync_leave(tid, current_user: dict, body, d: DayTime, i: int, old: dict):
+    """Post (or replace / reverse) the benefit time for this day through the normal leave pipeline: balances, worksheet remarks, calendars."""
+    from routes.requests_routes import enter_leave_on_behalf, reverse_request, OnBehalfIn, Decision
+    linked, lt = old.get("leave_request_id"), d.leave_type if d.leave_type in LEAVE_TYPES else None
+    hrs = round(float(d.leave_hours or 0), 2)
+    if lt and hrs <= 0:
+        raise HTTPException(status_code=400, detail=f"Day {i + 1}: enter the {lt} hours")
+    if linked and lt == old.get("leave_type") and hrs == old.get("leave_hours"):
+        return {}
+    if linked:
+        req = await db.member_requests.find_one({"id": linked, "tenant_id": tid}, {"_id": 0, "status": 1})
+        if req and req.get("status") == "approved":
+            await reverse_request(linked, Decision(note="Changed on Apparatus Assignments (duty times)"), current_user)
+    if not lt:
+        return {"leave_request_id": None, "leave_type": None, "leave_hours": None}
+    what = (f"Not working Day {i + 1}" if d.not_working else
+            ", ".join(x for x in [f"on shift {d.on_time.replace(':', '')}" if d.on_time and d.on_time != (await dept_clock(tid))["shift_start"] else "",
+                                  f"off shift {d.off_time.replace(':', '')}" if d.off_time else ""] if x) or "Time off")
+    r = await enter_leave_on_behalf(OnBehalfIn(personnel_id=body.personnel_id, leave_type=lt, days=[d.date], hours=hrs, approve=True,
+                                               notes=f"{what[0].upper() + what[1:]} — {hrs:g} hrs {lt} (entered from Apparatus Assignments)"), current_user)
+    return {"leave_request_id": r.get("id"), "leave_type": lt, "leave_hours": hrs}
 
 
 class DutyTimeBody(BaseModel):
@@ -54,6 +83,10 @@ async def save_duty_times(body: DutyTimeBody, current_user: dict = Depends(requi
         raise HTTPException(status_code=404, detail="Station not found")
     c = await dept_clock(tid)
     by = current_user.get("name", "")
+    if any(d.leave_type for d in body.days):
+        from routes.requests_routes import can_approve_leave
+        if not can_approve_leave(current_user):
+            raise HTTPException(status_code=403, detail="Only a Battalion Chief or Admin can enter benefit time")
     for d in body.days:
         try:
             _date.fromisoformat(d.date)
@@ -66,6 +99,11 @@ async def save_duty_times(body: DutyTimeBody, current_user: dict = Depends(requi
     for i, d in enumerate(body.days):
         old = await db.duty_times.find_one({"tenant_id": tid, "date": d.date, "personnel_id": body.personnel_id, "station_id": body.station_id}, {"_id": 0}) or {}
         prev_on, prev_off = old.get("on_time") or c["shift_start"], old.get("off_time")
+        leave = await sync_leave(tid, current_user, body, d, i, old)
+        if leave:
+            await mark(tid, d.date, body.personnel_id, body.station_id, by=by, hhmm=c["hhmm"],
+                       note=f"Day {i + 1}: {leave['leave_hours']:g} hrs {leave['leave_type']} posted to benefit time" if leave.get("leave_type") else f"Day {i + 1}: benefit time removed")
+            await db.duty_times.update_one({"tenant_id": tid, "date": d.date, "personnel_id": body.personnel_id, "station_id": body.station_id}, {"$set": leave})
         if d.not_working:
             if not old.get("not_working"):
                 await mark(tid, d.date, body.personnel_id, body.station_id, note=f"Day {i + 1}: Not working this day", by=by, hhmm=c["hhmm"])

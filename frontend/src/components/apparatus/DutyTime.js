@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Switch } from '../ui/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { toast } from 'sonner';
 
 const mil = (t) => (t || '').replace(':', '');
@@ -15,6 +16,16 @@ const nowMil = (tz) => {
 };
 const us = (iso) => { const [y, m, d] = iso.split('-'); return `${m}/${d}/${y}`; };
 const valid = (v) => /^([01]\d|2[0-3])[0-5]\d$/.test(v);
+const LEAVE = [{ v: 'none', l: 'No benefit time' }, { v: 'holiday', l: 'Holiday' }, { v: 'vacation', l: 'Vacation' }, { v: 'sick', l: 'Sick' }];
+const mins = (v, start) => { const m = +v.slice(0, 2) * 60 + +v.slice(2); const s0 = +start.slice(0, 2) * 60 + +start.slice(2); return m < s0 ? m + 1440 : m; };
+// Hours off this tour day: late arrival (start → on) + early leave (off → next shift change); whole day when not working
+const hoursOff = (d, start) => {
+  if (d.notWorking) return 24;
+  const s0 = mins(start, start);
+  let h = valid(d.on) ? mins(d.on, start) - s0 : 0;
+  if (d.off && valid(d.off)) h += s0 + 1440 - mins(d.off, start);
+  return Math.max(0, Math.round((h / 60) * 100) / 100);
+};
 
 // Duty times for the tour that `date` is in: { shift_start, tour, records }
 export const useDutyTimes = (api, date) => {
@@ -32,12 +43,14 @@ export const DutyTimeLine = ({ duty, pid, stationId, canEdit, onOpen, testId }) 
   const rec = duty.recordFor(pid, stationId);
   const on = rec?.on_time || start;
   const off = !!rec?.not_working;
+  const leave = rec?.leave_type ? `${rec.leave_type[0].toUpperCase()}${rec.leave_type.slice(1)} ${rec.leave_hours}h` : '';
   const odd = off || on !== start || !!rec?.off_time;
   return (
     <span className="flex items-center gap-1 text-[11px] leading-none" data-testid={testId}>
       {off ? <span className="text-amber-500 font-semibold" data-testid={`${testId}-not-working`}>Not working today</span>
         : <span className={on !== start ? 'text-amber-500 font-semibold' : 'text-foreground/70'} data-testid={`${testId}-on`}>On shift {mil(on)}</span>}
       {rec?.off_time && <span className="text-amber-500 font-semibold" data-testid={`${testId}-off`}>· Off {mil(rec.off_time)}</span>}
+      {leave && <span className="text-sky-500 font-semibold" data-testid={`${testId}-leave`}>· {leave}</span>}
       {canEdit && (
         <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(); }} title="On-duty times"
           className={`rounded p-0.5 hover:bg-muted ${odd ? 'text-amber-500' : 'text-muted-foreground'}`} data-testid={`${testId}-clock`}>
@@ -66,15 +79,22 @@ export const DutyTimeDialog = ({ api, duty, target, onClose }) => {
 
   useEffect(() => {
     if (!target || !tour) return;
-    setDays(tour.days.map(d => { const r = duty.recordFor(target.pid, target.stationId, d); return { date: d, on: mil(r?.on_time || start), off: mil(r?.off_time || ''), notWorking: !!r?.not_working, history: r?.history || [] }; }));
+    setDays(tour.days.map(d => { const r = duty.recordFor(target.pid, target.stationId, d); return { date: d, on: mil(r?.on_time || start), off: mil(r?.off_time || ''), notWorking: !!r?.not_working, leaveType: r?.leave_type || 'none', leaveHours: r?.leave_hours != null ? String(r.leave_hours) : '', history: r?.history || [] }; }));
   }, [target]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const set = (i, k, v) => setDays(prev => prev.map((d, j) => (j === i ? { ...d, [k]: v } : d)));
-  const bad = days.some(d => !d.notWorking && (!valid(d.on) || (d.off && !valid(d.off))));
+  // Time changes re-figure the benefit hours; the hours box can still be overridden
+  const set = (i, k, v) => setDays(prev => prev.map((d, j) => {
+    if (j !== i) return d;
+    const n = { ...d, [k]: v };
+    if (['on', 'off', 'notWorking'].includes(k) || (k === 'leaveType' && !d.leaveHours)) n.leaveHours = String(hoursOff(n, mil(start)) || '');
+    return n;
+  }));
+  const canLeave = !!duty.data?.can_enter_leave;
+  const bad = days.some(d => (!d.notWorking && (!valid(d.on) || (d.off && !valid(d.off)))) || (d.leaveType !== 'none' && !(+d.leaveHours > 0)));
   const save = async () => {
     setSaving(true);
     try {
-      const r = await api.put('/duty-times', { personnel_id: target.pid, station_id: target.stationId, days: days.map(d => (d.notWorking ? { date: d.date, not_working: true } : { date: d.date, on_time: toHHMM(d.on), off_time: d.off ? toHHMM(d.off) : null })) });
+      const r = await api.put('/duty-times', { personnel_id: target.pid, station_id: target.stationId, days: days.map(d => ({ ...(d.notWorking ? { date: d.date, not_working: true } : { date: d.date, on_time: toHHMM(d.on), off_time: d.off ? toHHMM(d.off) : null }), ...(canLeave ? { leave_type: d.leaveType === 'none' ? null : d.leaveType, leave_hours: d.leaveType === 'none' ? null : +d.leaveHours } : {}) })) });
       duty.setData(r.data);
       toast.success(`Times saved for ${target.name}`);
       onClose();
@@ -110,6 +130,22 @@ export const DutyTimeDialog = ({ api, duty, target, onClose }) => {
               <TimeField label="Off shift" value={d.off} onChange={(v) => set(i, 'off', v)} testId={`duty-day-${i + 1}-off`}
                 buttons={[{ id: 'now', label: 'Now', onClick: () => set(i, 'off', nowMil(duty.data?.timezone)) }, { id: 'clear', label: 'Clear', onClick: () => set(i, 'off', '') }]} />
               </>)}
+              {canLeave && (d.notWorking || d.off || (valid(d.on) && d.on !== mil(start)) || d.leaveType !== 'none') && (
+                <div className="flex items-center gap-2 border-t pt-2" data-testid={`duty-day-${i + 1}-leave`}>
+                  <span className="w-20 text-xs text-muted-foreground">Benefit time</span>
+                  <Select value={d.leaveType} onValueChange={(v) => set(i, 'leaveType', v)}>
+                    <SelectTrigger className="h-8 w-40" data-testid={`duty-day-${i + 1}-leave-type`}><SelectValue /></SelectTrigger>
+                    <SelectContent>{LEAVE.map(o => <SelectItem key={o.v} value={o.v} data-testid={`duty-leave-opt-${o.v}`}>{o.l}</SelectItem>)}</SelectContent>
+                  </Select>
+                  {d.leaveType !== 'none' && (
+                    <>
+                      <Input value={d.leaveHours} onChange={(e) => set(i, 'leaveHours', e.target.value.replace(/[^\d.]/g, ''))} inputMode="decimal" className="h-8 w-20 font-mono" data-testid={`duty-day-${i + 1}-leave-hours`} />
+                      <span className="text-xs text-muted-foreground">hrs</span>
+                    </>
+                  )}
+                </div>
+              )}
+              {canLeave && d.leaveType !== 'none' && <p className="text-[11px] text-sky-500" data-testid={`duty-day-${i + 1}-leave-note`}>Saves as approved {d.leaveType} on the member's benefit time and adds the note to the daily worksheet.</p>}
               {!d.notWorking && i < days.length - 1 && d.off && valid(d.off) && !days[i + 1].notWorking && (
                 <button type="button" className="text-xs text-blue-400 underline" onClick={() => set(i + 1, 'notWorking', true)} data-testid={`duty-day-${i + 1}-skip-next`}>
                   Not returning for Day {i + 2}? Mark Day {i + 2} not working
