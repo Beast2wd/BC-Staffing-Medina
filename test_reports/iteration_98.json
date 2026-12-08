@@ -1,0 +1,38 @@
+{
+  "summary": "Tested on-duty time tracking (duty_times) end to end. Backend: 7/8 pytest pass. GET /api/duty-times returns shift_start 06:00, tour {day:2,length:2,days:[12/07,12/08],ends:12/09}, and records with no 'updated_by' or 'history.by'. PUT: a firefighter (QAFF) gets 403, 25:00 or 11:75 gets 400 'Use 24-hour times like 0600 or 1430', an unknown member gets 404, and save, clear-off and the history note all work. Same-station apparatus add, remove and delete add 'On Medic 10' / 'Off Medic 10' history lines and leave on_time unchanged. Fill-in for today: the home station gets off_time=now with 'Left: fill-in ...' and the new station gets on_time=now with 'Arrived: ...'. FAILED: Return Home overwrites the home station's on time with now instead of keeping the original 0600. Frontend works: the chip shows 'On shift 0600' (muted) and the clock opens duty-time-dialog with Day 1 and Day 2 On/Off fields, Now/0600/Clear buttons and 'Tour ends 0600 on 12/09/2026, the morning after Day 2.' Save is disabled for 2500 and for 14. Saving 1400/1130 shows the amber chip 'On shift 1400 · Off 1130', the amber clock and a toast. History lines show times only, no names.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/fill-ins/{id}/return (services/duty_times.station_move)", "issue": "Returning home does not keep the original on-shift time. The fill-in creates the home record with only off_time; no on_time is stored because the default is the implicit shift start. On return, station_move checks `(been or {}).get('on_time')`, finds it empty and sets on_time to now. Reproduced: QA Firefighter C home sta-10 had on_time None (implicitly 0600) before the return and 11:12 after. The chip would show amber 'On shift 1112' instead of 0600. Fix: in station_move use `on=None if been else c['hhmm']` (any existing record at to_station means they already worked there), or store on_time=shift_start when first creating the from-station record. The same issue applies to a re-route back to a station worked earlier that day with no explicit on_time.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "DELETE /api/fill-ins/{id} and PUT /api/fill-ins/{id}", "issue": "Neither undoes or moves duty_times. Deleting a fill-in created by mistake today leaves the home record with 'Off HHMM' and an orphan record at the receiving station, so the home chip stays amber with an Off time."},
+      {"endpoint": "PUT /api/duty-times", "issue": "Missing checks: date format, station existence, and that dates belong to the member's tour. An empty on_time '' passes the regex check (`t and ...`) and is silently ignored. Saving also creates an explicit record (on_time=06:00, no note) for every untouched tour day because of `if notes or not old`. That is harmless but adds rows."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "DutyTimeDialog 'Now' buttons", "issue": "nowMil() uses the browser's local clock, not the department timezone (settings.timezone America/Chicago). In a UTC browser 'Now' filled 1713 while the department time was 1113, and the server-side history said 11:13. Users in another timezone, or on a misconfigured device, will enter the wrong time. Use the department timezone, e.g. Intl with timeZone from the tenant settings or a server-provided now.", "selector": "[data-testid=duty-day-N-on-now], [data-testid=duty-day-N-off-now]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Apparatus Assignments chip", "issues": ["The chip font is 10px and the muted 'On shift 0600' is low-contrast on the dark chip. Readable but small. No validation stops Off from being earlier than On on the same day (1400 on, 1130 off saved without warning), though a time past midnight may be intended."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_duty_times.py", "/app/test_reports/pytest/duty_times.xml"],
+  "action_items": [
+    "Fix station_move so returning (or re-routing back) to a station the member already worked today keeps the original on time (default 0600) and does not stamp now. Change the condition to `on=None if been else now`.",
+    "Make the DutyTimeDialog 'Now' buttons use the department timezone instead of the browser clock.",
+    "Optional: on DELETE /api/fill-ins/{id}, roll back the duty_times station_move made on the current duty date."
+  ],
+  "critical_code_review_comments": [
+    "duty_times.station_move: the `been.on_time` check is wrong because the default on time is implicit (not stored). See critical issue.",
+    "dept_clock reads tenant.timezone, which is missing for Medina, and falls back to settings.timezone. That works.",
+    "GET /duty-times correctly hides history.by and updated_by. Confirmed via API and UI."
+  ],
+  "updated_files": ["/app/backend/tests/test_duty_times.py"],
+  "success_rate": {"backend": "87.5% (7/8)", "frontend": "100% of requested UI checks"},
+  "seed_data_creation": "None kept. Temporary: duty_times for John Doe and QA Firefighter C (12/07-12/08), one fill-in (QA FF C sta-10 to sta-11 with reason TEST_DUTY_*, returned and then deleted), and apparatus assignment 65581db3 (Medic 10 sta-10 12/08, deleted via API). The test fixture snapshots and restores staffing_records.remarks and remarks for 12/08 and deletes fill_in_movements for QA FF C on 12/08. Verified afterwards: duty_times count 0 and no test fill-ins or assignments remain.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Today is 12/08/2026, C shift Day 2 of 2 (tour 12/07-12/08, ends 12/09 0600), department time America/Chicago. Run `pytest tests/test_duty_times.py -p no:xdist`. test_fillin_and_return should pass once station_move is fixed. The UI chip test ids are duty-<assignmentId>-<pid>-on/-off/-clock. Admin login 100001/admin123; firefighter QAFF/qapass123."
+}

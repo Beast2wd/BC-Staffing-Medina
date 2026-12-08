@@ -13,7 +13,7 @@ from services.webhook_service import webhook_service
 from services.min_staffing_service import check_min_staffing
 from routes.user_notifications_routes import create_notification_for_personnel
 from services.seat_rules import assert_fire_apparatus_ok, assert_crew_ok
-from services.duty_times import station_move
+from services.duty_times import station_move, undo_station_move
 
 router = APIRouter(tags=["Fill-Ins"], dependencies=[Depends(feature_gate("fill_ins", writes_only=True))])
 
@@ -484,4 +484,5 @@ async def delete_fill_in(fill_in_id: str, current_user: dict = Depends(require_r
     await db.fill_ins.delete_one(query)
     await resync_fillin(existing, tenant_id)
     await log_movement(tenant_id, existing, "cancelled", existing["start_date"], existing["to_station_id"], existing["from_station_id"], current_user.get("name", ""), "Fill-in removed")
+    await undo_station_move(tenant_id, existing, current_user.get("name", ""))
     return {"message": "Fill-in removed and worksheet recounted"}

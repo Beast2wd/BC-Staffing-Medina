@@ -7,7 +7,11 @@ import { toast } from 'sonner';
 
 const mil = (t) => (t || '').replace(':', '');
 const toHHMM = (v) => { const d = (v || '').replace(/\D/g, ''); return d.length === 4 ? `${d.slice(0, 2)}:${d.slice(2)}` : null; };
-const nowMil = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`; };
+// "Now" on the department clock, not the device's timezone
+const nowMil = (tz) => {
+  try { return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz || undefined }).format(new Date()).replace(':', ''); }
+  catch { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`; }
+};
 const us = (iso) => { const [y, m, d] = iso.split('-'); return `${m}/${d}/${y}`; };
 const valid = (v) => /^([01]\d|2[0-3])[0-5]\d$/.test(v);
 
@@ -28,8 +32,8 @@ export const DutyTimeLine = ({ duty, pid, stationId, canEdit, onOpen, testId }) 
   const on = rec?.on_time || start;
   const odd = on !== start || !!rec?.off_time;
   return (
-    <span className="flex items-center gap-1 text-[10px] leading-none" data-testid={testId}>
-      <span className={on !== start ? 'text-amber-500 font-semibold' : 'text-muted-foreground'} data-testid={`${testId}-on`}>On shift {mil(on)}</span>
+    <span className="flex items-center gap-1 text-[11px] leading-none" data-testid={testId}>
+      <span className={on !== start ? 'text-amber-500 font-semibold' : 'text-foreground/70'} data-testid={`${testId}-on`}>On shift {mil(on)}</span>
       {rec?.off_time && <span className="text-amber-500 font-semibold" data-testid={`${testId}-off`}>· Off {mil(rec.off_time)}</span>}
       {canEdit && (
         <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(); }} title="On-duty times"
@@ -90,9 +94,10 @@ export const DutyTimeDialog = ({ api, duty, target, onClose }) => {
             <div key={d.date} className="space-y-2 rounded-md border p-3" data-testid={`duty-day-${i + 1}`}>
               <p className="text-sm font-semibold">Day {i + 1} <span className="font-normal text-muted-foreground">· {us(d.date)}</span></p>
               <TimeField label="On shift" value={d.on} onChange={(v) => set(i, 'on', v)} testId={`duty-day-${i + 1}-on`}
-                buttons={[{ id: 'now', label: 'Now', onClick: () => set(i, 'on', nowMil()) }, { id: 'start', label: mil(start), onClick: () => set(i, 'on', mil(start)) }]} />
+                buttons={[{ id: 'now', label: 'Now', onClick: () => set(i, 'on', nowMil(duty.data?.timezone)) }, { id: 'start', label: mil(start), onClick: () => set(i, 'on', mil(start)) }]} />
               <TimeField label="Off shift" value={d.off} onChange={(v) => set(i, 'off', v)} testId={`duty-day-${i + 1}-off`}
-                buttons={[{ id: 'now', label: 'Now', onClick: () => set(i, 'off', nowMil()) }, { id: 'clear', label: 'Clear', onClick: () => set(i, 'off', '') }]} />
+                buttons={[{ id: 'now', label: 'Now', onClick: () => set(i, 'off', nowMil(duty.data?.timezone)) }, { id: 'clear', label: 'Clear', onClick: () => set(i, 'off', '') }]} />
+              {valid(d.on) && d.off && valid(d.off) && d.off < d.on && <p className="text-[11px] text-amber-500" data-testid={`duty-day-${i + 1}-overnight`}>Off time is earlier than On — read as after midnight.</p>}
               {d.history.length > 0 && (
                 <ul className="space-y-0.5 border-t pt-2 text-[11px] text-muted-foreground" data-testid={`duty-day-${i + 1}-history`}>
                   {d.history.map((h, k) => <li key={k}>{h.time ? `${mil(h.time)} · ` : ''}{h.text}</li>)}

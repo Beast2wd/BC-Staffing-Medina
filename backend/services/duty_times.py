@@ -46,8 +46,19 @@ async def station_move(tenant_id, date: str, personnel_id: str, from_station: st
         return
     await mark(tenant_id, date, personnel_id, from_station, off=c["hhmm"], note=f"Left: {text}", by=by, hhmm=c["hhmm"])
     # Back at a station they already worked today: keep the original on-shift time, just clear the off time
-    been = await db.duty_times.find_one({"tenant_id": tenant_id, "date": date, "personnel_id": personnel_id, "station_id": to_station}, {"_id": 0, "on_time": 1})
-    await mark(tenant_id, date, personnel_id, to_station, on=None if (been or {}).get("on_time") else c["hhmm"], clear_off=True, note=f"Arrived: {text}", by=by, hhmm=c["hhmm"])
+    been = await db.duty_times.find_one({"tenant_id": tenant_id, "date": date, "personnel_id": personnel_id, "station_id": to_station}, {"_id": 1})
+    await mark(tenant_id, date, personnel_id, to_station, on=None if been else c["hhmm"], clear_off=True, note=f"Arrived: {text}", by=by, hhmm=c["hhmm"])
+
+
+async def undo_station_move(tenant_id, doc: dict, by: str):
+    """Fill-in deleted (entered by mistake) on the duty day: clear the home Off time and drop the receiving-station record."""
+    c = await dept_clock(tenant_id)
+    if not (doc.get("start_date") <= c["duty_date"] <= doc.get("end_date", doc.get("start_date"))):
+        return
+    q = {"tenant_id": tenant_id, "date": c["duty_date"], "personnel_id": doc["personnel_id"]}
+    await db.duty_times.delete_one({**q, "station_id": doc["to_station_id"]})
+    if await db.duty_times.find_one({**q, "station_id": doc["from_station_id"]}, {"_id": 1}):
+        await mark(tenant_id, c["duty_date"], doc["personnel_id"], doc["from_station_id"], clear_off=True, note="Fill-in removed", by=by, hhmm=c["hhmm"])
 
 
 async def apparatus_change(tenant_id, date: str, station_id: str, added, removed, apparatus: str, by: str):
