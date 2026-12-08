@@ -34,8 +34,9 @@ async def list_duty_times(date: str, current_user: dict = Depends(get_current_us
 
 class DayTime(BaseModel):
     date: str
-    on_time: str
+    on_time: Optional[str] = None
     off_time: Optional[str] = None
+    not_working: bool = False
 
 
 class DutyTimeBody(BaseModel):
@@ -58,14 +59,26 @@ async def save_duty_times(body: DutyTimeBody, current_user: dict = Depends(requi
             _date.fromisoformat(d.date)
         except ValueError:
             raise HTTPException(status_code=400, detail="Dates must be YYYY-MM-DD")
-        if not HHMM.match(d.on_time or "") or (d.off_time and not HHMM.match(d.off_time)):
+        if d.not_working:
+            d.on_time, d.off_time = None, None
+        elif not HHMM.match(d.on_time or "") or (d.off_time and not HHMM.match(d.off_time)):
             raise HTTPException(status_code=400, detail="Use 24-hour times like 0600 or 1430")
     for i, d in enumerate(body.days):
         old = await db.duty_times.find_one({"tenant_id": tid, "date": d.date, "personnel_id": body.personnel_id, "station_id": body.station_id}, {"_id": 0}) or {}
         prev_on, prev_off = old.get("on_time") or c["shift_start"], old.get("off_time")
+        if d.not_working:
+            if not old.get("not_working"):
+                await mark(tid, d.date, body.personnel_id, body.station_id, note=f"Day {i + 1}: Not working this day", by=by, hhmm=c["hhmm"])
+                await db.duty_times.update_one({"tenant_id": tid, "date": d.date, "personnel_id": body.personnel_id, "station_id": body.station_id},
+                                               {"$set": {"not_working": True, "on_time": None, "off_time": None}})
+            continue
         notes = []
+        if old.get("not_working"):
+            await db.duty_times.update_one({"tenant_id": tid, "date": d.date, "personnel_id": body.personnel_id, "station_id": body.station_id}, {"$set": {"not_working": False}})
+            notes.append("Working this day")
+            prev_on = None
         if d.on_time != prev_on:
-            notes.append(f"On shift {prev_on.replace(':', '')} → {d.on_time.replace(':', '')}")
+            notes.append(f"On shift {prev_on.replace(':', '') + ' → ' if prev_on else ''}{d.on_time.replace(':', '')}")
         if (d.off_time or None) != prev_off:
             notes.append(f"Off shift {d.off_time.replace(':', '') if d.off_time else 'end of tour'}")
         if notes:

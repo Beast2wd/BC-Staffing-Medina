@@ -3,6 +3,7 @@ import { Clock } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import { Switch } from '../ui/switch';
 import { toast } from 'sonner';
 
 const mil = (t) => (t || '').replace(':', '');
@@ -30,10 +31,12 @@ export const DutyTimeLine = ({ duty, pid, stationId, canEdit, onOpen, testId }) 
   const start = duty.data.shift_start;
   const rec = duty.recordFor(pid, stationId);
   const on = rec?.on_time || start;
-  const odd = on !== start || !!rec?.off_time;
+  const off = !!rec?.not_working;
+  const odd = off || on !== start || !!rec?.off_time;
   return (
     <span className="flex items-center gap-1 text-[11px] leading-none" data-testid={testId}>
-      <span className={on !== start ? 'text-amber-500 font-semibold' : 'text-foreground/70'} data-testid={`${testId}-on`}>On shift {mil(on)}</span>
+      {off ? <span className="text-amber-500 font-semibold" data-testid={`${testId}-not-working`}>Not working today</span>
+        : <span className={on !== start ? 'text-amber-500 font-semibold' : 'text-foreground/70'} data-testid={`${testId}-on`}>On shift {mil(on)}</span>}
       {rec?.off_time && <span className="text-amber-500 font-semibold" data-testid={`${testId}-off`}>· Off {mil(rec.off_time)}</span>}
       {canEdit && (
         <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(); }} title="On-duty times"
@@ -63,15 +66,15 @@ export const DutyTimeDialog = ({ api, duty, target, onClose }) => {
 
   useEffect(() => {
     if (!target || !tour) return;
-    setDays(tour.days.map(d => { const r = duty.recordFor(target.pid, target.stationId, d); return { date: d, on: mil(r?.on_time || start), off: mil(r?.off_time || ''), history: r?.history || [] }; }));
+    setDays(tour.days.map(d => { const r = duty.recordFor(target.pid, target.stationId, d); return { date: d, on: mil(r?.on_time || start), off: mil(r?.off_time || ''), notWorking: !!r?.not_working, history: r?.history || [] }; }));
   }, [target]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (i, k, v) => setDays(prev => prev.map((d, j) => (j === i ? { ...d, [k]: v } : d)));
-  const bad = days.some(d => !valid(d.on) || (d.off && !valid(d.off)));
+  const bad = days.some(d => !d.notWorking && (!valid(d.on) || (d.off && !valid(d.off))));
   const save = async () => {
     setSaving(true);
     try {
-      const r = await api.put('/duty-times', { personnel_id: target.pid, station_id: target.stationId, days: days.map(d => ({ date: d.date, on_time: toHHMM(d.on), off_time: d.off ? toHHMM(d.off) : null })) });
+      const r = await api.put('/duty-times', { personnel_id: target.pid, station_id: target.stationId, days: days.map(d => (d.notWorking ? { date: d.date, not_working: true } : { date: d.date, on_time: toHHMM(d.on), off_time: d.off ? toHHMM(d.off) : null })) });
       duty.setData(r.data);
       toast.success(`Times saved for ${target.name}`);
       onClose();
@@ -87,17 +90,32 @@ export const DutyTimeDialog = ({ api, duty, target, onClose }) => {
       <DialogContent className="max-w-md" data-testid="duty-time-dialog">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Clock className="h-5 w-5" /> On-duty times · {target?.name}</DialogTitle>
-          <DialogDescription>24-hour times. Leave Off shift blank if they stay through the end of the tour.</DialogDescription>
+          <DialogDescription>24-hour times. Leave Off shift blank if they stay through the end of the tour. Use Not working this day for a day they are off duty.</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           {days.map((d, i) => (
             <div key={d.date} className="space-y-2 rounded-md border p-3" data-testid={`duty-day-${i + 1}`}>
-              <p className="text-sm font-semibold">Day {i + 1} <span className="font-normal text-muted-foreground">· {us(d.date)}</span></p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-semibold">Day {i + 1} <span className="font-normal text-muted-foreground">· {us(d.date)}</span></p>
+                <label className="flex items-center gap-2 text-xs cursor-pointer">
+                  <span className={d.notWorking ? 'text-amber-500 font-semibold' : 'text-muted-foreground'}>Not working this day</span>
+                  <Switch checked={d.notWorking} onCheckedChange={(v) => set(i, 'notWorking', v)} data-testid={`duty-day-${i + 1}-not-working`} />
+                </label>
+              </div>
+              {d.notWorking ? (
+                <p className="text-xs text-amber-500" data-testid={`duty-day-${i + 1}-not-working-note`}>Off duty all of Day {i + 1}{i > 0 && days[i - 1].off ? ` (left Day ${i} at ${days[i - 1].off})` : ''}. Turn off to enter times.</p>
+              ) : (<>
               <TimeField label="On shift" value={d.on} onChange={(v) => set(i, 'on', v)} testId={`duty-day-${i + 1}-on`}
                 buttons={[{ id: 'now', label: 'Now', onClick: () => set(i, 'on', nowMil(duty.data?.timezone)) }, { id: 'start', label: mil(start), onClick: () => set(i, 'on', mil(start)) }]} />
               <TimeField label="Off shift" value={d.off} onChange={(v) => set(i, 'off', v)} testId={`duty-day-${i + 1}-off`}
                 buttons={[{ id: 'now', label: 'Now', onClick: () => set(i, 'off', nowMil(duty.data?.timezone)) }, { id: 'clear', label: 'Clear', onClick: () => set(i, 'off', '') }]} />
-              {valid(d.on) && d.off && valid(d.off) && d.off < d.on && <p className="text-[11px] text-amber-500" data-testid={`duty-day-${i + 1}-overnight`}>Off time is earlier than On — read as after midnight.</p>}
+              </>)}
+              {!d.notWorking && i < days.length - 1 && d.off && valid(d.off) && !days[i + 1].notWorking && (
+                <button type="button" className="text-xs text-blue-400 underline" onClick={() => set(i + 1, 'notWorking', true)} data-testid={`duty-day-${i + 1}-skip-next`}>
+                  Not returning for Day {i + 2}? Mark Day {i + 2} not working
+                </button>
+              )}
+              {!d.notWorking && valid(d.on) && d.off && valid(d.off) && d.off < d.on && <p className="text-[11px] text-amber-500" data-testid={`duty-day-${i + 1}-overnight`}>Off time is earlier than On — read as after midnight.</p>}
               {d.history.length > 0 && (
                 <ul className="space-y-0.5 border-t pt-2 text-[11px] text-muted-foreground" data-testid={`duty-day-${i + 1}-history`}>
                   {d.history.map((h, k) => <li key={k}>{h.time ? `${mil(h.time)} · ` : ''}{h.text}</li>)}

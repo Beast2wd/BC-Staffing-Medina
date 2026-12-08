@@ -29,6 +29,7 @@ async def mark(tenant_id, date: str, personnel_id: str, station_id: str, *, on=N
     sets = {"updated_at": datetime.now(timezone.utc).isoformat(), "updated_by": by}
     if on:
         sets["on_time"] = on
+        sets["not_working"] = False
     if off:
         sets["off_time"] = off
     elif clear_off:
