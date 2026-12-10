@@ -1,0 +1,41 @@
+{
+  "summary": "Tested the UKG TeleStaff payroll integration from end to end. Backend: 13 pytest tests. 12 passed after one small fix by the tester; 1 still fails (SFTP test against a host that never answers). Checked: super-admin-only access (403 for a non-super-admin TEST_ user, 401/403 without a token, 404 for an unknown tenant); validation (api mode needs https, sftp needs host and username, bad delivery value gives 400, sync while off gives 400 'Turn on the payroll connection first', bad export date gives 400); secrets are write-only (never returned, secrets_set flag is true); export CSV (header, REG 24h lines only for past days, OT line using the saved pay code and telestaff_id as EmployeeID, HOL lines from approved leave); file mode (sync queues lines with ready>0, second sync queues 0, /pending marks lines sent); editing overtime hours re-queues UPDATE within 8s. Deleting overtime did NOT queue a DELETE (bug, fixed by tester, retested OK). API-mode test to an unresolvable host returns ok:false correctly. Frontend: Super Admin payroll dialog, delivery mode switching and fields, '(saved — type to replace)' labels, pay-code save with toast, 'Send changes now' toast, export download, and the Personnel telestaff-id-input save and reload all work.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/tenants/{tid}/payroll-integration/test (and deliver() in sftp mode)", "issue": "paramiko.Transport((host, port)) has no connect timeout. Against a host that never answers (10.255.255.1) the request hung for 135s before returning ok:false, so through the public ingress the client gets a 502 Cloudflare page instead of ok:false. Automatic sftp deliveries (touch/_flush, nightly) would also tie up a worker thread for more than 2 minutes per attempt. Fix: sock = socket.create_connection((host, port), timeout=10); paramiko.Transport(sock); and set banner_timeout/auth_timeout. Do this in both test_connection and _send_sftp.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "DELETE /api/overtime/{id}", "issue": "FIXED BY TESTER: background_tasks.add_task(touch, ...) runs the sync function touch() in Starlette's threadpool, where there is no running event loop. get_running_loop() raised RuntimeError, so the sync silently did nothing and the DELETE line was only picked up later by /pending or the nightly run. Changed it to a direct touch(tenant_id, record.get('date')) call; retested and it passes."},
+      {"endpoint": "POST /test", "issue": "When config is missing, a KeyError gives a confusing message such as \"'host'\" or \"'token_url'\" (for example, testing api mode with empty fields saved while disabled)."},
+      {"endpoint": "GET /pending", "issue": "No enabled check: when the integration is off it still re-diffs into the outbox and marks lines sent."},
+      {"endpoint": "GET /export", "issue": "No limit on the date range and no check that start <= end; a very large range builds every day in memory."},
+      {"endpoint": "PUT /payroll-integration", "issue": "Saved secrets cannot be cleared (an empty value keeps the old one). Changing pay codes re-queues every line in the range as UPDATE, which is expected but not explained in the UI."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Test connection (SFTP)", "issue": "Against a host that never answers, the button stays on 'Testing…' for about 60s and then shows a generic error, because of the backend timeout above.", "affected_selectors": ["[data-testid='payroll-test']"]}
+    ],
+    "design_issues": [
+      {"screen": "PayrollIntegration dialog", "issues": ["The 'today' and 'monthAgo' export dates use UTC (toISOString), so late in the evening US time the export range moves one day ahead. Minor."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_payroll_integration.py", "/app/test_reports/pytest/payroll.xml"],
+  "action_items": [
+    "Add a connect timeout to the paramiko SFTP connection (socket.create_connection with a timeout, plus banner_timeout/auth_timeout) in services/payroll_sync.py test_connection and _send_sftp, so /test returns ok:false fast instead of a 502 through the ingress.",
+    "Optional: check config before /test (e.g. 'Enter the SFTP host first'); add an enabled check on /pending; limit the export range."
+  ],
+  "critical_code_review_comments": [
+    "routes/overtime_routes.py delete: touch must not be passed to BackgroundTasks because sync callables run off the event loop. Fixed. Watch for the same pattern elsewhere.",
+    "Hours on duty use a 24h default for every active member with a station on the shift. personnel_type (part-time/volunteer) is ignored, so those members would get 24h REG lines unless they have duty_times records. Check this matches the business rule.",
+    "Multi-day leave is split evenly per day (e.g. 18.67h). TeleStaff may expect whole tour days; check with the customer."
+  ],
+  "updated_files": ["/app/backend/routes/overtime_routes.py (delete_overtime_record: direct touch() call instead of background_tasks.add_task)", "/app/backend/tests/test_payroll_integration.py (new)"],
+  "success_rate": {"backend": "92% (12/13; the SFTP-timeout test fails)", "frontend": "100%"},
+  "seed_data_creation": "Temporary: TEST_ non-super-admin user (deleted in test), 2 TEST_payroll overtime records for QA Firefighter C (deleted through the API; overtime_hours_worked is back to 0). Cleanup done: tenant-medina-county settings.payroll_integration reset to enabled=false with default codes and blank sftp/api; payroll_outbox (86), payroll_sync_log (6) and payroll_secrets (1) docs for the tenant deleted; telestaff_id unset on QA Firefighter C.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run with: REACT_APP_BACKEND_URL=... pytest tests/test_payroll_integration.py -v -s. The SFTP test uses blackhole 10.255.255.1 to check the timeout and should pass once the timeout is added. The tests change the tenant config and the QA personnel telestaff_id; clean up afterwards with the same steps as above. There is no pytest.ini in /app/backend.",
+  "rca of the issue": "Delete not syncing: Starlette BackgroundTasks runs non-async functions through run_in_threadpool. In that thread payroll_sync.touch() calls asyncio.get_running_loop(), gets a RuntimeError, and the except block drops the pending entry. SFTP 502: paramiko.Transport(tuple) opens a socket with no timeout, so the OS connect timeout (~130s) is longer than the ingress timeout (~60s)."
+}

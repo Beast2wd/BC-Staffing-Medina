@@ -163,31 +163,48 @@ def to_csv(rows: Iterable[dict]) -> str:
     return buf.getvalue()
 
 
-async def _send_sftp(cfg: dict, sec: dict, tenant_id: str, body: str) -> str:
+def _sftp(cfg: dict, sec: dict, work):
+    """Open the department's UKG SFTP login (10s connect / 20s auth timeouts) and run work(sftp_client, folder)."""
+    import socket
     import paramiko
     s = cfg.get("sftp") or {}
+    if not s.get("host") or not s.get("username"):
+        raise ValueError("Enter the SFTP host and username from UKG, then Save")
+    sock = socket.create_connection((s["host"], int(s.get("port") or 22)), timeout=10)
+    tr = paramiko.Transport(sock)
+    tr.banner_timeout, tr.auth_timeout = 15, 20
+    try:
+        pkey = None
+        if sec.get("sftp_private_key"):
+            k = sec["sftp_private_key"]
+            pkey = (paramiko.RSAKey if "RSA" in k else paramiko.Ed25519Key).from_private_key(io.StringIO(k))
+        tr.connect(username=s["username"], password=sec.get("sftp_password") or None, pkey=pkey)
+        return work(paramiko.SFTPClient.from_transport(tr), (s.get("directory") or ".").rstrip("/") or ".")
+    finally:
+        tr.close()
 
-    def go():
-        tr = paramiko.Transport((s["host"], int(s.get("port") or 22)))
-        try:
-            pkey = None
-            if sec.get("sftp_private_key"):
-                pkey = paramiko.RSAKey.from_private_key(io.StringIO(sec["sftp_private_key"])) if "RSA" in sec["sftp_private_key"] else paramiko.Ed25519Key.from_private_key(io.StringIO(sec["sftp_private_key"]))
-            tr.connect(username=s["username"], password=sec.get("sftp_password") or None, pkey=pkey)
-            sf = paramiko.SFTPClient.from_transport(tr)
-            name = f"bcstaffing360_{tenant_id}_{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}.csv"
-            folder = (s.get("directory") or ".").rstrip("/")
-            with sf.open(f"{folder}/{name}.part", "w") as f:
-                f.write(body)
-            sf.rename(f"{folder}/{name}.part", f"{folder}/{name}")
-            return name
-        finally:
-            tr.close()
-    return await asyncio.to_thread(go)
+
+async def _send_sftp(cfg: dict, sec: dict, tenant_id: str, body: str) -> str:
+    def work(sf, folder):
+        name = f"bcstaffing360_{tenant_id}_{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}.csv"
+        with sf.open(f"{folder}/{name}.part", "w") as f:
+            f.write(body)
+        sf.rename(f"{folder}/{name}.part", f"{folder}/{name}")
+        return name
+    return await asyncio.to_thread(_sftp, cfg, sec, work)
+
+
+def _api_cfg(cfg: dict) -> dict:
+    a = cfg.get("api") or {}
+    if not (a.get("base_url") and a.get("token_url") and a.get("client_id")):
+        raise ValueError("Enter the TeleStaff API address, sign-in address and client ID from UKG, then Save")
+    return a
 
 
 async def _send_api(cfg: dict, sec: dict, rows: list) -> str:
-    a = cfg.get("api") or {}
+    a = _api_cfg(cfg)
+    if not a.get("write_path"):
+        raise ValueError("Enter the time-entry path UKG provisioned for this department")
     async with httpx.AsyncClient(timeout=30) as x:
         tok = await x.post(a["token_url"], data={"grant_type": "client_credentials", "client_id": a["client_id"], "client_secret": sec.get("api_client_secret", "")})
         tok.raise_for_status()
@@ -202,26 +219,12 @@ async def test_connection(tenant_id: str, cfg: dict) -> str:
     if mode == "file":
         return "Download mode: nothing to connect to"
     if mode == "api":
-        a = cfg.get("api") or {}
+        a = _api_cfg(cfg)
         async with httpx.AsyncClient(timeout=20) as x:
-            r = await x.post(a["token_url"], data={"grant_type": "client_credentials", "client_id": a.get("client_id", ""), "client_secret": sec.get("api_client_secret", "")})
+            r = await x.post(a["token_url"], data={"grant_type": "client_credentials", "client_id": a["client_id"], "client_secret": sec.get("api_client_secret", "")})
             r.raise_for_status()
         return "Signed in to the TeleStaff API"
-    import paramiko
-    s = cfg.get("sftp") or {}
-
-    def go():
-        tr = paramiko.Transport((s["host"], int(s.get("port") or 22)))
-        try:
-            pkey = None
-            if sec.get("sftp_private_key"):
-                k = sec["sftp_private_key"]
-                pkey = (paramiko.RSAKey if "RSA" in k else paramiko.Ed25519Key).from_private_key(io.StringIO(k))
-            tr.connect(username=s["username"], password=sec.get("sftp_password") or None, pkey=pkey)
-            paramiko.SFTPClient.from_transport(tr).listdir((s.get("directory") or ".").rstrip("/") or ".")
-        finally:
-            tr.close()
-    await asyncio.to_thread(go)
+    await asyncio.to_thread(_sftp, cfg, sec, lambda sf, folder: sf.listdir(folder))
     return "Connected to the UKG SFTP folder"
 
 

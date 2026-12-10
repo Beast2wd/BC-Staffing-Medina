@@ -49,8 +49,9 @@ export const PayrollIntegrationDialog = ({ tenant, onClose }) => {
     const a = document.createElement('a'); a.href = URL.createObjectURL(r.data); a.download = name; a.click(); URL.revokeObjectURL(a.href);
     if (path === 'pending') setView((await api.get(base)).data);
   });
-  const today = new Date().toISOString().slice(0, 10);
-  const monthAgo = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const today = ymd(new Date());
+  const monthAgo = ymd(new Date(Date.now() - 30 * 864e5));
 
   return (
     <Dialog open={!!tenant} onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -107,7 +108,7 @@ export const PayrollIntegrationDialog = ({ tenant, onClose }) => {
                   <Field key={k} label={CODE_LABELS[k]}><Input value={cfg.codes?.[k] || ''} onChange={(e) => setIn('codes', k, e.target.value)} className="font-mono" data-testid={`payroll-code-${k}`} /></Field>
                 ))}
               </div>
-              <p className="text-[11px] text-muted-foreground">Use the exact work codes the department's TeleStaff administrator gives you.</p>
+              <p className="text-[11px] text-muted-foreground">Use the exact work codes the department's TeleStaff administrator gives you. Changing a code re-sends recent lines with the new code.</p>
             </div>
 
             <div className="rounded-md border p-3 text-xs space-y-1" data-testid="payroll-status">

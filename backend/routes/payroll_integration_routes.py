@@ -92,9 +92,11 @@ async def export_csv(tenant_id: str, start: str, end: str, current_user: dict = 
     """Every line for a date range as a TeleStaff-ready file (works with any delivery mode)."""
     await _tenant(tenant_id)
     try:
-        _date.fromisoformat(start), _date.fromisoformat(end)
+        d0, d1 = _date.fromisoformat(start), _date.fromisoformat(end)
     except ValueError:
         raise HTTPException(status_code=400, detail="Dates must be YYYY-MM-DD")
+    if d1 < d0 or (d1 - d0).days > 186:
+        raise HTTPException(status_code=400, detail="Pick a start before the end, up to 6 months")
     rows = [{"action": "add", "entry": e, "source_id": e["source_id"]} for e in await ps.build_entries(tenant_id, start, end)]
     return Response(ps.to_csv(rows), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="telestaff_{start}_{end}.csv"'})
 
@@ -103,6 +105,8 @@ async def export_csv(tenant_id: str, start: str, end: str, current_user: dict = 
 async def download_pending(tenant_id: str, current_user: dict = Depends(require_super_admin())):
     """Download-mode: changes not yet handed to payroll (adds, updates, deletes); marks them sent."""
     await _tenant(tenant_id)
+    if not (await ps.get_config(tenant_id)).get("enabled"):
+        raise HTTPException(status_code=400, detail="Turn on the payroll connection first")
     await ps.diff_into_outbox(tenant_id, (_date.today() - timedelta(days=35)).isoformat(), _date.today().isoformat())
     rows = await db.payroll_outbox.find({"tenant_id": tenant_id, "status": {"$in": ["queued", "ready", "failed"]}}, {"_id": 0}).sort("date", 1).to_list(20000)
     body = ps.to_csv(rows)

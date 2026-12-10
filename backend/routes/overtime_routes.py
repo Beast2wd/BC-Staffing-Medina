@@ -378,7 +378,7 @@ async def delete_overtime_record(
     if not record:
         raise HTTPException(status_code=404, detail="Overtime record not found")
     from services.payroll_sync import touch
-    background_tasks.add_task(touch, tenant_id, record.get("date"))
+    touch(tenant_id, record.get("date"))  # direct call: sync BackgroundTasks run in a threadpool with no event loop
     
     # Check permissions - users can only delete their own non-assigned records
     is_admin_or_bc = current_user["role"] in [UserRole.ADMIN, UserRole.BATTALION_CHIEF]
