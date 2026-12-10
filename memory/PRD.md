@@ -1972,3 +1972,4 @@ NOTE: auth changes require integration_expert playbook first.
 2. Payroll Period Lock: lock overtime/leave/on-duty times once a pay period is sent; late edits need chief sign-off.
 3. Payroll Summary Email: email payroll a one-page total by member and pay code per sent batch.
 4. Trade Lines for Payroll: add shift trades as their own payroll lines (who worked for whom).
+- 2026-12: Duty-time benefit removal/edit: reverse restores exact deducted hours (rollover cap no longer applied to refunds); daily worksheet station remarks get '— Benefit Time —' POSTED/REMOVED lines; frontend auto-sets No benefit time when times return to a full normal day.

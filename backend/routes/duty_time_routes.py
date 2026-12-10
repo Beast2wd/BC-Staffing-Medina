@@ -54,10 +54,19 @@ async def sync_leave(tid, current_user: dict, body, d: DayTime, i: int, old: dic
         raise HTTPException(status_code=400, detail=f"Day {i + 1}: enter the {lt} hours")
     if linked and lt == old.get("leave_type") and hrs == old.get("leave_hours"):
         return {}
+    from routes.fillin_routes import append_fillin_remark, dept_now
+    person = (await db.personnel.find_one({"id": body.personnel_id, "tenant_id": tid}, {"_id": 0, "name": 1, "rank": 1})) or {}
+    who = f"{person.get('rank', '')} {person.get('name', '')}".strip()
+    by = current_user.get("name", "")
+
+    async def remark(text):
+        await append_fillin_remark(tid, d.date, body.station_id, f"[{await dept_now(tid)}] {text} — by {by}", heading="— Benefit Time —")
+
     if linked:
         req = await db.member_requests.find_one({"id": linked, "tenant_id": tid}, {"_id": 0, "status": 1})
         if req and req.get("status") == "approved":
             await reverse_request(linked, Decision(note="Changed on Apparatus Assignments (duty times)"), current_user)
+            await remark(f"{old.get('leave_type', '').upper()} {old.get('leave_hours', 0):g} hrs REMOVED: {who} — hours returned to their {old.get('leave_type', '')} balance")
     if not lt:
         return {"leave_request_id": None, "leave_type": None, "leave_hours": None}
     what = (f"Not working Day {i + 1}" if d.not_working else
@@ -65,6 +74,7 @@ async def sync_leave(tid, current_user: dict, body, d: DayTime, i: int, old: dic
                                   f"off shift {d.off_time.replace(':', '')}" if d.off_time else ""] if x) or "Time off")
     r = await enter_leave_on_behalf(OnBehalfIn(personnel_id=body.personnel_id, leave_type=lt, days=[d.date], hours=hrs, approve=True,
                                                notes=f"{what[0].upper() + what[1:]} — {hrs:g} hrs {lt} (entered from Apparatus Assignments)"), current_user)
+    await remark(f"{lt.upper()} {hrs:g} hrs POSTED: {who} — {what}")
     return {"leave_request_id": r.get("id"), "leave_type": lt, "leave_hours": hrs}
 
 

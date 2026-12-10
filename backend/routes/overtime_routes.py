@@ -618,27 +618,7 @@ async def delete_leave_record(
             credit = record.get("deducted_hours") if record.get("deducted_hours") is not None else hours_used
             new_balance = current_balance + credit
             
-            # Respect rollover caps when crediting back
-            # Get tenant settings for caps
-            tenant_id = record.get("tenant_id")
-            if tenant_id:
-                tenant = await db.tenants.find_one({"id": tenant_id})
-                if tenant:
-                    pto_settings = tenant.get("settings", {}).get("pto_settings", {})
-                    personnel_type = personnel.get("personnel_type", "operations")
-                    is_operations = personnel_type in ["shift", "operations"]
-                    
-                    if leave_type == "vacation":
-                        cap = pto_settings.get(
-                            "vacation_rollover_cap_operations" if is_operations else "vacation_rollover_cap_admin",
-                            240 if is_operations else 120
-                        )
-                        new_balance = min(new_balance, cap)
-                    elif leave_type == "sick":
-                        cap = pto_settings.get("sick_rollover_cap", 1080)
-                        new_balance = min(new_balance, cap)
-                    # Holiday has no cap
-            
+            # Removed/reversed leave gives back exactly what was taken (no rollover cap on a refund)
             await db.personnel.update_one(
                 personnel_query,
                 {"$set": {balance_field: round(new_balance, 2)}}

@@ -87,6 +87,8 @@ export const DutyTimeDialog = ({ api, duty, target, onClose }) => {
     if (j !== i) return d;
     const n = { ...d, [k]: v };
     if (['on', 'off', 'notWorking'].includes(k) || (k === 'leaveType' && !d.leaveHours)) n.leaveHours = String(hoursOff(n, mil(start)) || '');
+    // Times back to a full normal day: drop the benefit time so it is removed and the hours go back to the member
+    if (['on', 'off', 'notWorking'].includes(k) && n.leaveType !== 'none' && !hoursOff(n, mil(start))) n.leaveType = 'none';
     return n;
   }));
   const canLeave = !!duty.data?.can_enter_leave;
@@ -145,6 +147,7 @@ export const DutyTimeDialog = ({ api, duty, target, onClose }) => {
                   )}
                 </div>
               )}
+              {canLeave && d.leaveType === 'none' && days.length && duty.recordFor(target?.pid, target?.stationId, d.date)?.leave_type && <p className="text-[11px] text-amber-500" data-testid={`duty-day-${i + 1}-leave-removing`}>Saving removes the {duty.recordFor(target?.pid, target?.stationId, d.date).leave_type} time, returns the hours to the member's balance and updates the daily worksheet.</p>}
               {canLeave && d.leaveType !== 'none' && <p className="text-[11px] text-sky-500" data-testid={`duty-day-${i + 1}-leave-note`}>Saves as approved {d.leaveType} on the member's benefit time and adds the note to the daily worksheet.</p>}
               {!d.notWorking && i < days.length - 1 && d.off && valid(d.off) && !days[i + 1].notWorking && (
                 <button type="button" className="text-xs text-blue-400 underline" onClick={() => set(i + 1, 'notWorking', true)} data-testid={`duty-day-${i + 1}-skip-next`}>

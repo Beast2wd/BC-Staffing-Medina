@@ -88,8 +88,9 @@ async def drop_riding_positions(personnel_id: str, station_id: str, dates: List[
 REMARK_HEADING = "— Fill-In / Detail —"
 
 
-async def append_fillin_remark(tenant_id: Optional[str], date: str, station_id: str, line: str):
-    """Log a timestamped fill-in line under the Fill-In / Detail heading of the station's worksheet remarks."""
+async def append_fillin_remark(tenant_id: Optional[str], date: str, station_id: str, line: str, heading: str = REMARK_HEADING):
+    """Log a timestamped line under a heading (default Fill-In / Detail) of the station's worksheet remarks."""
+    REMARK_HEADING = heading  # noqa: N806
     scope = {"tenant_id": tenant_id} if tenant_id else {}
     now = datetime.now(timezone.utc).isoformat()
     existing = await db.staffing_records.find_one({**scope, "date": date, "station_id": station_id}, {"_id": 0, "id": 1, "remarks": 1})
