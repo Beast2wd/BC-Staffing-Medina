@@ -38,6 +38,8 @@ async def mark(tenant_id, date: str, personnel_id: str, station_id: str, *, on=N
     if note:
         upd["$push"] = {"history": {"time": hhmm, "text": note, "by": by, "at": sets["updated_at"]}}
     await db.duty_times.update_one(q, upd, upsert=True)
+    from services.payroll_sync import touch
+    touch(tenant_id, date)
 
 
 async def station_move(tenant_id, date: str, personnel_id: str, from_station: str, to_station: str, text: str, by: str):

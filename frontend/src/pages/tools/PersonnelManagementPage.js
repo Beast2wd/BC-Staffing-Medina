@@ -62,6 +62,7 @@ const PersonnelFormDialog = memo(({
   const [shift, setShift] = useState('A');
   const [contactPhone, setContactPhone] = useState('');
   const [contactEmail, setContactEmail] = useState('');
+  const [telestaffId, setTelestaffId] = useState('');
   const [certifications, setCertifications] = useState([]);
   const [certInput, setCertInput] = useState('');
   const [userSearchTerm, setUserSearchTerm] = useState('');
@@ -92,6 +93,7 @@ const PersonnelFormDialog = memo(({
       setShift(initialData.shift || 'A');
       setContactPhone(initialData.contact_phone || '');
       setContactEmail(initialData.contact_email || '');
+      setTelestaffId(initialData.telestaff_id || '');
       setCertifications(initialData.certifications || []);
       setSelectedUserId('');
       // Leave allocations - days and hours (legacy, still supported)
@@ -120,6 +122,8 @@ const PersonnelFormDialog = memo(({
       setShift('A');
       setContactPhone('');
       setContactEmail('');
+      setTelestaffId('');
+      setTelestaffId('');
       setCertifications([]);
       setSelectedUserId('');
       // Default leave allocations - days and hours
@@ -186,6 +190,7 @@ const PersonnelFormDialog = memo(({
       shift,
       contact_phone: contactPhone,
       contact_email: contactEmail,
+      telestaff_id: telestaffId.trim(),
       certifications,
       user_id: selectedUserId || null,  // Link to user if selected
       annual_vacation_days: parseInt(annualVacationDays) || 15,
@@ -363,6 +368,12 @@ const PersonnelFormDialog = memo(({
               placeholder="email@example.com"
               data-testid="email-input"
             />
+          </div>
+
+          <div className="space-y-2">
+            <Label>Payroll System ID <span className="text-xs text-muted-foreground">(optional)</span></Label>
+            <Input value={telestaffId} onChange={(e) => setTelestaffId(e.target.value)} placeholder="Leave blank to use the payroll number" data-testid="telestaff-id-input" />
+            <p className="text-[11px] text-muted-foreground">Only needed if UKG TeleStaff / payroll uses a different ID than the payroll number.</p>
           </div>
 
           <div className="space-y-2">
@@ -806,6 +817,7 @@ export const PersonnelManagementPage = () => {
         certifications: formData.certifications,
         contact_phone: formData.contact_phone,
         contact_email: formData.contact_email,
+        telestaff_id: formData.telestaff_id,
         annual_vacation_days: formData.annual_vacation_days,
         annual_vacation_hours: formData.annual_vacation_hours,
         annual_sick_days: formData.annual_sick_days,

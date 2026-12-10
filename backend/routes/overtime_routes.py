@@ -214,6 +214,8 @@ async def create_overtime_record(
         current_user.get("name")
     )
     
+    from services.payroll_sync import touch
+    touch(tenant_id, record_doc.get("date"))
     return OvertimeRecord(**record_doc)
 
 
@@ -334,6 +336,8 @@ async def update_overtime_record(
         raise HTTPException(status_code=404, detail="Overtime record not found")
     del result["_id"]
     
+    from services.payroll_sync import touch
+    touch(tenant_id, existing.get("date"), result.get("date"))
     if prev_status == new_status == "assigned" and (
             result.get("date") != existing.get("date") or result.get("station_id") != existing.get("station_id")
             or float(result.get("hours") or 0) != float(existing.get("hours") or 0)):
@@ -373,6 +377,8 @@ async def delete_overtime_record(
     record = await db.overtime_records.find_one(query, {"_id": 0})
     if not record:
         raise HTTPException(status_code=404, detail="Overtime record not found")
+    from services.payroll_sync import touch
+    background_tasks.add_task(touch, tenant_id, record.get("date"))
     
     # Check permissions - users can only delete their own non-assigned records
     is_admin_or_bc = current_user["role"] in [UserRole.ADMIN, UserRole.BATTALION_CHIEF]
@@ -517,6 +523,8 @@ async def create_leave_record(
             record_doc["deducted_hours"] = deducted
             await db.leave_records.update_one({"id": record_doc["id"]}, {"$set": {"deducted_hours": deducted}})
     
+    from services.payroll_sync import payroll_touch_range
+    payroll_touch_range(record_doc.get("tenant_id"), record_doc.get("start_date"), record_doc.get("end_date"))
     return LeaveRecord(**record_doc)
 
 
@@ -588,6 +596,8 @@ async def delete_leave_record(
     record = await db.leave_records.find_one(query)
     if not record:
         raise HTTPException(status_code=404, detail="Leave record not found")
+    from services.payroll_sync import payroll_touch_range
+    payroll_touch_range(record.get("tenant_id"), record.get("start_date"), record.get("end_date"))
     
     # Credit hours back to personnel's leave balance (only the three benefit banks; maternity credits its pay_source)
     leave_type = record.get("pay_source") if record.get("leave_type") in ("maternity", "military") else record.get("leave_type")

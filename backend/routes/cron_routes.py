@@ -285,6 +285,12 @@ async def _safe_supply_alerts():
         await send_quarter_summaries()
     except Exception as e:
         logging.getLogger("cron").exception("ot-quarter-summary failed: %s", e)
+    # Nightly payroll (UKG TeleStaff) catch-up for departments that use it
+    try:
+        from services.payroll_sync import nightly_catch_up
+        await nightly_catch_up()
+    except Exception as e:
+        logging.getLogger("cron").exception("payroll catch-up failed: %s", e)
 
 
 @router.post("/ot-quarter-summary/run-now")

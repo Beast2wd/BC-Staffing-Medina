@@ -51,6 +51,7 @@ from routes.security_routes import router as security_router
 from routes.calendar_feed_routes import router as calendar_feed_router
 from routes.public_assets_routes import router as public_assets_router, remember_base
 from routes.duty_time_routes import router as duty_time_router
+from routes.payroll_integration_routes import router as payroll_router
 
 # Initialize FastAPI app
 app = FastAPI(
@@ -99,6 +100,7 @@ app.include_router(security_router, prefix="/api")
 app.include_router(calendar_feed_router, prefix="/api")
 app.include_router(public_assets_router, prefix="/api")
 app.include_router(duty_time_router, prefix="/api")
+app.include_router(payroll_router, prefix="/api")
 
 
 @app.middleware("http")

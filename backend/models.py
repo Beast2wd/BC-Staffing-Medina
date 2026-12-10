@@ -105,6 +105,7 @@ class PersonnelBase(BaseModel):
     certifications: List[str] = []
     contact_phone: Optional[str] = None
     contact_email: Optional[str] = None
+    telestaff_id: Optional[str] = None  # payroll system ID when it differs from payroll_number
     overtime_hours_worked: float = 0.0  # Running total of overtime hours worked
     # Leave balance allocation (annual) - days and hours
     annual_vacation_days: int = 15  # Default 15 days per year
@@ -153,6 +154,7 @@ class PersonnelCreate(BaseModel):
     certifications: List[str] = []
     contact_phone: Optional[str] = None
     contact_email: Optional[str] = None
+    telestaff_id: Optional[str] = None
     annual_vacation_days: int = 15
     annual_vacation_hours: int = 360
     annual_sick_days: int = 12
@@ -183,6 +185,7 @@ class PersonnelUpdate(BaseModel):
     certifications: Optional[List[str]] = None
     contact_phone: Optional[str] = None
     contact_email: Optional[str] = None
+    telestaff_id: Optional[str] = None
     annual_vacation_days: Optional[int] = None
     annual_vacation_hours: Optional[int] = None
     annual_sick_days: Optional[int] = None
