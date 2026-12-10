@@ -1966,3 +1966,9 @@ NOTE: auth changes require integration_expert playbook first.
 - 2026-12: Duty times: per-day 'Not working this day' switch (not_working flag; chip 'Not working today' amber), shortcut link after Day 1 off time to mark Day 2 not working; works either direction.
 - 2026-12: Duty-time pop-up 'Benefit time' dropdown (Holiday/Vacation/Sick + auto hours: late arrival + early leave, 24 for not-working) → posts approved leave via on-behalf pipeline (balances, worksheet Remarks tab, calendar). Change = reverse + repost; None = reverse. BC/Admin (can_approve_leave) only.
 - 2026-12: Optional UKG TeleStaff (Kronos) payroll connection per tenant (Super Admin › tenant row › Landmark button). settings.payroll_integration {enabled, system, delivery file|sftp|api, codes REG/OT/VAC/SICK/HOL, sftp{}, api{}}; secrets Fernet-encrypted in payroll_secrets (PAYROLL_SECRET_KEY in backend/.env). services/payroll_sync.py builds REG (duty times / default 24h, trades, minus leave; past days only), OT (assigned), leave lines; payroll_outbox diff (add/update/delete); touch() batched 5s after overtime/leave/duty-time changes; nightly catch-up via ems-supply-alerts cron. Routes /api/tenants/{tid}/payroll-integration (+/test,/sync,/pending,/export). Personnel.telestaff_id (Payroll System ID) overrides payroll_number. UKG has no public write API: real SFTP/API details must come from UKG per department. Tested iteration_99.
+
+## Saved for later (user asked to keep in mind, 2026-12) — payroll follow-ups
+1. TeleStaff File Layout: match export to the exact column layout from the department's UKG contact.
+2. Payroll Period Lock: lock overtime/leave/on-duty times once a pay period is sent; late edits need chief sign-off.
+3. Payroll Summary Email: email payroll a one-page total by member and pay code per sent batch.
+4. Trade Lines for Payroll: add shift trades as their own payroll lines (who worked for whom).
