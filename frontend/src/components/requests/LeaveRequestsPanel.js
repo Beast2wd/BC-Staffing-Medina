@@ -64,7 +64,7 @@ export const LeaveRequestsPanel = ({ leaveType, onChanged }) => {
   const types = leaveType === 'other' ? ['bereavement', 'military', 'maternity', 'training'] : [leaveType];
   const rows = data.requests.filter(r => types.includes(r.leave_type));
   const counts = { pending: rows.filter(r => r.status === 'pending').length, approved: rows.filter(r => r.status === 'approved').length, denied: rows.filter(r => r.status === 'denied').length, all: rows.length };
-  const shown = (filter === 'all' ? rows : rows.filter(r => r.status === filter)).slice(0, filter === 'pending' ? 500 : 60);
+  const shown = (filter === 'all' ? rows : rows.filter(r => r.status === filter));
   const done = () => { load(); onChanged?.(); };
   return (
     <Card className="mb-6 border-amber-500/40" data-testid={`leave-requests-${leaveType}`}>

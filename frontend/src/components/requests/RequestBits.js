@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useTimezone } from '../../context/TimezoneContext';
+import { ShiftFolderTabs, ResultsPager } from '../ui/shift-folder-tabs';
 import { Check, X, Undo2 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -20,25 +22,31 @@ export const SHIFT_STYLE = {
   '?': { head: 'bg-muted text-muted-foreground border-border', dot: 'bg-muted-foreground' },
 };
 
-// Requests broken out per shift (A · B · C side by side) so officers see who on which shift is off / trading.
+// Requests broken out per shift as folder tabs (shift colours, follows the department's 3 or 4 shifts), 10–100 per page.
 export const ShiftGroups = ({ rows, shiftOf = (r) => r.shift || r.requester_shift, render, emptyText = 'None', testid = 'shift-groups' }) => {
-  const groups = { A: [], B: [], C: [] };
-  rows.forEach(r => { const s = shiftOf(r); (groups[s] || (groups['?'] = groups['?'] || [])).push(r); });
+  const { shifts, getShiftForDate } = useTimezone();
+  const groups = Object.fromEntries(shifts.map(x => [x, []]));
+  rows.forEach(r => { const x = shiftOf(r); (groups[x] || (groups['?'] = groups['?'] || [])).push(r); });
   const keys = Object.keys(groups);
+  const today = new Date();
+  const onDuty = getShiftForDate(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`);
+  const [tab, setTab] = useState(null);
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(10);
+  const active = keys.includes(tab) ? tab : (keys.find(k => groups[k].length) || onDuty || keys[0]);
+  useEffect(() => { setPage(1); }, [active, rows.length]);
+  const list = groups[active] || [];
   return (
-    <div className={`grid gap-3 ${keys.length > 3 ? 'md:grid-cols-2 xl:grid-cols-4' : 'md:grid-cols-3'}`} data-testid={testid}>
-      {keys.map(s => (
-        <section key={s} className="rounded-lg border border-border/70 bg-background/40" data-testid={`${testid}-${s === '?' ? 'unassigned' : s}`}>
-          <header className={`flex items-center justify-between rounded-t-lg border-b px-3 py-1.5 font-heading text-sm uppercase tracking-wide ${SHIFT_STYLE[s].head}`}>
-            <span className="flex items-center gap-2"><span className={`h-2.5 w-2.5 rounded-full ${SHIFT_STYLE[s].dot}`} />{s === '?' ? 'No shift assigned' : `${s} Shift`}</span>
-            <span className="rounded-full bg-background/60 px-2 text-xs" data-testid={`${testid}-count-${s === '?' ? 'unassigned' : s}`}>{groups[s].length}</span>
-          </header>
-          <div className="space-y-2 p-2">
-            {groups[s].length === 0 && <p className="px-1 py-2 text-xs text-muted-foreground">{emptyText}</p>}
-            {groups[s].map(render)}
-          </div>
-        </section>
-      ))}
+    <div data-testid={testid}>
+      <ShiftFolderTabs shifts={keys} value={active} onChange={setTab} onDuty={onDuty} counts={Object.fromEntries(keys.map(k => [k, groups[k].length]))} testId={`${testid}-tab`} />
+      <section className="folder-panel relative z-30 -mt-px rounded-b-lg rounded-tr-lg border border-border/70 bg-card p-3" style={{ '--tab': active === '?' ? 'hsl(var(--muted-foreground))' : `var(--shift-${active})` }} data-testid={`${testid}-${active === '?' ? 'unassigned' : active}`}>
+        <span className="sr-only" data-testid={`${testid}-count-${active === '?' ? 'unassigned' : active}`}>{list.length}</span>
+        <div className="space-y-2">
+          {list.length === 0 && <p className="px-1 py-4 text-sm text-muted-foreground">{emptyText}{active !== '?' ? ` for ${active} Shift` : ''}</p>}
+          {list.slice((page - 1) * size, page * size).map(render)}
+        </div>
+        {list.length > 0 && <div className="mt-3"><ResultsPager total={list.length} page={page} size={size} onPage={setPage} onSize={setSize} testId={`${testid}-pager`} /></div>}
+      </section>
     </div>
   );
 };

@@ -1,7 +1,9 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useCallback, useEffect, useState, useMemo } from 'react';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { RecordCard, DesktopOnly, PhoneOnly } from '../../components/ui/record-card';
+import { ShiftFolderTabs, ResultsPager } from '../../components/ui/shift-folder-tabs';
+import { useTimezone } from '../../context/TimezoneContext';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
@@ -30,6 +32,10 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
   const { has } = useFeatures();
   const { personnel, fetchAllData, selectedBattalion, getShiftForDate, fetchLeaveRecords: refreshGlobalLeaveRecords } = useStaffing();
   const shiftMods = useShiftModifiers();
+  const { shifts } = useTimezone();
+  const [tabShift, setTabShift] = useState(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [leaveRecords, setLeaveRecords] = useState([]);
   const [leaveBalances, setLeaveBalances] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -143,17 +149,20 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
 
   // Filter records based on view date AND on-duty shift
   // For 24-hour or less leave, show only on the start date (single day display)
-  const filteredRecords = useMemo(() => {
+  const onDutyShift = getShiftForDate(formatDateString(viewDate));
+  const shownShift = tabShift || onDutyShift;
+  useEffect(() => { setTabShift(null); }, [viewDate]);
+  useEffect(() => { setPage(1); }, [shownShift, viewMode, viewDate]);
+  const recordsFor = useCallback((shift) => {
     const viewDateStr = formatDateString(viewDate);
-    const onDutyShift = getShiftForDate(viewDateStr);
     
     return leaveRecords.filter(record => {
       // Get the personnel's shift
       const person = personnel.find(p => p.id === record.personnel_id);
       if (!person) return false;
       
-      // Only show records for personnel on the ON-DUTY shift
-      if (person.shift !== onDutyShift) return false;
+      // Only show records for personnel on the selected shift tab (defaults to the on-duty shift)
+      if (person.shift !== shift) return false;
       
       const startDate = record.start_date;
       const hours = record.hours || 24;
@@ -189,7 +198,10 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
           return matchesDate;
       }
     });
-  }, [leaveRecords, viewDate, viewMode, personnel, getShiftForDate]);
+  }, [leaveRecords, viewDate, viewMode, personnel]);
+  const filteredRecords = useMemo(() => recordsFor(shownShift), [recordsFor, shownShift]);
+  const tabCounts = useMemo(() => Object.fromEntries(shifts.map(s => [s, recordsFor(s).length])), [recordsFor, shifts]);
+  const pagedRecords = filteredRecords.slice((page - 1) * pageSize, page * pageSize);
 
   useEffect(() => {
     fetchAllData();
@@ -835,11 +847,7 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
             <CardContent>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                 {leaveBalances
-                  .filter(b => {
-                    // Filter by current shift on duty
-                    const currentShift = getShiftForDate(formatDateString(viewDate));
-                    return b.shift === currentShift;
-                  })
+                  .filter(b => b.shift === shownShift)
                   .map(balance => {
                     const leaveData = balance[leaveType] || { annual: 0, used: 0, remaining: 0 };
                     const usedPercent = leaveData.annual > 0 
@@ -897,23 +905,24 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
                     );
                   })}
               </div>
-              {leaveBalances.filter(b => b.shift === getShiftForDate(formatDateString(viewDate))).length === 0 && (
+              {leaveBalances.filter(b => b.shift === shownShift).length === 0 && (
                 <p className="text-center text-muted-foreground py-4">
-                  No personnel on {getShiftForDate(formatDateString(viewDate))} Shift
+                  No personnel on {shownShift} Shift
                 </p>
               )}
               <p className="text-xs text-muted-foreground text-center mt-4">
-                Showing {getShiftForDate(formatDateString(viewDate))} Shift personnel balances for {leaveType}
+                Showing {shownShift} Shift personnel balances for {leaveType}
                 {leaveType === 'sick' && <span className="text-red-500 ml-2">(Cannot go negative)</span>}
               </p>
             </CardContent>
           </Card>
         )}
 
-        <Card data-testid="leave-records-card">
+        <ShiftFolderTabs shifts={shifts} value={shownShift} onChange={setTabShift} onDuty={onDutyShift} counts={tabCounts} testId="leave-shift-tabs" />
+        <Card className="folder-panel relative z-30 -mt-px" style={{ '--tab': `var(--shift-${shownShift})` }} data-testid="leave-records-card">
           <CardHeader>
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-              <CardTitle className="font-heading uppercase">{config.title} Records</CardTitle>
+              <CardTitle className="font-heading uppercase">{shownShift} Shift · {config.title} Records</CardTitle>
               
               {/* Date Navigation Controls */}
               <div className="flex flex-wrap items-center gap-2">
@@ -991,8 +1000,8 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
           </CardHeader>
           <CardContent>
             <PhoneOnly testId="leave-cards">
-              {filteredRecords.length === 0 && <p className="py-8 text-center text-muted-foreground">No {leaveType} records for {getShiftForDate(formatDateString(viewDate))} Shift on {formatDisplayDate(formatDateString(viewDate))}{viewMode !== 'all' && ` (${viewMode})`}</p>}
-              {filteredRecords.map(record => {
+              {filteredRecords.length === 0 && <p className="py-8 text-center text-muted-foreground">No {leaveType} records for {shownShift} Shift on {formatDisplayDate(formatDateString(viewDate))}{viewMode !== 'all' && ` (${viewMode})`}</p>}
+              {pagedRecords.map(record => {
                 const person = personnel.find(p => p.id === record.personnel_id);
                 const hours = record.hours || 24;
                 return (
@@ -1029,12 +1038,12 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
                 {filteredRecords.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={canEdit ? 9 : 8} className="text-center text-muted-foreground py-8">
-                      No {leaveType} records for {getShiftForDate(formatDateString(viewDate))} Shift on {formatDisplayDate(formatDateString(viewDate))}
+                      No {leaveType} records for {shownShift} Shift on {formatDisplayDate(formatDateString(viewDate))}
                       {viewMode !== 'all' && ` (${viewMode})`}
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredRecords.map(record => {
+                  pagedRecords.map(record => {
                     const person = personnel.find(p => p.id === record.personnel_id);
                     const hours = record.hours || 24;
                     return (
@@ -1094,6 +1103,7 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
                 )}
               </TableBody>
             </Table></DesktopOnly>
+            <ResultsPager total={filteredRecords.length} page={page} size={pageSize} onPage={setPage} onSize={setPageSize} testId="leave-pager" />
           </CardContent>
         </Card>
       </main>
