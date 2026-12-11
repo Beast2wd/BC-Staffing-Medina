@@ -1,6 +1,8 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
+import { ShiftFolderTabs, ResultsPager, usePageSize, TabSearch, matchName, tabColor } from '../../components/ui/shift-folder-tabs';
+import { useTimezone } from '../../context/TimezoneContext';
 import { RecordCard, DesktopOnly, PhoneOnly } from '../../components/ui/record-card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { Button } from '../../components/ui/button';
@@ -33,6 +35,11 @@ export const OvertimePage = () => {
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [backfillPrompt, setBackfillPrompt] = useState(null);
   const [showBroadcastDialog, setShowBroadcastDialog] = useState(false);
+  const { shifts: shiftKeys } = useTimezone();
+  const [otTab, setOtTab] = useState('all');
+  const [otSearch, setOtSearch] = useState('');
+  const [otPage, setOtPage] = useState(1);
+  const [otSize, setOtSize] = usePageSize('overtime-list');
   const [broadcastData, setBroadcastData] = useState({
     targetType: 'all', // 'all', 'rank', 'paramedic', 'individual'
     selectedRanks: [],
@@ -471,6 +478,9 @@ export const OvertimePage = () => {
   const availableCount = overtimeRecords.filter(r => r.status === 'available').length;
   const assignedCount = overtimeRecords.filter(r => r.status === 'assigned').length;
   const totalHoursAssigned = overtimeRecords.filter(r => r.status === 'assigned').reduce((sum, r) => sum + r.hours, 0);
+
+  const otShown = overtimeRecords.filter(r => (otTab === 'all' || personnel.find(p => p.id === r.personnel_id)?.shift === otTab) && matchName(otSearch, getPersonnelName(r.personnel_id)));
+  const otPaged = otShown.slice((otPage - 1) * otSize, otPage * otSize);
 
   return (
     <div className="min-h-screen bg-background" data-testid="overtime-page">
@@ -992,14 +1002,17 @@ export const OvertimePage = () => {
           </Card>
         </div>
 
-        <Card data-testid="overtime-records-card">
-          <CardHeader>
-            <CardTitle className="font-heading uppercase">Overtime List</CardTitle>
+        <ShiftFolderTabs shifts={['all', ...shiftKeys]} value={otTab} onChange={(t) => { setOtTab(t); setOtPage(1); }}
+          counts={Object.fromEntries(['all', ...shiftKeys].map(t => [t, overtimeRecords.filter(r => t === 'all' || personnel.find(p => p.id === r.personnel_id)?.shift === t).length]))} testId="overtime-shift-tabs" />
+        <Card className="folder-panel relative z-30 -mt-px" style={{ '--tab': tabColor(otTab) }} data-testid="overtime-records-card">
+          <CardHeader className="space-y-2">
+            <CardTitle className="font-heading uppercase">{otTab === 'all' ? 'Overtime List' : `${otTab} Shift · Overtime List`}</CardTitle>
+            <TabSearch value={otSearch} onChange={(v) => { setOtSearch(v); setOtPage(1); }} testId="overtime-search" />
           </CardHeader>
           <CardContent>
             <PhoneOnly testId="overtime-cards">
-              {overtimeRecords.length === 0 && <p className="py-8 text-center text-muted-foreground">No overtime records for this date</p>}
-              {overtimeRecords.map(record => {
+              {otShown.length === 0 && <p className="py-8 text-center text-muted-foreground">No overtime records{otTab !== 'all' ? ` for ${otTab} Shift` : ''}{otSearch ? ` matching “${otSearch}”` : ''} on this date</p>}
+              {otPaged.map(record => {
                 const person = personnel.find(p => p.id === record.personnel_id);
                 return (
                   <RecordCard key={record.id} testId={`overtime-card-${record.id}`}
@@ -1042,14 +1055,14 @@ export const OvertimePage = () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {overtimeRecords.length === 0 ? (
+                {otShown.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={canEdit ? 10 : 9} className="text-center text-muted-foreground py-8">
                       No overtime records for this date
                     </TableCell>
                   </TableRow>
                 ) : (
-                  overtimeRecords.map(record => {
+                  otPaged.map(record => {
                     const person = personnel.find(p => p.id === record.personnel_id);
                     return (
                       <TableRow key={record.id} data-testid={`overtime-row-${record.id}`}>
@@ -1143,6 +1156,7 @@ export const OvertimePage = () => {
                 )}
               </TableBody>
             </Table></DesktopOnly>
+            <ResultsPager total={otShown.length} page={otPage} size={otSize} onPage={setOtPage} onSize={setOtSize} testId="overtime-pager" />
           </CardContent>
         </Card>
 

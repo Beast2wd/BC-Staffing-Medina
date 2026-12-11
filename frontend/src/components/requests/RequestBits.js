@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTimezone } from '../../context/TimezoneContext';
-import { ShiftFolderTabs, ResultsPager } from '../ui/shift-folder-tabs';
+import { ShiftFolderTabs, ResultsPager, usePageSize, TabSearch, matchName, tabColor } from '../ui/shift-folder-tabs';
 import { Check, X, Undo2 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -25,24 +25,26 @@ export const SHIFT_STYLE = {
 // Requests broken out per shift as folder tabs (shift colours, follows the department's 3 or 4 shifts), 10–100 per page.
 export const ShiftGroups = ({ rows, shiftOf = (r) => r.shift || r.requester_shift, render, emptyText = 'None', testid = 'shift-groups' }) => {
   const { shifts, getShiftForDate } = useTimezone();
+  const [q, setQ] = useState('');
   const groups = Object.fromEntries(shifts.map(x => [x, []]));
-  rows.forEach(r => { const x = shiftOf(r); (groups[x] || (groups['?'] = groups['?'] || [])).push(r); });
+  rows.filter(r => matchName(q, r.requester_name, r.partner_name, r.personnel_name)).forEach(r => { const x = shiftOf(r); (groups[x] || (groups['?'] = groups['?'] || [])).push(r); });
   const keys = Object.keys(groups);
   const today = new Date();
   const onDuty = getShiftForDate(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`);
   const [tab, setTab] = useState(null);
   const [page, setPage] = useState(1);
-  const [size, setSize] = useState(10);
+  const [size, setSize] = usePageSize('leave-requests');
   const active = keys.includes(tab) ? tab : (keys.find(k => groups[k].length) || onDuty || keys[0]);
-  useEffect(() => { setPage(1); }, [active, rows.length]);
+  useEffect(() => { setPage(1); }, [active, rows.length, q]);
   const list = groups[active] || [];
   return (
     <div data-testid={testid}>
       <ShiftFolderTabs shifts={keys} value={active} onChange={setTab} onDuty={onDuty} counts={Object.fromEntries(keys.map(k => [k, groups[k].length]))} testId={`${testid}-tab`} />
-      <section className="folder-panel relative z-30 -mt-px rounded-b-lg rounded-tr-lg border border-border/70 bg-card p-3" style={{ '--tab': active === '?' ? 'hsl(var(--muted-foreground))' : `var(--shift-${active})` }} data-testid={`${testid}-${active === '?' ? 'unassigned' : active}`}>
+      <section className="folder-panel relative z-30 -mt-px rounded-b-lg rounded-tr-lg border border-border/70 bg-card p-3" style={{ '--tab': tabColor(active) }} data-testid={`${testid}-${active === '?' ? 'unassigned' : active}`}>
         <span className="sr-only" data-testid={`${testid}-count-${active === '?' ? 'unassigned' : active}`}>{list.length}</span>
+        <div className="mb-3"><TabSearch value={q} onChange={setQ} placeholder={`Search ${active === '?' ? '' : `${active} Shift `}by name…`} testId={`${testid}-search`} /></div>
         <div className="space-y-2">
-          {list.length === 0 && <p className="px-1 py-4 text-sm text-muted-foreground">{emptyText}{active !== '?' ? ` for ${active} Shift` : ''}</p>}
+          {list.length === 0 && <p className="px-1 py-4 text-sm text-muted-foreground">{q ? `No match for “${q}”` : emptyText}{active !== '?' ? ` on ${active} Shift` : ''}</p>}
           {list.slice((page - 1) * size, page * size).map(render)}
         </div>
         {list.length > 0 && <div className="mt-3"><ResultsPager total={list.length} page={page} size={size} onPage={setPage} onSize={setSize} testId={`${testid}-pager`} /></div>}

@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, memo, useRef } from 'react';
 import { PhoneStickySearch } from '../../components/ui/phone-sticky-search';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
+import { ShiftFolderTabs, tabColor } from '../../components/ui/shift-folder-tabs';
 import { RecordCard, DesktopOnly, PhoneOnly } from '../../components/ui/record-card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { Button } from '../../components/ui/button';
@@ -713,6 +714,7 @@ export const PersonnelManagementPage = () => {
   const [tempPassword, setTempPassword] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [filterShift, setFilterShift] = useState('all');
+  const inShiftTab = (person, tab) => tab === 'all' || (tab === 'Admin' ? person.station_id === 'admin' : person.station_id !== 'admin' && person.shift === tab);
   const [filterStation, setFilterStation] = useState('all');
   const [availableUsers, setAvailableUsers] = useState([]);
   const [showImportDialog, setShowImportDialog] = useState(false);
@@ -956,7 +958,7 @@ export const PersonnelManagementPage = () => {
             return false;
           }
         }
-        if (filterShift !== 'all' && person.shift !== filterShift) return false;
+        if (!inShiftTab(person, filterShift)) return false;
         if (filterStation !== 'all' && person.station_id !== filterStation) return false;
         return true;
       });
@@ -1106,7 +1108,7 @@ export const PersonnelManagementPage = () => {
     .filter(person => {
       const matchesSearch = person.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
                            person.payroll_number.includes(searchTerm);
-      const matchesShift = filterShift === 'all' || person.shift === filterShift;
+      const matchesShift = inShiftTab(person, filterShift);
       const matchesStation = filterStation === 'all' || person.station_id === filterStation;
       return matchesSearch && matchesShift && matchesStation;
     })
@@ -1597,15 +1599,6 @@ export const PersonnelManagementPage = () => {
                   />
                 </div>
               </div>
-              <Select value={filterShift} onValueChange={setFilterShift}>
-                <SelectTrigger className="w-32" data-testid="filter-shift">
-                  <SelectValue placeholder="Shift" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Shifts</SelectItem>
-                  {shifts.map(s => <SelectItem key={s} value={s}>{s} Shift</SelectItem>)}
-                </SelectContent>
-              </Select>
               <Select value={filterStation} onValueChange={setFilterStation}>
                 <SelectTrigger className="w-40" data-testid="filter-station">
                   <SelectValue placeholder="Station" />
@@ -1623,8 +1616,11 @@ export const PersonnelManagementPage = () => {
           </CardContent>
         </Card>
 
+        {/* Shift folder tabs (All · A · B · C · [D] · Admin) */}
+        <ShiftFolderTabs shifts={['all', ...shifts, ...(personnel.some(p => p.station_id === 'admin') ? ['Admin'] : [])]} value={filterShift} onChange={setFilterShift}
+          counts={Object.fromEntries(['all', ...shifts, 'Admin'].map(t => [t, personnel.filter(p => inShiftTab(p, t)).length]))} testId="personnel-shift-tabs" />
         {/* Personnel Grouped by Station and Shift */}
-        <div className="space-y-6" data-testid="personnel-grouped">
+        <div className="folder-panel relative z-30 -mt-px space-y-6 rounded-b-lg rounded-tr-lg border border-border/70 bg-card/40 p-3 sm:p-4" style={{ '--tab': tabColor(filterShift) }} data-testid="personnel-grouped">
           {sortedStations.length === 0 ? (
             <Card>
               <CardContent className="py-8 text-center text-muted-foreground">

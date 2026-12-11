@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, useMemo } from 'react';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { RecordCard, DesktopOnly, PhoneOnly } from '../../components/ui/record-card';
-import { ShiftFolderTabs, ResultsPager } from '../../components/ui/shift-folder-tabs';
+import { ShiftFolderTabs, ResultsPager, usePageSize, TabSearch, matchName } from '../../components/ui/shift-folder-tabs';
 import { useTimezone } from '../../context/TimezoneContext';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { Button } from '../../components/ui/button';
@@ -35,7 +35,8 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
   const { shifts } = useTimezone();
   const [tabShift, setTabShift] = useState(null);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = usePageSize('leave-records');
+  const [recordSearch, setRecordSearch] = useState('');
   const [leaveRecords, setLeaveRecords] = useState([]);
   const [leaveBalances, setLeaveBalances] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -152,7 +153,7 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
   const onDutyShift = getShiftForDate(formatDateString(viewDate));
   const shownShift = tabShift || onDutyShift;
   useEffect(() => { setTabShift(null); }, [viewDate]);
-  useEffect(() => { setPage(1); }, [shownShift, viewMode, viewDate]);
+  useEffect(() => { setPage(1); }, [shownShift, viewMode, viewDate, recordSearch]);
   const recordsFor = useCallback((shift) => {
     const viewDateStr = formatDateString(viewDate);
     
@@ -199,7 +200,7 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
       }
     });
   }, [leaveRecords, viewDate, viewMode, personnel]);
-  const filteredRecords = useMemo(() => recordsFor(shownShift), [recordsFor, shownShift]);
+  const filteredRecords = useMemo(() => recordsFor(shownShift).filter(r => matchName(recordSearch, personnel.find(p => p.id === r.personnel_id)?.name)), [recordsFor, shownShift, recordSearch, personnel]);
   const tabCounts = useMemo(() => Object.fromEntries(shifts.map(s => [s, recordsFor(s).length])), [recordsFor, shifts]);
   const pagedRecords = filteredRecords.slice((page - 1) * pageSize, page * pageSize);
 
@@ -922,7 +923,10 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
         <Card className="folder-panel relative z-30 -mt-px" style={{ '--tab': `var(--shift-${shownShift})` }} data-testid="leave-records-card">
           <CardHeader>
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-              <CardTitle className="font-heading uppercase">{shownShift} Shift · {config.title} Records</CardTitle>
+              <div className="space-y-2">
+                <CardTitle className="font-heading uppercase">{shownShift} Shift · {config.title} Records</CardTitle>
+                <TabSearch value={recordSearch} onChange={setRecordSearch} placeholder={`Search ${shownShift} Shift by name…`} testId="leave-records-search" />
+              </div>
               
               {/* Date Navigation Controls */}
               <div className="flex flex-wrap items-center gap-2">
