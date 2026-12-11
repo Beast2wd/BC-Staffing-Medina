@@ -1058,7 +1058,7 @@ export const OvertimePage = () => {
                 {otShown.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={canEdit ? 10 : 9} className="text-center text-muted-foreground py-8">
-                      No overtime records for this date
+                      No overtime records{otTab !== 'all' ? ` for ${otTab} Shift` : ''}{otSearch ? ` matching “${otSearch}”` : ''} on this date
                     </TableCell>
                   </TableRow>
                 ) : (

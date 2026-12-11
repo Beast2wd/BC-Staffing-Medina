@@ -1,0 +1,30 @@
+{
+  "summary": "Frontend-only, read-only test logged in as admin 100001 at desktop 1920 and mobile 390. Nothing was saved or changed. For Overtime, 25 fake TEST_ rows were added through browser route interception on GET /api/overtime and were never saved. Everything requested works: Personnel folder tabs, Overtime folder tabs with search and pager, Leave per-tab name search and records search, and results-per-page persistence in localStorage. No page errors. Only minor issues were found.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Overtime desktop table", "issues": ["When a tab or search gives no results, the desktop table still says 'No overtime records for this date'. The phone card view says 'for C Shift matching “x”'. The desktop TableCell text (OvertimePage.js ~line 1061) should use the same message as the phone view."]},
+      {"screen": "Personnel tabs at 390px", "issues": ["The 5 tabs scroll sideways (scrollWidth 467 > 358), so the Admin tab is off-screen until scrolled. This is acceptable; there is no page overflow."]}
+    ]
+  },
+  "test_report_links": ["/app/tests/personnel_overtime_tabs_pw.py", "/app/tests/leave_folder_tabs_pw.py"],
+  "action_items": [
+    "(minor) Use the shift- and search-aware empty message in the desktop Overtime table, the same as the phone card view.",
+    "(minor/decide) Every ShiftGroups instance uses usePageSize('leave-requests'). Vacation, sick, holiday, special-leave and shift-trade requests therefore share one page-size choice: setting 30 on vacation also shows 30 on holiday. If 'per list' should mean per leave type, pass the key from the testid, e.g. usePageSize(testid)."
+  ],
+  "critical_code_review_comments": [
+    "usePageSize reads localStorage only in its useState initializer. If it mounts while useAuth().user is still null, it reads and writes the 'anon' key and never re-reads once the user loads. This did not happen in testing: reload kept the values, probably because ProtectedRoute waits for auth. A useEffect on the key would make it robust.",
+    "Personnel and Overtime tab counts are always the full totals and ignore the search box and station filter. With Station 10 selected, the C tab still shows 4. This is acceptable, but the counts don't match the cards shown. In Leave, the counts do follow the search.",
+    "Overtime otPage is not reset when selectedDate or the battalion changes. If the new date has fewer rows, the list can show an empty page until the user clicks prev.",
+    "The Overtime search matches '<rank> <name>' and falls back to the personnel_id if the person is not found, so a search for 'captain' matches by rank. This is minor.",
+    "The PersonnelManagementPage (1902 lines), OvertimePage (1199) and LeaveManagementPage (1116) files are all over 700 lines and should be split."
+  ],
+  "updated_files": ["/app/tests/personnel_overtime_tabs_pw.py (new test script only)"],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "97%"},
+  "seed_data_creation": "None saved. The 25 fake TEST_ovt rows existed only through in-browser route interception.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Personnel (battalion 8110): tabs all/A/B/C/Admin with counts 8/3/0/4/1. Each tab filters the station cards to that shift (Admin shows only the admin station, Clint Cooke). The panel top border is 3px in the tab colour (A rgb(239,68,68), B green, C blue, All slate, Admin grey). The old filter-shift dropdown is gone. The search-input and filter-station dropdown combine with the tab (A + Station 10 shows only sta-10-A; a search for zzzz shows 'No personnel found'). Overtime: tabs all/A/B/C. With the mocked rows, counts were 25/10/0/15. Shift-column filtering was correct, the title reads 'C SHIFT · OVERTIME LIST', and the search is case-insensitive. The overtime-pager size 20 shows '1 - 20 of 25' and p2 '21 - 25'. After a reload it stays 20 under the key bc360.pageSize.<uid>.overtime-list. Leave vacation 'All' counts are A2/B0/C5. leave-requests-shifts-vacation-search 'zzqq' gives counts 0/0/0 and 'No match for “zzqq” on C Shift', and clearing it restores the counts. leave-records-search filters to '0 - 0 of 0'. Request pager 30 and records pager 20 both persist after reload under the keys leave-requests and leave-records. The leave-requests key is shared across all leave types and the trade tab."
+}
