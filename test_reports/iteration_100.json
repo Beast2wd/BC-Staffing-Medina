@@ -1,0 +1,33 @@
+{
+  "summary": "Frontend-only, read-only test of the Leave Management (/battalion-chief/leave) shift folder tabs and pager, logged in as admin 100001. Nothing was approved, denied or written. To test paging with more than 10 rows, Playwright route interception added fake rows in the browser only: 27 TEST_ vacation requests on C shift, and 23 A-shift plus 3 C-shift TEST_ vacation records. These were never saved. The core feature works on desktop in dark and light mode. Mobile width (390px) has a layout bug: tab labels wrap and get clipped.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ShiftFolderTabs (shift-folder-tabs.jsx) at 390px", "issue": "The tab buttons can shrink because the flex container has no shrink-0 or whitespace-nowrap. Labels wrap onto two lines ('A' / 'SHIFT', 'ON' / 'DUTY') inside the fixed h-9/h-11 height. Text overflows above the tab top and is clipped, and the C tab is cut off at the edge. The row does scroll horizontally (scrollWidth 382 > clientWidth 308) and the page does not overflow. Fix: add 'shrink-0 whitespace-nowrap' to the tab button class, and optionally reduce px-6/pr-9 on small screens.", "selector": "[data-testid=leave-shift-tabs-A], [data-testid=leave-requests-shifts-vacation-tab-A]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Folder tabs, light mode", "issues": ["On the active (white) tab, the count bubble (bg-black/20) and the 'On duty' pill (bg-black/25) are shown in the tab's shift colour over pale grey, so the '0' count is barely readable. Use a solid tinted background, e.g. bg-[var(--tab)] text-white, for pills on the active tab."]},
+      {"screen": "ResultsPager at 390px", "issues": ["The prev/next buttons wrap to a second line, and the records pager range text sits partly under the floating CHIEF voice button."]}
+    ]
+  },
+  "test_report_links": ["/app/tests/leave_folder_tabs_pw.py"],
+  "action_items": [
+    "Add shrink-0 whitespace-nowrap to the folder tab buttons in shift-folder-tabs.jsx so labels don't wrap or clip on phones.",
+    "Improve contrast of the count and 'On duty' pills on the active tab in light mode.",
+    "(minor) Keep the mobile pager on one line or add bottom padding so the CHIEF FAB does not cover it."
+  ],
+  "critical_code_review_comments": [
+    "ShiftGroups picks its default tab as the first shift that has rows, falling back to the on-duty shift. So with the 'All' filter, A is selected even though B is on duty. This conflicts with the records section, which always defaults to on-duty. Acceptable, but inconsistent.",
+    "ShiftGroups keeps tab and page-size state across filter changes. Page resets correctly on tab change or row count change (verified).",
+    "In ResultsPager, onSize then onPage(1) is fine. 'pages' is not clamped when total shrinks below the current page. ShiftGroups is covered by its rows.length effect; for LeaveManagementPage only shift/viewMode/viewDate reset page, so deleting a record on the last page could leave an empty page.",
+    "LeaveManagementPage.js is 1112 lines and should be split.",
+    "SHIFT_STYLE in RequestBits only defines A/B/C; D falls back via the CSS var --shift-D (#daa520), which exists in index.css."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "92%"},
+  "seed_data_creation": "None saved. Fake TEST_ rows existed only through in-browser Playwright route interception.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Verified: all 5 tabs render folder tabs with -tab-A/B/C, -count and -on-duty (B on 2026-12-11). Panel ids are leave-requests-shifts-<type>-<S>. Pending/Approved/Denied/All filters update the tab counts (real data: vacation All 7 = A2/C5, holiday 5, other 6, sick 1, trades 0 open). Pager: default 10, options 10..100, '1 - 10 of 32', next/prev, size 20 shows '1 - 20 of 32' and resets to page 1, last page disables next. Pager is hidden when the tab is empty. Records card: default tab = on-duty B, title 'B SHIFT · VACATION RECORDS', '0 - 0 of 0' when empty. Clicking A shows 23 rows paged 10, size 30 shows all 23. Show Balances follows the tab ('Showing C/A Shift personnel balances'; B shows 'No personnel on B Shift'). Changing the view date resets the tab to on-duty. The battalion 8110 balances list has no B-shift personnel. Mocks use page.route on **/api/leave-records?* and **/api/requests?type=leave*."
+}

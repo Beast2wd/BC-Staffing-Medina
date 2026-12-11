@@ -1973,3 +1973,4 @@ NOTE: auth changes require integration_expert playbook first.
 3. Payroll Summary Email: email payroll a one-page total by member and pay code per sent batch.
 4. Trade Lines for Payroll: add shift trades as their own payroll lines (who worked for whom).
 - 2026-12: Duty-time benefit removal/edit: reverse restores exact deducted hours (rollover cap no longer applied to refunds); daily worksheet station remarks get '— Benefit Time —' POSTED/REMOVED lines; frontend auto-sets No benefit time when times return to a full normal day.
+- 2026-12: Leave Management shift folder tabs (components/ui/shift-folder-tabs.jsx: ShiftFolderTabs + ResultsPager 10–100). Used by ShiftGroups (member requests & shift trades, dynamic 3/4 shifts) and Leave records card (+balances follow tab; default on-duty shift). Tested iteration_100 + mobile fixes.

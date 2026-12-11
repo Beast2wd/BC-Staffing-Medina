@@ -10,11 +10,11 @@ export const ShiftFolderTabs = ({ shifts, value, onChange, onDuty, counts = {}, 
       return (
         <button key={s} type="button" role="tab" aria-selected={active} onClick={() => onChange(s)}
           style={{ '--tab': s === '?' ? '#6b7280' : `var(--shift-${s})`, zIndex: active ? 20 : 10 - i }}
-          className={`folder-tab relative -ml-2 first:ml-0 flex items-center gap-2 px-6 pr-9 font-heading uppercase tracking-wider transition-[transform,filter] duration-200 ${active ? 'folder-tab-active h-11 text-base' : 'h-9 text-sm hover:-translate-y-0.5 hover:brightness-110'}`}
+          className={`folder-tab relative -ml-2 first:ml-0 flex shrink-0 items-center gap-2 whitespace-nowrap px-3 pr-6 sm:px-6 sm:pr-9 font-heading uppercase tracking-wider transition-[transform,filter] duration-200 ${active ? 'folder-tab-active h-11 text-base' : 'h-9 text-sm hover:-translate-y-0.5 hover:brightness-110'}`}
           data-testid={`${testId}-${s}`}>
           <span className="font-bold">{s === '?' ? 'No shift' : `${s} Shift`}</span>
-          {s === onDuty && <span className="rounded-full bg-black/25 px-1.5 py-0.5 text-[9px] font-semibold tracking-normal" data-testid={`${testId}-${s}-on-duty`}>On duty</span>}
-          {counts[s] != null && <span className="rounded-full bg-black/20 px-1.5 text-[10px] tracking-normal" data-testid={`${testId}-${s}-count`}>{counts[s]}</span>}
+          {s === onDuty && <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold tracking-normal ${active ? 'bg-[var(--tab)] text-white' : 'bg-black/25'}`} data-testid={`${testId}-${s}-on-duty`}>On duty</span>}
+          {counts[s] != null && <span className={`rounded-full px-1.5 text-[10px] tracking-normal ${active ? 'bg-[var(--tab)] text-white' : 'bg-black/20'}`} data-testid={`${testId}-${s}-count`}>{counts[s]}</span>}
         </button>
       );
     })}
@@ -29,15 +29,17 @@ export const ResultsPager = ({ total, page, size, onPage, onSize, testId = 'page
   const from = total ? (page - 1) * size + 1 : 0;
   const to = Math.min(total, page * size);
   return (
-    <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-3 text-sm text-muted-foreground" data-testid={testId}>
+    <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 border-t pt-3 pr-0 text-sm text-muted-foreground max-sm:justify-start max-sm:pb-14" data-testid={testId}>
       <span>Results per page</span>
       <Select value={String(size)} onValueChange={(v) => { onSize(+v); onPage(1); }}>
         <SelectTrigger className="h-8 w-20" data-testid={`${testId}-size`}><SelectValue /></SelectTrigger>
         <SelectContent>{PAGE_SIZES.map(n => <SelectItem key={n} value={String(n)} data-testid={`${testId}-size-${n}`}>{n}</SelectItem>)}</SelectContent>
       </Select>
+      <span className="flex items-center gap-1">
       <span className="tabular-nums" data-testid={`${testId}-range`}>{from} - {to} of {total}</span>
       <Button variant="ghost" size="icon" className="h-8 w-8" disabled={page <= 1} onClick={() => onPage(page - 1)} data-testid={`${testId}-prev`}><ChevronLeft className="h-4 w-4" /></Button>
       <Button variant="ghost" size="icon" className="h-8 w-8" disabled={page >= pages} onClick={() => onPage(page + 1)} data-testid={`${testId}-next`}><ChevronRight className="h-4 w-4" /></Button>
+      </span>
     </div>
   );
 };
