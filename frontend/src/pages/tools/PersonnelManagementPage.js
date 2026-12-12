@@ -374,7 +374,7 @@ const PersonnelFormDialog = memo(({
           <div className="space-y-2">
             <Label>Payroll System ID <span className="text-xs text-muted-foreground">(optional)</span></Label>
             <Input value={telestaffId} onChange={(e) => setTelestaffId(e.target.value)} placeholder="Leave blank to use the payroll number" data-testid="telestaff-id-input" />
-            <p className="text-[11px] text-muted-foreground">Only needed if UKG TeleStaff / payroll uses a different ID than the payroll number.</p>
+            <p className="text-[11px] text-muted-foreground">Only needed if the department's payroll system uses a different ID than the payroll number.</p>
           </div>
 
           <div className="space-y-2">
