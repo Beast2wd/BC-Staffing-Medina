@@ -60,13 +60,15 @@ import {
   Key,
   Info,
   SlidersHorizontal,
-  Landmark
+  Landmark,
+  KeyRound
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import TenantOnboardingWizard from '../../components/admin/TenantOnboardingWizard';
 import { TenantFeaturesDialog } from '../../components/admin/TenantFeatures';
 import { PayrollIntegrationDialog } from '../../components/admin/PayrollIntegration';
+import { SsoSettingsDialog } from '../../components/admin/SsoSettings';
 import { ShiftScheduleDialog } from '../../components/admin/ShiftScheduleDialog';
 import { clearManualSubdomain } from '../../utils/tenantUtils';
 
@@ -84,6 +86,7 @@ const SuperAdminDashboard = () => {
   const [showImpersonateDialog, setShowImpersonateDialog] = useState(false);
   const [featuresTenant, setFeaturesTenant] = useState(null);
   const [payrollTenant, setPayrollTenant] = useState(null);
+  const [ssoTenant, setSsoTenant] = useState(null);
   const [scheduleTenant, setScheduleTenant] = useState(null);
   const [selectedTenant, setSelectedTenant] = useState(null);
   const [tenantStats, setTenantStats] = useState(null);
@@ -544,6 +547,16 @@ const SuperAdminDashboard = () => {
                           <Button
                             variant="ghost"
                             size="sm"
+                            onClick={() => setSsoTenant(tenant)}
+                            title="Single sign-on (Okta, Entra, Google)"
+                            className="text-violet-300 hover:text-violet-200 hover:bg-violet-900/30"
+                            data-testid={`sso-btn-${tenant.subdomain}`}
+                          >
+                            <KeyRound className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
                             onClick={() => handleToggleTenant(tenant)}
                             className={tenant.is_active ? 'text-red-400 hover:text-red-300 hover:bg-red-900/30' : 'text-green-400 hover:text-green-300 hover:bg-green-900/30'}
                             title={tenant.is_active ? 'Deactivate' : 'Activate'}
@@ -563,6 +576,7 @@ const SuperAdminDashboard = () => {
         {/* Tenant Onboarding Wizard */}
         <TenantFeaturesDialog tenant={featuresTenant} open={!!featuresTenant} onClose={() => setFeaturesTenant(null)} />
         <PayrollIntegrationDialog tenant={payrollTenant} onClose={() => setPayrollTenant(null)} />
+        <SsoSettingsDialog tenant={ssoTenant} onClose={() => setSsoTenant(null)} />
         <ShiftScheduleDialog tenant={scheduleTenant} open={!!scheduleTenant} onClose={() => setScheduleTenant(null)} />
         <TenantOnboardingWizard
           isOpen={showOnboardingWizard}

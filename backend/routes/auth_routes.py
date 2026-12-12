@@ -135,9 +135,14 @@ async def login(credentials: UserLogin, request: Request):
     key = _lock_key(login_tid, credentials.payroll_number)
     ip = client_ip(request)
     await _check_lockout(key)
-    if not user or not verify_password(credentials.password, user.get("password_hash", "")):
+    if not user or not user.get("password_hash") or not verify_password(credentials.password, user.get("password_hash", "")):
         await _record_failure(key, login_tid, user, credentials.payroll_number, ip)
     await db.login_failures.delete_one({"key": key})
+    # Departments that require single sign-on: no password sign-in (Super Admin excepted)
+    if user.get("tenant_id") and not user.get("is_super_admin"):
+        t_sso = (await db.tenants.find_one({"id": user["tenant_id"]}, {"_id": 0, "sso": 1}) or {}).get("sso") or {}
+        if t_sso.get("enabled") and t_sso.get("required"):
+            raise HTTPException(status_code=403, detail="Your department signs in with single sign-on. Use 'Sign in with SSO'.")
     
     if not user.get("is_active", True):
         raise HTTPException(status_code=401, detail="Account disabled")

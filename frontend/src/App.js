@@ -44,6 +44,7 @@ import { FillInsPage } from "./pages/battalion-chief/FillInsPage";
 import { VolunteerPage } from "./pages/battalion-chief/VolunteerPage";
 import { PartTimeBCPage } from "./pages/battalion-chief/PartTimeBCPage";
 import { DeploymentPage } from "./pages/battalion-chief/DeploymentPage";
+import SsoCompletePage from "./pages/SsoCompletePage";
 import { DayOfStaffingPage } from "./pages/deputy-chief/DayOfStaffingPage";
 import TacticalWorksheetPage from "./pages/command/TacticalWorksheetPage";
 import IcsFormsPage from "./pages/command/IcsFormsPage";
@@ -174,6 +175,7 @@ const AppContent = () => {
             shouldSuperAdminSeeLanding ? <LandingPage /> :
             <Navigate to="/dashboard" replace />
           } />
+          <Route path="/sso/complete" element={<SsoCompletePage />} />
           <Route path="/login" element={
             !user ? <LoginPage /> :
             shouldSuperAdminSeeLanding ? <Navigate to="/" replace /> :

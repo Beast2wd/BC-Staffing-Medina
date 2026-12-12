@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
+import { SsoSignIn } from '../components/auth/SsoSignIn';
 import { useAuth } from '../context/AuthContext';
 import { useBranding } from '../context/BrandingContext';
 import { Button } from '../components/ui/button';
@@ -216,6 +217,7 @@ export const LoginPage = () => {
             </Button>
           </form>
           )}
+          {!challenge && <div className="mt-4"><SsoSignIn /></div>}
 
           <div className="mt-6 pt-6 border-t border-zinc-700">
             <p className="text-xs text-zinc-400 text-center">

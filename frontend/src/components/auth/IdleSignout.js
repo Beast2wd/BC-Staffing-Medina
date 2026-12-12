@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { startSso } from './SsoSignIn';
+import { getSubdomain } from '../../utils/tenantUtils';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
-import { Lock, Loader2, LogOut } from 'lucide-react';
+import { Lock, Loader2, LogOut, KeyRound } from 'lucide-react';
 
 const ACTIVITY_KEY = 'bc360-last-activity';
 const EVENTS = ['pointerdown', 'pointermove', 'keydown', 'scroll', 'touchstart', 'wheel'];
@@ -92,6 +94,12 @@ const LockScreen = ({ minutes }) => {
         <Button type="submit" className="w-full" disabled={busy || !password} data-testid="idle-lock-unlock">
           {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Lock className="mr-2 h-4 w-4" />} Sign back in
         </Button>
+        {user.email && (
+          <Button type="button" variant="outline" className="w-full" data-testid="idle-lock-sso"
+            onClick={() => startSso(user.email, getSubdomain()).catch(() => setError('Single sign-on is not set up for your department'))}>
+            <KeyRound className="mr-2 h-4 w-4" /> Sign back in with SSO
+          </Button>
+        )}
         <button type="button" onClick={logout} className="flex w-full items-center justify-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground" data-testid="idle-lock-switch-user">
           <LogOut className="h-3.5 w-3.5" /> Not {user.name.split(' ')[0]}? Sign in as someone else
         </button>
