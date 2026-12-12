@@ -46,7 +46,11 @@ def _safe_host(url: str):
     u = urlparse(url)
     if u.scheme != "https" or not u.hostname:
         raise HTTPException(status_code=400, detail="The sign-in address must start with https://")
-    for info in socket.getaddrinfo(u.hostname, 443):
+    try:
+        infos = socket.getaddrinfo(u.hostname, 443)
+    except OSError:
+        raise HTTPException(status_code=400, detail=f"Could not find {u.hostname} — check the sign-in address")
+    for info in infos:
         ip = ipaddress.ip_address(info[4][0])
         if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
             raise HTTPException(status_code=400, detail="That sign-in address is not reachable from the internet")
@@ -58,11 +62,14 @@ async def discover(cfg: dict) -> dict:
     if hit and hit[0] > time.time():
         return hit[1]
     _safe_host(url)
-    async with httpx.AsyncClient(timeout=8, follow_redirects=False) as c:
-        r = await c.get(url)
-    if r.status_code != 200:
+    try:
+        async with httpx.AsyncClient(timeout=8, follow_redirects=False) as c:
+            r = await c.get(url)
+        m = r.json() if r.status_code == 200 else None
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(status_code=400, detail="Could not reach the provider's sign-in settings — check the address")
+    if not isinstance(m, dict):
         raise HTTPException(status_code=400, detail=f"Could not read the provider's sign-in settings (HTTP {r.status_code})")
-    m = r.json()
     if not {"issuer", "authorization_endpoint", "token_endpoint", "jwks_uri"} <= m.keys():
         raise HTTPException(status_code=400, detail="The provider's sign-in settings are incomplete")
     _disco_cache[url] = (time.time() + 3600, m)
@@ -106,13 +113,16 @@ async def finish(code: str, state: str) -> tuple:
     if not cfg.get("enabled"):
         raise HTTPException(status_code=403, detail="Single sign-on is turned off for this department")
     m = await discover(cfg)
-    async with httpx.AsyncClient(timeout=10) as c:
+    try:
+      async with httpx.AsyncClient(timeout=10) as c:
         r = await c.post(m["token_endpoint"], data={"grant_type": "authorization_code", "code": code, "redirect_uri": flow["redirect_uri"],
                                                      "client_id": cfg["client_id"], "client_secret": await get_secret(tenant["id"]), "code_verifier": flow["verifier"]})
         if r.status_code != 200:
             raise HTTPException(status_code=401, detail="The provider did not accept the sign-in")
         raw = r.json().get("id_token")
         jwks = (await c.get(m["jwks_uri"])).json()
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(status_code=401, detail="Could not reach the sign-in provider. Please try again.")
     if not raw:
         raise HTTPException(status_code=401, detail="The provider returned no identity")
     try:

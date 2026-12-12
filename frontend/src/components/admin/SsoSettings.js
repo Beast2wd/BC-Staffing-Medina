@@ -69,7 +69,7 @@ export const SsoSettingsDialog = ({ tenant, onClose }) => {
             <Row label="Redirect address to give the department's IT" hint="Add this exact address to the app registration in Okta / Entra / Google.">
               <div className="flex gap-2">
                 <Input readOnly value={view.redirect_uri} className="font-mono text-xs" data-testid="sso-redirect-uri" />
-                <Button type="button" variant="outline" size="icon" onClick={() => { navigator.clipboard?.writeText(view.redirect_uri); toast.success('Copied'); }} data-testid="sso-copy-redirect"><Copy className="h-4 w-4" /></Button>
+                <Button type="button" variant="outline" size="icon" onClick={() => { Promise.resolve(navigator.clipboard?.writeText(view.redirect_uri)).then(() => toast.success('Copied')).catch(() => toast.error('Copy blocked by the browser — select the address and copy it')); }} data-testid="sso-copy-redirect"><Copy className="h-4 w-4" /></Button>
               </div>
             </Row>
             {p === 'entra' && <Row label="Directory (tenant) ID" hint="Entra admin center › Overview"><Input value={cfg.entra_tenant_id || ''} onChange={(e) => set('entra_tenant_id', e.target.value)} data-testid="sso-entra-tenant" /></Row>}

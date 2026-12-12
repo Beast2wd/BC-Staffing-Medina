@@ -228,7 +228,8 @@ def _token_response(user: dict) -> TokenResponse:
             is_active=user.get("is_active", True),
             must_change_password=must_change,
             is_super_admin=is_super_admin,
-            tenant_id=tenant_id
+            tenant_id=tenant_id,
+            email=user.get("email") or None
         ),
         must_change_password=must_change
     )
@@ -358,7 +359,8 @@ async def get_me(current_user: dict = Depends(get_current_user)):
         is_active=current_user.get("is_active", True),
         must_change_password=current_user.get("must_change_password", False),
         is_super_admin=current_user.get("is_super_admin", False),
-        tenant_id=current_user.get("tenant_id")
+        tenant_id=current_user.get("tenant_id"),
+        email=current_user.get("email") or None
     )
 
 

@@ -40,7 +40,8 @@ async def sso_status(subdomain: Optional[str] = None):
         t = await db.tenants.find_one({"subdomain": subdomain.lower().strip(), "is_active": True}, {"_id": 0, "sso": 1})
         s = (t or {}).get("sso") or {}
         return {"enabled": bool(s.get("enabled")), "required": bool(s.get("enabled") and s.get("required")), "provider": sso.PROVIDERS.get(s.get("provider"), "")}
-    return {"enabled": bool(await db.tenants.find_one({"sso.enabled": True, "is_active": True}, {"_id": 1})), "required": False, "provider": ""}
+    provs = {(t.get("sso") or {}).get("provider") for t in await db.tenants.find({"sso.enabled": True, "is_active": True}, {"_id": 0, "sso.provider": 1}).to_list(500)}
+    return {"enabled": bool(provs), "required": False, "provider": sso.PROVIDERS.get(next(iter(provs)), "") if len(provs) == 1 else ""}
 
 
 @router.post("/auth/sso/discover")

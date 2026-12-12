@@ -1,0 +1,38 @@
+{
+  "summary": "Tested per-tenant SSO (OIDC) end to end, without a real IdP round trip. Backend: 22/22 pytest pass. Covered: GET/PUT /tenants/{tid}/sso is super-admin only (a firefighter gets 403, an unknown tenant gets 404); the client secret is write-only and stored encrypted (Fernet); every missing-field validation message; http:// and localhost issuers are rejected; saving with enabled=false works and forces required=false; a real Google Workspace config saves after live discovery and is kept on re-save; status with and without a subdomain; discover returns 400 for cross-site or missing Origin, 404 with a friendly message for an unknown domain, and builds a valid PKCE S256 authorize URL with a sso_flows record for the same origin; callback/exchange with a bad code return 400. Required SSO: a non-super-admin with the correct password gets 403 'Your department signs in with single sign-on', a wrong password still gets 401, Super Admin 100001 still logs in, and password login works again when required=false. Frontend: the login page has no SSO block when no tenant has SSO; with Okta enabled the block shows the email field and button, gives the 404 error for an unknown domain, and redirects to example.okta.com/.../authorize for the configured domain; ?sso_error shows its text; /sso/complete?c=bad shows the expiry error and a back link to /login; the Super Admin dialog works (all 4 providers, Entra and issuer fields switch correctly, read-only redirect URI, every validation toast, Google save shows '(saved — type to replace)', saving disabled works). Found and fixed 2 bugs: (1) the idle-lock SSO button never appeared because the login/me responses did not include email; (2) a Copy button crash when the browser blocks the clipboard.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/tenants/{tid}/sso (and discover/finish)", "issue": "An issuer whose hostname does not resolve (e.g. https://nonexistent-xyz-abc.invalid) returns 500. socket.gaierror from socket.getaddrinfo in services/sso._safe_host is not caught. The same gap applies to httpx timeouts/ConnectError and to r.json() on a non-JSON 200 in discover(). Wrap them and raise HTTPException(400, 'Could not reach the provider…')."},
+      {"endpoint": "GET /api/auth/sso/status (no subdomain)", "issue": "On the root/preview domain (no subdomain) provider is always '', so the button reads 'Sign in with SSO', not 'Sign in with Okta' as the spec expects. A subdomain shows the provider name. Optionally return the provider name when every enabled tenant uses the same provider."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "IdleSignout LockScreen", "issue": "FIXED: idle-lock-sso never rendered, even for users with an email, because _token_response and /auth/me built UserResponse without email. Added email to both and verified: the button shows for admin (has an email) and is hidden for a user without one.", "selector": "[data-testid='idle-lock-sso']", "priority": "HIGH"},
+      {"component": "SsoSettingsDialog copy button", "issue": "FIXED: navigator.clipboard.writeText rejection (permission denied) was unhandled, showing the CRA runtime-error overlay plus a false 'Copied' toast. It is now promise-based with an error toast.", "selector": "[data-testid='sso-copy-redirect']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_sso_iter102.py", "/app/test_reports/pytest/pytest_sso_iter102.xml"],
+  "action_items": [
+    "Catch DNS errors (socket.gaierror), httpx network errors/timeouts and JSON decode errors in services/sso.discover/_safe_host/finish → 400 instead of 500",
+    "Optional: on the root domain show the provider name on the SSO button when there is only one provider in use",
+    "Security hardening (see code review): check email_verified, and do not fall back to preferred_username/upn for email matching (Entra nOAuth risk)"
+  ],
+  "critical_code_review_comments": [
+    "match_or_create links accounts by an email claim with no email_verified check and falls back to preferred_username/upn. With Entra the 'email' claim is mutable and unverified (the nOAuth class of attack), and generic OIDC providers may send unverified emails. Require email_verified (Google/generic) or use the Entra 'xms_edov' claim / tenant-scoped oid, and store a provider 'sub' on the user once linked so later sign-ins match by sub, not email.",
+    "socket.getaddrinfo in _safe_host is a blocking call inside an async route (blocks the event loop on slow DNS). Use loop.getaddrinfo. There is also a DNS-rebinding TOCTOU because httpx resolves again.",
+    "There is no TTL index on sso_flows/sso_exchange, so abandoned flows pile up. Add a TTL index on created_at (exp is checked, but the docs are never removed unless used).",
+    "Entra with entra_tenant_id='common'/'organizations' gives a templated issuer ('{tenantid}'), so issuer verification will always fail. Reject those values or explain them in the hint.",
+    "The idle lock 'Sign back in with SSO' button shows for any user with an email even when the department has no SSO. Clicking it shows an error, which works but is noisy; consider gating on /auth/sso/status.",
+    "Provider-specific fields left over from a previous choice (e.g. entra_tenant_id after switching to google) are saved too. Harmless, but untidy."
+  ],
+  "updated_files": ["/app/backend/routes/auth_routes.py", "/app/frontend/src/components/admin/SsoSettings.js", "/app/backend/tests/test_sso_iter102.py"],
+  "success_rate": {"backend": "100% of 22 pytest (1 extra manual 500 found on an unresolvable issuer)", "frontend": "100% after 2 fixes"},
+  "seed_data_creation": "None kept. Temporary TEST_SSO_* / TEST_SSOUI_* firefighter users were inserted directly in Mongo and deleted by id. tenants.sso for tenant-medina-county was $unset; sso_secrets/sso_flows for that tenant were deleted. Final state: 0 sso_flows, 0 sso_exchange, 0 sso_secrets, 0 created_via=sso users. failed_login security_events from the wrong-password test (TEST_ payroll number) remain in the security log.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run tests/test_sso_iter102.py with -p no:xdist (tests share tenant-medina-county sso state). It flips tenants.sso directly in Mongo and cleans up. Lock-screen test: log in, set localStorage bc360-locked=1, then reload. No real IdP round trip was done (main agent mocked it). Login and /auth/me now return user.email."
+}
