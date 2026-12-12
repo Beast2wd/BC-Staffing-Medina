@@ -18,6 +18,7 @@ export const LeaveHubPage = () => {
   const { api } = useAuth();
   const [counts, setCounts] = useState({});
   const [refresh, setRefresh] = useState(0);
+  const [viewDate, setViewDate] = useState(() => new Date());
   useEffect(() => {
     api.get('/requests', { params: { status: 'pending,pending_coworker' } }).then(r => {
       const c = {};
@@ -37,7 +38,7 @@ export const LeaveHubPage = () => {
             </TabsList>
             {TABS.map(([k]) => (
               <TabsContent key={k} value={k} className="mt-6 text-left">
-                {k === 'trade' ? <ShiftTradeTab /> : k === 'other' ? (tab === k && <><LeaveRequestsPanel key={`other-${refresh}`} leaveType="other" onChanged={() => setRefresh(x => x + 1)} /><SpecialLeaveManagement key={`slm-${refresh}`} onChanged={() => setRefresh(x => x + 1)} /></>) : tab === k && <LeaveManagementPage key={`${k}-${refresh}`} leaveType={k} embedded topPanel={<LeaveRequestsPanel leaveType={k} onChanged={() => setRefresh(x => x + 1)} />} />}
+                {k === 'trade' ? <ShiftTradeTab /> : k === 'other' ? (tab === k && <><LeaveRequestsPanel key={`other-${refresh}`} leaveType="other" onChanged={() => setRefresh(x => x + 1)} /><SpecialLeaveManagement key={`slm-${refresh}`} onChanged={() => setRefresh(x => x + 1)} /></>) : tab === k && <LeaveManagementPage key={`${k}-${refresh}`} leaveType={k} embedded viewDate={viewDate} onViewDateChange={setViewDate} topPanel={<LeaveRequestsPanel leaveType={k} onChanged={() => setRefresh(x => x + 1)} />} />}
               </TabsContent>
             ))}
           </Tabs>

@@ -27,7 +27,7 @@ import { formatDisplayDate } from '../../utils/dateUtils';
 import { useFeatures } from '../../context/FeaturesContext';
 import { shiftSoftClass, shiftBadgeClass } from '../../utils/shiftSchedule';
 
-export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = null }) => {
+export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = null, viewDate: sharedViewDate, onViewDateChange }) => {
   const { api, canEdit } = useAuth();
   const { has } = useFeatures();
   const { personnel, fetchAllData, selectedBattalion, getShiftForDate, fetchLeaveRecords: refreshGlobalLeaveRecords } = useStaffing();
@@ -50,7 +50,9 @@ export const LeaveManagementPage = ({ leaveType, embedded = false, topPanel = nu
   const [editEndDateOpen, setEditEndDateOpen] = useState(false);
   
   // View date for filtering records
-  const [viewDate, setViewDate] = useState(new Date());
+  const [localViewDate, setLocalViewDate] = useState(new Date());
+  const viewDate = sharedViewDate || localViewDate;
+  const setViewDate = onViewDateChange || setLocalViewDate;
   const [viewDateCalendarOpen, setViewDateCalendarOpen] = useState(false);
   const [viewMode, setViewMode] = useState('all'); // 'all', 'current', 'future', 'past'
   const [customHours, setCustomHours] = useState('');

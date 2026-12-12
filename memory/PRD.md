@@ -1976,3 +1976,10 @@ NOTE: auth changes require integration_expert playbook first.
 - 2026-12: Leave Management shift folder tabs (components/ui/shift-folder-tabs.jsx: ShiftFolderTabs + ResultsPager 10–100). Used by ShiftGroups (member requests & shift trades, dynamic 3/4 shifts) and Leave records card (+balances follow tab; default on-duty shift). Tested iteration_100 + mobile fixes.
 - 2026-12: Folder tabs on Personnel Management (All/A/B/C/[D]/Admin, replaces shift dropdown) and Overtime Availability (All/A/B/C + name search + pager). Per-user remembered results-per-page (localStorage bc360.pageSize.<uid>.<list>). Name search inside leave request tabs and leave records. Tested iteration_101.
 - 2026-12: Per-tenant SSO (OIDC: Okta, Microsoft Entra ID, Google Workspace, other) — Super Admin tenant row KeyRound button (SsoSettings.js). tenants.sso {enabled, required, provider, issuer|entra_tenant_id, client_id, email_domains, auto_create}; secret Fernet in sso_secrets. Flow: POST /api/auth/sso/discover (email domain → tenant, same-origin only) → IdP → GET /api/auth/sso/callback (PKCE/state/nonce, JWKS verify) → /sso/complete?c= one-time → POST /api/auth/sso/exchange → app JWT. Match users.email → personnel.contact_email → auto-create firefighter (sso_pending_review, Security Activity event). Required SSO blocks password login (403) except super admin. Lock screen 'Sign back in with SSO'. Tested iteration_102 + mocked IdP.
+
+## REMINDERS requested by user (bring up later)
+- SSO Review List: show admins new SSO-created accounts to approve and assign rank, station, role in one place
+- Role From Provider: set member role automatically from Okta/Entra groups (Battalion Chiefs, Captains)
+- Test Sign-In Button: let Super Admin try a department's SSO setup before requiring it
+- SSO for Volunteers: let volunteers use department SSO without a payroll number
+- (Also saved earlier) Payroll: exact UKG column layout, payroll-period lock/sign-off, payroll summary email, shift trade payroll lines
