@@ -11,16 +11,16 @@ export const tabColor = (s) => TAB_COLOR[s] || `var(--shift-${s})`;
 
 // Horizontal folder tabs, one per shift, each in its shift colour; the selected tab joins the panel below.
 export const ShiftFolderTabs = ({ shifts, value, onChange, onDuty, counts = {}, testId = 'shift-folder-tabs' }) => (
-  <div className="flex items-end gap-0 overflow-x-auto pl-2" role="tablist" data-testid={testId}>
+  <div className="flex items-end gap-1 overflow-x-auto pl-2" role="tablist" data-testid={testId}>
     {shifts.map((s, i) => {
       const active = s === value;
       return (
         <button key={s} type="button" role="tab" aria-selected={active} onClick={() => onChange(s)}
           style={{ '--tab': tabColor(s), zIndex: active ? 20 : 10 - i }}
-          className={`folder-tab relative -ml-2 first:ml-0 flex shrink-0 items-center gap-2 whitespace-nowrap px-4 sm:px-8 font-heading uppercase tracking-wider transition-[transform,filter] duration-200 ${active ? 'folder-tab-active h-11 text-base' : 'h-9 text-sm hover:-translate-y-0.5 hover:brightness-110'}`}
+          className={`folder-tab relative flex h-10 min-w-[5.75rem] flex-1 basis-0 sm:w-44 sm:flex-none sm:basis-auto items-center justify-center gap-1.5 whitespace-nowrap px-2 text-sm font-heading uppercase tracking-wider transition-[filter] duration-200 ${active ? 'folder-tab-active' : 'hover:brightness-110'}`}
           data-testid={`${testId}-${s}`}>
           <span className="font-bold">{TAB_LABEL[s] || `${s} Shift`}</span>
-          {s === onDuty && <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold tracking-normal ${active ? 'bg-[var(--tab)] text-white' : 'bg-black/25'}`} data-testid={`${testId}-${s}-on-duty`}>On duty</span>}
+          {s === onDuty && <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold tracking-normal ${active ? 'bg-[var(--tab)] text-white' : 'bg-black/25'}`} data-testid={`${testId}-${s}-on-duty`}><span className="sm:hidden">On</span><span className="hidden sm:inline">On duty</span></span>}
           {counts[s] != null && <span className={`rounded-full px-1.5 text-[10px] tracking-normal ${active ? 'bg-[var(--tab)] text-white' : 'bg-black/20'}`} data-testid={`${testId}-${s}-count`}>{counts[s]}</span>}
         </button>
       );
