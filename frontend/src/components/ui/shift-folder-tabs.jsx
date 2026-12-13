@@ -17,7 +17,7 @@ export const ShiftFolderTabs = ({ shifts, value, onChange, onDuty, counts = {}, 
       return (
         <button key={s} type="button" role="tab" aria-selected={active} onClick={() => onChange(s)}
           style={{ '--tab': tabColor(s), zIndex: active ? 20 : 10 - i }}
-          className={`folder-tab relative -ml-2 first:ml-0 flex shrink-0 items-center gap-2 whitespace-nowrap px-3 pr-6 sm:px-6 sm:pr-9 font-heading uppercase tracking-wider transition-[transform,filter] duration-200 ${active ? 'folder-tab-active h-11 text-base' : 'h-9 text-sm hover:-translate-y-0.5 hover:brightness-110'}`}
+          className={`folder-tab relative -ml-2 first:ml-0 flex shrink-0 items-center gap-2 whitespace-nowrap px-4 sm:px-8 font-heading uppercase tracking-wider transition-[transform,filter] duration-200 ${active ? 'folder-tab-active h-11 text-base' : 'h-9 text-sm hover:-translate-y-0.5 hover:brightness-110'}`}
           data-testid={`${testId}-${s}`}>
           <span className="font-bold">{TAB_LABEL[s] || `${s} Shift`}</span>
           {s === onDuty && <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold tracking-normal ${active ? 'bg-[var(--tab)] text-white' : 'bg-black/25'}`} data-testid={`${testId}-${s}-on-duty`}>On duty</span>}
