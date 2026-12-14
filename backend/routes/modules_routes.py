@@ -1,7 +1,7 @@
 """Module hub: the products a member chooses from after signing in (Super Admin manages the list)."""
 import uuid
 from datetime import datetime, timezone
-from typing import List, Literal
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
@@ -51,13 +51,35 @@ async def _all() -> list:
     return await db.platform_modules.find({"archived": {"$ne": True}}, {"_id": 0}).sort("order", 1).to_list(100)
 
 
+def _allowed(m: dict, tid: Optional[str], disabled: list) -> bool:
+    if m.get("key") in disabled:
+        return False
+    return m.get("available_to") == "all" or tid in (m.get("tenant_ids") or [])
+
+
+async def _disabled(tid: Optional[str]) -> list:
+    t = await db.tenants.find_one({"id": tid}, {"_id": 0, "settings.disabled_modules": 1}) if tid else None
+    return ((t or {}).get("settings") or {}).get("disabled_modules") or []
+
+
+async def require_module(user: dict, key: str):
+    """403 when Super Admin has turned this module off for the member's department."""
+    if user.get("_is_super_admin"):
+        return
+    tid = user.get("_tenant_id") or user.get("tenant_id")
+    m = await db.platform_modules.find_one({"key": key, "archived": {"$ne": True}}, {"_id": 0})
+    if m and not _allowed(m, tid, await _disabled(tid)):
+        raise HTTPException(status_code=403, detail="This module isn't turned on for your department")
+
+
 @router.get("/modules")
 async def my_modules(user: dict = Depends(get_current_user)):
     """Every tile for the hub; can_open says whether this member's department has it."""
     tid, sa = user.get("_tenant_id") or user.get("tenant_id"), user.get("_is_super_admin")
+    disabled = await _disabled(tid)
     out = []
     for m in await _all():
-        allowed = m.get("available_to") == "all" or sa or tid in (m.get("tenant_ids") or [])
+        allowed = sa or _allowed(m, tid, disabled)
         live = m.get("status") == "live" and bool(m.get("link"))
         out.append({k: m.get(k) for k in ("id", "key", "name", "description", "icon", "link", "status")} | {
             "can_open": bool(live and allowed),
@@ -104,3 +126,56 @@ async def delete_module(module_id: str, _: dict = Depends(require_super_admin())
         raise HTTPException(status_code=400, detail="Built-in modules can't be deleted; mark them Coming soon or limit them to selected departments instead")
     await db.platform_modules.update_one({"id": module_id}, {"$set": {"archived": True, "archived_at": datetime.now(timezone.utc).isoformat()}})
     return {"ok": True}
+
+
+# ---------- Super Admin: one department's modules and module settings ----------
+
+class TenantModulesIn(BaseModel):
+    enabled: dict = {}
+    training: Optional[dict] = None
+    documents: Optional[dict] = None
+
+
+TRAINING_KEYS = {"entry_mode": str, "cert_reminders": bool, "pace_enabled": bool, "officers_department_view": bool, "tcfp_enabled": bool}
+
+
+@router.get("/platform/tenants/{tenant_id}/modules")
+async def tenant_modules(tenant_id: str, _: dict = Depends(require_super_admin())):
+    from routes.training_routes import get_settings as training_settings
+    from routes.documents_routes import get_settings as doc_settings
+    if not await db.tenants.find_one({"id": tenant_id}, {"_id": 1}):
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    disabled = await _disabled(tenant_id)
+    mods = [{"id": m["id"], "key": m["key"], "name": m["name"], "icon": m.get("icon"), "status": m.get("status"),
+             "enabled": _allowed(m, tenant_id, disabled)} for m in await _all()]
+    t, d = await training_settings(tenant_id), await doc_settings(tenant_id)
+    return {"modules": mods, "training": {k: t[k] for k in TRAINING_KEYS}, "documents": {"ack_enabled": d["ack_enabled"]}}
+
+
+@router.put("/platform/tenants/{tenant_id}/modules")
+async def save_tenant_modules(tenant_id: str, body: TenantModulesIn, _: dict = Depends(require_super_admin())):
+    if not await db.tenants.find_one({"id": tenant_id}, {"_id": 1}):
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    disabled = set(await _disabled(tenant_id))
+    for m in await _all():
+        if m["key"] not in body.enabled:
+            continue
+        on = bool(body.enabled[m["key"]])
+        if on:
+            disabled.discard(m["key"])
+            if m.get("available_to") == "selected":
+                await db.platform_modules.update_one({"id": m["id"]}, {"$addToSet": {"tenant_ids": tenant_id}})
+        else:
+            disabled.add(m["key"])
+    upd = {"settings.disabled_modules": sorted(disabled)}
+    for k, typ in TRAINING_KEYS.items():
+        if body.training and k in body.training:
+            v = body.training[k]
+            if typ is bool:
+                upd[f"settings.training.{k}"] = bool(v)
+            elif v in ("members", "officers"):
+                upd[f"settings.training.{k}"] = v
+    if body.documents and "ack_enabled" in body.documents:
+        upd["settings.documents.ack_enabled"] = bool(body.documents["ack_enabled"])
+    await db.tenants.update_one({"id": tenant_id}, {"$set": upd})
+    return await tenant_modules(tenant_id)

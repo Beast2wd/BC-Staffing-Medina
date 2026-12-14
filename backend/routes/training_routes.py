@@ -58,6 +58,8 @@ async def me_person(user: dict) -> Optional[dict]:
 
 
 async def access(user: dict) -> dict:
+    from routes.modules_routes import require_module
+    await require_module(user, "training")
     s = await get_settings(get_tenant_id(user))
     me = await me_person(user)
     staff = bool(me and me["id"] in s["staff_ids"])
@@ -334,7 +336,7 @@ def _due_threshold(left: int) -> Optional[int]:
 async def send_cert_reminders() -> dict:
     from routes.user_notifications_routes import create_notification_for_personnel
     sent = 0
-    async for t in db.tenants.find({"is_active": {"$ne": False}}, {"_id": 0, "id": 1}):
+    async for t in db.tenants.find({"is_active": {"$ne": False}, "settings.disabled_modules": {"$ne": "training"}}, {"_id": 0, "id": 1}):
         if not (await get_settings(t["id"]))["cert_reminders"]:
             continue
         async for c in db.member_certifications.find({"tenant_id": t["id"], "deleted": {"$ne": True}, "expires_on": {"$nin": ["", None]}}, {"_id": 0}):

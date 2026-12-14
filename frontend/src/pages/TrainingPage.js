@@ -46,6 +46,7 @@ export default function TrainingPage() {
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') || 'dashboard';
   const [cfg, setCfg] = useState(null);
+  const [blocked, setBlocked] = useState('');
   const [year, setYear] = useState(thisYear);
   const [tick, setTick] = useState(0);
   const [logOpen, setLogOpen] = useState(false);
@@ -54,7 +55,8 @@ export default function TrainingPage() {
   const [picked, setPicked] = useState(null);
   const refresh = () => setTick(t => t + 1);
 
-  const loadCfg = useCallback(() => api.get('/training/config').then(r => setCfg({ ...r.data, cert_reminders: r.data.settings.cert_reminders, user_id: user?.id })), [api, user]);
+  const loadCfg = useCallback(() => api.get('/training/config').then(r => setCfg({ ...r.data, cert_reminders: r.data.settings.cert_reminders, user_id: user?.id }))
+    .catch(e => setBlocked(e?.response?.data?.detail || 'Training could not be loaded')), [api, user]);
   useEffect(() => { loadCfg(); }, [loadCfg]);
   useEffect(() => {
     if (!cfg?.can_manage) return;
@@ -68,7 +70,7 @@ export default function TrainingPage() {
     if (!window.confirm(`Remove "${r.topic}" (${r.hours} h)${r.personnel_name ? ` for ${r.personnel_name}` : ''}?`)) return;
     try { await api.delete(`/training/records/${r.id}`); toast.success('Entry removed'); refresh(); } catch (e) { toast.error(e?.response?.data?.detail || 'Could not remove'); }
   };
-  if (!cfg) return <div className="min-h-screen bg-background"><Navbar /></div>;
+  if (!cfg) return <div className="min-h-screen bg-background"><Navbar />{blocked && <p className="mx-auto max-w-md py-16 text-center text-sm text-muted-foreground" data-testid="module-off-note">{blocked}</p>}</div>;
 
   return (
     <div className="min-h-screen bg-background" data-testid="training-page">

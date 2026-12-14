@@ -37,6 +37,7 @@ export default function DocumentCenterPage() {
   const { api } = useAuth();
   const [params, setParams] = useSearchParams();
   const [cfg, setCfg] = useState(null);
+  const [blocked, setBlocked] = useState('');
   const [docs, setDocs] = useState(null);
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('All');
@@ -47,7 +48,7 @@ export default function DocumentCenterPage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const load = useCallback(() => {
-    api.get('/documents/config').then(r => setCfg(r.data));
+    api.get('/documents/config').then(r => setCfg(r.data)).catch(e => setBlocked(e?.response?.data?.detail || 'Document Center could not be loaded'));
     api.get('/documents').then(r => setDocs(r.data)).catch(() => setDocs([]));
   }, [api]);
   useEffect(() => { load(); }, [load]);
@@ -65,7 +66,7 @@ export default function DocumentCenterPage() {
     if (!window.confirm(`Remove "${d.title}" from the Document Center?`)) return;
     try { await api.delete(`/documents/${d.id}`); toast.success('Document removed'); load(); } catch (e) { toast.error(e?.response?.data?.detail || 'Could not remove'); }
   };
-  if (!cfg) return <div className="min-h-screen bg-background"><Navbar /></div>;
+  if (!cfg) return <div className="min-h-screen bg-background"><Navbar />{blocked && <p className="mx-auto max-w-md py-16 text-center text-sm text-muted-foreground" data-testid="module-off-note">{blocked}</p>}</div>;
 
   return (
     <div className="min-h-screen bg-background" data-testid="document-center-page">

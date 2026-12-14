@@ -41,6 +41,8 @@ async def me_person(user: dict) -> Optional[dict]:
 
 
 async def access(user: dict) -> dict:
+    from routes.modules_routes import require_module
+    await require_module(user, "documents")
     s = await get_settings(get_tenant_id(user))
     me = await me_person(user)
     admin = bool(user.get("_is_super_admin") or user.get("role") == UserRole.ADMIN)
@@ -234,6 +236,8 @@ async def archive_document(doc_id: str, user: dict = Depends(get_current_user)):
 @router.get("/{doc_id}/file")
 async def download(doc_id: str, user: dict = Depends(get_current_user)):
     from routes.platform_routes import get_object
+    from routes.modules_routes import require_module
+    await require_module(user, "documents")
     d = await _load(doc_id, user)
     try:
         data, _ = get_object(d["storage_path"])
