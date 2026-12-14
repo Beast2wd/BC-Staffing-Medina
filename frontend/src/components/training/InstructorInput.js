@@ -30,14 +30,14 @@ export const InstructorInput = ({ value, onChange }) => {
   };
   return (
     <div className="relative">
-      <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-md border border-input bg-transparent px-2 py-1 focus-within:ring-1 focus-within:ring-ring" data-testid="training-instructors">
+      <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-md border border-input bg-transparent px-3 py-1 shadow-sm focus-within:ring-1 focus-within:ring-ring" data-testid="training-instructors">
         {chips.map(n => (
           <span key={n} className="flex items-center gap-1 rounded-full bg-red-600/15 px-2 py-0.5 text-xs text-red-300" data-testid={`instructor-chip-${n}`}>{n}
             <button type="button" onClick={() => remove(n)} aria-label={`Remove ${n}`} data-testid={`instructor-chip-remove-${n}`}><X className="h-3 w-3" /></button></span>))}
         <input value={text} autoComplete="off" placeholder={chips.length ? 'Add another' : 'Start typing a name'}
           onChange={e => { setText(e.target.value); emit(chips, e.target.value); setOpen(true); setHi(0); }} onFocus={() => setOpen(true)}
           onBlur={() => setTimeout(() => setOpen(false), 150)} onKeyDown={onKey}
-          className="min-w-[8rem] flex-1 bg-transparent py-1 text-sm outline-none placeholder:text-muted-foreground" data-testid="training-instructor" />
+          className="min-w-[8rem] flex-1 bg-transparent py-0.5 text-base md:text-sm outline-none placeholder:text-muted-foreground" data-testid="training-instructor" />
       </div>
       {open && matches.length > 0 && (
         <div className="absolute z-50 mt-1 max-h-60 w-full overflow-y-auto rounded-md border bg-popover shadow-lg" data-testid="instructor-suggestions">

@@ -249,6 +249,7 @@ input[type="week"] {
   -webkit-appearance: none;
   appearance: none;
   display: block;
+  line-height: 1.25rem;
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
@@ -257,7 +258,17 @@ input[type="date"]::-webkit-date-and-time-value,
 input[type="time"]::-webkit-date-and-time-value,
 input[type="datetime-local"]::-webkit-date-and-time-value {
   text-align: left;
-  min-height: 1.5rem;
+  min-height: 0;
+  margin: 0;
+  line-height: 1.25rem;
+}
+input[type="date"]::-webkit-datetime-edit,
+input[type="time"]::-webkit-datetime-edit,
+input[type="datetime-local"]::-webkit-datetime-edit,
+input[type="date"]::-webkit-datetime-edit-fields-wrapper,
+input[type="time"]::-webkit-datetime-edit-fields-wrapper {
+  padding: 0;
+  line-height: 1.25rem;
 }
 
 input[type="date"]::-webkit-calendar-picker-indicator,
