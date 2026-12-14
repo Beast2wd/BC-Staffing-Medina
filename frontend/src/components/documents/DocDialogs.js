@@ -3,7 +3,12 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from '../ui/button';
 import { Label } from '../ui/label';
 import { Input } from '../ui/input';
-import { Plus, Trash2 } from 'lucide-react';
+import { GripVertical, Plus, Trash2 } from 'lucide-react';
+import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+
+const restrictToVerticalAxis = ({ transform }) => ({ ...transform, x: 0 });
 import { Switch } from '../ui/switch';
 import { PersonPicker } from '../common/PersonPicker';
 import { useAuth } from '../../context/AuthContext';
@@ -34,17 +39,35 @@ export const AckStatusDialog = ({ doc, onClose }) => {
   );
 };
 
-// Admin: rename, add or remove the Document Center tabs
+const TabRow = ({ t, i, count, onName, onRemove }) => {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: t.key });
+  return (
+    <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={`flex items-center gap-2 rounded-md ${isDragging ? 'relative z-10 bg-muted shadow-lg ring-1 ring-red-500/50' : ''}`} data-testid={`doc-tab-row-${i}`}>
+      <button type="button" {...attributes} {...listeners} className="flex h-9 w-7 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground hover:text-foreground active:cursor-grabbing" aria-label="Drag to reorder" data-testid={`doc-tab-drag-${i}`}><GripVertical className="h-4 w-4" /></button>
+      <Input value={t.name} maxLength={40} onChange={e => onName(e.target.value)} className="h-9" data-testid={`doc-tab-name-${i}`} />
+      <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-muted-foreground hover:text-red-400" disabled={count === 1}
+        onClick={onRemove} aria-label="Remove tab" data-testid={`doc-tab-remove-${i}`}><Trash2 className="h-4 w-4" /></Button>
+    </div>
+  );
+};
+
+// Admin: rename, add, remove and drag to reorder the Document Center tabs
 const TabsEditor = ({ tabs, onChange }) => {
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(TouchSensor, { activationConstraint: { delay: 120, tolerance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const set = (i, name) => onChange(tabs.map((t, j) => (j === i ? { ...t, name } : t)));
+  const onDragEnd = ({ active, over }) => {
+    if (!over || active.id === over.id) return;
+    onChange(arrayMove(tabs, tabs.findIndex(t => t.key === active.id), tabs.findIndex(t => t.key === over.id)));
+  };
   return (
     <div className="space-y-2" data-testid="doc-tabs-editor">
-      {tabs.map((t, i) => (
-        <div key={t.key} className="flex items-center gap-2">
-          <Input value={t.name} maxLength={40} onChange={e => set(i, e.target.value)} className="h-9" data-testid={`doc-tab-name-${i}`} />
-          <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-muted-foreground hover:text-red-400" disabled={tabs.length === 1}
-            onClick={() => onChange(tabs.filter((_, j) => j !== i))} aria-label="Remove tab" data-testid={`doc-tab-remove-${i}`}><Trash2 className="h-4 w-4" /></Button>
-        </div>))}
+      <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis]} onDragEnd={onDragEnd}>
+        <SortableContext items={tabs.map(t => t.key)} strategy={verticalListSortingStrategy}>
+          {tabs.map((t, i) => <TabRow key={t.key} t={t} i={i} count={tabs.length} onName={v => set(i, v)} onRemove={() => onChange(tabs.filter((_, j) => j !== i))} />)}
+        </SortableContext>
+      </DndContext>
       <Button variant="outline" size="sm" disabled={tabs.length >= 20} onClick={() => onChange([...tabs, { key: `new-${Date.now()}`, name: '', original: null }])} data-testid="doc-tab-add"><Plus className="mr-1.5 h-4 w-4" />Add tab</Button>
     </div>
   );
@@ -72,7 +95,7 @@ export const DocSettingsDialog = ({ cfg, onClose, onSaved }) => {
           <span><span className="block font-medium">"Read and understood" sign-off</span><span className="block text-sm text-muted-foreground">When off, documents are reading only.</span></span>
         </label>
         <div className="space-y-2"><Label className="font-medium">Tabs</Label>
-          <p className="text-sm text-muted-foreground">Rename, add or remove the tabs across the top. Renaming a tab keeps its documents in it.</p>
+          <p className="text-sm text-muted-foreground">Drag ⋮⋮ to change the order across the top. Rename, add or remove tabs; renaming keeps its documents in it.</p>
           <TabsEditor tabs={tabs} onChange={setTabs} /></div>
         <div className="space-y-2"><Label className="font-medium">Also allowed to manage documents</Label>
           <p className="text-sm text-muted-foreground">Admins, Deputy Chiefs and Battalion Chiefs can always upload. Add anyone else here.</p>
