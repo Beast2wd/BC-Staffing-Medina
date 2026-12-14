@@ -37,6 +37,8 @@ CERT_CATALOG = {
     "Incident Command": ["NIMS ICS-100", "NIMS ICS-200", "NIMS ICS-300", "NIMS ICS-400", "NIMS IS-700", "NIMS IS-800"],
 }
 REMINDER_DAYS = (90, 60, 30, 0)
+# TCFP structure fire protection personnel CE (37 TAC 441.5 / 441.7) per certification period
+TCFP = {"total": 20, "general": 18, "structural": 2, "injury_review": 2}
 
 
 def now_iso() -> str:
@@ -47,7 +49,8 @@ async def get_settings(tid: Optional[str]) -> dict:
     t = await db.tenants.find_one({"id": tid}, {"_id": 0, "settings.training": 1}) if tid else None
     s = ((t or {}).get("settings") or {}).get("training") or {}
     return {"entry_mode": s.get("entry_mode", "members"), "staff_ids": s.get("staff_ids", []), "cert_reminders": s.get("cert_reminders", True),
-            "custom_certs": s.get("custom_certs", [])}
+            "custom_certs": s.get("custom_certs", []), "pace_enabled": s.get("pace_enabled", True),
+            "officers_department_view": s.get("officers_department_view", True), "tcfp_enabled": s.get("tcfp_enabled", True)}
 
 
 async def me_person(user: dict) -> Optional[dict]:
@@ -89,13 +92,17 @@ class SettingsIn(BaseModel):
     staff_ids: List[str] = []
     cert_reminders: bool = True
     custom_certs: List[str] = []
+    pace_enabled: bool = True
+    officers_department_view: bool = True
+    tcfp_enabled: bool = True
 
 
 @router.get("/config")
 async def config(user: dict = Depends(get_current_user)):
     a = await access(user)
     return {"categories": CATEGORIES, "cert_catalog": {**CERT_CATALOG, **({"Department": a["settings"]["custom_certs"]} if a["settings"]["custom_certs"] else {})},
-            "settings": a["settings"] if a["admin"] else {"entry_mode": a["settings"]["entry_mode"], "cert_reminders": a["settings"]["cert_reminders"]},
+            "settings": a["settings"] if a["admin"] else {k: a["settings"][k] for k in ("entry_mode", "cert_reminders", "pace_enabled", "tcfp_enabled", "officers_department_view")},
+            "tcfp": TCFP,
             "me": a["me"], "can_manage": a["manage"], "can_self_log": a["self_log"], "is_officer": a["officer"], "is_admin": a["admin"]}
 
 
@@ -123,6 +130,9 @@ class RecordIn(BaseModel):
     location: str = Field(default="", max_length=120)
     notes: str = Field(default="", max_length=1000)
     include_me: bool = False
+    tcfp_ce: bool = True
+    tcfp_structural: bool = False
+    tcfp_injury_review: bool = False
 
 
 def _year_range(year: int) -> dict:
@@ -169,6 +179,7 @@ async def add_records(body: RecordIn, user: dict = Depends(get_current_user)):
     docs = [{"id": str(uuid.uuid4()), "tenant_id": tid, "personnel_id": pid, "personnel_name": people[pid]["name"], "rank": people[pid].get("rank", ""),
              "date": body.date, "hours": round(body.hours, 2), "category": body.category, "discipline": CATEGORIES[body.category]["discipline"],
              "topic": body.topic.strip(), "instructor": body.instructor.strip(), "location": body.location.strip(), "notes": body.notes.strip(),
+             "tcfp_ce": body.tcfp_ce, "tcfp_structural": body.tcfp_ce and body.tcfp_structural, "tcfp_injury_review": body.tcfp_ce and body.tcfp_injury_review,
              "group_id": group, "logged_by": user.get("name"), "logged_by_id": user.get("id"), "created_at": now_iso()} for pid in ids]
     await db.training_records.insert_many([dict(d) for d in docs])
     return {"created": len(docs), "records": docs}
@@ -214,6 +225,18 @@ async def iso_summary(year: Optional[int] = None, user: dict = Depends(get_curre
                     "targets_met": met, "targets_count": len(t)})
     out.sort(key=lambda m: m["name"])
     return {"year": year, "members": out}
+
+
+@router.get("/dashboard")
+async def dashboard(year: Optional[int] = None, scope: Optional[str] = None, user: dict = Depends(get_current_user)):
+    from services.training_dashboard import build_dashboard
+    a = await access(user)
+    dept_ok = a["admin"] or (a["manage"] and a["settings"]["officers_department_view"])
+    use_dept = dept_ok and scope != "me"
+    if not use_dept and not a["me"]:
+        return {"scope": "me", "can_department": dept_ok, "empty": True}
+    data = await build_dashboard(get_tenant_id(user), year or date.today().year, None if use_dept else a["me"]["id"], a["settings"])
+    return {**data, "scope": "department" if use_dept else "me", "can_department": dept_ok}
 
 
 # ---------- certifications ----------

@@ -13,6 +13,7 @@ import { RecordsList } from '../components/training/RecordsList';
 import { CertsPanel } from '../components/training/CertsPanel';
 import { DepartmentTable } from '../components/training/DepartmentTable';
 import { TrainingSettings } from '../components/training/TrainingSettings';
+import { TrainingDashboard } from '../components/training/dashboard/TrainingDashboard';
 import { toast } from 'sonner';
 
 const thisYear = new Date().getFullYear();
@@ -43,7 +44,7 @@ const MemberView = ({ cfg, data, onDelete, onChanged, showCerts = true, personne
 export default function TrainingPage() {
   const { api, user } = useAuth();
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') || 'mine';
+  const tab = params.get('tab') || 'dashboard';
   const [cfg, setCfg] = useState(null);
   const [year, setYear] = useState(thisYear);
   const [tick, setTick] = useState(0);
@@ -85,11 +86,13 @@ export default function TrainingPage() {
         {!cfg.can_self_log && <p className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200" data-testid="training-officers-only-note">Your department has officers and training staff log training. Ask your officer to add a class you attended.</p>}
         <Tabs value={tab} onValueChange={v => setParams({ tab: v })}>
           <TabsList className="mb-6 flex-wrap h-auto">
+            <TabsTrigger value="dashboard" data-testid="training-tab-dashboard">Dashboard</TabsTrigger>
             <TabsTrigger value="mine" data-testid="training-tab-mine">My training</TabsTrigger>
             <TabsTrigger value="certs" data-testid="training-tab-certs">Certifications</TabsTrigger>
             {cfg.can_manage && <TabsTrigger value="dept" data-testid="training-tab-dept">Department</TabsTrigger>}
             {cfg.is_admin && <TabsTrigger value="settings" data-testid="training-tab-settings">Settings</TabsTrigger>}
           </TabsList>
+          <TabsContent value="dashboard"><TrainingDashboard year={year} tick={tick} /></TabsContent>
           <TabsContent value="mine">{cfg.me ? <MemberView cfg={cfg} data={mine} onDelete={del} onChanged={refresh} showCerts={false} /> : <p className="text-sm text-muted-foreground" data-testid="training-no-personnel">Your login isn't linked to a personnel record, so there's no personal training log. Use the Department tab.</p>}</TabsContent>
           <TabsContent value="certs"><CertsPanel certs={cfg.can_manage ? allCerts : mine.certs} cfg={cfg} showName={cfg.can_manage} onChanged={refresh} /></TabsContent>
           {cfg.can_manage && <TabsContent value="dept"><DepartmentTable members={dept} categories={cfg.categories} onPick={setPicked} /></TabsContent>}
