@@ -7,6 +7,7 @@ import { Textarea } from '../ui/textarea';
 import { Switch } from '../ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { PersonPicker } from '../common/PersonPicker';
+import { InstructorInput } from './InstructorInput';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'sonner';
 
@@ -48,7 +49,7 @@ export const LogTrainingDialog = ({ open, onClose, cfg, onSaved }) => {
           <F label="Date"><Input type="date" value={f.date} onChange={e => set('date', e.target.value)} data-testid="training-date" /></F>
           <F label="Hours"><Input type="number" step="0.25" min="0.25" max="24" value={f.hours} onChange={e => set('hours', e.target.value)} data-testid="training-hours" /></F>
           <F label="Class / topic" className="sm:col-span-2"><Input value={f.topic} onChange={e => set('topic', e.target.value)} placeholder="e.g. Hose advancement, SCBA drills, Cardiac CE" data-testid="training-topic" /></F>
-          <F label="Instructor"><Input value={f.instructor} onChange={e => set('instructor', e.target.value)} data-testid="training-instructor" /></F>
+          <F label="Instructor"><InstructorInput value={f.instructor} onChange={v => set('instructor', v)} /></F>
           <F label="Location"><Input value={f.location} onChange={e => set('location', e.target.value)} data-testid="training-location" /></F>
           <F label="Notes" className="sm:col-span-2"><Textarea rows={2} value={f.notes} onChange={e => set('notes', e.target.value)} data-testid="training-notes" /></F>
           {forOthers && <F label={isCompany ? 'Company members who attended' : 'Members (leave empty to log only for yourself)'} className="sm:col-span-2"><PersonPicker value={attendees} onChange={setAttendees} testId="training-attendees" /></F>}
