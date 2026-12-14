@@ -1,5 +1,6 @@
 """Department setup: roster import with preview, logo, and the go-live checklist for Super Admin."""
 import base64
+import uuid
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -132,3 +133,88 @@ async def setup_overview(_: dict = Depends(require_super_admin())):
         s = await setup_status(t["id"])
         out[t["id"]] = {"percent": s["percent"], "ready": s["ready"], "done": s["done"], "required": s["required"]}
     return out
+
+
+# ---------- Super Admin: stations, battalions and apparatus for one department ----------
+
+class BattalionIn(BaseModel):
+    battalion_number: str = Field(min_length=1, max_length=20)
+    name: str = Field(min_length=1, max_length=80)
+
+
+class StationIn(BaseModel):
+    station_number: str = Field(min_length=1, max_length=20)
+    name: str = Field(default="", max_length=80)
+    battalion_id: str
+    address: str = Field(default="", max_length=200)
+    minimum_staffing: int = Field(default=3, ge=0, le=50)
+    apparatus: List[str] = Field(default=[], max_length=30)
+
+
+async def _tenant_or_404(tid: str):
+    if not await db.tenants.find_one({"id": tid}, {"_id": 1}):
+        raise HTTPException(status_code=404, detail="Tenant not found")
+
+
+@router.get("/platform/tenants/{tenant_id}/structure")
+async def get_structure(tenant_id: str, _: dict = Depends(require_super_admin())):
+    await _tenant_or_404(tenant_id)
+    bats = await db.battalions.find({"tenant_id": tenant_id}, {"_id": 0}).sort("battalion_number", 1).to_list(100)
+    sts = await db.stations.find({"tenant_id": tenant_id}, {"_id": 0}).to_list(500)
+    counts = {g["_id"]: g["n"] async for g in db.personnel.aggregate([{"$match": {"tenant_id": tenant_id, "is_active": {"$ne": False}}}, {"$group": {"_id": "$station_id", "n": {"$sum": 1}}}])}
+    sts.sort(key=lambda s: (len(s.get("station_number", "")), s.get("station_number", "")))
+    return {"battalions": bats, "stations": [{**s, "personnel": counts.get(s["id"], 0)} for s in sts]}
+
+
+@router.post("/platform/tenants/{tenant_id}/battalions")
+async def add_battalion(tenant_id: str, body: BattalionIn, _: dict = Depends(require_super_admin())):
+    await _tenant_or_404(tenant_id)
+    if await db.battalions.find_one({"tenant_id": tenant_id, "battalion_number": body.battalion_number.strip()}, {"_id": 1}):
+        raise HTTPException(status_code=400, detail="That battalion number already exists")
+    doc = {"id": str(uuid.uuid4()), "tenant_id": tenant_id, "battalion_number": body.battalion_number.strip(), "name": body.name.strip(), "chief_payroll": None}
+    await db.battalions.insert_one(dict(doc))
+    return doc
+
+
+def _clean_station(body: StationIn) -> dict:
+    rigs = list(dict.fromkeys(a.strip()[:40] for a in body.apparatus if a.strip()))
+    return {"station_number": body.station_number.strip(), "name": body.name.strip() or f"Station {body.station_number.strip()}", "battalion_id": body.battalion_id,
+            "address": body.address.strip(), "minimum_staffing": body.minimum_staffing, "apparatus": rigs}
+
+
+async def _check_station(tenant_id: str, body: StationIn, station_id: Optional[str] = None):
+    if not await db.battalions.find_one({"tenant_id": tenant_id, "id": body.battalion_id}, {"_id": 1}):
+        raise HTTPException(status_code=400, detail="Pick a battalion")
+    dup = await db.stations.find_one({"tenant_id": tenant_id, "station_number": body.station_number.strip(), "id": {"$ne": station_id}}, {"_id": 1})
+    if dup:
+        raise HTTPException(status_code=400, detail=f"Station {body.station_number.strip()} already exists")
+
+
+@router.post("/platform/tenants/{tenant_id}/stations")
+async def add_station(tenant_id: str, body: StationIn, _: dict = Depends(require_super_admin())):
+    await _tenant_or_404(tenant_id)
+    await _check_station(tenant_id, body)
+    doc = {"id": str(uuid.uuid4()), "tenant_id": tenant_id, **_clean_station(body)}
+    await db.stations.insert_one(dict(doc))
+    return doc
+
+
+@router.put("/platform/tenants/{tenant_id}/stations/{station_id}")
+async def edit_station(tenant_id: str, station_id: str, body: StationIn, _: dict = Depends(require_super_admin())):
+    await _check_station(tenant_id, body, station_id)
+    r = await db.stations.update_one({"tenant_id": tenant_id, "id": station_id}, {"$set": _clean_station(body)})
+    if not r.matched_count:
+        raise HTTPException(status_code=404, detail="Station not found")
+    return await db.stations.find_one({"id": station_id}, {"_id": 0})
+
+
+@router.delete("/platform/tenants/{tenant_id}/stations/{station_id}")
+async def remove_station(tenant_id: str, station_id: str, _: dict = Depends(require_super_admin())):
+    """Same rule as the department's own Stations screen: only when nobody is assigned."""
+    n = await db.personnel.count_documents({"tenant_id": tenant_id, "station_id": station_id, "is_active": True})
+    if n:
+        raise HTTPException(status_code=400, detail=f"{n} member{'s are' if n != 1 else ' is'} still assigned to this station. Reassign them first.")
+    r = await db.stations.delete_one({"tenant_id": tenant_id, "id": station_id})
+    if not r.deleted_count:
+        raise HTTPException(status_code=404, detail="Station not found")
+    return {"ok": True}

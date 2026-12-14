@@ -7,6 +7,7 @@ import { Progress } from '../ui/progress';
 import { CheckCircle2, ChevronLeft, ChevronRight, Circle, ImageUp, LayoutGrid, Rocket } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { RosterImport } from './RosterImport';
+import { StationEditor } from './StationEditor';
 import { TenantModulesDialog } from './TenantModules';
 import { toast } from 'sonner';
 
@@ -66,7 +67,8 @@ export const TenantSetupWizard = ({ tenant, startStep = 0, onClose }) => {
           <Button key={k} size="sm" variant={i === step ? 'default' : 'outline'} className="rounded-full" onClick={() => setStep(i)} data-testid={`setup-step-${k}`}>{i + 1}. {l}</Button>))}</div>
         <div className="min-h-[240px] min-w-0 space-y-4">
           {key === 'branding' && <Branding tenant={tenant} onSaved={load} />}
-          {key === 'structure' && <p className="text-sm text-slate-400">Stations, apparatus and the shift rotation were set when the department was created. To change them, use the tenant's <b>Shift schedule</b> and <b>Features</b> buttons on the tenants list, or have their admin edit Stations in Settings.</p>}
+          {key === 'structure' && <><StationEditor tenantId={tenant.id} onChanged={load} />
+            <p className="text-xs text-slate-400">The shift rotation is set with the tenant's <b>Shift schedule</b> button on the tenants list.</p></>}
           {key === 'modules' && <div className="space-y-3"><p className="text-sm text-slate-400">Choose which modules this department uses and their Training and Document Center defaults.</p>
             <Button onClick={() => setModulesOpen(true)} data-testid="setup-open-modules"><LayoutGrid className="mr-1.5 h-4 w-4" />Open module settings</Button></div>}
           {key === 'roster' && <RosterImport tenantId={tenant.id} onDone={load} />}
