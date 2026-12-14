@@ -182,7 +182,7 @@ async def save_tenant_modules(tenant_id: str, body: TenantModulesIn, _: dict = D
                 await db.platform_modules.update_one({"id": m["id"]}, {"$addToSet": {"tenant_ids": tenant_id}})
         else:
             disabled.add(m["key"])
-    upd = {"settings.disabled_modules": sorted(disabled)}
+    upd = {"settings.disabled_modules": sorted(disabled), "settings.modules_reviewed": True}
     for k, v in (body.training.model_dump(exclude_none=True) if body.training else {}).items():
         upd[f"settings.training.{k}"] = v
     if body.documents and body.documents.ack_enabled is not None:

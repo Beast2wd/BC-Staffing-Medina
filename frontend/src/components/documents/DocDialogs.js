@@ -79,10 +79,12 @@ export const DocSettingsDialog = ({ cfg, onClose, onSaved }) => {
   const [ack, setAck] = useState(cfg.ack_enabled);
   const [ids, setIds] = useState(cfg.manager_ids);
   const [tabs, setTabs] = useState(cfg.categories.map(c => ({ key: c, name: c, original: c })));
+  const [mode, setMode] = useState(cfg.overdue_mode || 'due_date');
+  const [weekly, setWeekly] = useState(cfg.weekly_reminders ?? true);
   const save = async () => {
     try {
       await api.put('/documents/categories', { categories: tabs.map(t => ({ name: t.name.trim(), original: t.original })) });
-      await api.put('/documents/settings', { ack_enabled: ack, manager_ids: ids });
+      await api.put('/documents/settings', { ack_enabled: ack, manager_ids: ids, overdue_mode: mode, weekly_reminders: weekly });
       toast.success('Document Center settings saved'); onSaved(); onClose();
     } catch (e) { const d = e?.response?.data?.detail; toast.error((Array.isArray(d) ? d[0]?.msg : d) || 'Could not save settings'); }
   };
@@ -94,6 +96,13 @@ export const DocSettingsDialog = ({ cfg, onClose, onSaved }) => {
           <Switch checked={ack} onCheckedChange={setAck} data-testid="doc-setting-ack" />
           <span><span className="block font-medium">"Read and understood" sign-off</span><span className="block text-sm text-muted-foreground">When off, documents are reading only.</span></span>
         </label>
+        {ack && <div className="space-y-3 rounded-lg border p-4" data-testid="doc-overdue-settings">
+          <Label className="font-medium">Who counts as overdue</Label>
+          <div className="grid gap-2 sm:grid-cols-2">{[['due_date', 'After the due date', 'Set a due date on each document'], ['unsigned', 'Everyone not yet signed', 'Overdue as soon as it is posted']].map(([k, l, h]) => (
+            <button key={k} type="button" onClick={() => setMode(k)} className={`rounded-md border p-3 text-left text-sm ${mode === k ? 'border-red-500 bg-red-500/10' : ''}`} data-testid={`doc-overdue-${k}`}>
+              <span className="block font-medium">{l}</span><span className="block text-xs text-muted-foreground">{h}</span></button>))}</div>
+          <label className="flex cursor-pointer items-center gap-3 text-sm"><Switch checked={weekly} onCheckedChange={setWeekly} data-testid="doc-weekly-reminders" />Weekly reminder email to overdue members (Mondays)</label>
+        </div>}
         <div className="space-y-2"><Label className="font-medium">Tabs</Label>
           <p className="text-sm text-muted-foreground">Drag ⋮⋮ to change the order across the top. Rename, add or remove tabs; renaming keeps its documents in it.</p>
           <TabsEditor tabs={tabs} onChange={setTabs} /></div>

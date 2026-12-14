@@ -368,3 +368,31 @@ async def cert_expirations_now(authorization: Optional[str] = Header(None)):
     from routes.training_routes import send_cert_reminders
     _check_auth(authorization)
     return await asyncio.wait_for(send_cert_reminders(), timeout=120)
+
+
+# ---------- Document Center: weekly sign-off reminders ----------
+
+@router.post("/doc-signoff-reminders")
+async def doc_signoff_reminders(request: Request, background: BackgroundTasks, authorization: Optional[str] = Header(None), x_webhook_id: Optional[str] = Header(None)):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    from routes.documents_routes import send_weekly_reminders
+    _check_auth(authorization)
+    try:
+        body = await request.json() if await request.body() else {}
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid JSON body")
+    run_id = x_webhook_id or (body or {}).get("run_id")
+    if run_id:
+        if await db.cron_runs.find_one({"run_id": run_id}):
+            return {"status": "duplicate", "run_id": run_id}
+        await db.cron_runs.insert_one({"run_id": run_id, "job": "doc-signoff-reminders", "at": datetime.now(timezone.utc).isoformat()})
+    background.add_task(send_weekly_reminders)
+    return {"status": "accepted", "run_id": run_id}
+
+
+@router.post("/doc-signoff-reminders/run-now")
+async def doc_signoff_reminders_now(authorization: Optional[str] = Header(None)):
+    """Synchronous variant for verification/tests (same secret)."""
+    from routes.documents_routes import send_weekly_reminders
+    _check_auth(authorization)
+    return await asyncio.wait_for(send_weekly_reminders(), timeout=120)

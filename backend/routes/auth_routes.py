@@ -162,6 +162,7 @@ async def login(credentials: UserLogin, request: Request):
         from services.security import send_code
         sent = await send_code(user, "signin", ip=ip)
         return {"code_required": True, "code_id": sent["code_id"], "email_hint": sent["email_hint"]}
+    await mark_signed_in(user)
     return _token_response(user)
 
 
@@ -191,6 +192,7 @@ async def verify_signin_code(body: VerifyCodeBody, request: Request):
     user = await db.users.find_one({"id": rec["user_id"]}, {"_id": 0})
     if not user or not user.get("is_active", True):
         raise HTTPException(status_code=401, detail="Account disabled")
+    await mark_signed_in(user)
     return _token_response(user)
 
 
@@ -207,6 +209,11 @@ async def resend_signin_code(body: ResendBody, request: Request):
         raise HTTPException(status_code=400, detail="Sign in again to get a new code.")
     await db.email_codes.update_many({"user_id": user["id"], "purpose": "signin", "used": False}, {"$set": {"used": True}})
     return await send_code(user, "signin", ip=client_ip(request))
+
+
+async def mark_signed_in(user: dict):
+    from datetime import datetime as _dt, timezone as _tz
+    await db.users.update_one({"id": user["id"]}, {"$set": {"last_login": _dt.now(_tz.utc).isoformat()}})
 
 
 def _token_response(user: dict) -> TokenResponse:

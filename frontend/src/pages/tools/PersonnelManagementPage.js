@@ -9,6 +9,7 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { Switch } from '../../components/ui/switch';
+import { RosterImport } from '../../components/admin/RosterImport';
 import { useAuth } from '../../context/AuthContext';
 import { useStaffing } from '../../context/StaffingContext';
 import { useTimezone } from '../../context/TimezoneContext';
@@ -718,6 +719,7 @@ export const PersonnelManagementPage = () => {
   const [filterStation, setFilterStation] = useState('all');
   const [availableUsers, setAvailableUsers] = useState([]);
   const [showImportDialog, setShowImportDialog] = useState(false);
+  const [rosterOpen, setRosterOpen] = useState(false);
   const [importData, setImportData] = useState('');
   const [importLoading, setImportLoading] = useState(false);
   const [importResults, setImportResults] = useState(null);
@@ -1196,7 +1198,7 @@ export const PersonnelManagementPage = () => {
             </Button>
             <Button 
               variant="outline" 
-              onClick={() => setShowImportDialog(true)} 
+              onClick={() => setRosterOpen(true)} 
               data-testid="import-personnel-btn"
             >
               <Upload className="h-4 w-4 mr-2" /> Import
@@ -1326,6 +1328,12 @@ export const PersonnelManagementPage = () => {
           </DialogContent>
         </Dialog>
 
+        <Dialog open={rosterOpen} onOpenChange={setRosterOpen}>
+          <DialogContent className="max-w-6xl max-h-[88dvh] overflow-y-auto" data-testid="roster-import-dialog">
+            <DialogHeader><DialogTitle>Import roster</DialogTitle><DialogDescription>Preview the spreadsheet, fix anything flagged in red, then import.</DialogDescription></DialogHeader>
+            <RosterImport onDone={() => { setRosterOpen(false); fetchPersonnel?.(); }} />
+          </DialogContent>
+        </Dialog>
         {/* Import CSV Dialog */}
         <Dialog open={showImportDialog} onOpenChange={(open) => { if (!open) handleCloseImportDialog(); else setShowImportDialog(true); }}>
           <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">

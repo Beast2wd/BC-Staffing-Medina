@@ -41,3 +41,10 @@ crons:
     method: POST
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true
+  - name: doc-signoff-reminders
+    description: "Weekly Monday 13:00 UTC: one email per member who is overdue on Document Center 'Read and understood' sign-offs (departments can turn this off)"
+    cron: "0 13 * * 1"
+    endpoint: "{{BASE_URL}}/api/cron/doc-signoff-reminders"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true

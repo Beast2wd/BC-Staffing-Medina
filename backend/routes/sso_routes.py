@@ -94,6 +94,8 @@ async def sso_exchange(body: ExchangeBody):
     user = await db.users.find_one({"id": rec["user_id"]}, {"_id": 0})
     if not user or not user.get("is_active", True):
         raise HTTPException(status_code=401, detail="Account disabled")
+    from routes.auth_routes import mark_signed_in
+    await mark_signed_in(user)
     return _token_response(user)
 
 

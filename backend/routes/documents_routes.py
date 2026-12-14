@@ -1,7 +1,7 @@
 """Document Center: SOGs, policies and department documents with optional 'read and understood' sign-off."""
 import uuid
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
@@ -33,7 +33,8 @@ def now_iso() -> str:
 async def get_settings(tid: Optional[str]) -> dict:
     t = await db.tenants.find_one({"id": tid}, {"_id": 0, "settings.documents": 1}) if tid else None
     s = ((t or {}).get("settings") or {}).get("documents") or {}
-    return {"ack_enabled": s.get("ack_enabled", True), "manager_ids": s.get("manager_ids", []), "categories": s.get("categories") or CATEGORIES}
+    return {"ack_enabled": s.get("ack_enabled", True), "manager_ids": s.get("manager_ids", []), "categories": s.get("categories") or CATEGORIES,
+            "overdue_mode": s.get("overdue_mode", "due_date"), "weekly_reminders": s.get("weekly_reminders", True)}
 
 
 async def me_person(user: dict) -> Optional[dict]:
@@ -88,13 +89,16 @@ async def _notify_all(tid: str, doc: dict, ack: bool, updated: bool):
 class SettingsIn(BaseModel):
     ack_enabled: bool = True
     manager_ids: List[str] = []
+    overdue_mode: Literal["due_date", "unsigned"] = "due_date"
+    weekly_reminders: bool = True
 
 
 @router.get("/config")
 async def config(user: dict = Depends(get_current_user)):
     a = await access(user)
     return {"categories": a["settings"]["categories"], "can_manage": a["manage"], "is_admin": a["admin"], "ack_enabled": a["settings"]["ack_enabled"],
-            "manager_ids": a["settings"]["manager_ids"] if a["admin"] else [], "has_personnel": bool(a["me"]), "max_mb": MAX_BYTES // (1024 * 1024)}
+            "manager_ids": a["settings"]["manager_ids"] if a["admin"] else [], "overdue_mode": a["settings"]["overdue_mode"],
+            "weekly_reminders": a["settings"]["weekly_reminders"], "has_personnel": bool(a["me"]), "max_mb": MAX_BYTES // (1024 * 1024)}
 
 
 @router.put("/settings")
@@ -103,7 +107,8 @@ async def save_settings(body: SettingsIn, user: dict = Depends(get_current_user)
         raise HTTPException(status_code=403, detail="Only admins can change Document Center settings")
     tid = get_tenant_id(user)
     ids = [p["id"] async for p in db.personnel.find({"tenant_id": tid, "id": {"$in": body.manager_ids}}, {"_id": 0, "id": 1})]
-    await db.tenants.update_one({"id": tid}, {"$set": {"settings.documents.ack_enabled": body.ack_enabled, "settings.documents.manager_ids": ids}})
+    await db.tenants.update_one({"id": tid}, {"$set": {"settings.documents.ack_enabled": body.ack_enabled, "settings.documents.manager_ids": ids,
+                                                     "settings.documents.overdue_mode": body.overdue_mode, "settings.documents.weekly_reminders": body.weekly_reminders}})
     return await get_settings(tid)
 
 
@@ -157,7 +162,7 @@ async def list_documents(user: dict = Depends(get_current_user)):
 @router.post("")
 async def upload_document(background: BackgroundTasks, file: UploadFile = File(...), title: str = Form(...), category: str = Form("SOG"),
                           number: str = Form(""), description: str = Form(""), effective_date: str = Form(""),
-                          requires_ack: bool = Form(True), notify: bool = Form(True), user: dict = Depends(get_current_user)):
+                          requires_ack: bool = Form(True), notify: bool = Form(True), due_date: str = Form(""), user: dict = Depends(get_current_user)):
     a = await access(user)
     if not a["manage"]:
         raise HTTPException(status_code=403, detail="Only document managers can upload")
@@ -169,7 +174,7 @@ async def upload_document(background: BackgroundTasks, file: UploadFile = File(.
     doc_id = str(uuid.uuid4())
     f = await _store(file, tid, doc_id, 1)
     doc = {"id": doc_id, "tenant_id": tid, "title": title.strip()[:150], "category": category, "number": number.strip()[:40],
-           "description": description.strip()[:1000], "effective_date": effective_date[:10], "requires_ack": requires_ack, "version": 1,
+           "description": description.strip()[:1000], "effective_date": effective_date[:10], "due_date": due_date[:10], "requires_ack": requires_ack, "version": 1,
            **f, "versions": [{"version": 1, **f, "uploaded_by": user.get("name"), "uploaded_at": now_iso()}],
            "uploaded_by": user.get("name"), "created_at": now_iso(), "updated_at": now_iso()}
     await db.documents.insert_one(dict(doc))
@@ -184,6 +189,7 @@ class DocUpdate(BaseModel):
     number: str = Field(default="", max_length=40)
     description: str = Field(default="", max_length=1000)
     effective_date: str = Field(default="", max_length=10)
+    due_date: str = Field(default="", max_length=10)
     requires_ack: bool = True
 
 
@@ -192,6 +198,83 @@ async def _load(doc_id: str, user: dict) -> dict:
     if not d:
         raise HTTPException(status_code=404, detail="Document not found")
     return d
+
+
+def _is_overdue(d: dict, mode: str) -> bool:
+    if mode == "unsigned":
+        return True
+    return bool(d.get("due_date")) and d["due_date"] < datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+async def _unsigned(d: dict) -> list:
+    signed = {k["personnel_id"] async for k in db.document_acks.find({"tenant_id": d["tenant_id"], "document_id": d["id"], "version": d["version"]}, {"_id": 0, "personnel_id": 1})}
+    people = await db.personnel.find({"tenant_id": d["tenant_id"], "is_active": {"$ne": False}}, {"_id": 0, "id": 1, "name": 1}).to_list(3000)
+    return [p for p in people if p["id"] not in signed], len(people)
+
+
+@router.get("/tracker")
+async def tracker(user: dict = Depends(get_current_user)):
+    """Every document needing sign-off with percent signed and who is overdue."""
+    a = await access(user)
+    if not a["manage"]:
+        raise HTTPException(status_code=403, detail="Only document managers can see the sign-off tracker")
+    s = a["settings"]
+    if not s["ack_enabled"]:
+        return {"ack_enabled": False, "documents": []}
+    out = []
+    async for d in db.documents.find(add_tenant_to_query({"archived": {"$ne": True}, "requires_ack": {"$ne": False}}, user), {"_id": 0}).sort("updated_at", -1):
+        unsigned, total = await _unsigned(d)
+        overdue = _is_overdue(d, s["overdue_mode"])
+        out.append({"id": d["id"], "title": d["title"], "number": d.get("number", ""), "category": d["category"], "version": d["version"], "due_date": d.get("due_date", ""),
+                    "total": total, "signed": total - len(unsigned), "percent": round(100 * (total - len(unsigned)) / total) if total else 100,
+                    "overdue": len(unsigned) if overdue else 0, "last_reminded_at": d.get("last_reminded_at")})
+    return {"ack_enabled": True, "overdue_mode": s["overdue_mode"], "weekly_reminders": s["weekly_reminders"], "documents": out}
+
+
+async def _remind(d: dict, people: list, by: str):
+    from routes.user_notifications_routes import create_notification_for_personnel
+    due = f" It was due {d['due_date']}." if d.get("due_date") else ""
+    for p in people:
+        await create_notification_for_personnel(p["id"], f"Sign-off needed: {d['title']}", f"Please read {d['title']} in the Document Center and confirm 'Read and understood'.{due}",
+                                                "document", f"/documents?doc={d['id']}", "Open document", {"document_id": d["id"]}, d["tenant_id"])
+    await db.documents.update_one({"id": d["id"]}, {"$set": {"last_reminded_at": now_iso(), "last_reminded_by": by}})
+
+
+@router.post("/{doc_id}/remind")
+async def remind(doc_id: str, background: BackgroundTasks, user: dict = Depends(get_current_user)):
+    a = await access(user)
+    if not a["manage"]:
+        raise HTTPException(status_code=403, detail="Only document managers can send reminders")
+    d = await _load(doc_id, user)
+    if not (a["settings"]["ack_enabled"] and d.get("requires_ack", True)):
+        raise HTTPException(status_code=400, detail="This document doesn't need a sign-off")
+    if not _is_overdue(d, a["settings"]["overdue_mode"]):
+        raise HTTPException(status_code=400, detail="Nobody is overdue yet — the due date hasn't passed")
+    unsigned, _ = await _unsigned(d)
+    background.add_task(_remind, d, unsigned, user.get("name") or "admin")
+    return {"sent": len(unsigned)}
+
+
+async def send_weekly_reminders() -> dict:
+    """Cron: one email per overdue member listing every document they still need to sign."""
+    from routes.user_notifications_routes import create_notification_for_personnel
+    sent = 0
+    async for t in db.tenants.find({"is_active": {"$ne": False}, "settings.disabled_modules": {"$ne": "documents"}}, {"_id": 0, "id": 1}):
+        s = await get_settings(t["id"])
+        if not (s["ack_enabled"] and s["weekly_reminders"]):
+            continue
+        owed = {}
+        async for d in db.documents.find({"tenant_id": t["id"], "archived": {"$ne": True}, "requires_ack": {"$ne": False}}, {"_id": 0}):
+            if not _is_overdue(d, s["overdue_mode"]):
+                continue
+            for p in (await _unsigned(d))[0]:
+                owed.setdefault(p["id"], []).append(d["title"])
+        for pid, titles in owed.items():
+            await create_notification_for_personnel(pid, f"{len(titles)} document{'s' if len(titles) != 1 else ''} waiting for your sign-off",
+                                                    "Please read and confirm 'Read and understood' in the Document Center: " + "; ".join(titles[:10]) + ("…" if len(titles) > 10 else ""),
+                                                    "document", "/documents", "Open Document Center", {}, t["id"])
+            sent += 1
+    return {"sent": sent}
 
 
 @router.put("/{doc_id}")

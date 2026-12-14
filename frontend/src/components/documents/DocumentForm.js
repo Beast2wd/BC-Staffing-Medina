@@ -16,7 +16,7 @@ const Sw = ({ checked, onChange, label, testId }) => <label className="flex curs
 // Upload a new document, edit its details, or post a new version (mode: 'new' | 'edit' | 'version')
 export const DocumentForm = ({ mode, doc, cfg, onClose, onSaved }) => {
   const { api } = useAuth();
-  const [f, setF] = useState({ title: doc?.title || '', category: doc?.category || cfg.categories[0], number: doc?.number || '', description: doc?.description || '', effective_date: doc?.effective_date || '', requires_ack: doc?.requires_ack ?? true });
+  const [f, setF] = useState({ title: doc?.title || '', category: doc?.category || cfg.categories[0], number: doc?.number || '', description: doc?.description || '', effective_date: doc?.effective_date || '', due_date: doc?.due_date || '', requires_ack: doc?.requires_ack ?? true });
   const [file, setFile] = useState(null);
   const [notify, setNotify] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -52,6 +52,7 @@ export const DocumentForm = ({ mode, doc, cfg, onClose, onSaved }) => {
             <div className="space-y-1"><Label className="text-xs">Number</Label><Input value={f.number} onChange={e => set('number', e.target.value)} placeholder="e.g. SOG 104.2" data-testid="doc-number" /></div>
             <div className="space-y-1"><Label className="text-xs">Effective date</Label><Input type="date" value={f.effective_date} onChange={e => set('effective_date', e.target.value)} data-testid="doc-effective" /></div>
             <div className="space-y-1 sm:col-span-2"><Label className="text-xs">Description</Label><Textarea rows={2} value={f.description} onChange={e => set('description', e.target.value)} data-testid="doc-description" /></div>
+            {cfg.ack_enabled && f.requires_ack && <div className="space-y-1"><Label className="text-xs">Sign-off due date (optional)</Label><Input type="date" value={f.due_date} onChange={e => set('due_date', e.target.value)} data-testid="doc-due-date" /></div>}
             {cfg.ack_enabled && <div className="sm:col-span-2"><Sw checked={f.requires_ack} onChange={v => set('requires_ack', v)} label="Members must sign 'Read and understood'" testId="doc-requires-ack" /></div>}
           </>}
           {mode !== 'edit' && <>

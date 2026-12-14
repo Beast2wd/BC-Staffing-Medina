@@ -72,6 +72,7 @@ import { PayrollIntegrationDialog } from '../../components/admin/PayrollIntegrat
 import { SsoSettingsDialog } from '../../components/admin/SsoSettings';
 import { ModuleManagerDialog } from '../../components/admin/ModuleManager';
 import { TenantModulesDialog } from '../../components/admin/TenantModules';
+import { TenantSetupWizard } from '../../components/admin/TenantSetupWizard';
 import { ShiftScheduleDialog } from '../../components/admin/ShiftScheduleDialog';
 import { clearManualSubdomain } from '../../utils/tenantUtils';
 
@@ -92,6 +93,9 @@ const SuperAdminDashboard = () => {
   const [ssoTenant, setSsoTenant] = useState(null);
   const [modulesOpen, setModulesOpen] = useState(false);
   const [modulesTenant, setModulesTenant] = useState(null);
+  const [setupTenant, setSetupTenant] = useState(null);
+  const [pendingSetup, setPendingSetup] = useState(null);
+  const [setupMap, setSetupMap] = useState({});
   const [scheduleTenant, setScheduleTenant] = useState(null);
   const [selectedTenant, setSelectedTenant] = useState(null);
   const [tenantStats, setTenantStats] = useState(null);
@@ -114,6 +118,7 @@ const SuperAdminDashboard = () => {
     try {
       const response = await api.get('/tenants');
       setTenants(response.data);
+      api.get('/platform/setup-overview').then(r => setSetupMap(r.data)).catch(() => {});
     } catch (error) {
       toast.error('Failed to load tenants');
     } finally {
@@ -442,6 +447,7 @@ const SuperAdminDashboard = () => {
                     <TableHead className="text-slate-300">Status</TableHead>
                     <TableHead className="text-slate-300">Users</TableHead>
                     <TableHead className="text-slate-300">Stations</TableHead>
+                    <TableHead className="text-slate-300">Setup</TableHead>
                     <TableHead className="text-slate-300">Created</TableHead>
                     <TableHead className="text-right text-slate-300">Actions</TableHead>
                   </TableRow>
@@ -466,6 +472,12 @@ const SuperAdminDashboard = () => {
                       </TableCell>
                       <TableCell className="text-white">{tenant.user_count || 0}</TableCell>
                       <TableCell className="text-white">{tenant.station_count || 0}</TableCell>
+                      <TableCell>
+                        <button type="button" onClick={() => setSetupTenant({ tenant, step: setupMap[tenant.id]?.ready ? 4 : 0 })} className="group flex items-center gap-2" title="Open setup checklist" data-testid={`setup-badge-${tenant.subdomain}`}>
+                          <span className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-700"><span className={`block h-full ${setupMap[tenant.id]?.ready ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${setupMap[tenant.id]?.percent || 0}%` }} /></span>
+                          <span className={`text-xs ${setupMap[tenant.id]?.ready ? 'text-emerald-400' : 'text-amber-400'} group-hover:underline`}>{setupMap[tenant.id] ? (setupMap[tenant.id].ready ? 'Ready' : `${setupMap[tenant.id].done}/${setupMap[tenant.id].required}`) : '—'}</span>
+                        </button>
+                      </TableCell>
                       <TableCell className="text-slate-400">
                         {new Date(tenant.created_at).toLocaleDateString()}
                       </TableCell>
@@ -593,13 +605,14 @@ const SuperAdminDashboard = () => {
         <TenantFeaturesDialog tenant={featuresTenant} open={!!featuresTenant} onClose={() => setFeaturesTenant(null)} />
         <PayrollIntegrationDialog tenant={payrollTenant} onClose={() => setPayrollTenant(null)} />
         <SsoSettingsDialog tenant={ssoTenant} onClose={() => setSsoTenant(null)} />
+        {setupTenant && <TenantSetupWizard tenant={setupTenant.tenant} startStep={setupTenant.step} onClose={() => { setSetupTenant(null); fetchTenants(); }} />}
         {modulesTenant && <TenantModulesDialog tenant={modulesTenant} onClose={() => setModulesTenant(null)} />}
         <ModuleManagerDialog open={modulesOpen} onClose={() => setModulesOpen(false)} tenants={tenants} />
         <ShiftScheduleDialog tenant={scheduleTenant} open={!!scheduleTenant} onClose={() => setScheduleTenant(null)} />
         <TenantOnboardingWizard
           isOpen={showOnboardingWizard}
-          onClose={() => setShowOnboardingWizard(false)}
-          onSuccess={() => fetchTenants()}
+          onClose={() => { setShowOnboardingWizard(false); if (pendingSetup) { setSetupTenant({ tenant: pendingSetup, step: 0 }); setPendingSetup(null); } }}
+          onSuccess={(t) => { fetchTenants(); setPendingSetup(t?.tenant || t); }}
           existingTenants={tenants}
         />
 
