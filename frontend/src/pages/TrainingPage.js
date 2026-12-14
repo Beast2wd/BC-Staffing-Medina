@@ -101,7 +101,7 @@ export default function TrainingPage() {
       </main>
       <LogTrainingDialog open={logOpen} onClose={() => setLogOpen(false)} cfg={cfg} onSaved={refresh} />
       <Dialog open={!!picked} onOpenChange={o => !o && setPicked(null)}>
-        <DialogContent className="max-w-5xl max-h-[92vh] overflow-y-auto" data-testid="member-training-dialog">
+        <DialogContent className="max-w-5xl max-h-[85dvh] overflow-y-auto" data-testid="member-training-dialog">
           <DialogHeader><DialogTitle>{picked?.name} · {year}</DialogTitle></DialogHeader>
           {picked && <MemberView cfg={cfg} data={other} onDelete={del} onChanged={refresh} personnelId={picked.personnel_id} />}
         </DialogContent>

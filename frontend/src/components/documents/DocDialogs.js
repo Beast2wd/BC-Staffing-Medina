@@ -16,7 +16,7 @@ export const AckStatusDialog = ({ doc, onClose }) => {
   const rows = (d?.members || []).filter(m => show === 'all' || (show === 'signed' ? m.signed_at : !m.signed_at));
   return (
     <Dialog open onOpenChange={o => !o && onClose()}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto" data-testid="ack-status-dialog">
+      <DialogContent className="max-w-lg max-h-[85dvh] overflow-y-auto" data-testid="ack-status-dialog">
         <DialogHeader><DialogTitle>Sign-offs · {doc.title}</DialogTitle>
           {d && <DialogDescription data-testid="ack-status-count">{d.signed} of {d.total} members signed version {d.version}</DialogDescription>}</DialogHeader>
         <div className="flex gap-1">{[['unsigned', 'Not signed'], ['signed', 'Signed'], ['all', 'All']].map(([k, l]) => (
@@ -43,7 +43,7 @@ export const DocSettingsDialog = ({ cfg, onClose, onSaved }) => {
   };
   return (
     <Dialog open onOpenChange={o => !o && onClose()}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto" data-testid="doc-settings-dialog">
+      <DialogContent className="max-w-lg max-h-[85dvh] overflow-y-auto" data-testid="doc-settings-dialog">
         <DialogHeader><DialogTitle>Document Center settings</DialogTitle></DialogHeader>
         <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-4">
           <Switch checked={ack} onCheckedChange={setAck} data-testid="doc-setting-ack" />

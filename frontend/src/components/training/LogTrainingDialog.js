@@ -41,7 +41,7 @@ export const LogTrainingDialog = ({ open, onClose, cfg, onSaved }) => {
 
   return (
     <Dialog open={open} onOpenChange={o => !o && onClose()}>
-      <DialogContent className="max-w-xl max-h-[92vh] overflow-y-auto" data-testid="log-training-dialog">
+      <DialogContent className="max-w-xl max-h-[85dvh] overflow-y-auto" data-testid="log-training-dialog">
         <DialogHeader><DialogTitle className="text-2xl" data-testid="log-training-title">Log training</DialogTitle><DialogDescription className="sr-only">Log a training class</DialogDescription></DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
           <F label="Category" className="sm:col-span-2">

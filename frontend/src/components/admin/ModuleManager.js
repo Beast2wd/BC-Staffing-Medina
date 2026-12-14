@@ -75,7 +75,7 @@ export const ModuleManagerDialog = ({ open, onClose, tenants }) => {
 
   return (
     <Dialog open={open} onOpenChange={o => !o && onClose()}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto" data-testid="module-manager-dialog">
+      <DialogContent className="max-w-2xl max-h-[85dvh] overflow-y-auto" data-testid="module-manager-dialog">
         <DialogHeader><DialogTitle>Module hub</DialogTitle><DialogDescription>Every member sees these tiles after signing in. Locked tiles show but can't be opened.</DialogDescription></DialogHeader>
         {edit ? (
           <div className="space-y-4">

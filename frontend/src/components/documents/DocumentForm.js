@@ -40,7 +40,7 @@ export const DocumentForm = ({ mode, doc, cfg, onClose, onSaved }) => {
 
   return (
     <Dialog open onOpenChange={o => !o && onClose()}>
-      <DialogContent className="max-w-lg max-h-[92vh] overflow-y-auto" data-testid="document-form">
+      <DialogContent className="max-w-lg max-h-[85dvh] overflow-y-auto" data-testid="document-form">
         <DialogHeader><DialogTitle>{mode === 'new' ? 'Upload document' : mode === 'edit' ? 'Edit document' : `New version of ${doc.title}`}</DialogTitle>
           {mode === 'version' && <DialogDescription>Earlier sign-offs won't count for the new version; members confirm again.</DialogDescription>}</DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">

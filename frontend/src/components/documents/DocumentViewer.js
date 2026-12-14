@@ -29,7 +29,7 @@ export const DocumentViewer = ({ doc, onClose, onAcked }) => {
   if (!doc) return null;
   return (
     <Dialog open onOpenChange={o => !o && onClose()}>
-      <DialogContent className="flex h-[95vh] max-w-5xl flex-col gap-3 p-4 sm:p-6" data-testid="document-viewer">
+      <DialogContent className="flex h-[88dvh] max-w-5xl flex-col gap-3 p-4 sm:p-6" data-testid="document-viewer">
         <DialogHeader><DialogTitle className="pr-6">{doc.number ? `${doc.number} · ` : ''}{doc.title}</DialogTitle>
           <p className="text-xs text-muted-foreground">{[doc.category, `Version ${doc.version}`, doc.effective_date && `Effective ${formatDisplayDate(doc.effective_date)}`].filter(Boolean).join(' · ')}</p></DialogHeader>
         <div className="min-h-0 flex-1 overflow-hidden rounded-md border bg-muted/30">
