@@ -51,6 +51,7 @@ export default function DocumentCenterPage() {
     api.get('/documents').then(r => setDocs(r.data)).catch(() => setDocs([]));
   }, [api]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (cfg && cat !== 'All' && !cfg.categories.includes(cat)) setCat('All'); }, [cfg, cat]);
   useEffect(() => { const id = params.get('doc'); if (id && docs) setViewing(docs.find(d => d.id === id) || null); }, [params, docs]);
 
   const shown = useMemo(() => (docs || []).filter(d => (cat === 'All' || d.category === cat) && (!onlyUnsigned || (d.requires_ack && !d.my_ack_at))

@@ -16,7 +16,7 @@ const Sw = ({ checked, onChange, label, testId }) => <label className="flex curs
 // Upload a new document, edit its details, or post a new version (mode: 'new' | 'edit' | 'version')
 export const DocumentForm = ({ mode, doc, cfg, onClose, onSaved }) => {
   const { api } = useAuth();
-  const [f, setF] = useState({ title: doc?.title || '', category: doc?.category || 'SOG', number: doc?.number || '', description: doc?.description || '', effective_date: doc?.effective_date || '', requires_ack: doc?.requires_ack ?? true });
+  const [f, setF] = useState({ title: doc?.title || '', category: doc?.category || cfg.categories[0], number: doc?.number || '', description: doc?.description || '', effective_date: doc?.effective_date || '', requires_ack: doc?.requires_ack ?? true });
   const [file, setFile] = useState(null);
   const [notify, setNotify] = useState(true);
   const [busy, setBusy] = useState(false);

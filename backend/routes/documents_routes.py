@@ -33,7 +33,7 @@ def now_iso() -> str:
 async def get_settings(tid: Optional[str]) -> dict:
     t = await db.tenants.find_one({"id": tid}, {"_id": 0, "settings.documents": 1}) if tid else None
     s = ((t or {}).get("settings") or {}).get("documents") or {}
-    return {"ack_enabled": s.get("ack_enabled", True), "manager_ids": s.get("manager_ids", [])}
+    return {"ack_enabled": s.get("ack_enabled", True), "manager_ids": s.get("manager_ids", []), "categories": s.get("categories") or CATEGORIES}
 
 
 async def me_person(user: dict) -> Optional[dict]:
@@ -91,7 +91,7 @@ class SettingsIn(BaseModel):
 @router.get("/config")
 async def config(user: dict = Depends(get_current_user)):
     a = await access(user)
-    return {"categories": CATEGORIES, "can_manage": a["manage"], "is_admin": a["admin"], "ack_enabled": a["settings"]["ack_enabled"],
+    return {"categories": a["settings"]["categories"], "can_manage": a["manage"], "is_admin": a["admin"], "ack_enabled": a["settings"]["ack_enabled"],
             "manager_ids": a["settings"]["manager_ids"] if a["admin"] else [], "has_personnel": bool(a["me"]), "max_mb": MAX_BYTES // (1024 * 1024)}
 
 
@@ -101,8 +101,41 @@ async def save_settings(body: SettingsIn, user: dict = Depends(get_current_user)
         raise HTTPException(status_code=403, detail="Only admins can change Document Center settings")
     tid = get_tenant_id(user)
     ids = [p["id"] async for p in db.personnel.find({"tenant_id": tid, "id": {"$in": body.manager_ids}}, {"_id": 0, "id": 1})]
-    await db.tenants.update_one({"id": tid}, {"$set": {"settings.documents": {"ack_enabled": body.ack_enabled, "manager_ids": ids}}})
+    await db.tenants.update_one({"id": tid}, {"$set": {"settings.documents.ack_enabled": body.ack_enabled, "settings.documents.manager_ids": ids}})
     return await get_settings(tid)
+
+
+class TabIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    original: Optional[str] = None
+
+
+class TabsIn(BaseModel):
+    categories: List[TabIn] = Field(min_length=1, max_length=20)
+
+
+@router.put("/categories")
+async def save_categories(body: TabsIn, user: dict = Depends(get_current_user)):
+    """Rename, add or remove Document Center tabs; renamed tabs carry their documents along."""
+    if not (user.get("_is_super_admin") or user.get("role") == UserRole.ADMIN):
+        raise HTTPException(status_code=403, detail="Only admins can change Document Center tabs")
+    tid = get_tenant_id(user)
+    current = (await get_settings(tid))["categories"]
+    names = [c.name.strip() for c in body.categories]
+    if any(not n for n in names) or len({n.lower() for n in names}) != len(names):
+        raise HTTPException(status_code=400, detail="Each tab needs a different name")
+    if "all" in {n.lower() for n in names}:
+        raise HTTPException(status_code=400, detail='"All" is already used for the first tab')
+    kept = {c.original for c in body.categories if c.original in current}
+    for gone in [c for c in current if c not in kept]:
+        n = await db.documents.count_documents({"tenant_id": tid, "category": gone, "archived": {"$ne": True}})
+        if n:
+            raise HTTPException(status_code=400, detail=f'Move or remove the {n} document{"s" if n != 1 else ""} in "{gone}" before deleting that tab')
+    for c in body.categories:
+        if c.original in current and c.original != c.name.strip():
+            await db.documents.update_many({"tenant_id": tid, "category": c.original}, {"$set": {"category": c.name.strip()}})
+    await db.tenants.update_one({"id": tid}, {"$set": {"settings.documents.categories": names}})
+    return {"categories": names}
 
 
 # ---------- documents ----------
@@ -126,7 +159,7 @@ async def upload_document(background: BackgroundTasks, file: UploadFile = File(.
     a = await access(user)
     if not a["manage"]:
         raise HTTPException(status_code=403, detail="Only document managers can upload")
-    if category not in CATEGORIES:
+    if category not in a["settings"]["categories"]:
         raise HTTPException(status_code=400, detail="Pick a category")
     if not title.strip():
         raise HTTPException(status_code=400, detail="Enter a title")
@@ -164,7 +197,7 @@ async def update_document(doc_id: str, body: DocUpdate, user: dict = Depends(get
     a = await access(user)
     if not a["manage"]:
         raise HTTPException(status_code=403, detail="Only document managers can edit")
-    if body.category not in CATEGORIES:
+    if body.category not in a["settings"]["categories"]:
         raise HTTPException(status_code=400, detail="Pick a category")
     await _load(doc_id, user)
     await db.documents.update_one({"id": doc_id}, {"$set": {**body.model_dump(), "title": body.title.strip(), "updated_at": now_iso()}})
