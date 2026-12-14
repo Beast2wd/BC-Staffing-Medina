@@ -42,7 +42,7 @@ import { Pill,
   Shield,
   Palette,
   TrendingUp,
-  Mic, ArrowRightLeft, Building2, CalendarRange, UserCircle, Tv, ShieldAlert } from 'lucide-react';
+  Mic, ArrowRightLeft, Building2, CalendarRange, UserCircle, Tv, ShieldAlert, LayoutGrid } from 'lucide-react';
 import { OvertimeIcon } from '../icons/OvertimeIcon';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { NotificationBell } from './NotificationBell';
@@ -132,6 +132,7 @@ export const Navbar = () => {
             <p className="text-xs text-muted-foreground">{displayTenantName !== 'BC Staffing' ? displayTenantName : 'Fire & EMS Solutions'}</p>
           </div>
         </Link>
+        <Link to="/hub" title="All modules" className="hidden lg:flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors" data-testid="nav-module-hub"><LayoutGrid className="h-5 w-5" /></Link>
 
         {/* Desktop Navigation */}
         <nav className="hidden lg:flex items-center gap-0 xl:gap-2 flex-nowrap">
@@ -606,6 +607,9 @@ export const Navbar = () => {
         <div className="lg:hidden border-t border-border bg-card p-4 animate-slide-in max-h-[80vh] overflow-y-auto">
           <nav className="flex flex-col gap-1">
             {/* Main Navigation */}
+            <Link to="/hub" className="px-4 py-2 hover:bg-muted rounded-md" data-testid="mobile-nav-module-hub" onClick={() => setMobileMenuOpen(false)}>
+              <LayoutGrid className="h-4 w-4 inline mr-2" /> All Modules
+            </Link>
             {/* Daily Worksheet - Available to all users (view-only for view-only roles) */}
             <Link to="/dashboard" className="px-4 py-2 hover:bg-muted rounded-md" data-testid="mobile-nav-dashboard" onClick={() => setMobileMenuOpen(false)}>
               <ClipboardList className="h-4 w-4 inline mr-2" /> Daily Worksheet {isViewOnly && <span className="text-xs text-muted-foreground">(View Only)</span>}

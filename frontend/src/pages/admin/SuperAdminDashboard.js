@@ -61,7 +61,8 @@ import {
   Info,
   SlidersHorizontal,
   Landmark,
-  KeyRound
+  KeyRound,
+  LayoutGrid
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
@@ -69,6 +70,7 @@ import TenantOnboardingWizard from '../../components/admin/TenantOnboardingWizar
 import { TenantFeaturesDialog } from '../../components/admin/TenantFeatures';
 import { PayrollIntegrationDialog } from '../../components/admin/PayrollIntegration';
 import { SsoSettingsDialog } from '../../components/admin/SsoSettings';
+import { ModuleManagerDialog } from '../../components/admin/ModuleManager';
 import { ShiftScheduleDialog } from '../../components/admin/ShiftScheduleDialog';
 import { clearManualSubdomain } from '../../utils/tenantUtils';
 
@@ -87,6 +89,7 @@ const SuperAdminDashboard = () => {
   const [featuresTenant, setFeaturesTenant] = useState(null);
   const [payrollTenant, setPayrollTenant] = useState(null);
   const [ssoTenant, setSsoTenant] = useState(null);
+  const [modulesOpen, setModulesOpen] = useState(false);
   const [scheduleTenant, setScheduleTenant] = useState(null);
   const [selectedTenant, setSelectedTenant] = useState(null);
   const [tenantStats, setTenantStats] = useState(null);
@@ -413,9 +416,10 @@ const SuperAdminDashboard = () => {
 
         {/* Tenants Table */}
         <Card className="bg-slate-800 border-slate-700">
-          <CardHeader>
-            <CardTitle className="text-white">All Tenants</CardTitle>
-            <CardDescription className="text-slate-400">Manage fire departments using the platform</CardDescription>
+          <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+            <div><CardTitle className="text-white">All Tenants</CardTitle>
+            <CardDescription className="text-slate-400">Manage fire departments using the platform</CardDescription></div>
+            <Button variant="outline" size="sm" onClick={() => setModulesOpen(true)} className="border-slate-600 text-slate-200" data-testid="manage-modules-btn"><LayoutGrid className="h-4 w-4 mr-2" />Module hub</Button>
           </CardHeader>
           <CardContent>
             {loading ? (
@@ -577,6 +581,7 @@ const SuperAdminDashboard = () => {
         <TenantFeaturesDialog tenant={featuresTenant} open={!!featuresTenant} onClose={() => setFeaturesTenant(null)} />
         <PayrollIntegrationDialog tenant={payrollTenant} onClose={() => setPayrollTenant(null)} />
         <SsoSettingsDialog tenant={ssoTenant} onClose={() => setSsoTenant(null)} />
+        <ModuleManagerDialog open={modulesOpen} onClose={() => setModulesOpen(false)} tenants={tenants} />
         <ShiftScheduleDialog tenant={scheduleTenant} open={!!scheduleTenant} onClose={() => setScheduleTenant(null)} />
         <TenantOnboardingWizard
           isOpen={showOnboardingWizard}

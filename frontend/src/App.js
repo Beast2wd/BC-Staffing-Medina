@@ -45,6 +45,7 @@ import { VolunteerPage } from "./pages/battalion-chief/VolunteerPage";
 import { PartTimeBCPage } from "./pages/battalion-chief/PartTimeBCPage";
 import { DeploymentPage } from "./pages/battalion-chief/DeploymentPage";
 import SsoCompletePage from "./pages/SsoCompletePage";
+import ModuleHubPage from "./pages/ModuleHubPage";
 import { DayOfStaffingPage } from "./pages/deputy-chief/DayOfStaffingPage";
 import TacticalWorksheetPage from "./pages/command/TacticalWorksheetPage";
 import IcsFormsPage from "./pages/command/IcsFormsPage";
@@ -95,7 +96,7 @@ const AfterLoginRedirect = () => {
   const saved = localStorage.getItem(RETURN_KEY);
   if (saved) localStorage.removeItem(RETURN_KEY);
   const from = useLocation().state?.from || saved;
-  return <Navigate to={from && from.startsWith('/') && !from.startsWith('/login') ? from : '/dashboard'} replace />;
+  return <Navigate to={from && from.startsWith('/') && !from.startsWith('/login') ? from : '/hub'} replace />;
 };
 
 // Protected Route Component
@@ -173,7 +174,7 @@ const AppContent = () => {
           <Route path="/" element={
             !user ? <LandingPage /> :
             shouldSuperAdminSeeLanding ? <LandingPage /> :
-            <Navigate to="/dashboard" replace />
+            <Navigate to="/hub" replace />
           } />
           <Route path="/sso/complete" element={<SsoCompletePage />} />
           <Route path="/login" element={
@@ -185,13 +186,13 @@ const AppContent = () => {
           {/* Client Portal Login - for tenant users */}
           <Route path="/client-login" element={
             !user ? <ClientLoginPage /> :
-            <Navigate to="/dashboard" replace />
+            <Navigate to="/hub" replace />
           } />
           
           {/* Medina County Staff Login - dedicated tenant login */}
           <Route path="/medina-county-login" element={
             !user ? <MedinaCountyLoginPage /> :
-            <Navigate to="/dashboard" replace />
+            <Navigate to="/hub" replace />
           } />
           
           {/* Platform Settings - Super Admin only */}
@@ -200,6 +201,9 @@ const AppContent = () => {
           } />
           
           {/* Protected Routes */}
+          <Route path="/hub" element={
+            <ProtectedRoute><ModuleHubPage /></ProtectedRoute>
+          } />
           <Route path="/dashboard" element={
             <ProtectedRoute><DashboardPage /></ProtectedRoute>
           } />

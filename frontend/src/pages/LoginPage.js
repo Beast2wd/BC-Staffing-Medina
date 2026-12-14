@@ -83,10 +83,8 @@ export const LoginPage = () => {
       } else if (result.user?.is_super_admin) {
         // Super Admins go to landing page to access tenant switcher
         navigate('/');
-      } else if (result.user?.role === 'volunteer') {
-        navigate('/on-duty');
       } else {
-        navigate('/dashboard');
+        navigate('/hub');
       }
     } else {
       toast.error(result.error);
