@@ -19,7 +19,7 @@ const DocRow = ({ d, cfg, onOpen, onAction }) => (
       <span className="min-w-0"><span className="block truncate font-medium">{d.number ? `${d.number} · ` : ''}{d.title}</span>
         <span className="block truncate text-xs text-muted-foreground">{[d.category, `v${d.version}`, d.effective_date && `Effective ${formatDisplayDate(d.effective_date)}`, d.description].filter(Boolean).join(' · ')}</span></span>
     </button>
-    {d.requires_ack && (d.my_ack_at
+    {d.requires_ack && d.can_ack && (d.my_ack_at
       ? <span className="hidden items-center gap-1 text-xs text-emerald-400 sm:flex" data-testid={`doc-signed-${d.id}`}><CheckCircle2 className="h-4 w-4" />Signed</span>
       : <span className="flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-400" data-testid={`doc-needs-sign-${d.id}`}><CircleAlert className="h-3.5 w-3.5" />Sign-off needed</span>)}
     {cfg.can_manage && <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-8 w-8" data-testid={`doc-menu-${d.id}`}><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger>
@@ -55,7 +55,7 @@ export default function DocumentCenterPage() {
 
   const shown = useMemo(() => (docs || []).filter(d => (cat === 'All' || d.category === cat) && (!onlyUnsigned || (d.requires_ack && !d.my_ack_at))
     && (!q.trim() || [d.title, d.number, d.description].some(x => (x || '').toLowerCase().includes(q.trim().toLowerCase())))), [docs, cat, q, onlyUnsigned]);
-  const pending = (docs || []).filter(d => d.requires_ack && !d.my_ack_at).length;
+  const pending = (docs || []).filter(d => d.requires_ack && d.can_ack && !d.my_ack_at).length;
   const close = () => { setViewing(null); if (params.get('doc')) setParams({}); };
   const acked = (id, at) => { setDocs(ds => ds.map(d => d.id === id ? { ...d, my_ack_at: at } : d)); setViewing(v => v && { ...v, my_ack_at: at }); };
   const action = async (kind, d) => {

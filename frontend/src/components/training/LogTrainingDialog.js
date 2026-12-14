@@ -59,7 +59,7 @@ export const LogTrainingDialog = ({ open, onClose, cfg, onSaved }) => {
             </label>)}
         </div>
         <DialogFooter><Button variant="outline" onClick={onClose} data-testid="training-cancel">Cancel</Button>
-          <Button onClick={save} disabled={busy || !f.topic.trim() || !(Number(f.hours) > 0) || (forOthers && isCompany && !attendees.length && !includeMe)} data-testid="training-save">{busy ? 'Saving…' : 'Save training'}</Button></DialogFooter>
+          <Button onClick={save} disabled={busy || !f.topic.trim() || !(Number(f.hours) > 0) || (forOthers && !attendees.length && (!cfg.me || (isCompany && !includeMe)))} data-testid="training-save">{busy ? 'Saving…' : 'Save training'}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

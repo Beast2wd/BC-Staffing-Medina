@@ -16,7 +16,7 @@ router = APIRouter(prefix="/documents", tags=["Document Center"])
 
 CATEGORIES = ["SOG", "Policy", "General Order", "Memo", "Form", "Training Material", "Other"]
 FILE_TYPES = {
-    "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
+    "application/pdf": "pdf", "application/msword": "doc", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
     "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
@@ -57,7 +57,9 @@ async def _store(file: UploadFile, tid: str, doc_id: str, version: int) -> dict:
     ctype = (file.content_type or "").lower()
     if ctype not in FILE_TYPES:
         raise HTTPException(status_code=400, detail="Upload a PDF, Word, Excel, PowerPoint, text file or a photo")
-    data = await file.read()
+    if file.size and file.size > MAX_BYTES:
+        raise HTTPException(status_code=400, detail="File too large — 20 MB max")
+    data = await file.read(MAX_BYTES + 1)
     if not data:
         raise HTTPException(status_code=400, detail="The file is empty")
     if len(data) > MAX_BYTES:
@@ -90,7 +92,7 @@ class SettingsIn(BaseModel):
 async def config(user: dict = Depends(get_current_user)):
     a = await access(user)
     return {"categories": CATEGORIES, "can_manage": a["manage"], "is_admin": a["admin"], "ack_enabled": a["settings"]["ack_enabled"],
-            "manager_ids": a["settings"]["manager_ids"] if a["admin"] else [], "max_mb": MAX_BYTES // (1024 * 1024)}
+            "manager_ids": a["settings"]["manager_ids"] if a["admin"] else [], "has_personnel": bool(a["me"]), "max_mb": MAX_BYTES // (1024 * 1024)}
 
 
 @router.put("/settings")
@@ -114,7 +116,7 @@ async def list_documents(user: dict = Depends(get_current_user)):
         async for k in db.document_acks.find({"tenant_id": get_tenant_id(user), "personnel_id": a["me"]["id"]}, {"_id": 0, "document_id": 1, "version": 1, "at": 1}):
             mine[(k["document_id"], k["version"])] = k["at"]
     ack_on = a["settings"]["ack_enabled"]
-    return [{**public(d), "requires_ack": ack_on and d.get("requires_ack", True), "my_ack_at": mine.get((d["id"], d["version"]))} for d in docs]
+    return [{**public(d), "requires_ack": ack_on and d.get("requires_ack", True), "can_ack": bool(a["me"]), "my_ack_at": mine.get((d["id"], d["version"]))} for d in docs]
 
 
 @router.post("")

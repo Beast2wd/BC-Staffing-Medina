@@ -1,0 +1,40 @@
+{
+  "summary": "Tested Training module and Document Center end to end. Backend: 15/15 pytest pass (tests/test_training_documents.py), covering training config, logging records (member logs own / officer logs for attendees with include_me / 403 rules / officers-only mode / training staff), record visibility, ISO summary targets per rank (officer 12 only for captain, driver 12 only for engineer), soft delete, certs CRUD with active/expiring/expired status and days_left, admin-only settings with custom_certs showing under 'Department', the cert reminder cron (401 without auth; 2 sent then 0 on the second run; a changed expiry sends again; nothing sent when cert_reminders is off), document upload (403 for non-managers, 400 for a bad file type, rejects files over 20 MB), file streaming, ack, managers-only acks list, edit, new version (version 2, earlier acks no longer count), archive, and doc settings (ack_enabled off makes requires_ack false and ack return 400; manager_ids lets a firefighter upload). Frontend: Hub Training and Document Center tiles are live and open /training and /documents. Upload form with notify off, viewer with document-frame, ack sign-off then document-acked, pending banner, row menu edit/version/acks/remove, filters and search, settings dialog with doc-setting-ack and doc-managers-picker (10 options), ?doc= deep link. Training: log dialog with attendees picker and include-me switch, which shows only for company training ('Training logged for 2 members'); department table opens member-training-dialog; cert dialog shows '40 days left'; Settings tab: officers-only switch, staff picker, custom certs, save persists. A firefighter then sees the officers-only note and no Log button, and a captain sees TEST_Rope Rescue under Department. Mobile 390px: no horizontal overflow on /documents or /training. All test data cleaned up and tenant settings restored to defaults.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/documents, POST /api/documents/{id}/file", "issue": "The whole upload is read into memory (await file.read()) before the 20 MB check. Stream or check Content-Length first."},
+      {"endpoint": "POST /api/documents", "issue": "The frontend accepts '.doc' files but the backend FILE_TYPES has no application/msword, so legacy .doc uploads get a 400. Add the type or drop .doc from ACCEPT."},
+      {"endpoint": "POST /api/cron/cert-expirations/run-now", "issue": "The job scans every tenant's certs with a sequential await per cert (notification and update). This is fine now but O(n) round trips. Expired certs added long after they expired still get one 'expired' notice, which is acceptable."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "DocumentCenterPage / DocumentViewer", "issue": "For a login with no linked personnel record (the main admin 100001), the list still shows 'Sign-off needed', the pending banner '1 document waiting for your sign-off' and the 'I have read and understood this' button. Clicking it returns 400 'Your login isn't linked to a personnel record'. Hide the ack UI and banner when the user has no personnel (e.g. return a has_personnel flag in /documents/config, or my_ack_at/requires_ack per user).", "selector": "[data-testid=doc-pending-banner], [data-testid=document-ack-btn]", "priority": "LOW"},
+      {"component": "LogTrainingDialog", "issue": "For an admin with no personnel (cfg.me null), Save stays enabled with no attendees picked. The include-me switch is hidden but includeMe=true, so the backend returns 400 'Choose who attended'. Require attendees when !cfg.me.", "selector": "[data-testid=training-save]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "DocumentViewer (headless check)", "issues": ["PDF is shown in an iframe from a blob URL. On iOS Safari, iframe PDFs often show only the first page and can't scroll. The 'Open full screen' fallback exists; consider pdf.js for mobile if users report problems."]},
+      {"screen": "Training log rows", "issues": ["The FIRE chip shifts horizontally between rows with and without a delete icon. Cosmetic only."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_training_documents.py", "/app/backend/tests/ui_fixture_iter104.py", "/app/test_reports/pytest/pytest_iter104.xml"],
+  "action_items": [
+    "Hide the doc sign-off banner, badge and button for users with no linked personnel record (admin 100001)",
+    "LogTrainingDialog: disable Save when cfg.me is null and no attendees are picked",
+    "Add application/msword to the documents FILE_TYPES or remove .doc from ACCEPT",
+    "Optional: check upload size before reading the whole file into memory"
+  ],
+  "critical_code_review_comments": [
+    "Role 'Deputy Chief' is not a UserRole. Document managers by role are admin and battalion_chief only, and deputy chiefs must be added through manager_ids. The settings hint text says 'Deputy Chiefs ... can always upload', which is only true if they have a battalion_chief/admin role.",
+    "TrainingPage.useMemberData fetches the full department iso-summary just to find one member each time a member dialog opens. That's fine for 10 members; consider adding a personnel_id filter to /training/iso-summary.",
+    "When temp personnel are permanently deleted, their document_acks, training_records and user_notifications are orphaned. No cascade."
+  ],
+  "updated_files": ["/app/backend/tests/test_training_documents.py", "/app/backend/tests/ui_fixture_iter104.py"],
+  "success_rate": {"backend": "100% (15/15)", "frontend": "100% of tested flows; 2 low-priority UX bugs"},
+  "seed_data_creation": "Temp users and personnel were created through POST /api/users (TEST_ff/cap/eng_* for pytest, TEST_UI_ff / TEST_UI_cap payroll 98104ff/98104cap for UI) and permanently deleted afterwards. Records and certs were soft-deleted, docs archived. Tenant settings restored: training {entry_mode members, staff_ids [], cert_reminders true, custom_certs []}, documents {ack_enabled true, manager_ids []}. Left behind: 1 document_ack row from the pytest temp firefighter on an archived TEST doc, plus about 3 cert-reminder user_notifications for deleted pytest temp users (orphaned, harmless). No notify emails were sent (0 document notifications).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: REACT_APP_BACKEND_URL=<url> pytest /app/backend/tests/test_training_documents.py -p no:xdist. It creates and cleans up its own temp users. The cron test asserts sent==2 assuming no other unreminded certs exist in the DB; if real certs are added, adjust or skip it, because run-now notifies ALL tenants' certs (real members could get emails). UI fixture: python tests/ui_fixture_iter104.py setup|cleanup. Admin 100001 has no personnel."
+}

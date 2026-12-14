@@ -42,7 +42,7 @@ export const DocumentViewer = ({ doc, onClose, onAcked }) => {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex gap-2">{url && <><Button asChild variant="outline" size="sm" data-testid="document-open-tab"><a href={url} target="_blank" rel="noreferrer"><ExternalLink className="mr-1.5 h-4 w-4" />Open full screen</a></Button>
             <Button asChild variant="outline" size="sm" data-testid="document-download"><a href={url} download={doc.file_name}><Download className="mr-1.5 h-4 w-4" />Download</a></Button></>}</div>
-          {doc.requires_ack && (doc.my_ack_at
+          {doc.requires_ack && doc.can_ack && (doc.my_ack_at
             ? <span className="flex items-center gap-1.5 text-sm text-emerald-400" data-testid="document-acked"><CheckCircle2 className="h-4 w-4" />Read and understood on {new Date(doc.my_ack_at).toLocaleDateString()}</span>
             : <Button onClick={ack} disabled={busy || !url} className="bg-emerald-600 hover:bg-emerald-700" data-testid="document-ack-btn"><CheckCircle2 className="mr-1.5 h-4 w-4" />I have read and understood this</Button>)}
         </div>
