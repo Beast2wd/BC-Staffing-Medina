@@ -1,0 +1,33 @@
+{
+  "summary": "Tested Super Admin per-tenant module on/off and the Training and Document Center settings, on both backend and frontend. Backend: 9 of 9 pytest tests passed. They covered the GET response shape, 403 for non-super-admins (firefighter and admin role), 404 for an unknown tenant, and training off -> /modules locked with 'Not enabled for your department' and /training/config and /training/dashboard returning 403 with the exact message (super admin can still get in). They also covered documents off -> /documents, /documents/config and /documents/{id}/file returning 403, turning modules back on to restore access, and a module with available_to='selected' adding the tenant id to tenant_ids. Finally they checked that settings persist and show in /training/config and /documents/config, and that staff_ids, custom_certs, manager_ids and categories are not wiped. UI: modules-btn-medina opens tenant-modules-dialog. All 6 tenant-module-* switches render with the right state. The training and documents settings sections hide when their module is off. Save shows a toast and closes the dialog, and the change persists when the dialog is reopened. A temp firefighter sees the hub tiles locked and the module-off-note text on /training and /documents. Medina County is restored: disabled_modules is [], training settings are back to defaults, ack_enabled is true, and categories and staff are unchanged.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/platform/tenants/{id}/modules", "issue": "Values are converted with bool(), so the string 'false' counts as True. Also, 'enabled' and 'training' are untyped dicts with no Pydantic validation (unknown keys are silently ignored). Low risk because the UI sends real booleans."},
+      {"endpoint": "PUT /api/platform/tenants/{id}/modules", "issue": "The UI sends every module key on save. If a module is available_to='selected' and this tenant is not in its list, it shows as off and gets added to disabled_modules. If Super Admin later adds the tenant through the Module hub editor, the module stays locked for that tenant because disabled_modules still lists it. Hidden coupling: consider only writing keys whose value changed."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/training and /documents when the module is off", "issues": ["module-off-note is only small muted text, with no link or button back to /hub. Consider adding a 'Back to modules' action."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_tenant_modules.py", "/app/backend/tests/ui_fixture_iter106.py", "/app/test_reports/pytest/iter106.xml"],
+  "action_items": [
+    "Optional: use strict booleans (Pydantic model) in TenantModulesIn",
+    "Optional: only persist enabled flags the super admin changed, so 'selected' modules don't end up in disabled_modules by accident",
+    "Optional: add a back-to-hub link next to module-off-note"
+  ],
+  "critical_code_review_comments": [
+    "require_module is applied in training access() and in documents access()/download(). Every training and document endpoint I checked goes through access(), so the gating looks complete.",
+    "save_tenant_modules uses $set on dotted paths (settings.training.<key>), so staff_ids, custom_certs, manager_ids and categories are kept. Verified with non-empty values."
+  ],
+  "updated_files": ["/app/backend/tests/test_tenant_modules.py", "/app/backend/tests/ui_fixture_iter106.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Created temp users (TEST_TM_ff/adm, TEST_UI106_ff, payroll 98106ff), one TEST_TM custom module and one TEST_TM document. All users were permanently deleted. The module and document were archived through the API (soft delete, no hard delete is available). Medina settings were verified in the DB to match the snapshot taken before testing.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: REACT_APP_BACKEND_URL=<url> pytest backend/tests/test_tenant_modules.py -p no:xdist. It cleans up after itself and restores Medina. UI fixture: python backend/tests/ui_fixture_iter106.py setup|cleanup (98106ff / Test12345!). The cleanup step also turns all modules back on and restores the default settings. The only tenant is tenant-medina-county (subdomain medina)."
+}

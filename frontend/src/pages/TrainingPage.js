@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Navbar } from '../components/layout/Navbar';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { Button } from '../components/ui/button';
@@ -70,7 +70,7 @@ export default function TrainingPage() {
     if (!window.confirm(`Remove "${r.topic}" (${r.hours} h)${r.personnel_name ? ` for ${r.personnel_name}` : ''}?`)) return;
     try { await api.delete(`/training/records/${r.id}`); toast.success('Entry removed'); refresh(); } catch (e) { toast.error(e?.response?.data?.detail || 'Could not remove'); }
   };
-  if (!cfg) return <div className="min-h-screen bg-background"><Navbar />{blocked && <p className="mx-auto max-w-md py-16 text-center text-sm text-muted-foreground" data-testid="module-off-note">{blocked}</p>}</div>;
+  if (!cfg) return <div className="min-h-screen bg-background"><Navbar />{blocked && <p className="mx-auto max-w-md py-16 text-center text-sm text-muted-foreground" data-testid="module-off-note">{blocked}<br /><Link to="/hub" className="mt-3 inline-block text-red-400 hover:underline" data-testid="module-off-back">Back to modules</Link></p>}</div>;
 
   return (
     <div className="min-h-screen bg-background" data-testid="training-page">

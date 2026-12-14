@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Navbar } from '../components/layout/Navbar';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -66,7 +66,7 @@ export default function DocumentCenterPage() {
     if (!window.confirm(`Remove "${d.title}" from the Document Center?`)) return;
     try { await api.delete(`/documents/${d.id}`); toast.success('Document removed'); load(); } catch (e) { toast.error(e?.response?.data?.detail || 'Could not remove'); }
   };
-  if (!cfg) return <div className="min-h-screen bg-background"><Navbar />{blocked && <p className="mx-auto max-w-md py-16 text-center text-sm text-muted-foreground" data-testid="module-off-note">{blocked}</p>}</div>;
+  if (!cfg) return <div className="min-h-screen bg-background"><Navbar />{blocked && <p className="mx-auto max-w-md py-16 text-center text-sm text-muted-foreground" data-testid="module-off-note">{blocked}<br /><Link to="/hub" className="mt-3 inline-block text-red-400 hover:underline" data-testid="module-off-back">Back to modules</Link></p>}</div>;
 
   return (
     <div className="min-h-screen bg-background" data-testid="document-center-page">

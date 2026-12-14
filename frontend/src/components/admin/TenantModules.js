@@ -23,7 +23,7 @@ export const TenantModulesDialog = ({ tenant, onClose }) => {
   useEffect(() => {
     if (!tenant) return;
     setD(null);
-    api.get(`/platform/tenants/${tenant.id}/modules`).then(r => setD(r.data)).catch(() => toast.error('Could not load modules'));
+    api.get(`/platform/tenants/${tenant.id}/modules`).then(r => setD({ ...r.data, initial: Object.fromEntries(r.data.modules.map(m => [m.key, m.enabled])) })).catch(() => toast.error('Could not load modules'));
   }, [api, tenant]);
   if (!tenant) return null;
   const mod = (key, v) => setD(x => ({ ...x, modules: x.modules.map(m => (m.key === key ? { ...m, enabled: v } : m)) }));
@@ -32,7 +32,7 @@ export const TenantModulesDialog = ({ tenant, onClose }) => {
   const save = async () => {
     setBusy(true);
     try {
-      await api.put(`/platform/tenants/${tenant.id}/modules`, { enabled: Object.fromEntries(d.modules.map(m => [m.key, m.enabled])), training: d.training, documents: d.documents });
+      await api.put(`/platform/tenants/${tenant.id}/modules`, { enabled: Object.fromEntries(d.modules.filter(m => m.enabled !== d.initial[m.key]).map(m => [m.key, m.enabled])), training: d.training, documents: d.documents });
       toast.success(`Modules saved for ${tenant.name}`); onClose();
     } catch (e) { toast.error(e?.response?.data?.detail || 'Could not save'); }
     setBusy(false);

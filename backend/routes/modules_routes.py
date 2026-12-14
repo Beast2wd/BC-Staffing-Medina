@@ -114,7 +114,10 @@ async def update_module(module_id: str, body: ModuleIn, _: dict = Depends(requir
     r = await db.platform_modules.update_one({"id": module_id, "archived": {"$ne": True}}, {"$set": body.model_dump()})
     if not r.matched_count:
         raise HTTPException(status_code=404, detail="Module not found")
-    return await db.platform_modules.find_one({"id": module_id}, {"_id": 0})
+    m = await db.platform_modules.find_one({"id": module_id}, {"_id": 0})
+    if body.available_to == "selected" and body.tenant_ids:
+        await db.tenants.update_many({"id": {"$in": body.tenant_ids}}, {"$pull": {"settings.disabled_modules": m["key"]}})
+    return m
 
 
 @router.delete("/platform/modules/{module_id}")
@@ -130,10 +133,22 @@ async def delete_module(module_id: str, _: dict = Depends(require_super_admin())
 
 # ---------- Super Admin: one department's modules and module settings ----------
 
+class TrainingIn(BaseModel):
+    entry_mode: Optional[Literal["members", "officers"]] = None
+    cert_reminders: Optional[bool] = None
+    pace_enabled: Optional[bool] = None
+    officers_department_view: Optional[bool] = None
+    tcfp_enabled: Optional[bool] = None
+
+
+class DocumentsIn(BaseModel):
+    ack_enabled: Optional[bool] = None
+
+
 class TenantModulesIn(BaseModel):
-    enabled: dict = {}
-    training: Optional[dict] = None
-    documents: Optional[dict] = None
+    enabled: dict[str, bool] = {}
+    training: Optional[TrainingIn] = None
+    documents: Optional[DocumentsIn] = None
 
 
 TRAINING_KEYS = {"entry_mode": str, "cert_reminders": bool, "pace_enabled": bool, "officers_department_view": bool, "tcfp_enabled": bool}
@@ -168,14 +183,9 @@ async def save_tenant_modules(tenant_id: str, body: TenantModulesIn, _: dict = D
         else:
             disabled.add(m["key"])
     upd = {"settings.disabled_modules": sorted(disabled)}
-    for k, typ in TRAINING_KEYS.items():
-        if body.training and k in body.training:
-            v = body.training[k]
-            if typ is bool:
-                upd[f"settings.training.{k}"] = bool(v)
-            elif v in ("members", "officers"):
-                upd[f"settings.training.{k}"] = v
-    if body.documents and "ack_enabled" in body.documents:
-        upd["settings.documents.ack_enabled"] = bool(body.documents["ack_enabled"])
+    for k, v in (body.training.model_dump(exclude_none=True) if body.training else {}).items():
+        upd[f"settings.training.{k}"] = v
+    if body.documents and body.documents.ack_enabled is not None:
+        upd["settings.documents.ack_enabled"] = body.documents.ack_enabled
     await db.tenants.update_one({"id": tenant_id}, {"$set": upd})
     return await tenant_modules(tenant_id)
