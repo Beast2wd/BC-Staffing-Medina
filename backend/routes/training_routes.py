@@ -119,7 +119,7 @@ class RecordIn(BaseModel):
     hours: float = Field(gt=0, le=24)
     category: str
     topic: str = Field(min_length=1, max_length=160)
-    instructor: str = Field(default="", max_length=120)
+    instructor: str = Field(default="", max_length=400)
     location: str = Field(default="", max_length=120)
     notes: str = Field(default="", max_length=1000)
     include_me: bool = False

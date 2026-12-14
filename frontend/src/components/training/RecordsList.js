@@ -12,7 +12,7 @@ export const RecordsList = ({ records, categories, showName, canDelete, onDelete
           <div className="w-16 shrink-0 text-center"><p className="font-heading text-xl font-bold tabular-nums">{r.hours}</p><p className="text-[10px] uppercase text-muted-foreground">hours</p></div>
           <div className="min-w-0 flex-1">
             <p className="font-medium">{r.topic}</p>
-            <p className="text-xs text-muted-foreground">{[formatDisplayDate(r.date), categories[r.category]?.label, showName && r.personnel_name, r.instructor && `Instructor: ${r.instructor}`, r.location].filter(Boolean).join(' · ')}</p>
+            <p className="text-xs text-muted-foreground">{[formatDisplayDate(r.date), categories[r.category]?.label, showName && r.personnel_name, r.instructor && `Instructor${r.instructor.includes(";") ? "s" : ""}: ${r.instructor}`, r.location].filter(Boolean).join(' · ')}</p>
             {r.notes && <p className="mt-1 text-xs text-muted-foreground">{r.notes}</p>}
           </div>
           <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${r.discipline === 'ems' ? 'bg-sky-500/15 text-sky-400' : 'bg-red-500/15 text-red-400'}`}>{r.discipline}</span>
