@@ -1,0 +1,36 @@
+{
+  "summary": "Tested the Module Hub feature end to end. Backend: 13 of 13 pytest cases passed. They cover GET /api/modules (6 default tiles: 3 live, 3 locked with 'Coming soon'; department name 'Medina County Fire/EMS'; the logo URL returns 200), the super admin CRUD on /api/platform/modules, the 400 on deleting a built-in module, the 404s, the 403 for a normal user on every /api/platform/* route, link validation (javascript:, //, http:// rejected; /path, https:// and an empty link accepted) and the selected-departments lock ('Not enabled for your department' for a normal tenant user while the super admin can still open it; unlocked once the user's tenant is added). Frontend: a normal user signing in lands on /hub, and '/' and '/login' both redirect to /hub when signed in. The super admin lands on the landing page '/' as before. The hub header shows the department logo and name, the greeting shows, and the live tiles go to /dashboard, /command/tactical and /personnel/truck-checks. The 3 locked tiles are disabled and show their locked badge, and clicking one does nothing. The Super Admin link shows only for the super admin. Sign out goes to /login, and opening /hub while signed out goes to /login. The navbar grid icon nav-module-hub (desktop) and mobile-nav-module-hub (390px) both return to /hub. The Module hub dialog on /super-admin works: 6 rows, no delete button on built-ins, the bad-link error appears as a toast, add, edit, move up/down (restored afterwards), the new live module appears on /hub and opens /on-duty, and delete removes it. Cleanup: test modules removed (soft-delete) and the temp users (TESTHUB1 plus the one made by pytest) permanently deleted. Built-in modules confirmed back in order 0-5 with original values.",
+  "backend_issues": {"critical": [], "minor": [
+    {"endpoint": "PUT /api/platform/modules/{id}", "issue": "Does not filter archived:true, so a soft-deleted module can still be edited (it returns 200)."},
+    {"endpoint": "POST /api/platform/modules", "issue": "Calls _all() twice (seed check plus count). It works, but it is a wasted query."}
+  ]},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Hub load error", "issue": "If GET /modules fails, the catch sets modules to [] and the grid is empty with no error message or retry.", "affected_selectors": ["hub-module-grid"]},
+      {"flow": "Module reorder", "issue": "move() in ModuleManager has no try/catch, so a failed PUT is an unhandled rejection with no toast.", "affected_selectors": ["module-up-*", "module-down-*"]}
+    ],
+    "design_issues": [
+      {"screen": "/hub mobile 390px", "issues": ["The department name is cut off as 'MEDINA COUNTY FIR...'. Consider letting it wrap to 2 lines or using a smaller font on mobile."]},
+      {"screen": "/hub", "issues": ["<img data-testid=hub-tenant-logo> is drawn even when logo is '' (a tenant with no logo), which shows a broken-image box. Render it only when there is a logo."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter125_module_hub.py", "/app/test_reports/pytest/iter125_module_hub.xml"],
+  "action_items": [
+    "Optional: show an error state on ModuleHubPage when GET /modules fails",
+    "Optional: wrap ModuleManager move() in try/catch with an error toast",
+    "Optional: draw the hub logo img only when a logo URL exists",
+    "Optional: let the department name wrap on mobile instead of cutting it off",
+    "Optional: exclude archived modules in PUT /platform/modules/{id}"
+  ],
+  "critical_code_review_comments": [
+    "The super admin always gets can_open=true, so they cannot preview how a restricted tile looks to a department (this matches the request).",
+    "Reorder writes the list index as order; new modules get order=len(list). This works, but deleted (archived) modules leave their old order values in the DB."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter125_module_hub.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Only temporary data: TEST_ modules (soft-deleted) and TEST users TESTHUB1 plus one random 8xxxxx payroll (permanently deleted). No changes to built-in modules.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Module hub regression: run pytest tests/test_iter125_module_hub.py -p no:xdist. The 100001 super admin logs in to '/' (landing); normal users go to /hub. Built-in module order is 0-5 (staffing..documents)."
+}

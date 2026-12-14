@@ -68,7 +68,8 @@ export const ModuleManagerDialog = ({ open, onClose, tenants }) => {
   const move = async (i, d) => {
     const a = list[i], b = list[i + d];
     if (!b) return;
-    await Promise.all([api.put(`/platform/modules/${a.id}`, { ...payload(a), order: i + d }), api.put(`/platform/modules/${b.id}`, { ...payload(b), order: i })]);
+    try { await Promise.all([api.put(`/platform/modules/${a.id}`, { ...payload(a), order: i + d }), api.put(`/platform/modules/${b.id}`, { ...payload(b), order: i })]); }
+    catch (e) { toast.error(err(e, 'Could not reorder modules')); }
     load();
   };
 

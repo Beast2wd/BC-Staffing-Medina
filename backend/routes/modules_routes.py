@@ -75,11 +75,11 @@ async def list_modules(_: dict = Depends(require_super_admin())):
 
 @router.post("/platform/modules")
 async def add_module(body: ModuleIn, _: dict = Depends(require_super_admin())):
-    await _all()
+    existing = await _all()
     doc = body.model_dump() | {"id": str(uuid.uuid4()), "key": f"custom_{uuid.uuid4().hex[:8]}", "builtin": False,
                                "created_at": datetime.now(timezone.utc).isoformat()}
     if not body.order:
-        doc["order"] = len(await _all())
+        doc["order"] = len(existing)
     await db.platform_modules.insert_one(doc)
     doc.pop("_id", None)
     return doc
@@ -87,7 +87,7 @@ async def add_module(body: ModuleIn, _: dict = Depends(require_super_admin())):
 
 @router.put("/platform/modules/{module_id}")
 async def update_module(module_id: str, body: ModuleIn, _: dict = Depends(require_super_admin())):
-    r = await db.platform_modules.update_one({"id": module_id}, {"$set": body.model_dump()})
+    r = await db.platform_modules.update_one({"id": module_id, "archived": {"$ne": True}}, {"$set": body.model_dump()})
     if not r.matched_count:
         raise HTTPException(status_code=404, detail="Module not found")
     return await db.platform_modules.find_one({"id": module_id}, {"_id": 0})
@@ -95,7 +95,7 @@ async def update_module(module_id: str, body: ModuleIn, _: dict = Depends(requir
 
 @router.delete("/platform/modules/{module_id}")
 async def delete_module(module_id: str, _: dict = Depends(require_super_admin())):
-    m = await db.platform_modules.find_one({"id": module_id}, {"_id": 0, "builtin": 1})
+    m = await db.platform_modules.find_one({"id": module_id, "archived": {"$ne": True}}, {"_id": 0, "builtin": 1})
     if not m:
         raise HTTPException(status_code=404, detail="Module not found")
     if m.get("builtin"):

@@ -1983,3 +1983,5 @@ NOTE: auth changes require integration_expert playbook first.
 - Test Sign-In Button: let Super Admin try a department's SSO setup before requiring it
 - SSO for Volunteers: let volunteers use department SSO without a payroll number
 - (Also saved earlier) Payroll: exact UKG column layout, payroll-period lock/sign-off, payroll summary email, shift trade payroll lines
+- 2026-12: Module Hub (/hub) shown after every sign-in (LoginPage → /hub; '/' and AfterLoginRedirect → /hub; super admin without tenant context still sees landing). Tiles from GET /api/modules {department:{name,logo}, modules[can_open, locked_reason]}. Defaults: BC Staffing 360 Platform (/dashboard), Command (/command/tactical), Apparatus Checks (/personnel/truck-checks) live; Training, Pre-Plans, Document Center coming soon. Super Admin → All Tenants → "Module hub" button (ModuleManager.js): add/edit/reorder/soft-delete custom modules, status live/coming soon, all or selected departments (others see locked). Navbar grid icon returns to hub. Tested iteration_103 (13/13 backend, frontend flows pass).
+- Hub backlog: build out Training, Pre-Plans, Document Center modules.
