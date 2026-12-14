@@ -23,11 +23,11 @@ const DocRow = ({ d, cfg, onOpen, onAction }) => (
       ? <span className="hidden items-center gap-1 text-xs text-emerald-400 sm:flex" data-testid={`doc-signed-${d.id}`}><CheckCircle2 className="h-4 w-4" />Signed</span>
       : <span className="flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-400" data-testid={`doc-needs-sign-${d.id}`}><CircleAlert className="h-3.5 w-3.5" />Sign-off needed</span>)}
     {cfg.can_manage && <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-8 w-8" data-testid={`doc-menu-${d.id}`}><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-[13rem] p-1.5">
-        <DropdownMenuItem onClick={() => onAction('edit', d)} className="px-3 py-2.5 text-[15px]" data-testid={`doc-edit-${d.id}`}>Edit details</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => onAction('version', d)} className="px-3 py-2.5 text-[15px]" data-testid={`doc-version-${d.id}`}>Upload new version</DropdownMenuItem>
-        {d.requires_ack && <DropdownMenuItem onClick={() => onAction('acks', d)} className="px-3 py-2.5 text-[15px]" data-testid={`doc-acks-${d.id}`}>Who has signed</DropdownMenuItem>}
-        <DropdownMenuItem onClick={() => onAction('remove', d)} className="px-3 py-2.5 text-[15px] text-red-500" data-testid={`doc-remove-${d.id}`}>Remove</DropdownMenuItem>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onClick={() => onAction('edit', d)} data-testid={`doc-edit-${d.id}`}>Edit details</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => onAction('version', d)} data-testid={`doc-version-${d.id}`}>Upload new version</DropdownMenuItem>
+        {d.requires_ack && <DropdownMenuItem onClick={() => onAction('acks', d)} data-testid={`doc-acks-${d.id}`}>Who has signed</DropdownMenuItem>}
+        <DropdownMenuItem onClick={() => onAction('remove', d)} className="text-red-500" data-testid={`doc-remove-${d.id}`}>Remove</DropdownMenuItem>
       </DropdownMenuContent></DropdownMenu>}
   </div>
 );
