@@ -61,7 +61,8 @@ async def _context(tid: str) -> dict:
     st = t.get("settings") or {}
     stations = await db.stations.find({"tenant_id": tid}, {"_id": 0, "id": 1, "name": 1, "station_number": 1}).to_list(500)
     existing = {p["payroll_number"]: p async for p in db.personnel.find({"tenant_id": tid}, {"_id": 0, "id": 1, "payroll_number": 1, "name": 1})}
-    return {"shifts": st.get("shifts") or ["A", "B", "C"], "ranks": st.get("ranks") or [], "stations": stations, "existing": existing}
+    elsewhere = set(await db.users.distinct("payroll_number", {"tenant_id": {"$ne": tid}}))
+    return {"elsewhere": elsewhere, "shifts": st.get("shifts") or ["A", "B", "C"], "ranks": st.get("ranks") or [], "stations": stations, "existing": existing}
 
 
 def _station(v: str, stations: list):
@@ -126,7 +127,8 @@ async def validate_rows(tid: str, rows: list) -> dict:
             if not clean["hire_date"]:
                 err["hire_date"] = "Use a date like 2024-03-15 or 03/15/2024"
         ex = ctx["existing"].get(r["payroll_number"])
-        out.append({"row": i, "data": r, "clean": clean, "errors": err, "action": "update" if ex else "new", "existing_name": ex["name"] if ex else None})
+        warn = {"payroll_number": "Also used in another department — members sign in from your department's own address"} if r["payroll_number"] in ctx["elsewhere"] and "payroll_number" not in err else {}
+        out.append({"row": i, "data": r, "clean": clean, "errors": err, "warnings": warn, "action": "update" if ex else "new", "existing_name": ex["name"] if ex else None})
     return {"rows": out, "total": len(out), "errors": sum(1 for x in out if x["errors"]), "new": sum(1 for x in out if x["action"] == "new"),
             "update": sum(1 for x in out if x["action"] == "update"), "stations": [{"id": s["id"], "label": f"Station {s.get('station_number') or s.get('name')}"} for s in ctx["stations"]],
             "shifts": ctx["shifts"], "ranks": ctx["ranks"]}
@@ -141,6 +143,9 @@ async def commit_rows(tid: str, rows: list, actor: str) -> dict:
     rank_to_role = {"Fire Chief": UserRole.ADMIN, "Asst. Chief": UserRole.ADMIN, "Deputy Chief": UserRole.BATTALION_CHIEF, "Battalion Chief": UserRole.BATTALION_CHIEF,
                     "Captain": UserRole.CAPTAIN, "Lieutenant": UserRole.LIEUTENANT, "Volunteer Firefighter": UserRole.VOLUNTEER}
     now = datetime.now(timezone.utc).isoformat()
+    pw = hash_password(DEFAULT_PASSWORD)
+    have_users = {u["payroll_number"] async for u in db.users.find({"tenant_id": tid}, {"_id": 0, "payroll_number": 1})}
+    new_people, new_users = [], []
     added = updated = 0
     for x in v["rows"]:
         d, c = x["data"], x["clean"]
@@ -154,16 +159,24 @@ async def commit_rows(tid: str, rows: list, actor: str) -> dict:
         q = {"tenant_id": tid, "payroll_number": d["payroll_number"]}
         if x["action"] == "update":
             await db.personnel.update_one(q, {"$set": {**fields, "updated_at": now, "updated_by": actor}})
-            await db.users.update_one(q, {"$set": {k: v2 for k, v2 in {"name": fields["name"], "rank": fields["rank"], "station_id": fields["station_id"], "shift": fields["shift"],
-                                                                       "email": fields.get("contact_email")}.items() if v2 is not None}})
+            u = await db.users.find_one(q, {"_id": 0, "rank": 1, "role": 1})
+            uset = {k: v2 for k, v2 in {"name": fields["name"], "rank": fields["rank"], "station_id": fields["station_id"], "shift": fields["shift"],
+                                       "email": fields.get("contact_email")}.items() if v2 is not None}
+            if u and u.get("rank") != fields["rank"] and u.get("role") != UserRole.ADMIN:
+                uset["role"] = rank_to_role.get(fields["rank"], UserRole.FIREFIGHTER)
+            await db.users.update_one(q, {"$set": uset})
             updated += 1
             continue
-        await db.personnel.insert_one({"id": str(uuid.uuid4()), "tenant_id": tid, "payroll_number": d["payroll_number"], **fields, "is_active": True,
+        new_people.append({"id": str(uuid.uuid4()), "tenant_id": tid, "payroll_number": d["payroll_number"], **fields, "is_active": True,
                                        "overtime_hours_worked": 0.0, "certifications": [], "created_at": now, "created_by": actor})
-        if not await db.users.find_one(q, {"_id": 1}):
-            await db.users.insert_one({"id": str(uuid.uuid4()), "tenant_id": tid, "payroll_number": d["payroll_number"], "password_hash": hash_password(DEFAULT_PASSWORD),
+        if d["payroll_number"] not in have_users:
+            new_users.append({"id": str(uuid.uuid4()), "tenant_id": tid, "payroll_number": d["payroll_number"], "password_hash": pw,
                                        "name": fields["name"], "rank": fields["rank"], "role": rank_to_role.get(fields["rank"], UserRole.FIREFIGHTER), "station_id": fields["station_id"],
                                        "shift": fields["shift"], "is_active": True, "must_change_password": True, "email": fields.get("contact_email"),
                                        "phone_number": fields.get("contact_phone"), "created_at": now})
         added += 1
+    if new_people:
+        await db.personnel.insert_many(new_people)
+    if new_users:
+        await db.users.insert_many(new_users)
     return {"ok": True, "added": added, "updated": updated}

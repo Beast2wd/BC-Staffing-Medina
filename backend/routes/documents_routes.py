@@ -87,10 +87,10 @@ async def _notify_all(tid: str, doc: dict, ack: bool, updated: bool):
 # ---------- settings ----------
 
 class SettingsIn(BaseModel):
-    ack_enabled: bool = True
-    manager_ids: List[str] = []
-    overdue_mode: Literal["due_date", "unsigned"] = "due_date"
-    weekly_reminders: bool = True
+    ack_enabled: Optional[bool] = None
+    manager_ids: Optional[List[str]] = None
+    overdue_mode: Optional[Literal["due_date", "unsigned"]] = None
+    weekly_reminders: Optional[bool] = None
 
 
 @router.get("/config")
@@ -106,9 +106,11 @@ async def save_settings(body: SettingsIn, user: dict = Depends(get_current_user)
     if not (user.get("_is_super_admin") or user.get("role") == UserRole.ADMIN):
         raise HTTPException(status_code=403, detail="Only admins can change Document Center settings")
     tid = get_tenant_id(user)
-    ids = [p["id"] async for p in db.personnel.find({"tenant_id": tid, "id": {"$in": body.manager_ids}}, {"_id": 0, "id": 1})]
-    await db.tenants.update_one({"id": tid}, {"$set": {"settings.documents.ack_enabled": body.ack_enabled, "settings.documents.manager_ids": ids,
-                                                     "settings.documents.overdue_mode": body.overdue_mode, "settings.documents.weekly_reminders": body.weekly_reminders}})
+    upd = {f"settings.documents.{k}": v for k, v in body.model_dump(exclude_none=True).items() if k != "manager_ids"}
+    if body.manager_ids is not None:
+        upd["settings.documents.manager_ids"] = [p["id"] async for p in db.personnel.find({"tenant_id": tid, "id": {"$in": body.manager_ids}}, {"_id": 0, "id": 1})]
+    if upd:
+        await db.tenants.update_one({"id": tid}, {"$set": upd})
     return await get_settings(tid)
 
 

@@ -58,13 +58,13 @@ export const TenantSetupWizard = ({ tenant, startStep = 0, onClose }) => {
   const [key] = STEPS[step];
   return (
     <Dialog open onOpenChange={o => !o && onClose()}>
-      <DialogContent className="max-w-5xl max-h-[88dvh] overflow-y-auto" data-testid="tenant-setup-wizard">
+      <DialogContent className="max-w-5xl max-h-[88dvh] overflow-y-auto [&>*]:min-w-0" data-testid="tenant-setup-wizard">
         <DialogHeader><DialogTitle>Set up {tenant.name}</DialogTitle>
           <DialogDescription>{status ? `${status.done} of ${status.required} required steps done` : 'Loading…'}{status?.ready && ' — ready to go live'}</DialogDescription></DialogHeader>
         {status && <Progress value={status.percent} className="h-2" data-testid="setup-progress" />}
         <div className="flex flex-wrap gap-1.5">{STEPS.map(([k, l], i) => (
           <Button key={k} size="sm" variant={i === step ? 'default' : 'outline'} className="rounded-full" onClick={() => setStep(i)} data-testid={`setup-step-${k}`}>{i + 1}. {l}</Button>))}</div>
-        <div className="min-h-[240px] space-y-4">
+        <div className="min-h-[240px] min-w-0 space-y-4">
           {key === 'branding' && <Branding tenant={tenant} onSaved={load} />}
           {key === 'structure' && <p className="text-sm text-slate-400">Stations, apparatus and the shift rotation were set when the department was created. To change them, use the tenant's <b>Shift schedule</b> and <b>Features</b> buttons on the tenants list, or have their admin edit Stations in Settings.</p>}
           {key === 'modules' && <div className="space-y-3"><p className="text-sm text-slate-400">Choose which modules this department uses and their Training and Document Center defaults.</p>

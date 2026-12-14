@@ -155,7 +155,9 @@ def test_settings_persist_no_wipe(sa, users):
     assert "officers" in flat_t
     # invalid entry_mode ignored
     r = requests.put(URL, headers=sa, json={"training": {"entry_mode": "bogus"}})
-    assert r.json()["training"]["entry_mode"] == "officers"
+    # iter107: strict Pydantic now rejects bad entry_mode with 422 (previously ignored)
+    assert r.status_code == 422 or r.json()["training"]["entry_mode"] == "officers"
+    assert requests.get(URL, headers=sa).json()["training"]["entry_mode"] == "officers"
     # restore
     r = requests.put(URL, headers=sa, json={"training": TR_DEFAULTS, "documents": {"ack_enabled": True}})
     assert r.json()["training"] == TR_DEFAULTS and r.json()["documents"]["ack_enabled"] is True

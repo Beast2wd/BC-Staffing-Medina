@@ -94,7 +94,7 @@ async def setup_status(tid: str) -> dict:
     people = await db.personnel.count_documents({**q, "is_active": {"$ne": False}})
     with_email = await db.personnel.count_documents({**q, "is_active": {"$ne": False}, "contact_email": {"$nin": [None, ""]}})
     stations = await db.stations.count_documents(q)
-    apparatus = sum(len(x.get("apparatus") or []) async for x in db.stations.find(q, {"_id": 0, "apparatus": 1}))
+    apparatus = sum([len(x.get("apparatus") or []) async for x in db.stations.find(q, {"_id": 0, "apparatus": 1})])
     admins = await db.users.count_documents({**q, "role": UserRole.ADMIN, "is_super_admin": {"$ne": True}})
     signed_in = await db.users.count_documents({**q, "last_login": {"$nin": [None, ""]}})
     docs = await db.documents.count_documents({**q, "archived": {"$ne": True}})

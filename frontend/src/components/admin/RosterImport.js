@@ -11,7 +11,7 @@ const TEMPLATE = 'Name,Payroll #,Rank,Station,Shift,Email,Phone,Hire Date\nJohn 
 const detail = (e, f) => { const d = e?.response?.data?.detail; return Array.isArray(d) ? d[0]?.msg : d || f; };
 
 const Grid = ({ rows, onEdit, onlyErrors }) => (
-  <div className="max-h-[45dvh] overflow-auto rounded-lg border" data-testid="roster-grid">
+  <div className="max-h-[45dvh] w-full max-w-full overflow-auto rounded-lg border" data-testid="roster-grid">
     <table className="text-sm"><thead className="sticky top-0 z-10 bg-muted text-[11px] uppercase tracking-wider text-muted-foreground"><tr>
       <th className="p-2 text-left">#</th><th className="p-2 text-left">Status</th>{COLS.map(([k, l]) => <th key={k} className="p-2 text-left">{l}</th>)}</tr></thead>
       <tbody className="divide-y">{rows.filter(r => !onlyErrors || Object.keys(r.errors).length).map(r => (
@@ -22,6 +22,7 @@ const Grid = ({ rows, onEdit, onlyErrors }) => (
             <td key={k} className="p-1 align-top">
               <Input value={r.data[k]} onChange={e => onEdit(r.row, k, e.target.value)} className={`h-8 ${w} text-xs ${r.errors[k] ? 'border-red-500 focus-visible:ring-red-500' : ''}`} data-testid={`roster-cell-${r.row}-${k}`} />
               {r.errors[k] && <p className="mt-0.5 max-w-[13rem] text-[10px] leading-tight text-red-400">{r.errors[k]}</p>}
+              {!r.errors[k] && r.warnings?.[k] && <p className="mt-0.5 max-w-[13rem] text-[10px] leading-tight text-amber-400">{r.warnings[k]}</p>}
             </td>))}
         </tr>))}</tbody></table>
   </div>
@@ -56,7 +57,7 @@ export const RosterImport = ({ tenantId, onDone }) => {
   const template = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([TEMPLATE], { type: 'text/csv' })); a.download = 'roster-template.csv'; a.click(); };
 
   return (
-    <div className="space-y-3" data-testid="roster-import">
+    <div className="min-w-0 max-w-full space-y-3" data-testid="roster-import">
       <div className="flex flex-wrap items-center gap-2">
         <input ref={fileRef} type="file" accept=".xlsx,.csv" className="hidden" onChange={e => upload(e.target.files?.[0])} data-testid="roster-file" />
         <Button onClick={() => fileRef.current?.click()} disabled={!!busy} data-testid="roster-upload-btn">{busy === 'upload' ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Upload className="mr-1.5 h-4 w-4" />}{res ? 'Upload a different file' : 'Upload Excel or CSV'}</Button>

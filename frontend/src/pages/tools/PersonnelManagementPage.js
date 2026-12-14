@@ -1329,7 +1329,7 @@ export const PersonnelManagementPage = () => {
         </Dialog>
 
         <Dialog open={rosterOpen} onOpenChange={setRosterOpen}>
-          <DialogContent className="max-w-6xl max-h-[88dvh] overflow-y-auto" data-testid="roster-import-dialog">
+          <DialogContent className="max-w-6xl max-h-[88dvh] overflow-y-auto [&>*]:min-w-0" data-testid="roster-import-dialog">
             <DialogHeader><DialogTitle>Import roster</DialogTitle><DialogDescription>Preview the spreadsheet, fix anything flagged in red, then import.</DialogDescription></DialogHeader>
             <RosterImport onDone={() => { setRosterOpen(false); fetchPersonnel?.(); }} />
           </DialogContent>

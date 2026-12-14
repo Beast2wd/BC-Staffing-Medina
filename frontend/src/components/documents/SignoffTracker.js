@@ -31,7 +31,7 @@ export const SignoffTrackerDialog = ({ onClose, onOpenAcks }) => {
           {overdueDocs.length > 0 && <Button onClick={() => remind(overdueDocs)} disabled={!!busy} className="w-fit" data-testid="tracker-remind-all"><BellRing className="mr-1.5 h-4 w-4" />{busy === 'all' ? 'Sending…' : `Remind all overdue (${overdueDocs.reduce((a, x) => a + x.overdue, 0)})`}</Button>}
           {!d.documents.length ? <p className="py-8 text-center text-sm text-muted-foreground" data-testid="tracker-empty">No documents need a sign-off.</p> : (
             <div className="divide-y rounded-lg border">{d.documents.map(x => (
-              <div key={x.id} className="grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-center" data-testid={`tracker-row-${x.id}`}>
+              <div key={x.id} className="grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_10rem_11rem] sm:items-center" data-testid={`tracker-row-${x.id}`}>
                 <button type="button" onClick={() => onOpenAcks(x)} className="min-w-0 text-left" data-testid={`tracker-open-${x.id}`}>
                   <p className="truncate font-medium hover:underline">{x.number ? `${x.number} · ` : ''}{x.title}</p>
                   <p className="text-xs text-muted-foreground">{[x.category, `v${x.version}`, x.due_date ? `Due ${formatDisplayDate(x.due_date)}` : 'No due date', x.last_reminded_at && `Reminded ${new Date(x.last_reminded_at).toLocaleDateString()}`].filter(Boolean).join(' · ')}</p></button>
