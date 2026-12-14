@@ -22,7 +22,7 @@ export const HoursTrend = ({ data, year }) => (
         <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
         <XAxis dataKey="month" {...axis} /><YAxis {...axis} />
         <Tooltip {...tip} />
-        <Legend wrapperStyle={{ fontSize: 12 }} />
+        <Legend wrapperStyle={{ fontSize: 12 }} itemSorter={(i) => ['fire', 'ems', 'last_fire', 'last_ems'].indexOf(i.dataKey)} />
         <Area type="monotone" dataKey="fire" name={`Fire ${year}`} stroke={FIRE} strokeWidth={2} fill="url(#gFire)" />
         <Area type="monotone" dataKey="ems" name={`EMS ${year}`} stroke={EMS} strokeWidth={2} fill="url(#gEms)" />
         <Line type="monotone" dataKey="last_fire" name={`Fire ${year - 1}`} stroke={FIRE} strokeOpacity={0.45} strokeDasharray="4 4" dot={false} />

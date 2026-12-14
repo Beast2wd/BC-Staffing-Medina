@@ -1,0 +1,28 @@
+{
+  "summary": "Tested the Training Dashboard backend and UI. Backend: 16/16 pytest pass (tests/test_training_dashboard.py). Covered admin department scope and response shape, admin scope=me with no linked personnel (empty), ISO pace prorated by day of year plus a past year at fraction 1, pace off giving expected = target, firefighter always 'me', captain scope following officers_department_view, TCFP totals with structural/injury hours counted only when tcfp_ce is true, EMS not counted, completion at 20 h, last-year monthly buckets, recent classes grouped by group_id, top topics, stations/shifts, certs within 90 days sorted overdue first, behind list sort, settings persistence, settings PUT forbidden for a captain (403) and auth required. UI checked as admin, captain and firefighter, desktop plus 390px mobile. Dashboard is the default tab and all dash-* panels render. The department/me toggle works. The Log training TCFP section works: EMS CE switches TCFP off and hides the checkboxes, a fire category switches it back on, and a saved record shows in the personal TCFP panel. Settings toggles save, survive a reload, and switch the pace wording, the TCFP panel and the dialog section. No horizontal overflow at 390px.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ActivityPanel (Panels.js)", "issue": "Recent-activity date showed a trailing slash ('12/14/') because of slice(0,6) on MM/DD/YYYY. FIXED to slice(0,5).", "selector": "[data-testid^=dash-recent-]", "priority": "LOW"},
+      {"component": "KpiStrip personal", "issue": "Said '1 classes'. FIXED plural.", "selector": "[data-testid=dash-kpi-my-hours]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Dashboard personal ISO rings", "issues": ["The personal ring shows hours as a % of expected (e.g. hazmat 35%), while the KPI 'ISO on pace' shows 0%. This is consistent but could confuse users. Optional: add a short label such as 'of expected'."]},
+      {"screen": "Hours trend legend", "issues": ["Legend order is EMS 2025, EMS 2026, Fire 2025, Fire 2026 (alphabetical by recharts), cosmetic only."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_training_dashboard.py", "/app/backend/tests/ui_fixture_iter105.py", "/app/test_reports/pytest/pytest_iter105.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "PUT /api/training/settings replaces the whole settings.training object, and Pydantic defaults fill any field that is left out. A partial PUT (e.g. only pace_enabled) silently resets staff_ids/custom_certs/entry_mode. The frontend sends the full body, so this works today. Consider a $set per provided field (exclude_unset).",
+    "Older records without a tcfp_ce field fall back to discipline=='fire' for TCFP. Fine, but note that old EMS records never count, and old fire records count as general CE only.",
+    "Dashboard dept_ok uses a['manage'], so training staff (staff_ids) who are not officers also get the department view when officers_department_view is true. This may be intended, but the setting label says 'Officers'."
+  ],
+  "updated_files": ["/app/frontend/src/components/training/dashboard/Panels.js", "/app/backend/tests/test_training_dashboard.py", "/app/backend/tests/ui_fixture_iter105.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Temp users/personnel (TEST_dash_*, TEST_UI105_*), records and certs were created and all cleaned up. Records/certs soft-deleted, users permanently deleted, and training settings restored to defaults (verified in DB). The real 'Operational Readiness' records were untouched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: REACT_APP_BACKEND_URL=<url> pytest backend/tests/test_training_dashboard.py -p no:xdist (self-cleaning). UI fixture: python backend/tests/ui_fixture_iter105.py setup|cleanup (creates 98105ff / 98105cap, password Test12345!). The login page renders payroll-input/password-input/login-button (not medina-*). Admin 100001 has no personnel, so 'My dashboard' shows dash-empty."
+}

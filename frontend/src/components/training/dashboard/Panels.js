@@ -14,7 +14,7 @@ const Kpi = ({ icon: Icon, label, value, sub, tone = 'red', i }) => (
 export const KpiStrip = ({ d, personal }) => {
   const k = d.kpis;
   const items = [
-    [Clock, personal ? 'My hours' : 'Total hours', k.total_hours, personal ? `${k.classes} classes` : `${k.avg_per_member} h per member`],
+    [Clock, personal ? 'My hours' : 'Total hours', k.total_hours, personal ? `${k.classes} class${k.classes === 1 ? "" : "es"}` : `${k.avg_per_member} h per member`],
     [Flame, 'Fire hours', k.fire_hours, null],
     [HeartPulse, 'EMS hours', k.ems_hours, null, 'sky'],
     [ShieldCheck, personal ? 'ISO on pace' : 'Members on ISO pace', `${k.iso_on_pace_pct}%`, d.pace_enabled ? `Prorated to today` : 'Full-year targets', 'green'],
@@ -29,7 +29,7 @@ export const IsoPanel = ({ d, personal }) => (
     {!d.iso.length ? <p className="py-6 text-center text-xs text-muted-foreground">No ISO targets apply</p> : (
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
         {d.iso.map(r => <Ring key={r.key} pct={personal ? Math.round(Math.min(100, (r.hours / Math.max(r.expected, 0.01)) * 100)) : r.pct} label={r.label.replace(' (drill ground)', '')} testId={`dash-ring-${r.key}`}
-          sub={personal ? `${r.hours} / ${d.pace_enabled ? r.expected : r.target} h` : `${r.on_pace}/${r.members} on pace · avg ${r.avg_hours} h`} />)}
+          sub={personal ? `${r.hours} / ${d.pace_enabled ? r.expected : r.target} h ${d.pace_enabled ? 'expected by today' : 'yearly target'}` : `${r.on_pace}/${r.members} on pace · avg ${r.avg_hours} h`} />)}
       </div>)}
     {!personal && d.behind.length > 0 && (
       <div className="mt-5 border-t pt-4" data-testid="dash-behind">
@@ -47,7 +47,7 @@ export const ActivityPanel = ({ d }) => (
     {!d.recent.length ? <p className="py-6 text-center text-xs text-muted-foreground">No classes logged this year</p> : (
       <div className="space-y-2">{d.recent.map(s => (
         <div key={s.id} className="flex items-center gap-3" data-testid={`dash-recent-${s.id}`}>
-          <span className="w-14 shrink-0 text-xs tabular-nums text-muted-foreground">{formatDisplayDate(s.date).slice(0, 6)}</span>
+          <span className="w-14 shrink-0 text-xs tabular-nums text-muted-foreground">{formatDisplayDate(s.date).slice(0, 5)}</span>
           <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{s.topic}</span><span className="block truncate text-[11px] text-muted-foreground">{s.category}{s.instructor ? ` · ${s.instructor}` : ''}</span></span>
           <span className="shrink-0 text-xs text-muted-foreground">{s.attendees} × {s.hours} h</span></div>))}</div>)}
     {d.top_topics.length > 0 && <div className="mt-4 flex flex-wrap gap-1.5 border-t pt-4" data-testid="dash-top-topics">
