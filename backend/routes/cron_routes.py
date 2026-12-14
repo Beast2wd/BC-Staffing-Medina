@@ -340,3 +340,31 @@ async def cs_monthly_log_now(authorization: Optional[str] = Header(None)):
     from services.cs_monthly import run_monthly_cs_reports
     _check_auth(authorization)
     return await asyncio.wait_for(run_monthly_cs_reports(), timeout=120)
+
+
+# ---------- Training: certification expiration reminders (90/60/30 days and on the day) ----------
+
+@router.post("/cert-expirations")
+async def cert_expirations(request: Request, background: BackgroundTasks, authorization: Optional[str] = Header(None), x_webhook_id: Optional[str] = Header(None)):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    from routes.training_routes import schedule_reminders
+    _check_auth(authorization)
+    try:
+        body = await request.json() if await request.body() else {}
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid JSON body")
+    run_id = x_webhook_id or (body or {}).get("run_id")
+    if run_id:
+        if await db.cron_runs.find_one({"run_id": run_id}):
+            return {"status": "duplicate", "run_id": run_id}
+        await db.cron_runs.insert_one({"run_id": run_id, "job": "cert-expirations", "at": datetime.now(timezone.utc).isoformat()})
+    schedule_reminders(background)
+    return {"status": "accepted", "run_id": run_id}
+
+
+@router.post("/cert-expirations/run-now")
+async def cert_expirations_now(authorization: Optional[str] = Header(None)):
+    """Synchronous variant for verification/tests (same secret)."""
+    from routes.training_routes import send_cert_reminders
+    _check_auth(authorization)
+    return await asyncio.wait_for(send_cert_reminders(), timeout=120)

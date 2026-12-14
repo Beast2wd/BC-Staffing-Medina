@@ -15,9 +15,9 @@ DEFAULTS = [
     {"key": "staffing", "name": "BC Staffing 360 Platform", "description": "Daily worksheet, staffing, leave, overtime and personnel", "icon": "layout-grid", "link": "/dashboard", "status": "live"},
     {"key": "command", "name": "Command", "description": "Tactical worksheet, ICS forms and incident sketch", "icon": "flame", "link": "/command/tactical", "status": "live"},
     {"key": "apparatus_checks", "name": "Apparatus Checks", "description": "Daily rig checks, air fills, supplies and narcotics", "icon": "truck", "link": "/personnel/truck-checks", "status": "live"},
-    {"key": "training", "name": "Training", "description": "Training records, hours and certifications", "icon": "graduation-cap", "link": "", "status": "coming_soon"},
+    {"key": "training", "name": "Training", "description": "Training records, hours and certifications", "icon": "graduation-cap", "link": "/training", "status": "live"},
     {"key": "preplans", "name": "Pre-Plans", "description": "Building pre-incident plans and hazards", "icon": "map", "link": "", "status": "coming_soon"},
-    {"key": "documents", "name": "Document Center", "description": "SOGs, policies and department documents", "icon": "folder-open", "link": "", "status": "coming_soon"},
+    {"key": "documents", "name": "Document Center", "description": "SOGs, policies and department documents", "icon": "folder-open", "link": "/documents", "status": "live"},
 ]
 
 
@@ -46,6 +46,8 @@ async def _all() -> list:
         for i, d in enumerate(DEFAULTS):
             await db.platform_modules.update_one({"key": d["key"]}, {"$setOnInsert": {
                 **d, "id": str(uuid.uuid4()), "builtin": True, "available_to": "all", "tenant_ids": [], "order": i, "created_at": now}}, upsert=True)
+    for key, link in (("training", "/training"), ("documents", "/documents")):
+        await db.platform_modules.update_one({"key": key, "link": ""}, {"$set": {"link": link, "status": "live"}})
     return await db.platform_modules.find({"archived": {"$ne": True}}, {"_id": 0}).sort("order", 1).to_list(100)
 
 

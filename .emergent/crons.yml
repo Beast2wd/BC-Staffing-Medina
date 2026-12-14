@@ -34,3 +34,10 @@ crons:
     method: POST
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true
+  - name: cert-expirations
+    description: "Daily 13:00 UTC: Training certification expiration emails to members at 90, 60 and 30 days before and on the day (departments can turn this off)"
+    cron: "0 13 * * *"
+    endpoint: "{{BASE_URL}}/api/cron/cert-expirations"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true

@@ -1,0 +1,235 @@
+"""Document Center: SOGs, policies and department documents with optional 'read and understood' sign-off."""
+import uuid
+from datetime import datetime, timezone
+from typing import List, Optional
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+
+from auth import get_current_user
+from database import db
+from models import UserRole
+from tenant_utils import add_tenant_to_query, get_tenant_id
+
+router = APIRouter(prefix="/documents", tags=["Document Center"])
+
+CATEGORIES = ["SOG", "Policy", "General Order", "Memo", "Form", "Training Material", "Other"]
+FILE_TYPES = {
+    "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+    "text/plain": "txt",
+}
+MAX_BYTES = 20 * 1024 * 1024
+MANAGER_ROLES = (UserRole.ADMIN, UserRole.BATTALION_CHIEF)
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+async def get_settings(tid: Optional[str]) -> dict:
+    t = await db.tenants.find_one({"id": tid}, {"_id": 0, "settings.documents": 1}) if tid else None
+    s = ((t or {}).get("settings") or {}).get("documents") or {}
+    return {"ack_enabled": s.get("ack_enabled", True), "manager_ids": s.get("manager_ids", [])}
+
+
+async def me_person(user: dict) -> Optional[dict]:
+    return await db.personnel.find_one(add_tenant_to_query({"payroll_number": user.get("payroll_number")}, user), {"_id": 0, "id": 1, "name": 1})
+
+
+async def access(user: dict) -> dict:
+    s = await get_settings(get_tenant_id(user))
+    me = await me_person(user)
+    admin = bool(user.get("_is_super_admin") or user.get("role") == UserRole.ADMIN)
+    manage = admin or user.get("role") in MANAGER_ROLES or bool(me and me["id"] in s["manager_ids"])
+    return {"settings": s, "me": me, "admin": admin, "manage": manage}
+
+
+def public(d: dict) -> dict:
+    return {k: v for k, v in d.items() if k not in ("storage_path", "tenant_id", "versions")}
+
+
+async def _store(file: UploadFile, tid: str, doc_id: str, version: int) -> dict:
+    from routes.platform_routes import put_object
+    ctype = (file.content_type or "").lower()
+    if ctype not in FILE_TYPES:
+        raise HTTPException(status_code=400, detail="Upload a PDF, Word, Excel, PowerPoint, text file or a photo")
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="The file is empty")
+    if len(data) > MAX_BYTES:
+        raise HTTPException(status_code=400, detail="File too large — 20 MB max")
+    path = f"bc-staffing/documents/{tid or 'default'}/{doc_id}/v{version}.{FILE_TYPES[ctype]}"
+    try:
+        put_object(path, data, ctype)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Could not store the file: {e}")
+    return {"storage_path": path, "content_type": ctype, "size": len(data), "file_name": (file.filename or f"document.{FILE_TYPES[ctype]}")[:150]}
+
+
+async def _notify_all(tid: str, doc: dict, ack: bool, updated: bool):
+    from routes.user_notifications_routes import create_notification_for_personnel
+    verb = "updated" if updated else "posted"
+    title = f"{doc['category']} {verb}: {doc['title']}"
+    msg = f"{doc['title']} was {verb} in the Document Center." + (" Please read it and confirm 'Read and understood'." if ack else "")
+    async for p in db.personnel.find({"tenant_id": tid, "is_active": {"$ne": False}}, {"_id": 0, "id": 1}):
+        await create_notification_for_personnel(p["id"], title, msg, "document", f"/documents?doc={doc['id']}", "Open document", {"document_id": doc["id"]}, tid)
+
+
+# ---------- settings ----------
+
+class SettingsIn(BaseModel):
+    ack_enabled: bool = True
+    manager_ids: List[str] = []
+
+
+@router.get("/config")
+async def config(user: dict = Depends(get_current_user)):
+    a = await access(user)
+    return {"categories": CATEGORIES, "can_manage": a["manage"], "is_admin": a["admin"], "ack_enabled": a["settings"]["ack_enabled"],
+            "manager_ids": a["settings"]["manager_ids"] if a["admin"] else [], "max_mb": MAX_BYTES // (1024 * 1024)}
+
+
+@router.put("/settings")
+async def save_settings(body: SettingsIn, user: dict = Depends(get_current_user)):
+    if not (user.get("_is_super_admin") or user.get("role") == UserRole.ADMIN):
+        raise HTTPException(status_code=403, detail="Only admins can change Document Center settings")
+    tid = get_tenant_id(user)
+    ids = [p["id"] async for p in db.personnel.find({"tenant_id": tid, "id": {"$in": body.manager_ids}}, {"_id": 0, "id": 1})]
+    await db.tenants.update_one({"id": tid}, {"$set": {"settings.documents": {"ack_enabled": body.ack_enabled, "manager_ids": ids}}})
+    return await get_settings(tid)
+
+
+# ---------- documents ----------
+
+@router.get("")
+async def list_documents(user: dict = Depends(get_current_user)):
+    a = await access(user)
+    docs = await db.documents.find(add_tenant_to_query({"archived": {"$ne": True}}, user), {"_id": 0}).sort([("category", 1), ("title", 1)]).to_list(2000)
+    mine = {}
+    if a["me"]:
+        async for k in db.document_acks.find({"tenant_id": get_tenant_id(user), "personnel_id": a["me"]["id"]}, {"_id": 0, "document_id": 1, "version": 1, "at": 1}):
+            mine[(k["document_id"], k["version"])] = k["at"]
+    ack_on = a["settings"]["ack_enabled"]
+    return [{**public(d), "requires_ack": ack_on and d.get("requires_ack", True), "my_ack_at": mine.get((d["id"], d["version"]))} for d in docs]
+
+
+@router.post("")
+async def upload_document(background: BackgroundTasks, file: UploadFile = File(...), title: str = Form(...), category: str = Form("SOG"),
+                          number: str = Form(""), description: str = Form(""), effective_date: str = Form(""),
+                          requires_ack: bool = Form(True), notify: bool = Form(True), user: dict = Depends(get_current_user)):
+    a = await access(user)
+    if not a["manage"]:
+        raise HTTPException(status_code=403, detail="Only document managers can upload")
+    if category not in CATEGORIES:
+        raise HTTPException(status_code=400, detail="Pick a category")
+    if not title.strip():
+        raise HTTPException(status_code=400, detail="Enter a title")
+    tid = get_tenant_id(user)
+    doc_id = str(uuid.uuid4())
+    f = await _store(file, tid, doc_id, 1)
+    doc = {"id": doc_id, "tenant_id": tid, "title": title.strip()[:150], "category": category, "number": number.strip()[:40],
+           "description": description.strip()[:1000], "effective_date": effective_date[:10], "requires_ack": requires_ack, "version": 1,
+           **f, "versions": [{"version": 1, **f, "uploaded_by": user.get("name"), "uploaded_at": now_iso()}],
+           "uploaded_by": user.get("name"), "created_at": now_iso(), "updated_at": now_iso()}
+    await db.documents.insert_one(dict(doc))
+    if notify:
+        background.add_task(_notify_all, tid, doc, requires_ack and a["settings"]["ack_enabled"], False)
+    return public(doc)
+
+
+class DocUpdate(BaseModel):
+    title: str = Field(min_length=1, max_length=150)
+    category: str
+    number: str = Field(default="", max_length=40)
+    description: str = Field(default="", max_length=1000)
+    effective_date: str = Field(default="", max_length=10)
+    requires_ack: bool = True
+
+
+async def _load(doc_id: str, user: dict) -> dict:
+    d = await db.documents.find_one(add_tenant_to_query({"id": doc_id, "archived": {"$ne": True}}, user), {"_id": 0})
+    if not d:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return d
+
+
+@router.put("/{doc_id}")
+async def update_document(doc_id: str, body: DocUpdate, user: dict = Depends(get_current_user)):
+    a = await access(user)
+    if not a["manage"]:
+        raise HTTPException(status_code=403, detail="Only document managers can edit")
+    if body.category not in CATEGORIES:
+        raise HTTPException(status_code=400, detail="Pick a category")
+    await _load(doc_id, user)
+    await db.documents.update_one({"id": doc_id}, {"$set": {**body.model_dump(), "title": body.title.strip(), "updated_at": now_iso()}})
+    return public(await _load(doc_id, user))
+
+
+@router.post("/{doc_id}/file")
+async def replace_file(doc_id: str, background: BackgroundTasks, file: UploadFile = File(...), notify: bool = Form(True), user: dict = Depends(get_current_user)):
+    """New version: earlier sign-offs no longer count, members confirm again."""
+    a = await access(user)
+    if not a["manage"]:
+        raise HTTPException(status_code=403, detail="Only document managers can upload")
+    d = await _load(doc_id, user)
+    v = d["version"] + 1
+    f = await _store(file, d["tenant_id"], doc_id, v)
+    await db.documents.update_one({"id": doc_id}, {"$set": {**f, "version": v, "updated_at": now_iso()},
+                                                   "$push": {"versions": {"version": v, **f, "uploaded_by": user.get("name"), "uploaded_at": now_iso()}}})
+    d = await _load(doc_id, user)
+    if notify:
+        background.add_task(_notify_all, d["tenant_id"], d, d.get("requires_ack", True) and a["settings"]["ack_enabled"], True)
+    return public(d)
+
+
+@router.delete("/{doc_id}")
+async def archive_document(doc_id: str, user: dict = Depends(get_current_user)):
+    a = await access(user)
+    if not a["manage"]:
+        raise HTTPException(status_code=403, detail="Only document managers can remove documents")
+    await _load(doc_id, user)
+    await db.documents.update_one({"id": doc_id}, {"$set": {"archived": True, "archived_by": user.get("name"), "archived_at": now_iso()}})
+    return {"ok": True}
+
+
+@router.get("/{doc_id}/file")
+async def download(doc_id: str, user: dict = Depends(get_current_user)):
+    from routes.platform_routes import get_object
+    d = await _load(doc_id, user)
+    try:
+        data, _ = get_object(d["storage_path"])
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Could not load the file: {e}")
+    safe = "".join(ch for ch in d["file_name"] if ch.isalnum() or ch in " ._-")[:120] or "document"
+    return Response(content=data, media_type=d["content_type"], headers={"Content-Disposition": f'inline; filename="{safe}"', "Cache-Control": "private, no-store"})
+
+
+@router.post("/{doc_id}/ack")
+async def acknowledge(doc_id: str, user: dict = Depends(get_current_user)):
+    a = await access(user)
+    d = await _load(doc_id, user)
+    if not a["me"]:
+        raise HTTPException(status_code=400, detail="Your login isn't linked to a personnel record")
+    if not (a["settings"]["ack_enabled"] and d.get("requires_ack", True)):
+        raise HTTPException(status_code=400, detail="This document doesn't need a sign-off")
+    key = {"tenant_id": d["tenant_id"], "document_id": doc_id, "version": d["version"], "personnel_id": a["me"]["id"]}
+    at = now_iso()
+    await db.document_acks.update_one(key, {"$setOnInsert": {**key, "name": a["me"]["name"], "at": at}}, upsert=True)
+    k = await db.document_acks.find_one(key, {"_id": 0, "at": 1})
+    return {"ok": True, "at": k["at"]}
+
+
+@router.get("/{doc_id}/acks")
+async def ack_status(doc_id: str, user: dict = Depends(get_current_user)):
+    a = await access(user)
+    if not a["manage"]:
+        raise HTTPException(status_code=403, detail="Only document managers can see sign-offs")
+    d = await _load(doc_id, user)
+    signed = {k["personnel_id"]: k["at"] async for k in db.document_acks.find({"tenant_id": d["tenant_id"], "document_id": doc_id, "version": d["version"]}, {"_id": 0})}
+    people = await db.personnel.find({"tenant_id": d["tenant_id"], "is_active": {"$ne": False}}, {"_id": 0, "id": 1, "name": 1, "rank": 1, "shift": 1, "station_id": 1}).sort("name", 1).to_list(3000)
+    rows = [{**p, "signed_at": signed.get(p["id"])} for p in people]
+    return {"version": d["version"], "signed": sum(1 for r in rows if r["signed_at"]), "total": len(rows), "members": rows}

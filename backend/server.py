@@ -54,6 +54,8 @@ from routes.duty_time_routes import router as duty_time_router
 from routes.payroll_integration_routes import router as payroll_router
 from routes.sso_routes import router as sso_router
 from routes.modules_routes import router as modules_router
+from routes.training_routes import router as training_router
+from routes.documents_routes import router as documents_router
 
 # Initialize FastAPI app
 app = FastAPI(
@@ -105,6 +107,8 @@ app.include_router(duty_time_router, prefix="/api")
 app.include_router(payroll_router, prefix="/api")
 app.include_router(sso_router, prefix="/api")
 app.include_router(modules_router, prefix="/api")
+app.include_router(training_router, prefix="/api")
+app.include_router(documents_router, prefix="/api")
 
 
 @app.middleware("http")

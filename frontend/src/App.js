@@ -46,6 +46,8 @@ import { PartTimeBCPage } from "./pages/battalion-chief/PartTimeBCPage";
 import { DeploymentPage } from "./pages/battalion-chief/DeploymentPage";
 import SsoCompletePage from "./pages/SsoCompletePage";
 import ModuleHubPage from "./pages/ModuleHubPage";
+import TrainingPage from "./pages/TrainingPage";
+import DocumentCenterPage from "./pages/DocumentCenterPage";
 import { DayOfStaffingPage } from "./pages/deputy-chief/DayOfStaffingPage";
 import TacticalWorksheetPage from "./pages/command/TacticalWorksheetPage";
 import IcsFormsPage from "./pages/command/IcsFormsPage";
@@ -203,6 +205,12 @@ const AppContent = () => {
           {/* Protected Routes */}
           <Route path="/hub" element={
             <ProtectedRoute><ModuleHubPage /></ProtectedRoute>
+          } />
+          <Route path="/training" element={
+            <ProtectedRoute><TrainingPage /></ProtectedRoute>
+          } />
+          <Route path="/documents" element={
+            <ProtectedRoute><DocumentCenterPage /></ProtectedRoute>
           } />
           <Route path="/dashboard" element={
             <ProtectedRoute><DashboardPage /></ProtectedRoute>
